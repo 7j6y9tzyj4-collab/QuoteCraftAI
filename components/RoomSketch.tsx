@@ -4,8 +4,8 @@ import dynamic from "next/dynamic";
 const Room3D=dynamic(()=>import("@/components/Room3D"),{ssr:false,loading:()=>null});
 import type {ExportFn,ExportFmt,CaptureFn} from "@/components/Room3D";
 import {cloudTopView} from "@/lib/scanCloudLoad";
-import {placeFixture,rotateFixture,nudgeFixture,fixtureCenter} from "@/lib/fixtureEdit";
-import {parseInches,fmtInches,roomAreas,FIXTURES,FIXTURE_MODELS,type Room,type Opening,type Part,type Fixture} from "@/lib/survey";
+import {placeFixture,rotateFixture,nudgeFixture,fixtureCenter,nearestWall} from "@/lib/fixtureEdit";
+import {parseInches,fmtInches,roomAreas,FIXTURES,FIXTURE_MODELS,type Room,type Opening,type Part,type Fixture,type InnerWall} from "@/lib/survey";
 
 // Ескіз кімнати з розмірів: вид зверху з нішами/вирізами й дверима/вікнами, розгортка 4 стін.
 const WALLS=["A","B","C","D"] as const; // A — верх (довжина), B — право (ширина), C — низ, D — ліво
@@ -35,9 +35,18 @@ function fixtureSymbol(type:string,w:number,d:number){
     default:return <rect x={0} y={0} width={w} height={d} rx={1} {...st}/>;
   }
 }
+// дюйми з дробом без футів: 58 3/8
+function inStr(n:number){const r=Math.round(n*16)/16;const w=Math.floor(r);let a=Math.round((r-w)*16),b=16;if(!a)return String(w);while(a%2===0){a/=2;b/=2}return `${w?w+" ":""}${a}/${b}`}
+// поле для розміру: приймає 58 3/8, 4' 10", 58.375; зберігає по Enter або коли відпустив
+function NumIn({v,on,w=64,title}:{v:number;on:(n:number)=>void;w?:number;title?:string}){
+  const [t,setT]=useState(inStr(v));useEffect(()=>setT(inStr(v)),[v]);
+  const go=()=>{const n=parseInches(t);if(n!==null&&Math.abs(n-v)>0.001)on(n);else setT(inStr(v))};
+  return <input value={t} title={title} onChange={e=>setT(e.target.value)} onBlur={go} onKeyDown={e=>{if(e.key==="Enter")(e.target as HTMLInputElement).blur()}} onFocus={e=>e.target.select()} style={{width:w,padding:"5px 6px",fontSize:15,textAlign:"center"}}/>;
+}
+const FROM=["від лівого кута","від верхнього кута","від правого кута","від нижнього кута"];
 const FIX_H:Record<string,number>={toilet:30,vanity:34,sink:34,tub:20,shower:80,washer:36,dryer:36,fan:6,light:6,heater:24,cabinet:84,other:30};
 const CEIL=new Set(["fan","light"]);
-export default function RoomSketch({room,onOpening,onPart,onFixture,onRender,rendering}:{room:Room;onOpening?:(id:string,patch:Partial<Opening>)=>void;onPart?:(id:string,patch:Partial<Part>)=>void;onFixture?:(id:string,patch:Partial<Fixture>|null)=>void;onRender?:(sketchPng:string,view?:string,aspect?:number)=>void;rendering?:boolean}){
+export default function RoomSketch({room,onRoom,onOpening,onPart,onFixture,onRender,rendering}:{room:Room;onRoom?:(patch:Partial<Room>)=>void;onOpening?:(id:string,patch:Partial<Opening>)=>void;onPart?:(id:string,patch:Partial<Part>)=>void;onFixture?:(id:string,patch:Partial<Fixture>|null)=>void;onRender?:(sketchPng:string,view?:string,aspect?:number)=>void;rendering?:boolean}){
   const captureRef=useRef<CaptureFn|null>(null);
   const exportRef=useRef<ExportFn|null>(null);
   const [exp,setExp]=useState(false);
@@ -63,6 +72,9 @@ export default function RoomSketch({room,onOpening,onPart,onFixture,onRender,ren
   const [ghost,setGhost]=useState(true);const [top,setTop]=useState<string|null>(null);
   useEffect(()=>{let dead=false;setTop(null);if(room.scanCloud)cloudTopView(room).then(u=>{if(!dead)setTop(u)});return()=>{dead=true}},[room.scanCloud?.path,room.length,room.width,room.height]);// eslint-disable-line react-hooks/exhaustive-deps
   const drag=useRef<{id:string;sx:number;sy:number;cx:number;cy:number;moved:boolean}|null>(null);
+  const [selOp,setSelOp]=useState<string|null>(null);const [selW,setSelW]=useState<string|null>(null);const [selEdge,setSelEdge]=useState<number|null>(null);
+  const drag2=useRef<{kind:"op"|"w"|"p1"|"p2";id:string;p0:[number,number];orig:InnerWall|null;moved:boolean}|null>(null);
+  const hist=useRef<string[]>([]);const [histN,setHistN]=useState(0);
   const svgRef=useRef<SVGSVGElement|null>(null);
   const [rot,setRot]=useState({yaw:35,pitch:30});
   const dragRef=useRef<{x:number;y:number;yaw:number;pitch:number}|null>(null);
@@ -91,6 +103,33 @@ export default function RoomSketch({room,onOpening,onPart,onFixture,onRender,ren
   const X=(x:number)=>pad+(x-minX)*k,Y=(y:number)=>pad+(y-minY)*k;
   const vh=(maxY-minY)*k+2*pad;
   const poly=pts.map(p=>`${X(p[0])},${Y(p[1])}`).join(" ");
+  // ---- редагування плану пальцем ----
+  const snap=()=>{if(!onRoom)return;hist.current.push(JSON.stringify({length:room.length,width:room.width,openings:room.openings||[],fixtures:room.fixtures||[],walls:room.walls||[],outline:room.outline??null,parts:room.parts||[]}));if(hist.current.length>40)hist.current.shift();setHistN(hist.current.length)};
+  const undo=()=>{const h=hist.current.pop();setHistN(hist.current.length);if(!h||!onRoom)return;const o=JSON.parse(h);onRoom({...o,outline:o.outline||undefined})};
+  const clearSel=()=>{setSel(null);setSelOp(null);setSelW(null);setSelEdge(null)};
+  const toPlan=(e:{clientX:number;clientY:number}):V|null=>{const sv=svgRef.current;const m=sv?.getScreenCTM();if(!sv||!m)return null;const pt=sv.createSVGPoint();pt.x=e.clientX;pt.y=e.clientY;const q=pt.matrixTransform(m.inverse());return [(q.x-pad)/k+minX,(q.y-pad)/k+minY]};
+  const iwalls=room.walls||[];
+  const q4=(n:number)=>Math.round(n*4)/4;
+  // прилипання до стін кімнати й кінців інших стін (2")
+  const snapV=(v:number,cands:number[])=>{let b=v,bd=2;for(const c of cands){const d=Math.abs(c-v);if(d<bd){bd=d;b=c}}return q4(b)};
+  const setWalls=(list:InnerWall[])=>onRoom?.({walls:list});
+  const updWall=(id:string,patch:Partial<InnerWall>)=>setWalls(iwalls.map(w=>w.id===id?{...w,...patch}:w));
+  const dragMove=(e:React.PointerEvent)=>{const d=drag2.current;if(!d)return;const p=toPlan(e);if(!p)return;const dx=p[0]-d.p0[0],dy=p[1]-d.p0[1];if(!d.moved&&Math.hypot(dx,dy)<0.8)return;d.moved=true;
+    if(d.kind==="op"){const o=(room.openings||[]).find(x=>x.id===d.id);if(!o)return;const wl=nearestWall(room,p[0],p[1]);const kk=WALLS.indexOf(wl as any);const ow=parseInches(o.w)||0;const along=(p[0]-corner[kk][0])*dir[kk][0]+(p[1]-corner[kk][1])*dir[kk][1];const free=len[kk]-ow;const st=Math.max(0,Math.min(free,q4(along-ow/2)));onOpening?.(o.id,{wall:wl,t:free>0?st/free:0});return}
+    const w=d.orig;if(!w)return;const xs=[0,L,...iwalls.filter(x=>x.id!==w.id).flatMap(x=>[x.x1,x.x2])],ys=[0,W,...iwalls.filter(x=>x.id!==w.id).flatMap(x=>[x.y1,x.y2])];
+    if(d.kind==="w"){const nx1=snapV(w.x1+dx,xs),ny1=snapV(w.y1+dy,ys);updWall(w.id,{x1:nx1,y1:ny1,x2:q4(w.x2+(nx1-w.x1)),y2:q4(w.y2+(ny1-w.y1))});return}
+    // кінець стіни: тримаємо рівно по горизонталі/вертикалі
+    const fx=d.kind==="p1"?w.x2:w.x1,fy=d.kind==="p1"?w.y2:w.y1;let nx=p[0],ny=p[1];if(Math.abs(nx-fx)>Math.abs(ny-fy))ny=fy;else nx=fx;nx=snapV(Math.max(0,Math.min(L,nx)),xs);ny=snapV(Math.max(0,Math.min(W,ny)),ys);
+    updWall(w.id,d.kind==="p1"?{x1:nx,y1:ny}:{x2:nx,y2:ny})};
+  const dragEnd=()=>{drag2.current=null};
+  const startDrag=(e:React.PointerEvent,kind:"op"|"w"|"p1"|"p2",id:string)=>{e.stopPropagation();const p=toPlan(e);if(!p)return;try{svgRef.current?.setPointerCapture(e.pointerId)}catch{}snap();drag2.current={kind,id,p0:p,orig:iwalls.find(w=>w.id===id)||null,moved:false};clearSel();if(kind==="op")setSelOp(id);else setSelW(id)};
+  async function sharePlan(){const sv=svgRef.current;if(!sv)return;const c0=sv.cloneNode(true) as SVGSVGElement;c0.setAttribute("width",String(vw*3));c0.setAttribute("height",String(vh*3));c0.style.border="none";
+    const xml=new XMLSerializer().serializeToString(c0);const img=new Image();const url=URL.createObjectURL(new Blob([xml],{type:"image/svg+xml"}));
+    await new Promise<void>((ok,bad)=>{img.onload=()=>ok();img.onerror=()=>bad(new Error("svg"));img.src=url});
+    const cv=document.createElement("canvas");cv.width=vw*3;cv.height=vh*3;const g=cv.getContext("2d")!;g.fillStyle="#fff";g.fillRect(0,0,cv.width,cv.height);g.drawImage(img,0,0,cv.width,cv.height);URL.revokeObjectURL(url);
+    const blob:Blob|null=await new Promise(r=>cv.toBlob(r,"image/png"));if(!blob)return;const name=`${(room.name||"plan").replace(/[^\w\u0400-\u04ff -]+/g,"").trim()||"plan"} - plan.png`;const file=new File([blob],name,{type:"image/png"});
+    try{if(navigator.canShare?.({files:[file]})){await navigator.share({files:[file],title:name});return}}catch{return}
+    const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove()}
 
   // прорізи — по головних стінах, по черзі
   const ops=(room.openings||[]).map((o,i)=>({...o,wall:o.wall||WALLS[i%4],ow:parseInches(o.w)||0}));
@@ -98,7 +137,7 @@ export default function RoomSketch({room,onOpening,onPart,onFixture,onRender,ren
   const segs:{p:V;q:V;k:number;door:boolean;swing:"in"|"out";hinge:"left"|"right";id:string}[]=[];
   for(let k=0;k<4;k++){const list=byWall[WALLS[k]];const total=list.reduce((a,o)=>a+o.ow*(o.count||1),0);const gap=Math.max(0,(len[k]-total)/(list.length+1));let cur=gap;
     for(const o of list)for(let c=0;c<(o.count||1);c++){const start=typeof o.t==="number"&&c===0?Math.max(0,Math.min(len[k]-o.ow,o.t*(len[k]-o.ow))):cur;segs.push({p:add(corner[k],dir[k],start),q:add(corner[k],dir[k],start+o.ow),k,door:/двер|door/i.test(o.name),swing:o.swing||"in",hinge:o.hinge||"left",id:o.id});cur=start+o.ow+gap}}
-  const f=(i:number)=>fmtInches(i);
+  const f=(i:number)=>inStr(i)+"\"";
   const mid=(k:number)=>add(corner[k],dir[k],len[k]/2);
   const lbl=(kk:number)=>{const m=mid(kk);const edge=kk===0?minY:kk===1?maxX:kk===2?maxY:minX;const o:V=kk%2?[edge,m[1]]:[m[0],edge];const oo=add(o,nrm[kk],14/k);return {x:X(oo[0]),y:Y(oo[1]),rot:kk%2?90*(kk===1?1:-1):0}};
   const areas=roomAreas(room);
@@ -158,32 +197,79 @@ export default function RoomSketch({room,onOpening,onPart,onFixture,onRender,ren
     <text x={vw/2} y={16} textAnchor="middle" fontSize={12} fontWeight={700} fill="#344054">{room.name||"Кімната"} · {f(L)} × {f(W)} × {f(Hh)}</text>
     <text x={vw/2} y={ivh-8} textAnchor="middle" fontSize={11} fill="#98a2b3">тягни пальцем, щоб покрутити</text>
   </svg>;
-  const editBar=(()=>{const fx=(room.fixtures||[]).find(x=>x.id===sel);if(!fx||!ed||!onFixture)return null;const nm=fx.label||FIXTURES[fx.type]?.name||fx.type;const b={padding:"6px 10px",borderRadius:10,fontWeight:800,background:"#eef2f7",color:"#344054"} as const;
-      const nd=(dx:number,dy:number)=>onFixture(fx.id,nudgeFixture(room,fx,dx,dy));
-      return <div style={{display:"flex",gap:6,flexWrap:"wrap",alignItems:"center",margin:"0 0 6px",padding:"6px 8px",background:"#eef4ff",border:"1px solid #c7d7fe",borderRadius:12,fontSize:13}}>
+  const B={padding:"7px 11px",borderRadius:10,fontWeight:800,background:"#eef2f7",color:"#344054",fontSize:15} as const;
+  const DEL={...B,background:"#fff0ee",color:"#b42318"} as const;
+  const barBox={display:"flex",gap:6,flexWrap:"wrap" as const,alignItems:"center",margin:"0 0 6px",padding:"8px",background:"#eef4ff",border:"1px solid #c7d7fe",borderRadius:12,fontSize:14};
+  const fxDo=(id:string,p:Partial<Fixture>|null)=>{snap();onFixture?.(id,p)};
+  const editBar=(()=>{
+    // 🧱 вибрана внутрішня стіна
+    const iw=iwalls.find(x=>x.id===selW);if(iw&&edit&&onRoom){const l=Math.hypot(iw.x2-iw.x1,iw.y2-iw.y1);const hor=Math.abs(iw.y2-iw.y1)<Math.abs(iw.x2-iw.x1);const u=(p:Partial<InnerWall>)=>{snap();updWall(iw.id,p)};const mv=(dx:number,dy:number)=>u({x1:q4(iw.x1+dx),x2:q4(iw.x2+dx),y1:q4(iw.y1+dy),y2:q4(iw.y2+dy)});
+      return <div style={barBox}><b>🧱 Стіна</b>
+        <span>довжина</span><NumIn v={l} on={n=>{const ux=(iw.x2-iw.x1)/(l||1),uy=(iw.y2-iw.y1)/(l||1);u({x2:q4(iw.x1+ux*n),y2:q4(iw.y1+uy*n)})}}/>
+        <span>від лівої</span><NumIn v={Math.min(iw.x1,iw.x2)} on={n=>{const d=n-Math.min(iw.x1,iw.x2);u({x1:q4(iw.x1+d),x2:q4(iw.x2+d)})}}/>
+        <span>від верхньої</span><NumIn v={Math.min(iw.y1,iw.y2)} on={n=>{const d=n-Math.min(iw.y1,iw.y2);u({y1:q4(iw.y1+d),y2:q4(iw.y2+d)})}}/>
+        <span>товщина</span><NumIn w={48} v={iw.th||4.5} on={n=>u({th:n})}/>
+        <button type="button" style={B} onClick={()=>u(hor?{x2:iw.x1,y2:q4(iw.y1+(iw.x2-iw.x1))}:{y2:iw.y1,x2:q4(iw.x1-(iw.y2-iw.y1))})} title="повернути на 90°">⟳ 90°</button>
+        <button type="button" style={B} onClick={()=>mv(-1,0)}>←</button><button type="button" style={B} onClick={()=>mv(1,0)}>→</button><button type="button" style={B} onClick={()=>mv(0,-1)}>↑</button><button type="button" style={B} onClick={()=>mv(0,1)}>↓</button>
+        <button type="button" style={DEL} onClick={()=>{snap();setWalls(iwalls.filter(x=>x.id!==iw.id));setSelW(null)}}>🗑</button>
+        <button type="button" style={{...B,marginLeft:"auto"}} onClick={()=>setSelW(null)}>Ок</button>
+        <span className="muted" style={{flexBasis:"100%",fontSize:12}}>Тягни стіну — пересунути; тягни синій кружок на кінці — довше/коротше. Стрілки — по 1". Розміри можна вписувати з дробом: 58 3/8</span></div>}
+    // 🚪 вибрані двері / вікно
+    const op=(room.openings||[]).find(x=>x.id===selOp);if(op&&edit&&onOpening){const kk=Math.max(0,WALLS.indexOf((op.wall||"A") as any));const ow=parseInches(op.w)||0;const free=Math.max(0,len[kk]-ow);const sg=segs.find(x=>x.id===op.id);const st=sg?Math.hypot(sg.p[0]-corner[kk][0],sg.p[1]-corner[kk][1]):0;const isDoor=/двер|door/i.test(op.name);const u=(p:Partial<Opening>)=>{snap();onOpening(op.id,p)};
+      return <div style={barBox}><b>{isDoor?"🚪":"🪟"} {op.name}</b>
+        <select value={op.wall||"A"} onChange={e=>u({wall:e.target.value})} style={{width:"auto",padding:"5px 6px",fontSize:15}}>{WALLS.map(x=><option key={x}>{x}</option>)}</select>
+        <span>{FROM[kk]}</span><NumIn v={st} on={n=>u({t:free>0?Math.max(0,Math.min(1,n/free)):0})}/>
+        <span>ширина</span><NumIn v={ow} on={n=>{const nf=Math.max(0,len[kk]-n);u({w:inStr(n),t:nf>0?Math.max(0,Math.min(1,st/nf)):0})}}/>
+        <span>висота</span><NumIn v={parseInches(op.h)||0} on={n=>u({h:inStr(n)})}/>
+        <button type="button" style={B} onClick={()=>u({t:free>0?Math.max(0,st-1)/free:0})}>←</button><button type="button" style={B} onClick={()=>u({t:free>0?Math.min(free,st+1)/free:0})}>→</button>
+        {isDoor&&<><button type="button" style={B} onClick={()=>u({swing:op.swing==="out"?"in":"out"})}>{op.swing==="out"?"назовні":"всередину"} ⇅</button><button type="button" style={B} onClick={()=>u({hinge:op.hinge==="right"?"left":"right"})}>петлі {op.hinge==="right"?"справа":"зліва"} ⇆</button></>}
+        {onRoom&&<button type="button" style={DEL} onClick={()=>{snap();onRoom({openings:(room.openings||[]).filter(x=>x.id!==op.id)});setSelOp(null)}}>🗑</button>}
+        <button type="button" style={{...B,marginLeft:"auto"}} onClick={()=>setSelOp(null)}>Ок</button>
+        <span className="muted" style={{flexBasis:"100%",fontSize:12}}>Тягни пальцем уздовж стіни або на іншу стіну. Стрілки — по 1".</span></div>}
+    // 📏 вибрана стіна кімнати — вписати довжину
+    if(selEdge!==null&&edit&&onRoom){const kk=selEdge;return <div style={barBox}><b>Стіна {WALLS[kk]}</b><span>довжина</span><NumIn w={90} v={len[kk]} on={n=>{snap();onRoom(kk%2?{width:inStr(n)}:{length:inStr(n)})}}/>
+      <span className="muted" style={{fontSize:12}}>{kk%2?"B і D":"A і C"} міняються разом (кімната — прямокутник)</span>
+      <button type="button" style={{...B,marginLeft:"auto"}} onClick={()=>setSelEdge(null)}>Ок</button></div>}
+    const fx=(room.fixtures||[]).find(x=>x.id===sel);if(!fx||!ed||!onFixture)return null;const nm=fx.label||FIXTURES[fx.type]?.name||fx.type;
+      const nd=(dx:number,dy:number)=>fxDo(fx.id,nudgeFixture(room,fx,dx,dy));const kk=Math.max(0,WALLS.indexOf(fx.wall as any));const fw=fx.w||24;const free=Math.max(0,len[kk]-fw);const st=Math.max(0,Math.min(1,fx.t||0))*free;
+      return <div style={barBox}>
         <b style={{marginRight:4}}>✋ {nm}</b>
-        <button type="button" style={b} onClick={()=>onFixture(fx.id,rotateFixture(room,fx,-1))} title="повернути проти годинникової">⟲</button>
-        <button type="button" style={b} onClick={()=>onFixture(fx.id,rotateFixture(room,fx,1))} title="повернути за годинниковою">⟳</button>
-        <button type="button" style={b} onClick={()=>nd(-3,0)}>←</button><button type="button" style={b} onClick={()=>nd(3,0)}>→</button><button type="button" style={b} onClick={()=>nd(0,-3)}>↑</button><button type="button" style={b} onClick={()=>nd(0,3)}>↓</button>
-        <button type="button" style={b} onClick={()=>onFixture(fx.id,{w:fx.d,d:fx.w})} title="поміняти ширину і глибину">⇄</button>
-        <button type="button" style={{...b,background:"#fff0ee",color:"#b42318"}} onClick={()=>{onFixture(fx.id,null);setSel(null)}}>🗑</button>
-        <button type="button" style={{...b,marginLeft:"auto"}} onClick={()=>setSel(null)}>Готово</button>
-        <span className="muted" style={{flexBasis:"100%",fontSize:11}}>Тягни пальцем на плані або в 3D · стрілки — по 3" · ⟲⟳ — повернути спиною до іншої стіни</span>
+        <select value={fx.type} onChange={e=>{const t=e.target.value;const d=FIXTURES[t];fxDo(fx.id,{type:t,w:d?.w||fx.w,d:d?.d||fx.d,model:undefined,label:undefined})}} style={{width:"auto",padding:"5px 6px",fontSize:15}} title="замінити на інший предмет">{Object.entries(FIXTURES).map(([kx,v])=><option key={kx} value={kx}>{v.name}</option>)}</select>
+        <span>ширина</span><NumIn w={56} v={fw} on={n=>fxDo(fx.id,{w:n})}/><span>глибина</span><NumIn w={56} v={fx.d||24} on={n=>fxDo(fx.id,{d:n})}/>
+        <span>{FROM[kk]}</span><NumIn w={56} v={st} on={n=>fxDo(fx.id,{t:free>0?Math.max(0,Math.min(1,n/free)):0})}/>
+        <span>від стіни {fx.wall}</span><NumIn w={48} v={fx.off||0} on={n=>fxDo(fx.id,{off:n>0?n:undefined})}/>
+        <button type="button" style={B} onClick={()=>fxDo(fx.id,rotateFixture(room,fx,-1))} title="повернути проти годинникової">⟲</button>
+        <button type="button" style={B} onClick={()=>fxDo(fx.id,rotateFixture(room,fx,1))} title="повернути за годинниковою">⟳</button>
+        <button type="button" style={B} onClick={()=>nd(-1,0)}>←</button><button type="button" style={B} onClick={()=>nd(1,0)}>→</button><button type="button" style={B} onClick={()=>nd(0,-1)}>↑</button><button type="button" style={B} onClick={()=>nd(0,1)}>↓</button>
+        <button type="button" style={B} onClick={()=>fxDo(fx.id,{w:fx.d,d:fx.w})} title="поміняти ширину і глибину">⇄</button>
+        <button type="button" style={DEL} onClick={()=>{fxDo(fx.id,null);setSel(null)}}>🗑</button>
+        <button type="button" style={{...B,marginLeft:"auto"}} onClick={()=>setSel(null)}>Ок</button>
+        <span className="muted" style={{flexBasis:"100%",fontSize:12}}>Тягни пальцем на плані · стрілки — по 1" · ⟲⟳ — повернути спиною до іншої стіни · список — замінити (напр. унітаз на інший предмет)</span>
       </div>})();
-  const editHint=<div className="muted" style={{fontSize:12,margin:"0 0 6px"}}>✏️ Режим редагування: тапни предмет на плані або в 3D, щоб вибрати й посунути.</div>;
+  // ➕ додати на план
+  const addBar=edit&&onRoom&&!sel&&!selOp&&!selW&&selEdge===null&&<div style={{display:"flex",gap:6,flexWrap:"wrap",alignItems:"center",margin:"0 0 6px"}}>
+    <button type="button" style={B} onClick={()=>{snap();const id=crypto.randomUUID();const cx=q4(L/2),cy=q4(W/2);setWalls([...iwalls,{id,x1:cx-24,y1:cy,x2:cx+24,y2:cy,th:4.5}]);clearSel();setSelW(id)}}>＋ 🧱 Стіна</button>
+    <button type="button" style={B} onClick={()=>{snap();const id=crypto.randomUUID();onRoom({openings:[...(room.openings||[]),{id,name:"Двері",w:"30",h:"80",count:1,wall:"C",t:0.5}]});clearSel();setSelOp(id)}}>＋ 🚪 Двері</button>
+    <button type="button" style={B} onClick={()=>{snap();const id=crypto.randomUUID();onRoom({openings:[...(room.openings||[]),{id,name:"Вікно",w:"36",h:"48",count:1,wall:"A",t:0.5}]});clearSel();setSelOp(id)}}>＋ 🪟 Вікно</button>
+    <select value="" onChange={e=>{const t=e.target.value;if(!t)return;const f=FIXTURES[t];const id=crypto.randomUUID();fxDo(id,{id,type:t,wall:"A",t:0.5,w:f.w,d:f.d});clearSel();setSel(id)}} style={{width:"auto",padding:"6px 8px",fontSize:15}}><option value="">＋ Предмет…</option>{Object.entries(FIXTURES).map(([kx,v])=><option key={kx} value={kx}>{v.name}</option>)}</select>
+    {histN>0&&<button type="button" style={B} onClick={undo}>↶ Назад</button>}
+  </div>;
+  const undoBtn=edit&&histN>0&&(sel||selOp||selW||selEdge!==null)&&<button type="button" style={{...B,margin:"0 0 6px"}} onClick={undo}>↶ Назад</button>;
+  const editHint=<div className="muted" style={{fontSize:12,margin:"0 0 6px"}}>✏️ Тапни предмет, двері, вікно, стіну або розмір стіни (A · …), щоб посунути чи вписати розмір. Для зручності — ⛶ на весь екран.</div>;
   return <div style={{marginTop:10}}>
     <div style={{display:"flex",gap:6,marginBottom:6,flexWrap:"wrap"}}>{(["2d","3d"] as const).map(v=><button key={v} type="button" onClick={()=>{setView(v);if(v==="3d")setRot({yaw:35,pitch:30})}} style={{padding:"5px 12px",borderRadius:10,fontWeight:800,background:view===v?"#2f6df6":"#eef2f7",color:view===v?"#fff":"#344054"}}>{v==="2d"?"План":"3D"}</button>)}
       <button type="button" onClick={()=>setDims(d=>(d+1)%3)} title="вимкнено → основні → усі" style={{padding:"5px 12px",borderRadius:10,fontWeight:800,background:dims?"#12b76a":"#eef2f7",color:dims?"#fff":"#344054",marginLeft:"auto"}}>📏 {dims===0?"Розміри: вимк":dims===1?"Основні":"Усі"}</button>
       {room.scanCloud&&(view==="2d"||!scanView||edit)&&<button type="button" onClick={()=>setGhost(g=>!g)} title="Показати скан під моделями" style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:ghost?"#6941c6":"#eef2f7",color:ghost?"#fff":"#344054"}}>👻 Скан</button>}
       {view==="3d"&&(room.scanCloud||room.scanMesh)&&<button type="button" onClick={()=>setScanView(v=>!v)} title="Справжній 3D-скан або моделі" style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:scanView?"#0e9384":"#eef2f7",color:scanView?"#fff":"#344054"}}>{scanView?(room.scanMesh?"📷 3D-фото":"🧊 Скан"):"🪑 Моделі"}</button>}
-      {onFixture&&<button type="button" onClick={()=>{setEdit(e=>!e);setSel(null)}} style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:edit?"#2f6df6":"#eef2f7",color:edit?"#fff":"#344054"}}>{edit?"✓ Готово":"✏️ Редагувати"}</button>}
+      {onFixture&&<button type="button" onClick={()=>{setEdit(e=>!e);clearSel()}} style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:edit?"#2f6df6":"#eef2f7",color:edit?"#fff":"#344054"}}>{edit?"✓ Готово":"✏️ Редагувати"}</button>}
       {view==="3d"&&onRender&&<button type="button" disabled={!!rendering} onClick={()=>{const c=captureRef.current?.();if(c)onRender(c.url,c.view,c.h/c.w);else alert("3D ще не готове — спробуй за секунду.")}} style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:"#7a5af8",color:"#fff",opacity:rendering?.6:1}}>{rendering?"⏳ Рендер…":"📸 Фото-рендер"}</button>}
       {view==="3d"&&<button type="button" onClick={()=>setExp(e=>!e)} title="Експорт 3D" style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:exp?"#344054":"#eef2f7",color:exp?"#fff":"#344054"}}>⬇ 3D</button>}
+      {view==="2d"&&<button type="button" onClick={()=>{clearSel();setTimeout(()=>sharePlan().catch(e=>alert("Не вийшло: "+(e instanceof Error?e.message:String(e)))),50)}} title="Скинути план картинкою" style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:"#eef2f7",color:"#344054"}}>📤 План</button>}
       <button type="button" onClick={()=>setFull(f=>!f)} title="На весь екран" style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:full?"#344054":"#eef2f7",color:full?"#fff":"#344054"}}>{full?"✕":"⛶"}</button></div>
     {exportRow}
-    {!full&&editBar}
-    {!full&&ed&&!sel&&editHint}
-    {(()=>{const body=view==="3d"?<Room3D room={room} ghost={ghost&&!!room.scanCloud} scan={scanView&&!!(room.scanCloud||room.scanMesh)&&!edit} dims={dims} height={full?"100%":340} captureRef={captureRef} exportRef={exportRef} selected={edit?sel:null} onSelect={edit?setSel:undefined} onMove={ed?((id:string,px:number,py:number)=>{const f=(room.fixtures||[]).find(x=>x.id===id);if(f)ed?.(id,placeFixture(room,f,px,py))}):undefined}/>:<svg ref={svgRef} onPointerDown={()=>setSel(null)} viewBox={`0 0 ${vw} ${vh}`} width="100%" height={full?"100%":undefined} style={{touchAction:sel?"none":undefined,maxWidth:full?undefined:440,maxHeight:full?"100%":undefined,display:"block",background:"#fff",border:"1px solid #e4e7ec",borderRadius:12}}>
+    {!full&&editBar}{!full&&undoBtn}{!full&&addBar}
+    {!full&&edit&&!sel&&!selOp&&!selW&&selEdge===null&&editHint}
+    {(()=>{const body=view==="3d"?<Room3D room={room} ghost={ghost&&!!room.scanCloud} scan={scanView&&!!(room.scanCloud||room.scanMesh)&&!edit} dims={dims} height={full?"100%":340} captureRef={captureRef} exportRef={exportRef} selected={edit?sel:null} onSelect={edit?setSel:undefined} onMove={ed?((id:string,px:number,py:number)=>{const f=(room.fixtures||[]).find(x=>x.id===id);if(f)ed?.(id,placeFixture(room,f,px,py))}):undefined}/>:<svg ref={svgRef} onPointerDown={()=>clearSel()} onPointerMove={edit?dragMove:undefined} onPointerUp={edit?dragEnd:undefined} onPointerCancel={edit?dragEnd:undefined} viewBox={`0 0 ${vw} ${vh}`} width="100%" height={full?"100%":undefined} style={{touchAction:sel||edit?"none":undefined,maxWidth:full?undefined:440,maxHeight:full?"100%":undefined,display:"block",background:"#fff",border:"1px solid #e4e7ec",borderRadius:12}}>
       {room.floorTile&&room.floorTile.w>0&&room.floorTile.h>0&&<defs><pattern id={"tile"+room.id} x={X(0)} y={Y(0)} width={room.floorTile.w*k} height={room.floorTile.h*k} patternUnits="userSpaceOnUse"><rect width={room.floorTile.w*k} height={room.floorTile.h*k} fill="#f8fafc" stroke="#d0d5dd" strokeWidth={0.6}/></pattern></defs>}
       <polygon points={poly} fill={room.floorTile?`url(#tile${room.id})`:"#f8fafc"} stroke="#101828" strokeWidth={3} strokeLinejoin="miter"/>
       {ghost&&top&&<image href={top} x={X(0)} y={Y(0)} width={L*k} height={W*k} preserveAspectRatio="none" opacity={0.7} style={{pointerEvents:"none"}}/>}
@@ -193,7 +279,7 @@ export default function RoomSketch({room,onOpening,onPart,onFixture,onRender,ren
         const c=add(add(p0,dir[kk],w/2),nrm[kk],-d/2);const lab=fx.label||FIXTURES[fx.type]?.name||fx.type;
         const isSel=sel===fx.id;
         return <g key={fx.id} style={{cursor:ed?"grab":undefined,touchAction:"none"}}
-          onPointerDown={ed?(e=>{e.stopPropagation();(e.target as Element).setPointerCapture?.(e.pointerId);const [cx,cy]=fixtureCenter(room,fx);drag.current={id:fx.id,sx:e.clientX,sy:e.clientY,cx,cy,moved:false};setSel(fx.id)}):undefined}
+          onPointerDown={ed?(e=>{e.stopPropagation();(e.target as Element).setPointerCapture?.(e.pointerId);snap();const [cx,cy]=fixtureCenter(room,fx);drag.current={id:fx.id,sx:e.clientX,sy:e.clientY,cx,cy,moved:false};clearSel();setSel(fx.id)}):undefined}
           onPointerMove={ed?(e=>{const dr=drag.current;if(!dr||dr.id!==fx.id||!svgRef.current)return;const r=svgRef.current.getBoundingClientRect();const sc=(r.width/vw)*k;const dx=(e.clientX-dr.sx)/sc,dy=(e.clientY-dr.sy)/sc;if(Math.abs(dx)+Math.abs(dy)<1&&!dr.moved)return;dr.moved=true;ed?.(fx.id,placeFixture(room,fx,dr.cx+dx,dr.cy+dy))}):undefined}
           onPointerUp={ed?(()=>{drag.current=null}):undefined}>
           <g transform={m}>{fixtureSymbol(fx.type,w,d)}{isSel&&<rect x={-1.5} y={-1.5} width={w+3} height={d+3} fill="rgba(47,109,246,.12)" stroke="#2f6df6" strokeWidth={2} vectorEffect="non-scaling-stroke" strokeDasharray="4 3"/>}</g>{(fx.type==="other"||fx.type==="cabinet"||fx.label)&&<text x={X(c[0])} y={Y(c[1])} textAnchor="middle" dominantBaseline="middle" fontSize={9} fill="#344054">{lab.length>12?lab.slice(0,11)+"…":lab}</text>}</g>})}
@@ -202,11 +288,23 @@ export default function RoomSketch({room,onOpening,onPart,onFixture,onRender,ren
         <line x1={X(s.p[0])} y1={Y(s.p[1])} x2={X(s.q[0])} y2={Y(s.q[1])} stroke={s.door?"#2f6df6":"#12b76a"} strokeWidth={s.door?2:4} strokeDasharray={s.door?undefined:"3 3"}/>
         {s.door&&!/проріз|opening|арк/i.test(room.openings.find(o=>o.id===s.id)?.name||"")&&(()=>{const w=Math.hypot(s.q[0]-s.p[0],s.q[1]-s.p[1]);const inward=s.swing==="in"?-1:1;const hingeAt=s.hinge==="left"?s.p:s.q;const free=s.hinge==="left"?s.q:s.p;const e=add(hingeAt,nrm[s.k],inward*w);const sweep=(s.hinge==="left")!==(s.swing==="in")?0:1;return <g><line x1={X(hingeAt[0])} y1={Y(hingeAt[1])} x2={X(e[0])} y2={Y(e[1])} stroke="#2f6df6" strokeWidth={1.5}/><path d={`M${X(free[0])},${Y(free[1])} A${w*k},${w*k} 0 0 ${sweep} ${X(e[0])},${Y(e[1])}`} fill="none" stroke="#2f6df6" strokeWidth={1}/></g>})()}
       </g>)}
+      {iwalls.map(w=>{const isS=selW===w.id;const th=Math.max(2,(w.th||4.5)*k);const l=Math.hypot(w.x2-w.x1,w.y2-w.y1);const mx=(w.x1+w.x2)/2,my=(w.y1+w.y2)/2;const hor=Math.abs(w.y2-w.y1)<Math.abs(w.x2-w.x1);
+        return <g key={"iw"+w.id}>
+          <line x1={X(w.x1)} y1={Y(w.y1)} x2={X(w.x2)} y2={Y(w.y2)} stroke={isS?"#2f6df6":"#101828"} strokeWidth={th}/>
+          {edit&&<line x1={X(w.x1)} y1={Y(w.y1)} x2={X(w.x2)} y2={Y(w.y2)} stroke="transparent" strokeWidth={Math.max(th,18)} style={{cursor:"grab"}} onPointerDown={e=>startDrag(e,"w",w.id)}/>}
+          {(dims>0||isS)&&<text x={X(mx)+(hor?0:-10)} y={Y(my)+(hor?-th/2-5:0)} textAnchor={hor?"middle":"end"} dominantBaseline="middle" fontSize={10} fontWeight={700} fill="#1d4ed8">{f(l)}</text>}
+          {isS&&<>
+            <line x1={X(0)} y1={Y(my)} x2={X(Math.min(w.x1,w.x2))} y2={Y(my)} stroke="#f79009" strokeDasharray="3 3"/><text x={X(Math.min(w.x1,w.x2)/2)} y={Y(my)+10} textAnchor="middle" fontSize={9} fill="#b54708">{f(Math.min(w.x1,w.x2))}</text>
+            <line x1={X(mx)} y1={Y(0)} x2={X(mx)} y2={Y(Math.min(w.y1,w.y2))} stroke="#f79009" strokeDasharray="3 3"/><text x={X(mx)+4} y={Y(Math.min(w.y1,w.y2)/2)} fontSize={9} fill="#b54708">{f(Math.min(w.y1,w.y2))}</text>
+            <circle cx={X(w.x1)} cy={Y(w.y1)} r={11} fill="#fff" stroke="#2f6df6" strokeWidth={3} onPointerDown={e=>startDrag(e,"p1",w.id)}/>
+            <circle cx={X(w.x2)} cy={Y(w.y2)} r={11} fill="#fff" stroke="#2f6df6" strokeWidth={3} onPointerDown={e=>startDrag(e,"p2",w.id)}/></>}
+        </g>})}
+      {edit&&onOpening&&segs.map((sg,i)=><line key={"oh"+i} x1={X(sg.p[0])} y1={Y(sg.p[1])} x2={X(sg.q[0])} y2={Y(sg.q[1])} stroke={selOp===sg.id?"rgba(47,109,246,.35)":"transparent"} strokeWidth={18} style={{cursor:"grab"}} onPointerDown={e=>startDrag(e,"op",sg.id)}/>)}
       {dims&&segs.map((sg,i)=>{const w=Math.hypot(sg.q[0]-sg.p[0],sg.q[1]-sg.p[1]);const off=Math.hypot(sg.p[0]-corner[sg.k][0],sg.p[1]-corner[sg.k][1]);const m=add(add(sg.p,dir[sg.k],w/2),nrm[sg.k],-9/k);const o=add(add(corner[sg.k],dir[sg.k],off/2),nrm[sg.k],-9/k);
         return <g key={"dm"+i} fontSize={9} fill="#1d4ed8"><text x={X(m[0])} y={Y(m[1])} textAnchor="middle" dominantBaseline="middle">{f(w)}</text>{off>6&&segs.filter(x=>x.k===sg.k).length<=2&&<text x={X(o[0])} y={Y(o[1])} textAnchor="middle" dominantBaseline="middle" fill="#98a2b3">{f(off)}</text>}</g>})}
       {dims>=2&&(room.fixtures||[]).map(fx=>{const kk=WALLS.indexOf(fx.wall as any);if(kk<0)return null;const w=fx.w||24,d=fx.d||24;const t=Math.max(0,Math.min(1,fx.t||0));const start=t*(len[kk]-w);const p0=add(corner[kk],dir[kk],start);const c=add(add(p0,dir[kk],w/2),nrm[kk],-(d+7/k));
         return <text key={"fd"+fx.id} x={X(c[0])} y={Y(c[1])} textAnchor="middle" dominantBaseline="middle" fontSize={8} fill="#475467">{f(w)} × {f(d)}{fx.h?` · h ${f(fx.h)}`:""}{fx.y?` · ↑${f(fx.y)}`:""}</text>})}
-      {[0,1,2,3].map(kk=>{const l=lbl(kk);return <text key={kk} x={l.x} y={l.y} textAnchor="middle" dominantBaseline="middle" fontSize={12} fontWeight={700} fill="#344054" transform={l.rot?`rotate(${l.rot} ${l.x} ${l.y})`:undefined}>{WALLS[kk]} · {f(len[kk])}</text>})}
+      {[0,1,2,3].map(kk=>{const l=lbl(kk);const tap=edit&&!!onRoom;return <text key={kk} x={l.x} y={l.y} textAnchor="middle" dominantBaseline="middle" fontSize={12} fontWeight={700} fill={selEdge===kk?"#2f6df6":tap?"#1d4ed8":"#344054"} textDecoration={tap?"underline":undefined} style={tap?{cursor:"pointer"}:undefined} onPointerDown={tap?(e=>{e.stopPropagation();clearSel();setSelEdge(kk)}):undefined} transform={l.rot?`rotate(${l.rot} ${l.x} ${l.y})`:undefined}>{WALLS[kk]} · {f(len[kk])}</text>})}
       {parts.map((p,i)=>{if(p.kind!=="cut")return null;const kk=["AB","BC","CD","DA"].indexOf(p.wall);if(kk<0)return null;const c=add(add(corner[(kk+1)%4],dir[kk],-p.a/2),dir[(kk+1)%4],p.d/2);return <text key={"c"+i} x={X(c[0])} y={Y(c[1])} textAnchor="middle" dominantBaseline="middle" fontSize={10} fill="#98a2b3">{f(p.a)}×{f(p.d)}</text>})}
       {parts.map((p,i)=>{if(p.kind!=="add")return null;const kk=WALLS.indexOf(p.wall as any);if(kk<0)return null;const free=len[kk];const t=p.pos==="start"?0:p.pos==="middle"?(free-p.a)/2:free-p.a;const c=add(add(corner[kk],dir[kk],t+p.a/2),nrm[kk],p.d/2);return <text key={"a"+i} x={X(c[0])} y={Y(c[1])} textAnchor="middle" dominantBaseline="middle" fontSize={10} fill="#344054">{p.name||"ніша"} {f(p.a)}×{f(p.d)}</text>})}
       <text x={X(L/2)} y={Y(W/2)-4} textAnchor="middle" fontSize={13} fontWeight={800} fill="#101828">{room.name||"Кімната"}</text>
@@ -220,12 +318,12 @@ export default function RoomSketch({room,onOpening,onPart,onFixture,onRender,ren
         <button type="button" onClick={()=>setDims(d=>(d+1)%3)} style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:dims?"#12b76a":"#eef2f7",color:dims?"#fff":"#344054",marginLeft:"auto"}}>📏 {dims===0?"вимк":dims===1?"основні":"усі"}</button>
         {room.scanCloud&&(view==="2d"||!scanView||edit)&&<button type="button" onClick={()=>setGhost(g=>!g)} title="Показати скан під моделями" style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:ghost?"#6941c6":"#eef2f7",color:ghost?"#fff":"#344054"}}>👻 Скан</button>}
       {view==="3d"&&(room.scanCloud||room.scanMesh)&&<button type="button" onClick={()=>setScanView(v=>!v)} title="Справжній 3D-скан або моделі" style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:scanView?"#0e9384":"#eef2f7",color:scanView?"#fff":"#344054"}}>{scanView?(room.scanMesh?"📷 3D-фото":"🧊 Скан"):"🪑 Моделі"}</button>}
-      {onFixture&&<button type="button" onClick={()=>{setEdit(e=>!e);setSel(null)}} style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:edit?"#2f6df6":"#eef2f7",color:edit?"#fff":"#344054"}}>{edit?"✓ Готово":"✏️ Редагувати"}</button>}
+      {onFixture&&<button type="button" onClick={()=>{setEdit(e=>!e);clearSel()}} style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:edit?"#2f6df6":"#eef2f7",color:edit?"#fff":"#344054"}}>{edit?"✓ Готово":"✏️ Редагувати"}</button>}
       {view==="3d"&&onRender&&<button type="button" disabled={!!rendering} onClick={()=>{const c=captureRef.current?.();if(c)onRender(c.url,c.view,c.h/c.w);else alert("3D ще не готове — спробуй за секунду.")}} style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:"#7a5af8",color:"#fff",opacity:rendering?.6:1}}>{rendering?"⏳ Рендер…":"📸 Фото-рендер"}</button>}
         <button type="button" onClick={()=>setFull(false)} style={{padding:"5px 12px",borderRadius:10,fontWeight:800,background:"#344054",color:"#fff"}}>✕</button>
       </div>
       {exportRow}
-      {editBar}{ed&&!sel&&editHint}
+      {editBar}{undoBtn}{addBar}
       <div style={{flex:1,minHeight:0,display:"flex",alignItems:view==="3d"?"stretch":"center",justifyContent:"center"}}>{body}</div>
     </div>;})()}
     <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:6,marginTop:8}}>

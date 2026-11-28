@@ -338,6 +338,7 @@ function Scene({room,dims,captureRef,exportRef,selected,onSelect,onMove,scan,gho
     {/* плінтус по периметру */}
     {!photo3d&&pts.map((a,i)=>{const b=pts[(i+1)%pts.length];const l=Math.hypot(b[0]-a[0],b[1]-a[1]);if(l<1)return null;const ang=Math.atan2(b[1]-a[1],b[0]-a[0]);return <mesh key={"bb"+i} position={[(a[0]+b[0])/2*IN,2*IN,(a[1]+b[1])/2*IN]} rotation={[0,-ang,0]}><boxGeometry args={[l*IN,4*IN,0.6*IN]}/><meshStandardMaterial color="#ffffff" roughness={0.5}/></mesh>})}
     {!photo3d&&pts.map((a,i)=>{const b=pts[(i+1)%pts.length];if(a[0]===b[0]&&a[1]===b[1])return null;return <Wall key={i} a={a} b={b} H={H} segs={g.segs} camRef={camRef} color={look?.wall}/>})}
+    {!photo3d&&(room.walls||[]).map(w=>{const l=Math.hypot(w.x2-w.x1,w.y2-w.y1);if(l<1)return null;const ang=Math.atan2(w.y2-w.y1,w.x2-w.x1);return <mesh key={"iw"+w.id} position={[(w.x1+w.x2)/2*IN,H/2*IN,(w.y1+w.y2)/2*IN]} rotation={[0,-ang,0]} castShadow receiveShadow><boxGeometry args={[l*IN,H*IN,(w.th||4.5)*IN]}/><meshStandardMaterial color={look?.wall||"#f2f4f7"} roughness={0.85}/><Edges color="#5b6475"/></mesh>})}
     {photo3d?<TexturedScan room={room} wallColor={look?.wall}/>:scan&&room.scanCloud?<ScanCloud room={room} H={H}/>:ghost&&room.scanCloud&&<ScanCloud room={room} H={H} ghost/>}
     {!(scan&&(room.scanCloud||room.scanMesh))&&g.fixtures.map(f=><Fixture key={f.id} f={f} H={H} geom={g} look={look} selected={selected} onDown={onSelect?onDown:undefined}/>)}
     {dims>0&&<group name="dims"><Dims g={g} level={dims}/></group>}
