@@ -359,6 +359,7 @@ export default function SurveyEditor({survey,user,clientId,clientName,tasks,onCh
           <label>📸 Побажання до фото-рендеру (плитка, кольори, стиль — українською можна)</label>
           <BInput value={r.renderWish||""} onCommit={v=>setRoom(r.id,{renderWish:v})} placeholder="напр.: плитка 12×24 сіра під бетон, біла тумба, чорні крани, LED-дзеркало"/>
           {renderingRoom===r.id&&<div className="muted" style={{fontSize:12,marginTop:4}}>⏳ Малюю… зазвичай 20–40 секунд.</div>}
+          {renderingRoom!==r.id&&msg.startsWith("Рендер")&&<div style={{fontSize:13,marginTop:4,color:"#b42318"}}>⚠️ {msg}</div>}
           {!!(r.renders||[]).length&&<div style={{display:"flex",gap:12,flexWrap:"wrap",marginTop:8}}>{(r.renders||[]).map(p=><Thumb key={p.id} p={p} onRemove={()=>removeRender(r.id,p)} big/>)}</div>}
         </div>
 
