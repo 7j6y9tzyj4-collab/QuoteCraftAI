@@ -37,15 +37,20 @@ export async function POST(req:NextRequest){
     const files=[];
     const s=toBuf(sketch);files.push(await toFile(s.buf,`sketch.${s.mime==="image/jpeg"?"jpg":s.mime.split("/")[1]}`,{type:s.mime}));
     for(let i=0;i<photos.length;i++){const p=toBuf(photos[i]);files.push(await toFile(p.buf,`photo${i}.${p.mime==="image/jpeg"?"jpg":p.mime.split("/")[1]}`,{type:p.mime}))}
-    let model=process.env.OPENAI_IMAGE_MODEL||"gpt-image-1";
-    let r;
-    try{r=await client.images.edit({model,image:files,prompt,size,quality:"medium",n:1,input_fidelity:"high"} as any)}
-    catch(e:any){
-      // без верифікації організації gpt-image-1 може бути недоступна → пробуємо mini
-      if(model==="gpt-image-1"&&(e?.status===403||/verif|not allowed|does not have access/i.test(String(e?.message||"")))){model="gpt-image-1-mini";r=await client.images.edit({model,image:files,prompt,size,quality:"medium",n:1} as any)}
-      else if(/input_fidelity/i.test(String(e?.message||""))){r=await client.images.edit({model,image:files,prompt,size,quality:"medium",n:1} as any)}
-      else throw e;
+    // gpt-image-1 вимкнули 23.10.2026 → пробуємо нові моделі по черзі (перша, що існує й доступна)
+    const models=[...new Set([process.env.OPENAI_IMAGE_MODEL,"gpt-image-2.6-flare","gpt-image-2.6-sunburst","gpt-image-2","gpt-image-1.5"].filter(Boolean) as string[])];
+    let r:any=null,model="",lastErr:any=null;
+    for(const m of models){
+      model=m;
+      try{r=await client.images.edit({model:m,image:files,prompt,size,quality:"medium",n:1,input_fidelity:"high"} as any);break}
+      catch(e:any){
+        const em=String(e?.error?.message||e?.message||"");
+        if(/input_fidelity|unknown parameter|unsupported parameter/i.test(em)){try{r=await client.images.edit({model:m,image:files,prompt,size,quality:"medium",n:1} as any);break}catch(e2:any){lastErr=e2;continue}}
+        if(e?.status===404||e?.status===403||/does not exist|not found|not allowed|does not have access|verif|deprecated|shut ?down/i.test(em)){lastErr=e;continue}
+        throw e;
+      }
     }
+    if(!r)throw lastErr||new Error("Немає доступної моделі для рендеру");
     const b64=r.data?.[0]?.b64_json;
     if(!b64)return NextResponse.json({error:"Порожня відповідь від моделі."},{status:502});
     return NextResponse.json({image:"data:image/png;base64,"+b64,model});
