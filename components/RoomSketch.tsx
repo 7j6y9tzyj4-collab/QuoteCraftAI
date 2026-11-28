@@ -69,9 +69,9 @@ export default function RoomSketch({room,onRoom,onOpening,onPart,onFixture,onRen
   const [full,setFull]=useState(false);
   const [sel,setSel]=useState<string|null>(null);
   const [edit,setEdit]=useState(false);
-  const [scanView,setScanView]=useState(!!(room.scanCloud||room.scanMesh));
+  const [scanView,setScanView]=useState(false);
   // «привид» скану під моделями і на плані — щоб ставити моделі точно на реальні предмети
-  const [ghost,setGhost]=useState(true);const [top,setTop]=useState<string|null>(null);
+  const [ghost,setGhost]=useState(false);const [top,setTop]=useState<string|null>(null);
   useEffect(()=>{let dead=false;setTop(null);if(room.scanCloud)cloudTopView(room).then(u=>{if(!dead)setTop(u)});return()=>{dead=true}},[room.scanCloud?.path,room.length,room.width,room.height]);// eslint-disable-line react-hooks/exhaustive-deps
   const drag=useRef<{id:string;sx:number;sy:number;cx:number;cy:number;moved:boolean}|null>(null);
   const [selOp,setSelOp]=useState<string|null>(null);const [selW,setSelW]=useState<string|null>(null);const [selEdge,setSelEdge]=useState<number|null>(null);

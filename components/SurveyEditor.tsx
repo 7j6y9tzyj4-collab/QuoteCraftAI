@@ -209,6 +209,7 @@ export default function SurveyEditor({survey,user,clientId,clientName,tasks,onCh
   // 📸 Фото-рендер: 3D-ескіз (ракурс) + фото кімнати + побажання → AI-картинка «після ремонту»
   async function makeRender(rid:string,sketchPng:string,view?:string,aspect?:number){
     const room=sRef.current.rooms.find(r=>r.id===rid);if(!room)return;
+    if(!/^data:image\/(jpeg|png|webp);base64,/.test(sketchPng)||sketchPng.length<2000){const m="Рендер: не вдалося зняти картинку з 3D. Покрути 3D трохи і спробуй ще раз.";setMsg(m);alert(m);return}
     setRenderingRoom(rid);setMsg("");
     try{
       const photos=await roomPhotosData(room,1);
@@ -235,7 +236,7 @@ export default function SurveyEditor({survey,user,clientId,clientName,tasks,onCh
       }
       const cur=sRef.current.rooms.find(x=>x.id===rid);if(!cur)return;
       setRoom(rid,{renders:[...(cur.renders||[]),item]});
-    }catch(e){setMsg("Рендер: "+(e instanceof Error?e.message:String(e)))}
+    }catch(e){const m="Рендер: "+(e instanceof Error?e.message:String(e));setMsg(m);alert(m)}
     finally{setRenderingRoom("")}
   }
   function removeRender(rid:string,p:SurveyPhoto){
