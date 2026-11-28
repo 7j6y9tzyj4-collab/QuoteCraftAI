@@ -8,6 +8,7 @@ import type {CalcTask} from "@/lib/calcTypes";
 import {roomAreas,parseInches,fmtInches,newRoom,DOOR,WINDOW,FIXTURES,FIXTURE_MODELS,type Survey,type Room,type SurveyPhoto,type RoomPlan,type PlanTask,type Part,type Fixture} from "@/lib/survey";
 import RoomDraw from "./RoomDraw";
 import RoomSketch from "@/components/RoomSketch";
+import {roomShareLink} from "@/lib/roomLink";
 import {importScan,type ScanPayload} from "@/lib/scanImport";
 
 const BUCKET="receipts";
@@ -43,8 +44,8 @@ function DimInput({label,value,onChange}:{label:string;value:string;onChange:(v:
     <small className="muted" style={{fontWeight:400}}>{live?(v!==null?`= ${fmtInches(v)} = ${Math.round(v/12*100)/100} ft`:"не зрозумів — пиши дюйми: 70, 7 3/4"):"дюйми"}</small></label>;
 }
 
-export default function SurveyEditor({survey,user,clientId,tasks,onChange,onBack,onToEstimate}:{
-  survey:Survey;user:User|null;clientId:string;tasks:CalcTask[];
+export default function SurveyEditor({survey,user,clientId,clientName,tasks,onChange,onBack,onToEstimate}:{
+  survey:Survey;user:User|null;clientId:string;clientName?:string;tasks:CalcTask[];
   onChange:(s:Survey)=>void;onBack:()=>void;onToEstimate:(s:Survey)=>void;
 }){
   const [msg,setMsg]=useState("");
@@ -120,6 +121,7 @@ export default function SurveyEditor({survey,user,clientId,tasks,onChange,onBack
   }
 
   const [renderingRoom,setRenderingRoom]=useState("");
+  const [shareMsg,setShareMsg]=useState("");
   // опис стін для AI: довжини і прорізи (зі скану або ручні) — щоб він розставляв по правильних стінах
   function roomLayout(room:Room){
     const L=parseInches(room.length)||0,W=parseInches(room.width)||0,H=parseInches(room.height)||0;
@@ -346,6 +348,13 @@ export default function SurveyEditor({survey,user,clientId,tasks,onChange,onBack
         </div>}
         {a.wallsSqft!==null&&a.openingsSqft>0&&<small className="muted">стіни без прорізів (−{a.openingsSqft} sq ft)</small>}
         <RoomSketch room={r} onRoom={patch=>setRoom(r.id,patch)} onOpening={(id,patch)=>setRoom(r.id,{openings:r.openings.map(o=>o.id===id?{...o,...patch}:o)})} onPart={(id,patch)=>setRoom(r.id,{parts:(r.parts||[]).map(x=>x.id===id?{...x,...patch}:x)})} onFixture={(id,patch)=>{const list=r.fixtures||[];if(patch===null)setRoom(r.id,{fixtures:list.filter(x=>x.id!==id)});else if(list.some(x=>x.id===id))setRoom(r.id,{fixtures:list.map(x=>x.id===id?{...x,...patch}:x)});else setRoom(r.id,{fixtures:[...list,patch as Fixture]})}} onRender={(png,view,aspect)=>makeRender(r.id,png,view,aspect)} rendering={renderingRoom===r.id}/>
+        {user&&parseInches(r.length)&&parseInches(r.width)&&<div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",marginTop:8}}>
+          <button type="button" className="secondary" style={{padding:"7px 12px",fontWeight:800}} onClick={async()=>{try{setShareMsg("⏳");const url=await roomShareLink(user,r,clientName,r.name);setShareMsg(url);
+            try{if(navigator.share){await navigator.share({title:`${r.name} — 3D`,url});return}}catch{return}
+            try{await navigator.clipboard.writeText(url);setShareMsg(url+" — скопійовано")}catch{}}catch(e){setShareMsg("Не вийшло: "+(e instanceof Error?e.message:String(e)))}}}>🔗 3D для клієнта</button>
+          {shareMsg&&<small className="muted" style={{wordBreak:"break-all"}}>{shareMsg}</small>}
+          <small className="muted" style={{flexBasis:"100%"}}>Посилання відкривається в браузері на будь-якому телефоні (iPhone й Android). Після змін у плані натисни ще раз — посилання те саме, 3D оновиться.</small>
+        </div>}
         <div style={{marginTop:8}}>
           <label>📸 Побажання до фото-рендеру (плитка, кольори, стиль — українською можна)</label>
           <BInput value={r.renderWish||""} onCommit={v=>setRoom(r.id,{renderWish:v})} placeholder="напр.: плитка 12×24 сіра під бетон, біла тумба, чорні крани, LED-дзеркало"/>

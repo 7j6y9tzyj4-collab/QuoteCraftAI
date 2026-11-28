@@ -14,6 +14,7 @@ import {statementTotals,dueNowOf,type Statement} from "@/lib/statement";
 import {stripeOn} from "@/lib/stripe";
 import {clientProjects,invoiceTokenFor} from "@/lib/clientPortal";
 import PayButton from "./PayButton";
+import Room3DView from "./Room3DView";
 import {ownerSettings} from "@/lib/notify";
 import {acceptedAmounts} from "@/lib/sharedQuote";
 
@@ -26,9 +27,9 @@ export async function generateMetadata({params}:{params:Promise<{token:string}>}
   const {data}=await supabaseAdmin.from("shared_quotes").select("data").eq("token",token).maybeSingle();
   const d=(data?.data||{}) as any;
   const company=d.company||"Estimate";
-  const what=d.kind==="signoff"?`Work completion — ${d.project||"Project"}`:d.kind==="invoice"?`Invoice — ${d.project||"Project"}`:d.kind==="bundle"?"Your estimates":d.kind==="client"?`Your projects${d.client?` — ${d.client}`:""}`:d.kind==="change"?`Change Order #${d.no}${d.title?` — ${d.title}`:""}`:(d.project?`Estimate — ${d.project}`:"Estimate");
+  const what=d.kind==="room3d"?`3D layout — ${d.project||"Room"}`:d.kind==="signoff"?`Work completion — ${d.project||"Project"}`:d.kind==="invoice"?`Invoice — ${d.project||"Project"}`:d.kind==="bundle"?"Your estimates":d.kind==="client"?`Your projects${d.client?` — ${d.client}`:""}`:d.kind==="change"?`Change Order #${d.no}${d.title?` — ${d.title}`:""}`:(d.project?`Estimate — ${d.project}`:"Estimate");
   const title=`${what} | ${company}`;
-  const description=d.kind==="client"?"All your projects, invoices and balances in one place.":d.kind==="signoff"?"Please review and confirm the completed work.":d.kind==="invoice"?`Updated invoice${d.client?` for ${d.client}`:""}.`:d.client?`Prepared for ${d.client}. Tap to review and accept.`:"Tap to review and accept.";
+  const description=d.kind==="room3d"?"Tap to view the room in 3D.":d.kind==="client"?"All your projects, invoices and balances in one place.":d.kind==="signoff"?"Please review and confirm the completed work.":d.kind==="invoice"?`Updated invoice${d.client?` for ${d.client}`:""}.`:d.client?`Prepared for ${d.client}. Tap to review and accept.`:"Tap to review and accept.";
   return {title,description,openGraph:{title,description,siteName:company,type:"website"},twitter:{card:"summary",title,description}};
 }
 
@@ -44,6 +45,15 @@ export default async function SharedQuotePage({params,searchParams}:{params:Prom
   const settings=await ownerSettings(data.user_id);
   const zelle=settings?.zelle||"";
   const logo=String(settings?.company?.logo||"");
+  if((data.data as any)?.kind==="room3d"){
+    const rd=data.data as any;
+    return <main className="shared"><ViewPing token={token}/><div className="sharedCard">
+      {logo&&<img src={logo} alt="" style={{maxHeight:48,maxWidth:180,marginBottom:6}}/>}
+      <div style={{color:"#667085",fontSize:13}}>{rd.company}{rd.contact?` · ${rd.contact}`:""}</div>
+      <h1 style={{margin:"6px 0 10px"}}>{rd.project||"Room"} — 3D layout</h1>
+      <Room3DView room={rd.room}/>
+    </div></main>;
+  }
   if((data.data as any)?.kind==="signoff"){
     const so=data.data as any;const accepted=data.status==="accepted";
     const items=accepted&&Array.isArray(so.items)?so.items:(await shopList(data.user_id,String(so.sid),"punch")).map(i=>({text:i.text,done:i.done}));

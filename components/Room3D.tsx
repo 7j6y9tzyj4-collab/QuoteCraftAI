@@ -377,7 +377,7 @@ function Dims({g,level}:{g:NonNullable<ReturnType<typeof roomGeom>>;level:number
     {/* прорізи: ширина над прорізом (лінія на висоті верху + 6"), всередині кімнати */}
     {g.segs.filter((s,i,arr)=>arr.findIndex(x=>Math.abs(x.p[0]-s.p[0])<1&&Math.abs(x.p[1]-s.p[1])<1&&Math.abs(x.z0-s.z0)<1)===i).map((s,i)=>{const nn=g.nrm[s.k];const w=Math.hypot(s.q[0]-s.p[0],s.q[1]-s.p[1]);
       return <group key={"o"+i}>
-        <DimLine a={[s.p[0],s.z1,s.p[1]]} b={[s.q[0],s.z1,s.q[1]]} off={[-nn[0]*2,6,-nn[1]*2]} up text={`${s.door?"Двері":"Вікно"} ${fmtInches(w)} × ${fmtInches(s.z1-s.z0)}`} color="#7a5af8"/>
+        <DimLine a={[s.p[0],s.z1,s.p[1]]} b={[s.q[0],s.z1,s.q[1]]} off={[-nn[0]*2,6,-nn[1]*2]} up text={`${s.door?(EN?"Door":"Двері"):(EN?"Window":"Вікно")} ${fmtInches(w)} × ${fmtInches(s.z1-s.z0)}`} color="#7a5af8"/>
       </group>})}
     {level>=2&&g.fixtures.map(f=><Tag key={"f"+f.id} p={[(f.p0[0]+f.p2[0])/2*IN,(fixTop(f,H)+3)*IN,(f.p0[1]+f.p2[1])/2*IN]} text={`${f.label||FIX_NAME[f.type]||f.type} ${fmtInches(f.w)} × ${fmtInches(f.d)}${f.h?` × h ${fmtInches(f.h)}`:""}${f.y?` · від підлоги ${fmtInches(f.y)}`:""}`} color="#475467"/>)}
   </>;
@@ -385,14 +385,15 @@ function Dims({g,level}:{g:NonNullable<ReturnType<typeof roomGeom>>;level:number
 const FIX_NAME:Record<string,string>={toilet:"Унітаз",vanity:"Тумба",sink:"Раковина",tub:"Ванна",shower:"Душ",washer:"Пральна",dryer:"Сушка",fan:"Вентилятор",light:"Світло",heater:"Радіатор",cabinet:"Шафа",mirror:"Дзеркало",vanityLight:"Світло",towelBar:"Рушники",other:""};
 function fixTop(f:FixBox,H:number){const m=fixtureModel(f.type,f.model);if(!m)return (f.y||0)+(f.h||FIX_H3[f.type]||30);return m.ceiling?H-12:(m.y||0)+m.h}
 const FIX_H3:Record<string,number>={toilet:30,vanity:36,sink:34,tub:20,shower:82,washer:36,dryer:36,fan:90,light:90,heater:24,cabinet:84,other:30};
-export default function Room3D({room,dims=1,height=340,captureRef,exportRef,selected,onSelect,onMove,scan,ghost}:{room:Room;dims?:number;height?:number|string;captureRef?:React.MutableRefObject<CaptureFn|null>;exportRef?:React.MutableRefObject<ExportFn|null>}&Edit){
-  const g=roomGeom(room);
+let EN=false; // сторінка для клієнта — підписи англійською
+export default function Room3D({room,dims=1,height=340,captureRef,exportRef,selected,onSelect,onMove,scan,ghost,en}:{room:Room;en?:boolean;dims?:number;height?:number|string;captureRef?:React.MutableRefObject<CaptureFn|null>;exportRef?:React.MutableRefObject<ExportFn|null>}&Edit){
+  EN=!!en;const g=roomGeom(room);
   if(!g)return null;
   const diag=Math.hypot(g.L,g.W,g.H)*IN;
   return <div style={{height,width:"100%",borderRadius:12,overflow:"hidden",border:"1px solid #e4e7ec",background:"#fff",touchAction:"none",position:"relative"}}>
     <Canvas shadows style={{background:"linear-gradient(#f8fafc,#e9edf3)"}} camera={{position:[g.L*IN*1.15,g.H*IN*0.7,g.W*IN+diag*0.6],fov:50}} dpr={[1,2]} gl={{antialias:true,preserveDrawingBuffer:true}} onPointerMissed={()=>onSelect?.(null)}>
       <Scene room={room} dims={dims} captureRef={captureRef} exportRef={exportRef} selected={selected} onSelect={onSelect} onMove={onMove} scan={scan} ghost={ghost}/>
     </Canvas>
-    <div style={{position:"absolute",left:0,right:0,bottom:4,textAlign:"center",fontSize:11,color:"#98a2b3",pointerEvents:"none"}}>{onSelect?"тап по предмету — виділити й тягнути · один палець — крутити · два — наблизити":"один палець — крутити · два — наблизити/посунути"}</div>
+    <div style={{position:"absolute",left:0,right:0,bottom:4,textAlign:"center",fontSize:11,color:"#98a2b3",pointerEvents:"none"}}>{EN?"":onSelect?"тап по предмету — виділити й тягнути · один палець — крутити · два — наблизити":"один палець — крутити · два — наблизити/посунути"}</div>
   </div>;
 }

@@ -35,7 +35,7 @@ export default function ClientsScreen({clients,calcs,statements,onSave,onDelete,
 
   if(cur&&surveyId){
     const sv=(cur.surveys||[]).find(s=>s.id===surveyId);
-    if(sv)return <SurveyEditor survey={sv} user={user} clientId={cur.id} tasks={tasks} onBack={()=>setSurveyId(null)}
+    if(sv)return <SurveyEditor survey={sv} user={user} clientId={cur.id} clientName={cur.name} tasks={tasks} onBack={()=>setSurveyId(null)}
       onChange={s=>onSave({...cur,surveys:(cur.surveys||[]).map(x=>x.id===s.id?s:x),updatedAt:new Date().toISOString()})}
       onToEstimate={s=>onSurveyToEstimate(cur,s)}/>;
   }
