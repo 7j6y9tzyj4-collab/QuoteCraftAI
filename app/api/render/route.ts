@@ -13,7 +13,7 @@ export async function POST(req:NextRequest){
     if(!process.env.OPENAI_API_KEY)return NextResponse.json({error:"OPENAI_API_KEY is not configured."},{status:503});
     const b=await req.json();
     const sketch=String(b.sketch||"");
-    if(!IMG.test(sketch)||sketch.length>2_000_000)return NextResponse.json({error:"Нема 3D-ескізу (PNG до 2 МБ)."},{status:400});
+    if(!IMG.test(sketch)||sketch.length>2_000_000){console.error("render bad sketch",sketch.slice(0,40),sketch.length);return NextResponse.json({error:"Нема 3D-ескізу (PNG до 2 МБ)."},{status:400})}
     const photos:string[]=(Array.isArray(b.photos)?b.photos:[]).filter((p:unknown)=>typeof p==="string"&&IMG.test(p)&&p.length<=750000).slice(0,1);
     const view=String(b.view||"").slice(0,1500);const aspect=Number(b.aspect)||1;
     const size=aspect>1.2?"1024x1536":aspect<0.83?"1536x1024":"1024x1024";
@@ -35,8 +35,8 @@ export async function POST(req:NextRequest){
     ].filter(Boolean).join(" ");
     const client=new OpenAI({apiKey:process.env.OPENAI_API_KEY,timeout:110000,maxRetries:0});
     const files=[];
-    const s=toBuf(sketch);files.push(await toFile(s.buf,"sketch.png",{type:s.mime}));
-    for(let i=0;i<photos.length;i++){const p=toBuf(photos[i]);files.push(await toFile(p.buf,`photo${i}.jpg`,{type:p.mime}))}
+    const s=toBuf(sketch);files.push(await toFile(s.buf,`sketch.${s.mime==="image/jpeg"?"jpg":s.mime.split("/")[1]}`,{type:s.mime}));
+    for(let i=0;i<photos.length;i++){const p=toBuf(photos[i]);files.push(await toFile(p.buf,`photo${i}.${p.mime==="image/jpeg"?"jpg":p.mime.split("/")[1]}`,{type:p.mime}))}
     let model=process.env.OPENAI_IMAGE_MODEL||"gpt-image-1";
     let r;
     try{r=await client.images.edit({model,image:files,prompt,size,quality:"medium",n:1,input_fidelity:"high"} as any)}
@@ -50,7 +50,7 @@ export async function POST(req:NextRequest){
     if(!b64)return NextResponse.json({error:"Порожня відповідь від моделі."},{status:502});
     return NextResponse.json({image:"data:image/png;base64,"+b64,model});
   }catch(e:any){
-    const msg=e?.error?.message||e?.message||String(e);
+    const msg=e?.error?.message||e?.message||String(e);console.error("render failed",e?.status,msg);
     return NextResponse.json({error:msg},{status:e?.status&&e.status>=400&&e.status<600?e.status:500});
   }
 }
