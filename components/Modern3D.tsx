@@ -113,20 +113,17 @@ export function MShower({w,d,door}:{w:number;d:number;door?:boolean}){
   return <group>
     {/* підлога без бортика + лінійний трап */}
     <B p={[w/2,0.15,d/2]} s={[w,0.3,d]} m={{color:"#cfd2d4",roughness:0.8}} shadow={false}/>
-    <B p={[w/2,0.33,2.5]} s={[w-6,0.08,1.6]} m={MT.black} shadow={false}/>
-    {/* скло з тонким чорним профілем */}
+    <B p={[w/2,0.33,2.5]} s={[w-6,0.08,1.6]} m={MT.steel} shadow={false}/>
+    {/* безрамне скло (без чорного профілю), хромована ручка */}
     <B p={[w-pw/2,h/2,d-0.25]} s={[pw,h,0.4]} m={gl} shadow={false}/>
-    <B p={[w-pw/2,h+0.3,d-0.25]} s={[pw,0.6,0.6]} m={MT.black}/>
-    <B p={[w-pw+0.3,h/2,d-0.25]} s={[0.6,h,0.6]} m={MT.black}/>
-    {door&&<B p={[w/2,h/2+1,d-0.1]} s={[0.6,10,1.6]} m={MT.black}/>}
+    {door&&<B p={[w/2,h/2+1,d-0.1]} s={[0.6,10,1.6]} m={MT.steel}/>}
     <B p={[w-0.25,h/2,d/2]} s={[0.4,h,d]} m={gl} shadow={false}/>
-    <B p={[w-0.25,h+0.3,d/2]} s={[0.6,0.6,d]} m={MT.black}/>
     {/* тропічний душ + ручний + змішувач */}
-    <B p={[w/2,82,0.8]} s={[1,1,1.6]} m={MT.black}/>
-    <C p={[w/2,82,5]} r1={0.4} h={9} m={MT.black} rot={[Math.PI/2,0,0]} seg={10}/>
-    <B p={[w/2,81.2,9.5]} s={[10,0.5,10]} m={MT.black} rad={0.2}/>
-    <B p={[w/2+8,50,0.6]} s={[0.7,26,0.7]} m={MT.black}/>
-    <C p={[w/2,42,0.6]} r1={1.6} h={0.8} m={MT.black} rot={[Math.PI/2,0,0]}/>
+    <B p={[w/2,82,0.8]} s={[1,1,1.6]} m={MT.steel}/>
+    <C p={[w/2,82,5]} r1={0.4} h={9} m={MT.steel} rot={[Math.PI/2,0,0]} seg={10}/>
+    <B p={[w/2,81.2,9.5]} s={[10,0.5,10]} m={MT.steel} rad={0.2}/>
+    <B p={[w/2+8,50,0.6]} s={[0.7,26,0.7]} m={MT.steel}/>
+    <C p={[w/2,42,0.6]} r1={1.6} h={0.8} m={MT.steel} rot={[Math.PI/2,0,0]}/>
   </group>;
 }
 export function MWasher({w,d,dryer,stacked}:{w:number;d:number;dryer?:boolean;stacked?:boolean}){
