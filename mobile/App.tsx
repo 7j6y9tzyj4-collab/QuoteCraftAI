@@ -134,6 +134,9 @@ export default function App() {
         else if (d === "qc:push:status") pushStatus().then(tellPush);
         else if (d === "qc:push:on") pushEnable().then(tellPush);
       }}
+      // iOS вивантажує сторінку з пам'яті, поки застосунок у фоні → був білий екран; перезавантажуємо сайт
+      onContentProcessDidTerminate={() => (web.current as unknown as { reload(): void } | null)?.reload()}
+      onRenderProcessGone={() => (web.current as unknown as { reload(): void } | null)?.reload()}
       renderLoading={() => <View style={s.center}><ActivityIndicator /></View>} startInLoadingState />
     <Pressable onLongPress={signOut} delayLongPress={1500} style={s.foot}><Text style={s.footT}>{mode === "worker" ? (geo === "on" ? "📍 Години рахуються автоматично" : "QuoteCraft") : "QuoteCraft"} · утримуй, щоб вийти з режиму</Text></Pressable>
   </SafeAreaView>;
