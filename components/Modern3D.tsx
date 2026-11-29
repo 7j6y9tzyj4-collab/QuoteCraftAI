@@ -119,7 +119,7 @@ export function MShower({w,d,door,noGlass,H}:{w:number;d:number;door?:boolean;no
     {!noGlass&&door&&<B p={[w/2,h/2+1,d-0.1]} s={[0.6,10,1.6]} m={MT.steel}/>}
     {!noGlass&&<B p={[w-0.25,h/2,d/2]} s={[0.4,h,d]} m={gl} shadow={false}/>}
     {/* тропічний душ зі стелі (якщо знаємо висоту стелі) або на кронштейні зі стіни */}
-    {H?<><C p={[w/2,H-3,Math.min(d/2,18)]} r1={0.4} h={6} m={MT.steel} seg={10}/><C p={[w/2,H-6.2,Math.min(d/2,18)]} r1={5} h={0.5} m={MT.steel} seg={28}/></>
+    {H?<><C p={[w/2,H-3,d/2]} r1={0.4} h={6} m={MT.steel} seg={10}/><B p={[w/2,H-6.2,d/2]} s={[12,0.5,12]} m={MT.steel} rad={0.2}/></>
       :<><B p={[w/2,82,0.8]} s={[1,1,1.6]} m={MT.steel}/><C p={[w/2,82,5]} r1={0.4} h={9} m={MT.steel} rot={[Math.PI/2,0,0]} seg={10}/><B p={[w/2,81.2,9.5]} s={[10,0.5,10]} m={MT.steel} rad={0.2}/></>}
     {/* лійка на стіні: кронштейн + кругла лійка */}
     <C p={[w/2-7,78,2.5]} r1={0.35} h={5} m={MT.steel} rot={[Math.PI/2,0,0]} seg={10}/>
