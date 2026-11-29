@@ -5,6 +5,7 @@ const Room3D=dynamic(()=>import("@/components/Room3D"),{ssr:false,loading:()=>nu
 import type {ExportFn,ExportFmt,CaptureFn} from "@/components/Room3D";
 import {cloudTopView} from "@/lib/scanCloudLoad";
 import {placeFixture,rotateFixture,nudgeFixture,fixtureCenter,nearestWall} from "@/lib/fixtureEdit";
+import {compressTileImage,type Tile} from "@/lib/tiles";
 import {parseInches,fmtInches,roomAreas,FIXTURES,FIXTURE_MODELS,type Room,type Opening,type Part,type Fixture,type InnerWall} from "@/lib/survey";
 
 // Ескіз кімнати з розмірів: вид зверху з нішами/вирізами й дверима/вікнами, розгортка 4 стін.
@@ -65,6 +66,7 @@ export default function RoomSketch({room,onRoom,onOpening,onPart,onFixture,onRen
   }
   // Усі хуки — до раннього return (інакше React #310, коли розміри з'являються після першого рендера)
   const [view,setView]=useState<"2d"|"3d">("2d");
+  const [pt,setPt]=useState(false);const [tilesOpen,setTilesOpen]=useState(false);
   const [dims,setDims]=useState(1); // 0 вимк · 1 основні · 2 всі
   const [full,setFull]=useState(false);
   const [sel,setSel]=useState<string|null>(null);
@@ -144,6 +146,26 @@ export default function RoomSketch({room,onRoom,onOpening,onPart,onFixture,onRen
   const lbl=(kk:number)=>{const m=mid(kk);const edge=kk===0?minY:kk===1?maxX:kk===2?maxY:minX;const o:V=kk%2?[edge,m[1]]:[m[0],edge];const oo=add(o,nrm[kk],14/k);return {x:X(oo[0]),y:Y(oo[1]),rot:kk%2?90*(kk===1?1:-1):0}};
   const areas=roomAreas(room);
   const ed=edit?onFixture:undefined; // тапи по предметах працюють лише в режимі «Редагувати»
+  // 🧱 плитка для 3D: фото плитки (з телефону або скрін з сайту магазину) + розмір, шов, укладка
+  const tilesPanel=view==="3d"&&tilesOpen&&onRoom&&(()=>{
+    const T=room.tiles||{};
+    const set=(k:"floor"|"shower",v:Tile|undefined)=>onRoom({tiles:{...T,[k]:v}});
+    const row=(k:"floor"|"shower",name:string)=>{const t=T[k];const def:Tile={w:12,h:24,grout:"#d8d4cc",joint:0.125,pattern:"grid"};const cur=t||def;
+      return <div key={k} style={{display:"flex",gap:6,flexWrap:"wrap",alignItems:"center",padding:"6px 0",borderTop:"1px solid #e4e7ec"}}>
+        <b style={{minWidth:90}}>{name}</b>
+        {t?.img&&<img src={t.img} alt="" style={{width:34,height:34,objectFit:"cover",borderRadius:6,border:"1px solid #d0d5dd"}}/>}
+        <label style={{padding:"6px 10px",borderRadius:10,fontWeight:800,background:"#eef2f7",color:"#344054",cursor:"pointer",fontSize:14}}>📷 {t?.img?"Інше фото":"Фото плитки"}
+          <input type="file" accept="image/*" style={{display:"none"}} onChange={async e=>{const f=e.target.files?.[0];e.target.value="";if(!f)return;try{const img=await compressTileImage(f);set(k,{...cur,img})}catch{alert("Не вдалося прочитати фото")}}}/></label>
+        <span>розмір</span><NumIn w={46} v={cur.w} on={n=>set(k,{...cur,w:n})}/><span>×</span><NumIn w={46} v={cur.h} on={n=>set(k,{...cur,h:n})}/>
+        <span>шов</span><input type="color" value={cur.grout||"#d8d4cc"} onChange={e=>set(k,{...cur,grout:e.target.value})} style={{width:36,height:30,padding:0,border:"1px solid #d0d5dd",borderRadius:6}}/>
+        {!t?.img&&<><span>колір</span><input type="color" value={cur.color||"#ece8e1"} onChange={e=>set(k,{...cur,color:e.target.value})} style={{width:36,height:30,padding:0,border:"1px solid #d0d5dd",borderRadius:6}}/></>}
+        <select value={cur.pattern||"grid"} onChange={e=>set(k,{...cur,pattern:e.target.value as Tile["pattern"]})} style={{width:"auto",padding:"5px 6px",fontSize:14}}><option value="grid">рівно</option><option value="brick">зі зсувом ½</option><option value="vertical">вертикально</option></select>
+        {t&&<button type="button" onClick={()=>set(k,undefined)} style={{padding:"6px 10px",borderRadius:10,fontWeight:800,background:"#fff0ee",color:"#b42318"}}>🗑</button>}
+      </div>};
+    return <div style={{margin:"0 0 6px",padding:"6px 10px",background:"#f9fafb",border:"1px solid #e4e7ec",borderRadius:12,fontSize:14}}>
+      <div className="muted" style={{fontSize:12}}>Сфотографуй плитку або зроби скрін з сайту магазину. Розмір — у дюймах (напр. 12 × 24). Плитка ляже в 3D на підлогу і в душ / навколо ванни.</div>
+      {row("floor","Підлога")}{row("shower","Душ / ванна")}
+    </div>})();
   const exportRow=exp&&view==="3d"&&<div style={{display:"flex",gap:6,flexWrap:"wrap",marginBottom:6,fontSize:12,alignItems:"center"}}>
     <button type="button" onClick={()=>download("obj")} className="secondary" style={{padding:"5px 10px",borderRadius:10}}>⬇ OBJ — SketchUp</button>
     <button type="button" onClick={()=>download("glb")} className="secondary" style={{padding:"5px 10px",borderRadius:10}}>⬇ GLB</button>
@@ -274,13 +296,15 @@ export default function RoomSketch({room,onRoom,onOpening,onPart,onFixture,onRen
       {view==="3d"&&(room.scanCloud||room.scanMesh)&&<button type="button" onClick={()=>setScanView(v=>!v)} title="Справжній 3D-скан або моделі" style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:scanView?"#0e9384":"#eef2f7",color:scanView?"#fff":"#344054"}}>{scanView?(room.scanMesh?"📷 3D-фото":"🧊 Скан"):"🪑 Моделі"}</button>}
       {onFixture&&<button type="button" onClick={()=>{setEdit(e=>!e);clearSel()}} style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:edit?"#2f6df6":"#eef2f7",color:edit?"#fff":"#344054"}}>{edit?"✓ Готово":"✏️ Редагувати"}</button>}
       {view==="3d"&&onRender&&<button type="button" disabled={!!rendering} onClick={()=>{const c=captureRef.current?.();if(c)shrinkShot(c.url).then(u=>onRender(u,c.view,c.h/c.w));else alert("3D ще не готове — спробуй за секунду.")}} style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:"#7a5af8",color:"#fff",opacity:rendering?.6:1}}>{rendering?"⏳ Рендер…":"📸 Фото-рендер"}</button>}
+      {view==="3d"&&<button type="button" onClick={()=>setPt(v=>!v)} title="Фото-реальний 3D (світло, відблиски, тіні)" style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:pt?"#f59e0b":"#fef3c7",color:pt?"#fff":"#92400e"}}>{pt?"✨ Звичайний":"✨ Фото-реальний"}</button>}
+      {view==="3d"&&onRoom&&<button type="button" onClick={()=>setTilesOpen(v=>!v)} style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:tilesOpen?"#344054":"#eef2f7",color:tilesOpen?"#fff":"#344054"}}>🧱 Плитка</button>}
       {view==="3d"&&<button type="button" onClick={()=>setExp(e=>!e)} title="Експорт 3D" style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:exp?"#344054":"#eef2f7",color:exp?"#fff":"#344054"}}>⬇ 3D</button>}
       {view==="2d"&&<button type="button" onClick={()=>{clearSel();setTimeout(()=>sharePlan().catch(e=>alert("Не вийшло: "+(e instanceof Error?e.message:String(e)))),50)}} title="Скинути план картинкою" style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:"#eef2f7",color:"#344054"}}>📤 План</button>}
       <button type="button" onClick={()=>setFull(f=>!f)} title="На весь екран" style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:full?"#344054":"#eef2f7",color:full?"#fff":"#344054"}}>{full?"✕":"⛶"}</button></div>
-    {exportRow}
+    {exportRow}{tilesPanel}
     {!full&&editBar}{!full&&undoBtn}{!full&&addBar}
     {!full&&edit&&!sel&&!selOp&&!selW&&selEdge===null&&editHint}
-    {(()=>{const body=view==="3d"?<Room3D room={room} ghost={ghost&&!!room.scanCloud} scan={scanView&&!!(room.scanCloud||room.scanMesh)&&!edit} dims={dims} height={full?"100%":340} captureRef={captureRef} exportRef={exportRef} selected={edit?sel:null} onSelect={edit?setSel:undefined} onMove={ed?((id:string,px:number,py:number)=>{const f=(room.fixtures||[]).find(x=>x.id===id);if(f)ed?.(id,placeFixture(room,f,px,py))}):undefined}/>:<svg ref={svgRef} onPointerDown={()=>clearSel()} onPointerMove={edit?dragMove:undefined} onPointerUp={edit?dragEnd:undefined} onPointerCancel={edit?dragEnd:undefined} viewBox={`0 0 ${vw} ${vh}`} width="100%" height={full?"100%":undefined} style={{touchAction:sel||edit?"none":undefined,maxWidth:full?undefined:440,maxHeight:full?"100%":undefined,display:"block",background:"#fff",border:"1px solid #e4e7ec",borderRadius:12}}>
+    {(()=>{const body=view==="3d"?<Room3D room={room} pt={pt&&!edit} ghost={ghost&&!!room.scanCloud} scan={scanView&&!!(room.scanCloud||room.scanMesh)&&!edit} dims={dims} height={full?"100%":340} captureRef={captureRef} exportRef={exportRef} selected={edit?sel:null} onSelect={edit?setSel:undefined} onMove={ed?((id:string,px:number,py:number)=>{const f=(room.fixtures||[]).find(x=>x.id===id);if(f)ed?.(id,placeFixture(room,f,px,py))}):undefined}/>:<svg ref={svgRef} onPointerDown={()=>clearSel()} onPointerMove={edit?dragMove:undefined} onPointerUp={edit?dragEnd:undefined} onPointerCancel={edit?dragEnd:undefined} viewBox={`0 0 ${vw} ${vh}`} width="100%" height={full?"100%":undefined} style={{touchAction:sel||edit?"none":undefined,maxWidth:full?undefined:440,maxHeight:full?"100%":undefined,display:"block",background:"#fff",border:"1px solid #e4e7ec",borderRadius:12}}>
       {room.floorTile&&room.floorTile.w>0&&room.floorTile.h>0&&<defs><pattern id={"tile"+room.id} x={X(0)} y={Y(0)} width={room.floorTile.w*k} height={room.floorTile.h*k} patternUnits="userSpaceOnUse"><rect width={room.floorTile.w*k} height={room.floorTile.h*k} fill="#f8fafc" stroke="#d0d5dd" strokeWidth={0.6}/></pattern></defs>}
       <polygon points={poly} fill={room.floorTile?`url(#tile${room.id})`:"#f8fafc"} stroke="#101828" strokeWidth={3} strokeLinejoin="miter"/>
       {ghost&&top&&<image href={top} x={X(0)} y={Y(0)} width={L*k} height={W*k} preserveAspectRatio="none" opacity={0.7} style={{pointerEvents:"none"}}/>}
@@ -334,9 +358,11 @@ export default function RoomSketch({room,onRoom,onOpening,onPart,onFixture,onRen
       {view==="3d"&&(room.scanCloud||room.scanMesh)&&<button type="button" onClick={()=>setScanView(v=>!v)} title="Справжній 3D-скан або моделі" style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:scanView?"#0e9384":"#eef2f7",color:scanView?"#fff":"#344054"}}>{scanView?(room.scanMesh?"📷 3D-фото":"🧊 Скан"):"🪑 Моделі"}</button>}
       {onFixture&&<button type="button" onClick={()=>{setEdit(e=>!e);clearSel()}} style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:edit?"#2f6df6":"#eef2f7",color:edit?"#fff":"#344054"}}>{edit?"✓ Готово":"✏️ Редагувати"}</button>}
       {view==="3d"&&onRender&&<button type="button" disabled={!!rendering} onClick={()=>{const c=captureRef.current?.();if(c)shrinkShot(c.url).then(u=>onRender(u,c.view,c.h/c.w));else alert("3D ще не готове — спробуй за секунду.")}} style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:"#7a5af8",color:"#fff",opacity:rendering?.6:1}}>{rendering?"⏳ Рендер…":"📸 Фото-рендер"}</button>}
+      {view==="3d"&&<button type="button" onClick={()=>setPt(v=>!v)} title="Фото-реальний 3D (світло, відблиски, тіні)" style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:pt?"#f59e0b":"#fef3c7",color:pt?"#fff":"#92400e"}}>{pt?"✨ Звичайний":"✨ Фото-реальний"}</button>}
+      {view==="3d"&&onRoom&&<button type="button" onClick={()=>setTilesOpen(v=>!v)} style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:tilesOpen?"#344054":"#eef2f7",color:tilesOpen?"#fff":"#344054"}}>🧱 Плитка</button>}
         <button type="button" onClick={()=>setFull(false)} style={{padding:"5px 12px",borderRadius:10,fontWeight:800,background:"#344054",color:"#fff"}}>✕</button>
       </div>
-      {exportRow}
+      {exportRow}{tilesPanel}
       {editBar}{undoBtn}{addBar}
       <div style={{flex:1,minHeight:0,display:"flex",alignItems:view==="3d"?"stretch":"center",justifyContent:"center"}}>{body}</div>
     </div>;})()}

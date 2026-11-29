@@ -9,7 +9,7 @@ export function roomSnapshot(r:Room):Room{
   return {id:r.id,name:r.name,length:r.length,width:r.width,height:r.height,photos:[],notes:"",
     openings:(r.openings||[]).map(o=>({...o,name:EN[o.name]||(/[а-яіїєґ]/i.test(o.name)?(/двер/i.test(o.name)?"Door":"Opening"):o.name)})),
     fixtures:(r.fixtures||[]).map(f=>({...f,label:f.label&&!/[а-яіїєґ]/i.test(f.label)?f.label:undefined,fromPhoto:undefined,fromScan:undefined})),
-    walls:r.walls||[],parts:r.parts||[],outline:r.outline,floorTile:r.floorTile,look:r.look};
+    walls:r.walls||[],tiles:r.tiles,parts:r.parts||[],outline:r.outline,floorTile:r.floorTile,look:r.look};
 }
 // 🧊 3D-план для клієнта (/q/<token>, kind "room3d") — одне посилання на кімнату, при повторному «поділитись» оновлюється
 export async function roomShareLink(user:User,room:Room,client?:string,project?:string):Promise<string>{

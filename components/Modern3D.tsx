@@ -15,7 +15,7 @@ export const MT={
   walnut:{color:"#7b5638",metalness:0,roughness:0.6},
   fabric:{color:"#e7e0d4",metalness:0,roughness:0.95},
   glass:{color:"#dcebf5",metalness:0.1,roughness:0.05},
-  steel:{color:"#c8cdd3",metalness:0.75,roughness:0.3},
+  steel:{color:"#e3e7ec",metalness:0.95,roughness:0.14},
 } as const;
 type Mat={color:string;metalness?:number;roughness?:number;emissive?:string;emissiveIntensity?:number;opacity?:number};
 const Std=({m}:{m:Mat})=><meshStandardMaterial color={m.color} metalness={m.metalness??0} roughness={m.roughness??0.6} emissive={m.emissive||"#000000"} emissiveIntensity={m.emissiveIntensity??0} transparent={m.opacity!==undefined} opacity={m.opacity??1} depthWrite={m.opacity===undefined}/>;

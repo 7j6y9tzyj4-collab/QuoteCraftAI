@@ -2,7 +2,8 @@
 import {useMemo,useRef} from "react";
 import * as THREE from "three";
 import {Canvas,useFrame,useThree} from "@react-three/fiber";
-import {OrbitControls,Html,useGLTF,Line,Edges,ContactShadows} from "@react-three/drei";
+import {OrbitControls,Html,useGLTF,Line,Edges,ContactShadows,Environment,Lightformer} from "@react-three/drei";
+import {tileTexture,type Tile} from "@/lib/tiles";
 import {Suspense,useEffect,useState} from "react";
 import {fmtInches,fixtureModel} from "@/lib/survey";
 import type {Room} from "@/lib/survey";
@@ -258,7 +259,59 @@ function parseInchesSafe(s:string){const n=parseFloat(String(s||"").replace(",",
 
 export type CaptureFn=()=>{url:string;view:string;w:number;h:number}|null;
 type Edit={scan?:boolean;ghost?:boolean;selected?:string|null;onSelect?:(id:string|null)=>void;onMove?:(id:string,px:number,py:number)=>void};
-function Scene({room,dims,captureRef,exportRef,selected,onSelect,onMove,scan,ghost}:{room:Room;dims:number;captureRef?:React.MutableRefObject<CaptureFn|null>;exportRef?:React.MutableRefObject<ExportFn|null>}&Edit){
+// 🧱 текстура плитки з фото (асинхронно); null поки вантажиться або нема плитки
+function useTile(t?:Tile){
+  const [r,setR]=useState<{tex:THREE.CanvasTexture;tw:number;th:number}|null>(null);
+  const key=t?JSON.stringify([t.img?.length,t.img?.slice(-40),t.color,t.w,t.h,t.grout,t.joint,t.pattern]):"";
+  useEffect(()=>{let dead=false;if(!t||!(t.w>0&&t.h>0)){setR(null);return}tileTexture(t).then(x=>{if(!dead)setR(x)});return()=>{dead=true}},[key]); // eslint-disable-line react-hooks/exhaustive-deps
+  return r;
+}
+// плитка в душі/навколо ванни: на кожну сторону душу, де є стіна (периметр або внутрішня), кладемо площину з плиткою
+function ShowerTiles({g,room,H,tile}:{g:NonNullable<ReturnType<typeof roomGeom>>;room:Room;H:number;tile:{tex:THREE.CanvasTexture;tw:number;th:number}}){
+  const planes=useMemo(()=>{
+    const out:{x:number;z:number;ang:number;len:number;h:number;y0:number;key:string}[]=[];
+    const segs:{a:V;b:V;th:number;h:number}[]=[];
+    g.pts.forEach((a,i)=>{const b=g.pts[(i+1)%g.pts.length];segs.push({a,b,th:0,h:H})});
+    (room.walls||[]).forEach(w=>{if(w.glass)return;segs.push({a:[w.x1,w.y1],b:[w.x2,w.y2],th:w.th||4.5,h:Math.min(H,w.h&&w.h>0?w.h:H)})});
+    g.fixtures.filter(f=>f.type==="shower"||f.type==="tub").forEach(f=>{
+      const P=[f.p0,f.p1,f.p2,f.p3];const cx=(f.p0[0]+f.p2[0])/2,cy=(f.p0[1]+f.p2[1])/2;
+      for(let i=0;i<4;i++){const a=P[i],b=P[(i+1)%4];const len=Math.hypot(b[0]-a[0],b[1]-a[1]);if(len<2)continue;const ux=(b[0]-a[0])/len,uy=(b[1]-a[1])/len;
+        for(const sg of segs){const sl=Math.hypot(sg.b[0]-sg.a[0],sg.b[1]-sg.a[1]);if(sl<1)continue;const vx=(sg.b[0]-sg.a[0])/sl,vy=(sg.b[1]-sg.a[1])/sl;
+          if(Math.abs(ux*vy-uy*vx)>0.05)continue; // не паралельні
+          const dist=Math.abs((sg.a[0]-a[0])*(-uy)+(sg.a[1]-a[1])*ux);if(dist>sg.th/2+3)continue; // стіна не на цій стороні
+          const t1=(sg.a[0]-a[0])*ux+(sg.a[1]-a[1])*uy,t2=(sg.b[0]-a[0])*ux+(sg.b[1]-a[1])*uy;const lo=Math.max(0,Math.min(t1,t2)),hi=Math.min(len,Math.max(t1,t2));if(hi-lo<2)continue;
+          // площина на лиці стіни з боку душу
+          let nx=-uy,ny=ux;if((cx-a[0])*nx+(cy-a[1])*ny<0){nx=-nx;ny=-ny}
+          const sd=((a[0]-sg.a[0])*(-vy)+(a[1]-sg.a[1])*vx); // з якого боку стіни лежить сторона душу
+          const wx=sg.a[0]+vx*(((a[0]+ux*(lo+hi)/2)-sg.a[0])*vx+((a[1]+uy*(lo+hi)/2)-sg.a[1])*vy),wy=sg.a[1]+vy*(((a[0]+ux*(lo+hi)/2)-sg.a[0])*vx+((a[1]+uy*(lo+hi)/2)-sg.a[1])*vy);
+          const off=sg.th/2+0.12;void sd;
+          out.push({x:wx+nx*off,z:wy+ny*off,ang:Math.atan2(ny,nx),len:hi-lo,h:sg.h,y0:0,key:f.id+i+":"+sg.a.join(",")});
+        }}
+    });
+    return out;
+  },[g,room.walls,H]);
+  return <>{planes.map(p=>{const t=tile.tex.clone();t.needsUpdate=true;t.repeat.set(p.len/tile.tw,p.h/tile.th);
+    return <mesh key={p.key} position={[p.x*IN,p.h/2*IN,p.z*IN]} rotation={[0,Math.PI/2-p.ang,0]} receiveShadow><planeGeometry args={[p.len*IN,p.h*IN]}/><meshStandardMaterial map={t} roughness={0.22} metalness={0}/></mesh>})}</>;
+}
+// ✨ фото-реальний режим: path tracing (як Enscape) — кадр «доростає» за 10–30 с
+function PathTrace({onSamples}:{onSamples:(n:number,err?:string)=>void}){
+  const {gl,scene,camera}=useThree();const pt=useRef<any>(null);const last=useRef(new THREE.Matrix4());
+  useEffect(()=>{let dead=false;const prevEnv=scene.environment,prevBg=scene.background;
+    (async()=>{try{const m:any=await import("three-gpu-pathtracer");if(dead)return;
+      // небо-градієнт як освітлення (рівномірне світле, трохи тепліше знизу)
+      const W=64,Hh=32,d=new Float32Array(W*Hh*4);for(let y=0;y<Hh;y++)for(let x=0;x<W;x++){const k=1-y/Hh;const i=(y*W+x)*4;d[i]=0.9+0.25*k;d[i+1]=0.92+0.22*k;d[i+2]=0.95+0.2*k;d[i+3]=1}
+      const env=new THREE.DataTexture(d,W,Hh,THREE.RGBAFormat,THREE.FloatType);env.mapping=THREE.EquirectangularReflectionMapping;env.needsUpdate=true;
+      scene.environment=env;scene.background=new THREE.Color("#f4f6f9");
+      const p=new m.WebGLPathTracer(gl);p.tiles.set(2,2);p.filterGlossyFactor=0.5;p.minSamples=1;p.setScene(scene,camera);pt.current=p;last.current.copy(camera.matrixWorld)}
+      catch(e){onSamples(0,e instanceof Error?e.message:String(e))}})();
+    return()=>{dead=true;try{pt.current?.dispose?.()}catch{};pt.current=null;scene.environment=prevEnv;scene.background=prevBg};
+  },[gl,scene,camera]); // eslint-disable-line react-hooks/exhaustive-deps
+  useFrame(()=>{const p=pt.current;if(!p){gl.render(scene,camera);return}
+    if(!last.current.equals(camera.matrixWorld)){last.current.copy(camera.matrixWorld);p.updateCamera()}
+    try{p.renderSample();onSamples(p.samples)}catch(e){onSamples(0,e instanceof Error?e.message:String(e))}},1);
+  return null;
+}
+function Scene({room,dims,captureRef,exportRef,selected,onSelect,onMove,scan,ghost,pt,onPt}:{room:Room;dims:number;pt?:boolean;onPt?:(n:number,err?:string)=>void;captureRef?:React.MutableRefObject<CaptureFn|null>;exportRef?:React.MutableRefObject<ExportFn|null>}&Edit){
   const g=useMemo(()=>roomGeom(room),[room]);
   const camRef=useRef(new THREE.Vector3());
   const {camera,gl,scene}=useThree();
@@ -325,15 +378,27 @@ function Scene({room,dims,captureRef,exportRef,selected,onSelect,onMove,scan,gho
     }
     const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(1/(tw*IN),1/(th*IN));t.anisotropy=8;t.colorSpace=THREE.SRGBColorSpace;return t;
   },[tile,look?.floor]);
+  const floorT=useTile(room.tiles?.floor);const showerT=useTile(room.tiles?.shower);
+  const floorTex=useMemo(()=>{if(!floorT)return tex;const t=floorT.tex.clone();t.needsUpdate=true;t.repeat.set(1/(floorT.tw*IN),1/(floorT.th*IN));return t},[floorT,tex]);
   if(!g)return null;
   const photo3d=!!(scan&&room.scanMesh);
   return <>
-    <ambientLight intensity={0.45}/>
+    {/* світло як від справжньої кімнати: відблиски на хромі, склі й глянцевій плитці */}
+    {!photo3d&&<Environment resolution={256} frames={1}>
+      <color attach="background" args={["#8f969f"]}/>
+      <Lightformer form="rect" intensity={1.4} position={[L/2*IN,H*IN*1.2,W/2*IN]} rotation-x={Math.PI/2} scale={[L*IN*0.8,W*IN*0.8,1]}/>
+      <Lightformer form="rect" intensity={1.2} position={[-L*IN*0.6,H*IN*0.6,W/2*IN]} rotation-y={Math.PI/2} scale={[W*IN,H*IN*0.6,1]} color="#fff6e8"/>
+      <Lightformer form="rect" intensity={0.8} position={[L*IN*1.6,H*IN*0.6,W/2*IN]} rotation-y={-Math.PI/2} scale={[W*IN,H*IN*0.6,1]}/>
+      <Lightformer form="ring" intensity={0.6} position={[L/2*IN,H*IN*0.4,W*IN*2]} scale={3}/>
+    </Environment>}
+    {!photo3d&&showerT&&<ShowerTiles g={g} room={room} H={H} tile={showerT}/>}
+    {pt&&onPt&&<PathTrace onSamples={onPt}/>}
+    <ambientLight intensity={0.3}/>
     <hemisphereLight args={["#ffffff","#b9ad9c",0.7]}/>
     <directionalLight position={[L*IN*0.8,H*IN*2.2,W*IN*1.6]} intensity={2.2} castShadow shadow-mapSize={[2048,2048]} shadow-bias={-0.0004} shadow-camera-left={-diag} shadow-camera-right={diag} shadow-camera-top={diag} shadow-camera-bottom={-diag} shadow-camera-near={0.1} shadow-camera-far={diag*6}/>
     <directionalLight position={[-L*IN,H*IN*1.2,-W*IN*0.5]} intensity={0.6}/>
     <pointLight position={[L/2*IN,(H-6)*IN,W/2*IN]} intensity={2.5} distance={diag*2} decay={1.6} color="#fff4df"/>
-    {!photo3d&&<mesh rotation={[Math.PI/2,0,0]} receiveShadow><shapeGeometry args={[shape]}/><meshStandardMaterial map={tex} roughness={0.75} side={THREE.DoubleSide}/><Edges color="#5b6475" lineWidth={1.2}/></mesh>}
+    {!photo3d&&<mesh rotation={[Math.PI/2,0,0]} receiveShadow><shapeGeometry args={[shape]}/><meshStandardMaterial map={floorTex} roughness={floorT?0.35:0.75} side={THREE.DoubleSide}/><Edges color="#5b6475" lineWidth={1.2}/></mesh>}
     {!photo3d&&<ContactShadows position={[L/2*IN,0.02,W/2*IN]} scale={diag*1.2} blur={2.2} opacity={0.45} far={H*IN} resolution={512} frames={1}/>}
     {/* плінтус по периметру */}
     {!photo3d&&pts.map((a,i)=>{const b=pts[(i+1)%pts.length];const l=Math.hypot(b[0]-a[0],b[1]-a[1]);if(l<1)return null;const ang=Math.atan2(b[1]-a[1],b[0]-a[0]);return <mesh key={"bb"+i} position={[(a[0]+b[0])/2*IN,2*IN,(a[1]+b[1])/2*IN]} rotation={[0,-ang,0]}><boxGeometry args={[l*IN,4*IN,0.6*IN]}/><meshStandardMaterial color="#ffffff" roughness={0.5}/></mesh>})}
@@ -404,14 +469,21 @@ const FIX_NAME:Record<string,string>={toilet:"Унітаз",vanity:"Тумба",
 function fixTop(f:FixBox,H:number){const m=fixtureModel(f.type,f.model);if(!m)return (f.y||0)+(f.h||FIX_H3[f.type]||30);return m.ceiling?H-12:(m.y||0)+m.h}
 const FIX_H3:Record<string,number>={toilet:30,vanity:36,sink:34,tub:20,shower:82,washer:36,dryer:36,fan:90,light:90,heater:24,cabinet:84,other:30};
 let EN=false; // сторінка для клієнта — підписи англійською
-export default function Room3D({room,dims=1,height=340,captureRef,exportRef,selected,onSelect,onMove,scan,ghost,en}:{room:Room;en?:boolean;dims?:number;height?:number|string;captureRef?:React.MutableRefObject<CaptureFn|null>;exportRef?:React.MutableRefObject<ExportFn|null>}&Edit){
+export default function Room3D({room,dims=1,height=340,captureRef,exportRef,selected,onSelect,onMove,scan,ghost,en,pt}:{room:Room;en?:boolean;pt?:boolean;dims?:number;height?:number|string;captureRef?:React.MutableRefObject<CaptureFn|null>;exportRef?:React.MutableRefObject<ExportFn|null>}&Edit){
   EN=!!en;const g=roomGeom(room);
   if(!g)return null;
   const diag=Math.hypot(g.L,g.W,g.H)*IN;
+  return <Room3DInner room={room} dims={dims} height={height} captureRef={captureRef} exportRef={exportRef} selected={selected} onSelect={onSelect} onMove={onMove} scan={scan} ghost={ghost} pt={pt} g={g} diag={diag}/>;
+}
+function Room3DInner({room,dims,height,captureRef,exportRef,selected,onSelect,onMove,scan,ghost,pt,g,diag}:{room:Room;dims:number;height:number|string;captureRef?:React.MutableRefObject<CaptureFn|null>;exportRef?:React.MutableRefObject<ExportFn|null>;pt?:boolean;g:NonNullable<ReturnType<typeof roomGeom>>;diag:number}&Edit){
+  const [ptN,setPtN]=useState(0);const [ptErr,setPtErr]=useState("");
+  useEffect(()=>{setPtN(0);setPtErr("")},[pt]);
+  const onPt=useMemo(()=>{let lastN=-1;return (n:number,err?:string)=>{if(err){setPtErr(err);return}const r=Math.floor(n);if(r!==lastN){lastN=r;setPtN(r)}}},[]);
   return <div style={{height,width:"100%",borderRadius:12,overflow:"hidden",border:"1px solid #e4e7ec",background:"#fff",touchAction:"none",position:"relative"}}>
-    <Canvas shadows style={{background:"linear-gradient(#f8fafc,#e9edf3)"}} camera={{position:[g.L*IN*1.15,g.H*IN*0.7,g.W*IN+diag*0.6],fov:50}} dpr={[1,2]} gl={{antialias:true,preserveDrawingBuffer:true}} onPointerMissed={()=>onSelect?.(null)}>
-      <Scene room={room} dims={dims} captureRef={captureRef} exportRef={exportRef} selected={selected} onSelect={onSelect} onMove={onMove} scan={scan} ghost={ghost}/>
+    <Canvas shadows style={{background:"linear-gradient(#f8fafc,#e9edf3)"}} camera={{position:[g.L*IN*1.15,g.H*IN*0.7,g.W*IN+diag*0.6],fov:50}} dpr={pt?[1,1.5]:[1,2]} gl={{antialias:true,preserveDrawingBuffer:true,toneMapping:THREE.ACESFilmicToneMapping,toneMappingExposure:0.95}} onPointerMissed={()=>onSelect?.(null)}>
+      <Scene room={room} dims={pt?0:dims} captureRef={captureRef} exportRef={exportRef} selected={selected} onSelect={onSelect} onMove={onMove} scan={scan} ghost={ghost} pt={pt} onPt={onPt}/>
     </Canvas>
+    {pt&&<div style={{position:"absolute",left:8,top:8,background:"rgba(255,255,255,.9)",borderRadius:8,padding:"3px 8px",fontSize:12,fontWeight:800,color:ptErr?"#b42318":"#344054",pointerEvents:"none"}}>{ptErr?(EN?"Photo mode not supported on this device":"Фото-режим не підтримується на цьому пристрої"):ptN<40?(EN?`✨ Rendering… ${ptN}`:`✨ Малюю… ${ptN}`):(EN?`✨ Ready (${ptN})`:`✨ Готово (${ptN})`)}</div>}
     <div style={{position:"absolute",left:0,right:0,bottom:4,textAlign:"center",fontSize:11,color:"#98a2b3",pointerEvents:"none"}}>{EN?"":onSelect?"тап по предмету — виділити й тягнути · один палець — крутити · два — наблизити":"один палець — крутити · два — наблизити/посунути"}</div>
   </div>;
 }
