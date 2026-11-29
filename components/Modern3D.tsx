@@ -9,8 +9,8 @@ const IN=1/12;
 export const MT={
   black:{color:"#1d1f22",metalness:0.35,roughness:0.45},
   brass:{color:"#c4a265",metalness:0.9,roughness:0.32},
-  white:{color:"#fbfbfa",metalness:0,roughness:0.22,clearcoat:1},
-  quartz:{color:"#f4f3f0",metalness:0,roughness:0.18,clearcoat:0.6},
+  white:{color:"#fbfbfa",metalness:0,roughness:0.18},
+  quartz:{color:"#f4f3f0",metalness:0,roughness:0.15},
   oak:{color:"#c39a6b",metalness:0,roughness:0.65},
   walnut:{color:"#7b5638",metalness:0,roughness:0.6},
   fabric:{color:"#e7e0d4",metalness:0,roughness:0.95},
@@ -18,7 +18,7 @@ export const MT={
   steel:{color:"#e3e7ec",metalness:0.95,roughness:0.14},
 } as const;
 type Mat={color:string;metalness?:number;roughness?:number;emissive?:string;emissiveIntensity?:number;opacity?:number;clearcoat?:number};
-const Std=({m}:{m:Mat})=>m.clearcoat?<meshPhysicalMaterial color={m.color} metalness={m.metalness??0} roughness={m.roughness??0.6} clearcoat={m.clearcoat} clearcoatRoughness={0.08}/>:<meshStandardMaterial color={m.color} metalness={m.metalness??0} roughness={m.roughness??0.6} emissive={m.emissive||"#000000"} emissiveIntensity={m.emissiveIntensity??0} transparent={m.opacity!==undefined} opacity={m.opacity??1} depthWrite={m.opacity===undefined}/>;
+const Std=({m}:{m:Mat})=><meshStandardMaterial color={m.color} metalness={m.metalness??0} roughness={m.roughness??0.6} emissive={m.emissive||"#000000"} emissiveIntensity={m.emissiveIntensity??0} transparent={m.opacity!==undefined} opacity={m.opacity??1} depthWrite={m.opacity===undefined}/>;
 /** прямокутник: p — центр, s — розмір (дюйми); rad — заокруглення */
 export function B({p,s,m,rad=0,shadow=true}:{p:[number,number,number];s:[number,number,number];m:Mat;rad?:number;shadow?:boolean}){
   const r=Math.min(rad,s[0]/2-0.01,s[1]/2-0.01,s[2]/2-0.01);

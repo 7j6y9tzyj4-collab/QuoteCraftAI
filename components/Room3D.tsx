@@ -293,6 +293,7 @@ function ShowerTiles({g,room,H,tile}:{g:NonNullable<ReturnType<typeof roomGeom>>
   return <>{planes.map(p=>{const t=tile.tex.clone();t.needsUpdate=true;t.repeat.set(p.len/tile.tw,p.h/tile.th);
     return <mesh key={p.key} position={[p.x*IN,p.h/2*IN,p.z*IN]} rotation={[0,Math.PI/2-p.ang,0]} receiveShadow><planeGeometry args={[p.len*IN,p.h*IN]}/><meshStandardMaterial map={t} roughness={0.22} metalness={0}/></mesh>})}</>;
 }
+const PT_TARGET=250;
 // ✨ фото-реальний режим: path tracing (як Enscape) — кадр «доростає» за 10–30 с
 function PathTrace({onSamples}:{onSamples:(n:number,err?:string)=>void}){
   const {gl,scene,camera}=useThree();const pt=useRef<any>(null);const last=useRef(new THREE.Matrix4());
@@ -308,6 +309,8 @@ function PathTrace({onSamples}:{onSamples:(n:number,err?:string)=>void}){
   },[gl,scene,camera]); // eslint-disable-line react-hooks/exhaustive-deps
   useFrame(()=>{const p=pt.current;if(!p){gl.render(scene,camera);return}
     if(!last.current.equals(camera.matrixWorld)){last.current.copy(camera.matrixWorld);p.updateCamera()}
+    // досить ~250 проходів: далі картинка не змінюється — зупиняємось, щоб не гріти телефон
+    if(p.samples>=PT_TARGET)return
     try{p.renderSample();onSamples(p.samples)}catch(e){onSamples(0,e instanceof Error?e.message:String(e))}},1);
   return null;
 }
@@ -483,7 +486,7 @@ function Room3DInner({room,dims,height,captureRef,exportRef,selected,onSelect,on
     <Canvas shadows style={{background:"linear-gradient(#f8fafc,#e9edf3)"}} camera={{position:[g.L*IN*1.15,g.H*IN*0.7,g.W*IN+diag*0.6],fov:50}} dpr={pt?[1,1.5]:[1,2]} gl={{antialias:true,preserveDrawingBuffer:true,toneMapping:THREE.ACESFilmicToneMapping,toneMappingExposure:0.95}} onPointerMissed={()=>onSelect?.(null)}>
       <Scene room={room} dims={pt?0:dims} captureRef={captureRef} exportRef={exportRef} selected={selected} onSelect={onSelect} onMove={onMove} scan={scan} ghost={ghost} pt={pt} onPt={onPt}/>
     </Canvas>
-    {pt&&<div style={{position:"absolute",left:8,top:8,background:"rgba(255,255,255,.9)",borderRadius:8,padding:"3px 8px",fontSize:12,fontWeight:800,color:ptErr?"#b42318":"#344054",pointerEvents:"none"}}>{ptErr?(EN?"Photo mode not supported on this device":"Фото-режим не підтримується на цьому пристрої"):ptN<40?(EN?`✨ Rendering… ${ptN}`:`✨ Малюю… ${ptN}`):(EN?`✨ Ready (${ptN})`:`✨ Готово (${ptN})`)}</div>}
+    {pt&&<div style={{position:"absolute",left:8,top:8,background:"rgba(255,255,255,.9)",borderRadius:8,padding:"3px 8px",fontSize:12,fontWeight:800,color:ptErr?"#b42318":"#344054",pointerEvents:"none"}}>{ptErr?(EN?"Photo mode not supported on this device":"Фото-режим не підтримується на цьому пристрої"):ptN<PT_TARGET?(EN?`✨ Rendering… ${Math.round(ptN/PT_TARGET*100)}%`:`✨ Малюю… ${Math.round(ptN/PT_TARGET*100)}%`):(EN?"✨ Ready":"✨ Готово")}</div>}
     <div style={{position:"absolute",left:0,right:0,bottom:4,textAlign:"center",fontSize:11,color:"#98a2b3",pointerEvents:"none"}}>{EN?"":onSelect?"тап по предмету — виділити й тягнути · один палець — крутити · два — наблизити":"один палець — крутити · два — наблизити/посунути"}</div>
   </div>;
 }
