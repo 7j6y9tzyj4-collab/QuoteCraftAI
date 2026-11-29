@@ -344,7 +344,13 @@ function Scene({room,dims,captureRef,exportRef,selected,onSelect,onMove,scan,gho
         {w.glass==="door"&&<mesh position={[(w.x2-ux*3)*IN,40*IN,(w.y2-uz*3)*IN]}><boxGeometry args={[0.8*IN,18*IN,0.8*IN]}/><meshStandardMaterial color="#c8cdd3" metalness={0.75} roughness={0.3}/></mesh>}
         {w.glass==="door"&&<Html position={[cx,(gh+3)*IN,cz]} center><div style={{background:"#fff",border:"1.5px solid #4a90c2",borderRadius:8,padding:"1px 6px",fontSize:11,fontWeight:800,color:"#2563a6",whiteSpace:"nowrap"}}>{EN?"Glass door":"Скляні двері"} {fmtInches(l)}</div></Html>}
       </group>}
-      return <group key={"iw"+w.id}><mesh position={[cx,wh/2*IN,cz]} rotation={[0,-ang,0]} castShadow receiveShadow><boxGeometry args={[l*IN,wh*IN,(w.th||4.5)*IN]}/><meshStandardMaterial color={look?.wall||"#f2f4f7"} roughness={0.85}/><Edges color="#5b6475"/></mesh>
+      const ni=w.niche;const nx=-(w.y2-w.y1)/l,nz=(w.x2-w.x1)/l;const niEl=ni?(()=>{const sd=ni.side||1;const off=((w.th||4.5)/2+0.15)*sd;const ax=w.x1+(w.x2-w.x1)/l*(ni.at+ni.w/2),az=w.y1+(w.y2-w.y1)/l*(ni.at+ni.w/2);const px=(ax+nx*off)*IN,pz=(az+nz*off)*IN;const n=Math.max(0,ni.shelves||0);
+        return <group>
+          <mesh position={[px,(ni.y+ni.h/2)*IN,pz]} rotation={[0,-ang,0]}><boxGeometry args={[ni.w*IN,ni.h*IN,0.2*IN]}/><meshStandardMaterial color="#9aa3ad" roughness={0.6}/><Edges color="#5b6475"/></mesh>
+          {Array.from({length:n},(_,i)=><mesh key={i} position={[px+nx*sd*0.3*IN,(ni.y+ni.h*(i+1)/(n+1))*IN,pz+nz*sd*0.3*IN]} rotation={[0,-ang,0]}><boxGeometry args={[ni.w*IN,0.6*IN,0.5*IN]}/><meshStandardMaterial color="#e5e7eb"/></mesh>)}
+          {(()=>{const lx=px+nx*sd*2*IN,lz=pz+nz*sd*2*IN;return <Html position={[lx,(ni.y+ni.h+3)*IN,lz]} center><div style={{background:"#fff",border:"1.5px solid #5b6475",borderRadius:8,padding:"1px 6px",fontSize:11,fontWeight:800,color:"#344054",whiteSpace:"nowrap"}}>{EN?"Niche":"Ніша"} {fmtInches(ni.w)} × {fmtInches(ni.h)}</div></Html>})()}
+        </group>})():null;
+      return <group key={"iw"+w.id}>{niEl}<mesh position={[cx,wh/2*IN,cz]} rotation={[0,-ang,0]} castShadow receiveShadow><boxGeometry args={[l*IN,wh*IN,(w.th||4.5)*IN]}/><meshStandardMaterial color={look?.wall||"#f2f4f7"} roughness={0.85}/><Edges color="#5b6475"/></mesh>
       {w.glassTop&&wh<H&&<mesh position={[cx,(wh+(H-wh)/2)*IN,cz]} rotation={[0,-ang,0]}><boxGeometry args={[l*IN,(H-wh)*IN,0.4*IN]}/><meshPhysicalMaterial color="#cfe8f7" transparent opacity={0.28} roughness={0.05} metalness={0} /><Edges color="#7fb2d6"/></mesh>}</group>})}
     {photo3d?<TexturedScan room={room} wallColor={look?.wall}/>:scan&&room.scanCloud?<ScanCloud room={room} H={H}/>:ghost&&room.scanCloud&&<ScanCloud room={room} H={H} ghost/>}
     {!(scan&&(room.scanCloud||room.scanMesh))&&g.fixtures.map(f=><Fixture key={f.id} f={f} H={H} geom={g} look={look} selected={selected} onDown={onSelect?onDown:undefined}/>)}
