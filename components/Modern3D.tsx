@@ -107,7 +107,7 @@ export function MTub({w,d,free}:{w:number;d:number;free?:boolean}){
     <C p={[Math.max(2,w/2-rx-1)+2.4,35.4,d/2]} r1={0.5} h={5} m={MT.black} rot={[0,0,Math.PI/2]} seg={12}/>
   </group>;
 }
-export function MShower({w,d,door}:{w:number;d:number;door?:boolean}){
+export function MShower({w,d,door,noGlass}:{w:number;d:number;door?:boolean;noGlass?:boolean}){
   const h=78,gl:Mat={...MT.glass,opacity:0.22};
   const pw=door?w:Math.min(w,Math.max(30,w*0.6));
   return <group>
@@ -115,9 +115,9 @@ export function MShower({w,d,door}:{w:number;d:number;door?:boolean}){
     <B p={[w/2,0.15,d/2]} s={[w,0.3,d]} m={{color:"#cfd2d4",roughness:0.8}} shadow={false}/>
     <B p={[w/2,0.33,2.5]} s={[w-6,0.08,1.6]} m={MT.steel} shadow={false}/>
     {/* безрамне скло (без чорного профілю), хромована ручка */}
-    <B p={[w-pw/2,h/2,d-0.25]} s={[pw,h,0.4]} m={gl} shadow={false}/>
-    {door&&<B p={[w/2,h/2+1,d-0.1]} s={[0.6,10,1.6]} m={MT.steel}/>}
-    <B p={[w-0.25,h/2,d/2]} s={[0.4,h,d]} m={gl} shadow={false}/>
+    {!noGlass&&<B p={[w-pw/2,h/2,d-0.25]} s={[pw,h,0.4]} m={gl} shadow={false}/>}
+    {!noGlass&&door&&<B p={[w/2,h/2+1,d-0.1]} s={[0.6,10,1.6]} m={MT.steel}/>}
+    {!noGlass&&<B p={[w-0.25,h/2,d/2]} s={[0.4,h,d]} m={gl} shadow={false}/>}
     {/* тропічний душ + ручний + змішувач */}
     <B p={[w/2,82,0.8]} s={[1,1,1.6]} m={MT.steel}/>
     <C p={[w/2,82,5]} r1={0.4} h={9} m={MT.steel} rot={[Math.PI/2,0,0]} seg={10}/>

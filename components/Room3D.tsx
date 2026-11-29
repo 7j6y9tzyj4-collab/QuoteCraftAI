@@ -85,14 +85,14 @@ function Tub({w,d}:{w:number;d:number}){
     <mesh position={[6*IN,(h+2)*IN,d/2*IN]}><cylinderGeometry args={[0.6*IN,0.6*IN,5*IN,10]}/><meshStandardMaterial color={CHROME} metalness={0.8} roughness={0.3}/></mesh>
   </group>;
 }
-function Shower({w,d,wallSide}:{w:number;d:number;wallSide:boolean}){
+function Shower({w,d,wallSide,noGlass}:{w:number;d:number;wallSide:boolean;noGlass?:boolean}){
   const h=78;
   return <group>
     <mesh position={[w/2*IN,2*IN,d/2*IN]}><boxGeometry args={[w*IN,4*IN,d*IN]}/><meshStandardMaterial color="#dfe3ea"/></mesh>
     <mesh position={[w/2*IN,4.1*IN,d/2*IN]} rotation={[-Math.PI/2,0,0]}><circleGeometry args={[1.5*IN,16]}/><meshStandardMaterial color={CHROME}/></mesh>
     {/* скло: передня панель і бік, якого нема біля стіни */}
-    <mesh position={[w/2*IN,(4+h/2)*IN,(d-0.3)*IN]}><boxGeometry args={[w*IN,h*IN,0.4*IN]}/><meshStandardMaterial color={GLASS} transparent opacity={0.28}/></mesh>
-    {!wallSide&&<mesh position={[(w-0.3)*IN,(4+h/2)*IN,d/2*IN]}><boxGeometry args={[0.4*IN,h*IN,d*IN]}/><meshStandardMaterial color={GLASS} transparent opacity={0.28}/></mesh>}
+    {!noGlass&&<mesh position={[w/2*IN,(4+h/2)*IN,(d-0.3)*IN]}><boxGeometry args={[w*IN,h*IN,0.4*IN]}/><meshStandardMaterial color={GLASS} transparent opacity={0.28}/></mesh>}
+    {!noGlass&&!wallSide&&<mesh position={[(w-0.3)*IN,(4+h/2)*IN,d/2*IN]}><boxGeometry args={[0.4*IN,h*IN,d*IN]}/><meshStandardMaterial color={GLASS} transparent opacity={0.28}/></mesh>}
     <mesh position={[w/2*IN,78*IN,6*IN]} rotation={[Math.PI/2,0,0]}><cylinderGeometry args={[0.5*IN,0.5*IN,12*IN,8]}/><meshStandardMaterial color={CHROME} metalness={0.8} roughness={0.3}/></mesh>
     <mesh position={[w/2*IN,77*IN,12*IN]} rotation={[-Math.PI/2.4,0,0]}><cylinderGeometry args={[3*IN,3*IN,0.6*IN,20]}/><meshStandardMaterial color={CHROME} metalness={0.8} roughness={0.3}/></mesh>
   </group>;
@@ -202,7 +202,7 @@ function Fixture({f,H,geom,look,selected,onDown}:{f:FixBox;H:number;geom:NonNull
     case "m-float":return <MVanity w={f.w} d={f.d} tint={tint} variant="float"/>;case "m-vessel":return <MVanity w={f.w} d={f.d} tint={tint} variant="vessel"/>;case "m-floor":return <MVanity w={f.w} d={f.d} tint={tint} variant="floor"/>;
     case "m-wallsink":return <MWallSink w={f.w} d={f.d}/>;
     case "m-free":return <MTub w={f.w} d={f.d} free/>;case "m-alcove":return <MTub w={f.w} d={f.d}/>;
-    case "m-walk":return <MShower w={f.w} d={f.d}/>;case "m-door":return <MShower w={f.w} d={f.d} door/>;
+    case "m-walk":return <MShower w={f.w} d={f.d} noGlass={f.noGlass}/>;case "m-door":return <MShower w={f.w} d={f.d} door noGlass={f.noGlass}/>;
     case "m-washer":return <MWasher w={f.w} d={f.d}/>;case "m-stack":return <MWasher w={f.w} d={f.d} stacked/>;case "m-dryer":return <MWasher w={f.w} d={f.d} dryer/>;
     case "m-base":return <MCabinet w={f.w} d={f.d} kind="base" tint={tint}/>;case "m-upper":return <MCabinet w={f.w} d={f.d} kind="upper" tint={tint}/>;case "m-tall":return <MCabinet w={f.w} d={f.d} kind="tall" tint={tint}/>;
     case "m-disk":return <MCeilingLight w={f.w} d={f.d} H={H} kind="disk"/>;case "m-pendant":return <MCeilingLight w={f.w} d={f.d} H={H} kind="pendant"/>;case "m-fan":return <MCeilingLight w={f.w} d={f.d} H={H} kind="fan"/>;
@@ -219,7 +219,7 @@ function Fixture({f,H,geom,look,selected,onDown}:{f:FixBox;H:number;geom:NonNull
     case "vanity":return <Vanity w={f.w} d={f.d}/>;
     case "sink":return <Sink w={f.w} d={f.d}/>;
     case "tub":return <Tub w={f.w} d={f.d}/>;
-    case "shower":return <Shower w={f.w} d={f.d} wallSide={false}/>;
+    case "shower":return <Shower w={f.w} d={f.d} wallSide={false} noGlass={f.noGlass}/>;
     case "washer":return <Washer w={f.w} d={f.d}/>;
     case "dryer":return <Washer w={f.w} d={f.d} dryer/>;
     case "fan":return <Flat w={f.w} d={f.d} H={H}/>;
@@ -338,7 +338,13 @@ function Scene({room,dims,captureRef,exportRef,selected,onSelect,onMove,scan,gho
     {/* плінтус по периметру */}
     {!photo3d&&pts.map((a,i)=>{const b=pts[(i+1)%pts.length];const l=Math.hypot(b[0]-a[0],b[1]-a[1]);if(l<1)return null;const ang=Math.atan2(b[1]-a[1],b[0]-a[0]);return <mesh key={"bb"+i} position={[(a[0]+b[0])/2*IN,2*IN,(a[1]+b[1])/2*IN]} rotation={[0,-ang,0]}><boxGeometry args={[l*IN,4*IN,0.6*IN]}/><meshStandardMaterial color="#ffffff" roughness={0.5}/></mesh>})}
     {!photo3d&&pts.map((a,i)=>{const b=pts[(i+1)%pts.length];if(a[0]===b[0]&&a[1]===b[1])return null;return <Wall key={i} a={a} b={b} H={H} segs={g.segs} camRef={camRef} color={look?.wall}/>})}
-    {!photo3d&&(room.walls||[]).map(w=>{const l=Math.hypot(w.x2-w.x1,w.y2-w.y1);if(l<1)return null;const ang=Math.atan2(w.y2-w.y1,w.x2-w.x1);const wh=Math.min(H,w.h&&w.h>0?w.h:H);const cx=(w.x1+w.x2)/2*IN,cz=(w.y1+w.y2)/2*IN;return <group key={"iw"+w.id}><mesh position={[cx,wh/2*IN,cz]} rotation={[0,-ang,0]} castShadow receiveShadow><boxGeometry args={[l*IN,wh*IN,(w.th||4.5)*IN]}/><meshStandardMaterial color={look?.wall||"#f2f4f7"} roughness={0.85}/><Edges color="#5b6475"/></mesh>
+    {!photo3d&&(room.walls||[]).map(w=>{const l=Math.hypot(w.x2-w.x1,w.y2-w.y1);if(l<1)return null;const ang=Math.atan2(w.y2-w.y1,w.x2-w.x1);const wh=Math.min(H,w.h&&w.h>0?w.h:H);const cx=(w.x1+w.x2)/2*IN,cz=(w.y1+w.y2)/2*IN;
+      if(w.glass){const gh=Math.min(H,w.h&&w.h>0?w.h:H);const ux=(w.x2-w.x1)/l,uz=(w.y2-w.y1)/l;return <group key={"iw"+w.id}>
+        <mesh position={[cx,gh/2*IN,cz]} rotation={[0,-ang,0]}><boxGeometry args={[l*IN,gh*IN,0.4*IN]}/><meshPhysicalMaterial color="#cfe8f7" transparent opacity={0.3} roughness={0.05}/><Edges color={w.glass==="door"?"#4a90c2":"#7fb2d6"}/></mesh>
+        {w.glass==="door"&&<mesh position={[(w.x2-ux*3)*IN,40*IN,(w.y2-uz*3)*IN]}><boxGeometry args={[0.8*IN,18*IN,0.8*IN]}/><meshStandardMaterial color="#c8cdd3" metalness={0.75} roughness={0.3}/></mesh>}
+        {w.glass==="door"&&<Html position={[cx,(gh+3)*IN,cz]} center><div style={{background:"#fff",border:"1.5px solid #4a90c2",borderRadius:8,padding:"1px 6px",fontSize:11,fontWeight:800,color:"#2563a6",whiteSpace:"nowrap"}}>{EN?"Glass door":"Скляні двері"} {fmtInches(l)}</div></Html>}
+      </group>}
+      return <group key={"iw"+w.id}><mesh position={[cx,wh/2*IN,cz]} rotation={[0,-ang,0]} castShadow receiveShadow><boxGeometry args={[l*IN,wh*IN,(w.th||4.5)*IN]}/><meshStandardMaterial color={look?.wall||"#f2f4f7"} roughness={0.85}/><Edges color="#5b6475"/></mesh>
       {w.glassTop&&wh<H&&<mesh position={[cx,(wh+(H-wh)/2)*IN,cz]} rotation={[0,-ang,0]}><boxGeometry args={[l*IN,(H-wh)*IN,0.4*IN]}/><meshPhysicalMaterial color="#cfe8f7" transparent opacity={0.28} roughness={0.05} metalness={0} /><Edges color="#7fb2d6"/></mesh>}</group>})}
     {photo3d?<TexturedScan room={room} wallColor={look?.wall}/>:scan&&room.scanCloud?<ScanCloud room={room} H={H}/>:ghost&&room.scanCloud&&<ScanCloud room={room} H={H} ghost/>}
     {!(scan&&(room.scanCloud||room.scanMesh))&&g.fixtures.map(f=><Fixture key={f.id} f={f} H={H} geom={g} look={look} selected={selected} onDown={onSelect?onDown:undefined}/>)}

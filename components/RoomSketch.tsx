@@ -212,6 +212,7 @@ export default function RoomSketch({room,onRoom,onOpening,onPart,onFixture,onRen
         <span>від верхньої</span><NumIn v={Math.min(iw.y1,iw.y2)} on={n=>{const d=n-Math.min(iw.y1,iw.y2);u({y1:q4(iw.y1+d),y2:q4(iw.y2+d)})}}/>
         <span>товщина</span><NumIn w={48} v={iw.th||4.5} on={n=>u({th:n})}/>
         <span>висота</span><NumIn w={56} v={iw.h||parseInches(room.height)||96} on={n=>u({h:n>=(parseInches(room.height)||96)?undefined:n})}/>
+        <select value={iw.glass||""} onChange={e=>u({glass:(e.target.value||undefined) as InnerWall["glass"]})} style={{width:"auto",padding:"5px 6px",fontSize:15}}><option value="">🧱 стіна</option><option value="panel">🪟 скляна панель</option><option value="door">🚪 скляні двері</option></select>
         <button type="button" style={iw.glassTop?{...B,background:"#dbeafe",color:"#1d4ed8"}:B} onClick={()=>u(iw.glassTop?{glassTop:undefined}:{glassTop:true,h:iw.h||42})} title="низька стінка, зверху скло до стелі">🪟 скло зверху{iw.glassTop?" ✓":""}</button>
         <button type="button" style={B} onClick={()=>u(hor?{x2:iw.x1,y2:q4(iw.y1+(iw.x2-iw.x1))}:{y2:iw.y1,x2:q4(iw.x1-(iw.y2-iw.y1))})} title="повернути на 90°">⟳ 90°</button>
         <button type="button" style={B} onClick={()=>mv(-1,0)}>←</button><button type="button" style={B} onClick={()=>mv(1,0)}>→</button><button type="button" style={B} onClick={()=>mv(0,-1)}>↑</button><button type="button" style={B} onClick={()=>mv(0,1)}>↓</button>
@@ -294,7 +295,8 @@ export default function RoomSketch({room,onRoom,onOpening,onPart,onFixture,onRen
       </g>)}
       {iwalls.map(w=>{const isS=selW===w.id;const th=Math.max(2,(w.th||4.5)*k);const l=Math.hypot(w.x2-w.x1,w.y2-w.y1);const mx=(w.x1+w.x2)/2,my=(w.y1+w.y2)/2;const hor=Math.abs(w.y2-w.y1)<Math.abs(w.x2-w.x1);
         return <g key={"iw"+w.id}>
-          <line x1={X(w.x1)} y1={Y(w.y1)} x2={X(w.x2)} y2={Y(w.y2)} stroke={isS?"#2f6df6":"#101828"} strokeWidth={th}/>
+          {w.glass?<line x1={X(w.x1)} y1={Y(w.y1)} x2={X(w.x2)} y2={Y(w.y2)} stroke={isS?"#2f6df6":"#4fb3e8"} strokeWidth={3}/>:<line x1={X(w.x1)} y1={Y(w.y1)} x2={X(w.x2)} y2={Y(w.y2)} stroke={isS?"#2f6df6":"#101828"} strokeWidth={th}/>}
+          {w.glass==="door"&&(()=>{const r=l*k;const ux=(w.x2-w.x1)/(l||1),uy=(w.y2-w.y1)/(l||1);const nx=-uy,ny=ux;const sgn=((L/2-mx)*nx+(W/2-my)*ny)>0?1:-1;const ex=X(w.x2)+nx*sgn*r,ey=Y(w.y2)+ny*sgn*r;return <><line x1={X(w.x2)} y1={Y(w.y2)} x2={ex} y2={ey} stroke="#4fb3e8" strokeWidth={2}/><path d={`M${X(w.x1)},${Y(w.y1)} A${r},${r} 0 0 ${sgn*(ux*ny-uy*nx)>0?1:0} ${ex},${ey}`} fill="none" stroke="#4fb3e8" strokeDasharray="4 3"/></>})()}
           {w.glassTop&&<line x1={X(w.x1)} y1={Y(w.y1)} x2={X(w.x2)} y2={Y(w.y2)} stroke="#7cc4f5" strokeWidth={Math.max(1.5,th/3)}/>}
           {edit&&<line x1={X(w.x1)} y1={Y(w.y1)} x2={X(w.x2)} y2={Y(w.y2)} stroke="transparent" strokeWidth={Math.max(th,18)} style={{cursor:"grab"}} onPointerDown={e=>startDrag(e,"w",w.id)}/>}
           {(dims>0||isS)&&<text x={X(mx)+(hor?0:-10)} y={Y(my)+(hor?-th/2-5:0)} textAnchor={hor?"middle":"end"} dominantBaseline="middle" fontSize={10} fontWeight={700} fill="#1d4ed8">{f(l)}</text>}
