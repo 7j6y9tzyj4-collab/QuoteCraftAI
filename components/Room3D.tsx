@@ -202,7 +202,7 @@ function Fixture({f,H,geom,look,selected,onDown}:{f:FixBox;H:number;geom:NonNull
     case "m-float":return <MVanity w={f.w} d={f.d} tint={tint} variant="float"/>;case "m-vessel":return <MVanity w={f.w} d={f.d} tint={tint} variant="vessel"/>;case "m-floor":return <MVanity w={f.w} d={f.d} tint={tint} variant="floor"/>;
     case "m-wallsink":return <MWallSink w={f.w} d={f.d}/>;
     case "m-free":return <MTub w={f.w} d={f.d} free/>;case "m-alcove":return <MTub w={f.w} d={f.d}/>;
-    case "m-walk":return <MShower w={f.w} d={f.d} noGlass={f.noGlass}/>;case "m-door":return <MShower w={f.w} d={f.d} door noGlass={f.noGlass}/>;
+    case "m-walk":return <MShower w={f.w} d={f.d} noGlass={f.noGlass} H={H}/>;case "m-door":return <MShower w={f.w} d={f.d} door noGlass={f.noGlass} H={H}/>;
     case "m-washer":return <MWasher w={f.w} d={f.d}/>;case "m-stack":return <MWasher w={f.w} d={f.d} stacked/>;case "m-dryer":return <MWasher w={f.w} d={f.d} dryer/>;
     case "m-base":return <MCabinet w={f.w} d={f.d} kind="base" tint={tint}/>;case "m-upper":return <MCabinet w={f.w} d={f.d} kind="upper" tint={tint}/>;case "m-tall":return <MCabinet w={f.w} d={f.d} kind="tall" tint={tint}/>;
     case "m-disk":return <MCeilingLight w={f.w} d={f.d} H={H} kind="disk"/>;case "m-pendant":return <MCeilingLight w={f.w} d={f.d} H={H} kind="pendant"/>;case "m-fan":return <MCeilingLight w={f.w} d={f.d} H={H} kind="fan"/>;

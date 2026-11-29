@@ -107,7 +107,7 @@ export function MTub({w,d,free}:{w:number;d:number;free?:boolean}){
     <C p={[Math.max(2,w/2-rx-1)+2.4,35.4,d/2]} r1={0.5} h={5} m={MT.black} rot={[0,0,Math.PI/2]} seg={12}/>
   </group>;
 }
-export function MShower({w,d,door,noGlass}:{w:number;d:number;door?:boolean;noGlass?:boolean}){
+export function MShower({w,d,door,noGlass,H}:{w:number;d:number;door?:boolean;noGlass?:boolean;H?:number}){
   const h=78,gl:Mat={...MT.glass,opacity:0.22};
   const pw=door?w:Math.min(w,Math.max(30,w*0.6));
   return <group>
@@ -118,12 +118,20 @@ export function MShower({w,d,door,noGlass}:{w:number;d:number;door?:boolean;noGl
     {!noGlass&&<B p={[w-pw/2,h/2,d-0.25]} s={[pw,h,0.4]} m={gl} shadow={false}/>}
     {!noGlass&&door&&<B p={[w/2,h/2+1,d-0.1]} s={[0.6,10,1.6]} m={MT.steel}/>}
     {!noGlass&&<B p={[w-0.25,h/2,d/2]} s={[0.4,h,d]} m={gl} shadow={false}/>}
-    {/* тропічний душ + ручний + змішувач */}
-    <B p={[w/2,82,0.8]} s={[1,1,1.6]} m={MT.steel}/>
-    <C p={[w/2,82,5]} r1={0.4} h={9} m={MT.steel} rot={[Math.PI/2,0,0]} seg={10}/>
-    <B p={[w/2,81.2,9.5]} s={[10,0.5,10]} m={MT.steel} rad={0.2}/>
-    <B p={[w/2+8,50,0.6]} s={[0.7,26,0.7]} m={MT.steel}/>
-    <C p={[w/2,42,0.6]} r1={1.6} h={0.8} m={MT.steel} rot={[Math.PI/2,0,0]}/>
+    {/* тропічний душ зі стелі (якщо знаємо висоту стелі) або на кронштейні зі стіни */}
+    {H?<><C p={[w/2,H-3,Math.min(d/2,18)]} r1={0.4} h={6} m={MT.steel} seg={10}/><C p={[w/2,H-6.2,Math.min(d/2,18)]} r1={5} h={0.5} m={MT.steel} seg={28}/></>
+      :<><B p={[w/2,82,0.8]} s={[1,1,1.6]} m={MT.steel}/><C p={[w/2,82,5]} r1={0.4} h={9} m={MT.steel} rot={[Math.PI/2,0,0]} seg={10}/><B p={[w/2,81.2,9.5]} s={[10,0.5,10]} m={MT.steel} rad={0.2}/></>}
+    {/* лійка на стіні: кронштейн + кругла лійка */}
+    <C p={[w/2-7,78,2.5]} r1={0.35} h={5} m={MT.steel} rot={[Math.PI/2,0,0]} seg={10}/>
+    <C p={[w/2-7,77.2,5.2]} r1={2.6} h={0.9} m={MT.steel} rot={[Math.PI/2.6,0,0]} seg={24}/>
+    {/* штанга для ручної лійки + ручна лійка + шланг */}
+    <B p={[w/2+8,52,0.6]} s={[0.7,30,0.7]} m={MT.steel}/>
+    <C p={[w/2+8,60,1.8]} r1={1.3} h={1.2} m={MT.steel} rot={[Math.PI/2,0,0]} seg={18}/>
+    <C p={[w/2+8,55.5,1.8]} r1={0.45} h={8} m={MT.steel} seg={10}/>
+    <C p={[w/2+5,42,1.4]} r1={0.25} h={12} m={{color:"#aeb4bb",metalness:0.6,roughness:0.4}} rot={[0,0,0.45]} seg={8}/>
+    {/* змішувач Anthem: панель з крутилкою */}
+    <B p={[w/2,42,0.4]} s={[4.5,7,0.5]} m={MT.steel} rad={0.3}/>
+    <C p={[w/2,43,1]} r1={1.3} h={0.9} m={MT.steel} rot={[Math.PI/2,0,0]} seg={20}/>
   </group>;
 }
 export function MWasher({w,d,dryer,stacked}:{w:number;d:number;dryer?:boolean;stacked?:boolean}){
