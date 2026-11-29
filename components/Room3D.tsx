@@ -392,6 +392,7 @@ function Dims({g,level}:{g:NonNullable<ReturnType<typeof roomGeom>>;level:number
       return <group key={"o"+i}>
         <DimLine a={[s.p[0],s.z1,s.p[1]]} b={[s.q[0],s.z1,s.q[1]]} off={[-nn[0]*2,6,-nn[1]*2]} up text={`${s.door?(EN?"Door":"Двері"):(EN?"Window":"Вікно")} ${fmtInches(w)} × ${fmtInches(s.z1-s.z0)}`} color="#7a5af8"/>
       </group>})}
+    {EN&&level<2&&g.fixtures.filter(f=>f.label).map(f=><Tag key={"fl"+f.id} p={[(f.p0[0]+f.p2[0])/2*IN,(fixTop(f,H)+3)*IN,(f.p0[1]+f.p2[1])/2*IN]} text={f.label!} color="#475467"/>)}
     {level>=2&&g.fixtures.map(f=><Tag key={"f"+f.id} p={[(f.p0[0]+f.p2[0])/2*IN,(fixTop(f,H)+3)*IN,(f.p0[1]+f.p2[1])/2*IN]} text={`${f.label||FIX_NAME[f.type]||f.type} ${fmtInches(f.w)} × ${fmtInches(f.d)}${f.h?` × h ${fmtInches(f.h)}`:""}${f.y?` · від підлоги ${fmtInches(f.y)}`:""}`} color="#475467"/>)}
   </>;
 }
