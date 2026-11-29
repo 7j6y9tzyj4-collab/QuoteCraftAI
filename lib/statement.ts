@@ -203,18 +203,20 @@ export function helperMargins(s:Statement){
 }
 
 /** цільова ціна години бригади, з якої рахується бюджет годин */
-export const TARGET_HOUR=60;
+export const TARGET_HOUR=60; // $60/год — на двох (я + помічник), тобто $30 за людино-годину
+export const TARGET_PERSON_HOUR=TARGET_HOUR/2;
 /** ⏱ бюджет годин: скільки годин бригади «вміщається» в ціну роботи і скільки вже витрачено */
 export function hoursBudget(s:Statement){
   if(s.own)return null;
   const t=statementTotals(s);const base=t.labor+Math.max(0,t.matKeep);
   const manual=Number(s.hoursPlan)>0;
-  const plan=manual?r2(Number(s.hoursPlan)):Math.round(base/TARGET_HOUR);
+  const plan=manual?r2(Number(s.hoursPlan)):Math.round(base/TARGET_PERSON_HOUR); // людино-години (години кожного складаються)
   if(!(plan>0))return null;
   const used=crewSummary(s).hours;
   const pct=Math.round(used/plan*100);
   /** скільки зараз виходить за годину і скільки вийде, якщо вкластися в план */
-  const perHour=used>0?r2(base/used):null;
+  // на двох за годину: показуємо, коли вже є що рахувати (≥25% бюджету), інакше цифра безглуздо велика
+  const perHour=used>0&&used/plan>=0.25?r2(base/used*2):null;
   return {plan,used,left:r2(plan-used),pct,manual,perHour,level:(pct>=100?"over":pct>=80?"warn":"ok") as "over"|"warn"|"ok"};
 }
 
