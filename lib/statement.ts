@@ -203,7 +203,7 @@ export function helperMargins(s:Statement){
 }
 
 /** цільова ціна години бригади, з якої рахується бюджет годин */
-export const TARGET_HOUR=60; // $60/год — на двох (я + помічник), тобто $30 за людино-годину
+export const TARGET_HOUR=95; // $95/год на двох: моя година $50 + година помічника $45 ($35 йому + $10 мені) → $47.50 за людино-годину
 export const TARGET_PERSON_HOUR=TARGET_HOUR/2;
 /** ⏱ бюджет годин: скільки годин бригади «вміщається» в ціну роботи і скільки вже витрачено */
 export function hoursBudget(s:Statement){
