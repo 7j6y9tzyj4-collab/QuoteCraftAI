@@ -272,7 +272,7 @@ function ShowerTiles({g,room,H,tile}:{g:NonNullable<ReturnType<typeof roomGeom>>
     const out:{x:number;z:number;ang:number;len:number;h:number;y0:number;key:string}[]=[];
     const segs:{a:V;b:V;th:number;h:number}[]=[];
     g.pts.forEach((a,i)=>{const b=g.pts[(i+1)%g.pts.length];segs.push({a,b,th:0,h:H})});
-    (room.walls||[]).forEach(w=>{if(w.glass)return;segs.push({a:[w.x1,w.y1],b:[w.x2,w.y2],th:w.th||4.5,h:Math.min(H,w.h&&w.h>0?w.h:H)})});
+    (room.walls||[]).forEach(w=>{if(w.glass||w.corner)return;segs.push({a:[w.x1,w.y1],b:[w.x2,w.y2],th:w.th||4.5,h:Math.min(H,w.h&&w.h>0?w.h:H)})});
     g.fixtures.filter(f=>f.type==="shower"||f.type==="tub").forEach(f=>{
       const P=[f.p0,f.p1,f.p2,f.p3];const cx=(f.p0[0]+f.p2[0])/2,cy=(f.p0[1]+f.p2[1])/2;
       for(let i=0;i<4;i++){const a=P[i],b=P[(i+1)%4];const len=Math.hypot(b[0]-a[0],b[1]-a[1]);if(len<2)continue;const ux=(b[0]-a[0])/len,uy=(b[1]-a[1])/len;
@@ -406,7 +406,8 @@ function Scene({room,dims,captureRef,exportRef,selected,onSelect,onMove,scan,gho
     {/* плінтус по периметру */}
     {!photo3d&&pts.map((a,i)=>{const b=pts[(i+1)%pts.length];const l=Math.hypot(b[0]-a[0],b[1]-a[1]);if(l<1)return null;const ang=Math.atan2(b[1]-a[1],b[0]-a[0]);return <mesh key={"bb"+i} position={[(a[0]+b[0])/2*IN,2*IN,(a[1]+b[1])/2*IN]} rotation={[0,-ang,0]}><boxGeometry args={[l*IN,4*IN,0.6*IN]}/><meshStandardMaterial color="#ffffff" roughness={0.5}/></mesh>})}
     {!photo3d&&pts.map((a,i)=>{const b=pts[(i+1)%pts.length];if(a[0]===b[0]&&a[1]===b[1])return null;return <Wall key={i} a={a} b={b} H={H} segs={g.segs} camRef={camRef} color={look?.wall}/>})}
-    {!photo3d&&(room.walls||[]).map(w=>{const l=Math.hypot(w.x2-w.x1,w.y2-w.y1);if(l<1)return null;const ang=Math.atan2(w.y2-w.y1,w.x2-w.x1);const wh=Math.min(H,w.h&&w.h>0?w.h:H);const cx=(w.x1+w.x2)/2*IN,cz=(w.y1+w.y2)/2*IN;
+    {!photo3d&&(room.walls||[]).filter(w=>w.corner).map(w=><CornerBench key={"cb"+w.id} w={w} H={H} color={look?.wall}/>)}
+    {!photo3d&&(room.walls||[]).filter(w=>!w.corner).map(w=>{const l=Math.hypot(w.x2-w.x1,w.y2-w.y1);if(l<1)return null;const ang=Math.atan2(w.y2-w.y1,w.x2-w.x1);const wh=Math.min(H,w.h&&w.h>0?w.h:H);const cx=(w.x1+w.x2)/2*IN,cz=(w.y1+w.y2)/2*IN;
       if(w.glass){const gh=Math.min(H,w.h&&w.h>0?w.h:H);const ux=(w.x2-w.x1)/l,uz=(w.y2-w.y1)/l;return <group key={"iw"+w.id}>
         <mesh position={[cx,gh/2*IN,cz]} rotation={[0,-ang,0]}><boxGeometry args={[l*IN,gh*IN,0.4*IN]}/><meshPhysicalMaterial color="#cfe8f7" transparent opacity={0.3} roughness={0.05}/><Edges color={w.glass==="door"?"#4a90c2":"#7fb2d6"}/></mesh>
         {w.glass==="door"&&<mesh position={[(w.x2-ux*3)*IN,40*IN,(w.y2-uz*3)*IN]}><boxGeometry args={[0.8*IN,18*IN,0.8*IN]}/><meshStandardMaterial color="#c8cdd3" metalness={0.75} roughness={0.3}/></mesh>}
@@ -431,6 +432,14 @@ function Scene({room,dims,captureRef,exportRef,selected,onSelect,onMove,scan,gho
   </>;
 }
 
+// кутова лавка: трикутна призма, прямий кут у (x1,y1)
+function CornerBench({w,H,color}:{w:import("@/lib/survey").InnerWall;H:number;color?:string}){
+  const h=Math.min(H,w.h&&w.h>0?w.h:19);
+  const geo=useMemo(()=>{const sh=new THREE.Shape();sh.moveTo(w.x1*IN,-w.y1*IN);sh.lineTo(w.x2*IN,-w.y1*IN);sh.lineTo(w.x1*IN,-w.y2*IN);sh.closePath();return new THREE.ExtrudeGeometry(sh,{depth:h*IN,bevelEnabled:false})},[w.x1,w.y1,w.x2,w.y2,h]);
+  const cx=(2*w.x1+w.x2)/3,cz=(2*w.y1+w.y2)/3;
+  return <group><mesh geometry={geo} rotation={[-Math.PI/2,0,0]} castShadow receiveShadow><meshStandardMaterial color={color||"#f2f4f7"} roughness={0.8}/><Edges color="#5b6475"/></mesh>
+    {w.label&&EN&&<Html position={[cx*IN,(h+4)*IN,cz*IN]} center><div style={{background:"#fff",border:"1.5px solid #475467",borderRadius:8,padding:"1px 6px",fontSize:11,fontWeight:800,color:"#344054",whiteSpace:"nowrap"}}>{w.label}</div></Html>}</group>;
+}
 const Tag=({p,text,color="#1d4ed8"}:{p:[number,number,number];text:string;color?:string})=><Html position={p} center zIndexRange={[10,0]} occlude={false} style={{pointerEvents:"none"}}><div style={{background:"rgba(255,255,255,.92)",border:`1px solid ${color}`,color,borderRadius:6,padding:"1px 5px",fontSize:11,fontWeight:700,whiteSpace:"nowrap"}}>{text}</div></Html>;
 // Розмірна лінія як на кресленні: виносні лінії від країв, лінія зі стрілками, підпис посередині. Координати — дюйми (x, y вгору, z).
 function DimLine({a,b,off,up,text,color="#1d4ed8"}:{a:[number,number,number];b:[number,number,number];off:[number,number,number];up?:boolean;text:string;color?:string}){
