@@ -40,7 +40,7 @@ export function parseInches(s:string):number|null{
 export const inchesToFt=(i:number)=>Math.round(i/12*100)/100;
 export function fmtInches(i:number|null):string{
   if(i===null)return "";
-  const ft=Math.floor(i/12),rest=Math.round((i-ft*12)*16)/16;
+  i=Math.round(i*16)/16;const ft=Math.floor(i/12),rest=i-ft*12;
   const whole=Math.floor(rest),fr=rest-whole;
   const frs=fr?` ${Math.round(fr*16)}/16`.replace(/ (\d+)\/16/,(_,n)=>{let a=Number(n),b=16;while(a%2===0&&b>1){a/=2;b/=2}return ` ${a}/${b}`}):"";
   return ft?`${ft}' ${whole}${frs}"`:`${whole}${frs}"`;
