@@ -44,8 +44,8 @@ function DimInput({label,value,onChange}:{label:string;value:string;onChange:(v:
     <small className="muted" style={{fontWeight:400}}>{live?(v!==null?`= ${fmtInches(v)} = ${Math.round(v/12*100)/100} ft`:"не зрозумів — пиши дюйми: 70, 7 3/4"):"дюйми"}</small></label>;
 }
 
-export default function SurveyEditor({survey,user,clientId,clientName,tasks,onChange,onBack,onToEstimate}:{
-  survey:Survey;user:User|null;clientId:string;clientName?:string;tasks:CalcTask[];
+export default function SurveyEditor({survey,user,clientId,clientName,tasks,onChange,onBack,onToEstimate,initialRoom}:{
+  survey:Survey;user:User|null;clientId:string;clientName?:string;tasks:CalcTask[];initialRoom?:string|null;
   onChange:(s:Survey)=>void;onBack:()=>void;onToEstimate:(s:Survey)=>void;
 }){
   const [msg,setMsg]=useState("");
@@ -59,6 +59,10 @@ export default function SurveyEditor({survey,user,clientId,clientName,tasks,onCh
   const sRef=useRef(survey);sRef.current=survey;
 
   const save=(patch:Partial<Survey>)=>onChange({...sRef.current,...patch,updatedAt:new Date().toISOString()});
+  const [stickTop,setStickTop]=useState(62);
+  useEffect(()=>{try{const h=document.querySelector("header") as HTMLElement|null;setStickTop(h&&/sticky|fixed/.test(getComputedStyle(h).position)?h.offsetHeight:0)}catch{}},[]);
+  const [onlyRoom,setOnlyRoomS]=useState<string|null>(()=>{if(initialRoom)return initialRoom;try{return localStorage.getItem("qc-room-"+survey.id)}catch{return null}});
+  const setOnlyRoom=(id:string|null)=>{setOnlyRoomS(id);try{if(id)localStorage.setItem("qc-room-"+survey.id,id);else localStorage.removeItem("qc-room-"+survey.id)}catch{}};
   const setRoom=(id:string,patch:Partial<Room>)=>save({rooms:sRef.current.rooms.map(r=>r.id===id?{...r,...patch}:r)});
 
   async function addPhotos(files:FileList|null){
@@ -287,6 +291,10 @@ export default function SurveyEditor({survey,user,clientId,clientName,tasks,onCh
   const ready=survey.rooms.some(r=>r.plan?.tasks.length||r.notes.trim());
   return <>
     <div className="screenbar noPrint"><button onClick={onBack}>← Клієнт</button><b>📋 Огляд</b><span/></div>
+    {survey.rooms.length>1&&<div className="noPrint" style={{position:"sticky",top:stickTop,zIndex:15,display:"flex",gap:6,overflowX:"auto",padding:"8px 2px",margin:"0 -2px 10px",background:"var(--bg)",WebkitOverflowScrolling:"touch"}}>
+      {[{id:"",name:"Усі кімнати"},...survey.rooms.map((r,i)=>({id:r.id,name:r.name||`Кімната ${i+1}`}))].map(x=>{const on=(onlyRoom||"")===x.id;
+        return <button key={x.id||"all"} type="button" onClick={()=>{setOnlyRoom(x.id||null);try{window.scrollTo({top:0})}catch{}}} style={{flex:"0 0 auto",padding:"9px 13px",borderRadius:999,fontWeight:800,fontSize:14,whiteSpace:"nowrap",border:"1px solid "+(on?"#2f6df6":"#d0d5dd"),background:on?"#2f6df6":"#fff",color:on?"#fff":"#344054"}}>{x.name}</button>})}
+    </div>}
     <section className="panel grid">
       <label>Назва<BInput value={survey.title} onCommit={v=>save({title:v})}/></label>
       <label>Дата<BInput value={survey.date} onCommit={v=>save({date:v})}/></label>
@@ -294,6 +302,7 @@ export default function SurveyEditor({survey,user,clientId,clientName,tasks,onCh
     </section>
 
     {survey.rooms.map((r,idx)=>{
+      if(onlyRoom&&r.id!==onlyRoom&&survey.rooms.some(x=>x.id===onlyRoom))return null;
       const a=roomAreas(r);const busy=busyRoom===r.id;
       return <section className="panel" key={r.id}>
         <div className="head"><BInput value={r.name} placeholder={`Кімната ${idx+1}`} onCommit={v=>setRoom(r.id,{name:v})} style={{fontWeight:800,fontSize:17,border:0,padding:"4px 0",background:"transparent"}}/>

@@ -25,6 +25,7 @@ export default function ClientsScreen({clients,calcs,statements,onSave,onDelete,
   const [openId,setOpenId]=useState<string|null>(null);
   const [draft,setDraft]=useState<Client|null>(null);
   const [surveyId,setSurveyId]=useState<string|null>(null);
+  const [roomId,setRoomId]=useState<string|null>(null);
   const [bundleMsg,setBundleMsg]=useState("");
   const [bundleBusy,setBundleBusy]=useState(false);
   const missing=useMemo(()=>missingClientNames(clients,calcs,statements),[clients,calcs,statements]);
@@ -35,7 +36,7 @@ export default function ClientsScreen({clients,calcs,statements,onSave,onDelete,
 
   if(cur&&surveyId){
     const sv=(cur.surveys||[]).find(s=>s.id===surveyId);
-    if(sv)return <SurveyEditor survey={sv} user={user} clientId={cur.id} clientName={cur.name} tasks={tasks} onBack={()=>setSurveyId(null)}
+    if(sv)return <SurveyEditor key={sv.id+(roomId||"")} initialRoom={roomId} survey={sv} user={user} clientId={cur.id} clientName={cur.name} tasks={tasks} onBack={()=>{setSurveyId(null);setRoomId(null)}}
       onChange={s=>onSave({...cur,surveys:(cur.surveys||[]).map(x=>x.id===s.id?s:x),updatedAt:new Date().toISOString()})}
       onToEstimate={s=>onSurveyToEstimate(cur,s)}/>;
   }
@@ -64,7 +65,9 @@ export default function ClientsScreen({clients,calcs,statements,onSave,onDelete,
       <section className="panel"><div className="head"><h2>📋 Огляди об'єкта</h2><button className="add" onClick={()=>{const s=newSurvey(cur.address);onSave({...cur,surveys:[s,...(cur.surveys||[])],updatedAt:new Date().toISOString()});setSurveyId(s.id)}}>＋ Огляд</button></div>
         {!(cur.surveys||[]).length&&<p className="muted" style={{fontSize:14}}>Приїхав на об'єкт → «＋ Огляд»: кімнати, розміри в дюймах, фото, що треба зробити → AI складе план → одним натиском в естімейт.</p>}
         {(cur.surveys||[]).map(s=><div key={s.id} style={{display:"flex",gap:6,alignItems:"stretch"}}>
-          <button className="estimate" style={{flex:1}} onClick={()=>setSurveyId(s.id)}><span><b>{s.title||"Огляд"}</b><small>{s.date} · кімнат {s.rooms.length} · фото {s.rooms.reduce((a,r)=>a+r.photos.length,0)}{s.rooms.some(r=>r.plan)?" · є план":""}</small></span><span style={{alignSelf:"center"}}>›</span></button>
+          <div style={{flex:1,minWidth:0}}><button className="estimate" style={{width:"100%"}} onClick={()=>{setRoomId(null);setSurveyId(s.id)}}><span><b>{s.title||"Огляд"}</b><small>{s.date} · кімнат {s.rooms.length} · фото {s.rooms.reduce((a,r)=>a+r.photos.length,0)}{s.rooms.some(r=>r.plan)?" · є план":""}</small></span><span style={{alignSelf:"center"}}>›</span></button>
+            {s.rooms.length>1&&<div style={{display:"flex",gap:6,flexWrap:"wrap",marginTop:6}}>{s.rooms.map((r,i)=><button key={r.id} type="button" onClick={()=>{setRoomId(r.id);setSurveyId(s.id)}} style={{padding:"7px 11px",borderRadius:999,fontWeight:700,fontSize:13,border:"1px solid #d0d5dd",background:"#fff",color:"#175cd3"}}>{r.name||`Кімната ${i+1}`}</button>)}</div>}
+          </div>
           <button type="button" title="Видалити огляд" onClick={()=>{const photos=s.rooms.reduce((a,r)=>a+r.photos.length,0);if(!confirm(`Видалити «${s.title||"Огляд"}» (${s.date}, кімнат ${s.rooms.length}, фото ${photos})? Це назавжди.`))return;onSave({...cur,surveys:(cur.surveys||[]).filter(x=>x.id!==s.id),updatedAt:new Date().toISOString()})}} style={{marginTop:9,width:44,borderRadius:14,background:"#fff0ee",color:"#b42318",fontSize:18}}>🗑</button>
         </div>)}
       </section>
