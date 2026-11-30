@@ -5,7 +5,7 @@ import {Canvas,useFrame,useThree} from "@react-three/fiber";
 import {OrbitControls,Html,useGLTF,Line,Edges,ContactShadows,Environment,Lightformer} from "@react-three/drei";
 import {tileTexture,type Tile} from "@/lib/tiles";
 import {Suspense,useEffect,useState} from "react";
-import {fmtInches,fixtureModel} from "@/lib/survey";
+import {fmtInches,fixtureModel,octagonPts,type TrayCeiling} from "@/lib/survey";
 import type {Room} from "@/lib/survey";
 import {MSofa,MTvStand,MTv,MPlant,MRug,MFloorLamp,MAc,MBed,MChair,MTable,MShelf,MWardrobe,MAppliance,MBox,MToilet,MVanity,MWallSink,MTub,MShower,MWasher,MCabinet,MMirror,MVanityLight,MTowelBar,MCeilingLight,MHeater} from "@/components/Modern3D";
 import {supabase} from "@/lib/supabase";
@@ -406,6 +406,7 @@ function Scene({room,dims,captureRef,exportRef,selected,onSelect,onMove,scan,gho
     {/* плінтус по периметру */}
     {!photo3d&&pts.map((a,i)=>{const b=pts[(i+1)%pts.length];const l=Math.hypot(b[0]-a[0],b[1]-a[1]);if(l<1)return null;const ang=Math.atan2(b[1]-a[1],b[0]-a[0]);return <mesh key={"bb"+i} position={[(a[0]+b[0])/2*IN,2*IN,(a[1]+b[1])/2*IN]} rotation={[0,-ang,0]}><boxGeometry args={[l*IN,4*IN,0.6*IN]}/><meshStandardMaterial color="#ffffff" roughness={0.5}/></mesh>})}
     {!photo3d&&pts.map((a,i)=>{const b=pts[(i+1)%pts.length];if(a[0]===b[0]&&a[1]===b[1])return null;return <Wall key={i} a={a} b={b} H={H} segs={g.segs} camRef={camRef} color={look?.wall}/>})}
+    {!photo3d&&room.ceiling&&<Tray c={room.ceiling} H={H}/>}
     {!photo3d&&(room.walls||[]).map(w=>{const l=Math.hypot(w.x2-w.x1,w.y2-w.y1);if(l<1)return null;const ang=Math.atan2(w.y2-w.y1,w.x2-w.x1);const wh=Math.min(H,w.h&&w.h>0?w.h:H);const cx=(w.x1+w.x2)/2*IN,cz=(w.y1+w.y2)/2*IN;
       if(w.glass){const gh=Math.min(H,w.h&&w.h>0?w.h:H);const ux=(w.x2-w.x1)/l,uz=(w.y2-w.y1)/l;return <group key={"iw"+w.id}>
         <mesh position={[cx,gh/2*IN,cz]} rotation={[0,-ang,0]}><boxGeometry args={[l*IN,gh*IN,0.4*IN]}/><meshPhysicalMaterial color="#cfe8f7" transparent opacity={0.3} roughness={0.05}/><Edges color={w.glass==="door"?"#4a90c2":"#7fb2d6"}/></mesh>
@@ -432,6 +433,23 @@ function Scene({room,dims,captureRef,exportRef,selected,onSelect,onMove,scan,gho
   </>;
 }
 
+// багаторівнева стеля: на кожен рівень — бортик (вертикальні грані) і напівпрозора полиця/верх
+function Tray({c,H}:{c:TrayCeiling;H:number}){
+  const tiers=c.tiers||[];
+  const items=useMemo(()=>tiers.map((t,i)=>{const pts=octagonPts(c.cx,c.cy,t.w,t.h);const prevUp=i?tiers[i-1].up:0;
+    const sh=new THREE.Shape(pts.map(p=>new THREE.Vector2(p[0]*IN,-p[1]*IN)));
+    const nx=tiers[i+1];if(nx){const q=octagonPts(c.cx,c.cy,nx.w,nx.h);sh.holes.push(new THREE.Path(q.map(p=>new THREE.Vector2(p[0]*IN,-p[1]*IN))))}
+    return {pts,z0:H+prevUp,z1:H+t.up,geo:new THREE.ShapeGeometry(sh)}}),[c.cx,c.cy,JSON.stringify(tiers),H]);
+  const gold={color:"#d4a03c",transparent:true,opacity:0.55,side:THREE.DoubleSide,roughness:0.6} as const;
+  const top=tiers[tiers.length-1];
+  return <group>{items.map((it,i)=><group key={i}>
+    {it.pts.map((a,j)=>{const b=it.pts[(j+1)%it.pts.length];const l=Math.hypot(b[0]-a[0],b[1]-a[1]);const ang=Math.atan2(b[1]-a[1],b[0]-a[0]);const hh=it.z1-it.z0;
+      return <mesh key={j} position={[(a[0]+b[0])/2*IN,(it.z0+hh/2)*IN,(a[1]+b[1])/2*IN]} rotation={[0,-ang,0]}><boxGeometry args={[l*IN,hh*IN,0.5*IN]}/><meshStandardMaterial {...gold}/><Edges color="#8a6420"/></mesh>})}
+    <mesh geometry={it.geo} rotation={[-Math.PI/2,0,0]} position={[0,it.z1*IN,0]}><meshStandardMaterial color="#f5efe2" transparent opacity={0.35} side={THREE.DoubleSide}/></mesh>
+  </group>)}
+  {top&&EN&&<Html position={[c.cx*IN,(H+top.up+6)*IN,c.cy*IN]} center><div style={{background:"#fff",border:"1.5px solid #8a6420",borderRadius:8,padding:"1px 6px",fontSize:11,fontWeight:800,color:"#6b4c14",whiteSpace:"nowrap"}}>{c.label||tiers.map(t=>t.w===t.h?`${fmtInches(t.w)}`:`${fmtInches(t.w)} × ${fmtInches(t.h)}`).join(" / ")}</div></Html>}
+  </group>;
+}
 const Tag=({p,text,color="#1d4ed8"}:{p:[number,number,number];text:string;color?:string})=><Html position={p} center zIndexRange={[10,0]} occlude={false} style={{pointerEvents:"none"}}><div style={{background:"rgba(255,255,255,.92)",border:`1px solid ${color}`,color,borderRadius:6,padding:"1px 5px",fontSize:11,fontWeight:700,whiteSpace:"nowrap"}}>{text}</div></Html>;
 // Розмірна лінія як на кресленні: виносні лінії від країв, лінія зі стрілками, підпис посередині. Координати — дюйми (x, y вгору, z).
 function DimLine({a,b,off,up,text,color="#1d4ed8"}:{a:[number,number,number];b:[number,number,number];off:[number,number,number];up?:boolean;text:string;color?:string}){

@@ -6,7 +6,7 @@ import type {ExportFn,ExportFmt,CaptureFn} from "@/components/Room3D";
 import {cloudTopView} from "@/lib/scanCloudLoad";
 import {placeFixture,rotateFixture,nudgeFixture,fixtureCenter,nearestWall} from "@/lib/fixtureEdit";
 import {compressTileImage,type Tile} from "@/lib/tiles";
-import {parseInches,fmtInches,roomAreas,FIXTURES,FIXTURE_MODELS,type Room,type Opening,type Part,type Fixture,type InnerWall} from "@/lib/survey";
+import {parseInches,fmtInches,roomAreas,FIXTURES,FIXTURE_MODELS,type Room,type Opening,type Part,type Fixture,type InnerWall,octagonPts} from "@/lib/survey";
 
 // Ескіз кімнати з розмірів: вид зверху з нішами/вирізами й дверима/вікнами, розгортка 4 стін.
 const WALLS=["A","B","C","D"] as const; // A — верх (довжина), B — право (ширина), C — низ, D — ліво
@@ -323,6 +323,7 @@ export default function RoomSketch({room,onRoom,onOpening,onPart,onFixture,onRen
         <line x1={X(s.p[0])} y1={Y(s.p[1])} x2={X(s.q[0])} y2={Y(s.q[1])} stroke={s.door?"#2f6df6":"#12b76a"} strokeWidth={s.door?2:4} strokeDasharray={s.door?undefined:"3 3"}/>
         {s.door&&!/проріз|opening|арк/i.test(room.openings.find(o=>o.id===s.id)?.name||"")&&(()=>{const w=Math.hypot(s.q[0]-s.p[0],s.q[1]-s.p[1]);const inward=s.swing==="in"?-1:1;const hingeAt=s.hinge==="left"?s.p:s.q;const free=s.hinge==="left"?s.q:s.p;const e=add(hingeAt,nrm[s.k],inward*w);const sweep=(s.hinge==="left")!==(s.swing==="in")?0:1;return <g><line x1={X(hingeAt[0])} y1={Y(hingeAt[1])} x2={X(e[0])} y2={Y(e[1])} stroke="#2f6df6" strokeWidth={1.5}/><path d={`M${X(free[0])},${Y(free[1])} A${w*k},${w*k} 0 0 ${sweep} ${X(e[0])},${Y(e[1])}`} fill="none" stroke="#2f6df6" strokeWidth={1}/></g>})()}
       </g>)}
+      {room.ceiling&&(room.ceiling.tiers||[]).map((t,i)=><polygon key={"ct"+i} points={octagonPts(room.ceiling!.cx,room.ceiling!.cy,t.w,t.h).map(p=>`${X(p[0])},${Y(p[1])}`).join(" ")} fill="none" stroke="#b7862b" strokeWidth={1.5} strokeDasharray={i?"2 3":"6 4"} pointerEvents="none"/>)}
       {iwalls.map(w=>{const isS=selW===w.id;const th=Math.max(2,(w.th||4.5)*k);const l=Math.hypot(w.x2-w.x1,w.y2-w.y1);const mx=(w.x1+w.x2)/2,my=(w.y1+w.y2)/2;const hor=Math.abs(w.y2-w.y1)<Math.abs(w.x2-w.x1);
         return <g key={"iw"+w.id}>
           {w.glass?<line x1={X(w.x1)} y1={Y(w.y1)} x2={X(w.x2)} y2={Y(w.y2)} stroke={isS?"#2f6df6":"#4fb3e8"} strokeWidth={3}/>:<line x1={X(w.x1)} y1={Y(w.y1)} x2={X(w.x2)} y2={Y(w.y2)} stroke={isS?"#2f6df6":w.float?"#98a2b3":"#101828"} strokeWidth={th} strokeDasharray={w.float?"4 3":undefined}/>}
