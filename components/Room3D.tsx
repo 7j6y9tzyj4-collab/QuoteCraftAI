@@ -272,7 +272,7 @@ function ShowerTiles({g,room,H,tile}:{g:NonNullable<ReturnType<typeof roomGeom>>
     const out:{x:number;z:number;ang:number;len:number;h:number;y0:number;key:string}[]=[];
     const segs:{a:V;b:V;th:number;h:number}[]=[];
     g.pts.forEach((a,i)=>{const b=g.pts[(i+1)%g.pts.length];segs.push({a,b,th:0,h:H})});
-    (room.walls||[]).forEach(w=>{if(w.glass)return;segs.push({a:[w.x1,w.y1],b:[w.x2,w.y2],th:w.th||4.5,h:Math.min(H,w.h&&w.h>0?w.h:H)})});
+    (room.walls||[]).forEach(w=>{if(w.glass||w.float)return;segs.push({a:[w.x1,w.y1],b:[w.x2,w.y2],th:w.th||4.5,h:Math.min(H,w.h&&w.h>0?w.h:H)})});
     g.fixtures.filter(f=>f.type==="shower"||f.type==="tub").forEach(f=>{
       const P=[f.p0,f.p1,f.p2,f.p3];const cx=(f.p0[0]+f.p2[0])/2,cy=(f.p0[1]+f.p2[1])/2;
       for(let i=0;i<4;i++){const a=P[i],b=P[(i+1)%4];const len=Math.hypot(b[0]-a[0],b[1]-a[1]);if(len<2)continue;const ux=(b[0]-a[0])/len,uy=(b[1]-a[1])/len;
@@ -422,7 +422,8 @@ function Scene({room,dims,captureRef,exportRef,selected,onSelect,onMove,scan,gho
         return <group><mesh position={[px,(3+ah/2)*IN,pz]} rotation={[0,-ang,0]}><boxGeometry args={[aw*IN,ah*IN,0.3*IN]}/><meshStandardMaterial color="#e4e7ec" roughness={0.6}/><Edges color="#667085"/></mesh>
           <mesh position={[px+nx*sd*0.5*IN,(3+ah*0.75)*IN,pz+nz*sd*0.5*IN]} rotation={[0,-ang,0]}><boxGeometry args={[4*IN,0.6*IN,0.6*IN]}/><meshStandardMaterial color="#c8cdd3" metalness={0.75} roughness={0.3}/></mesh></group>})():null;
       const lbEl=w.label&&EN?<Html position={[cx,(wh+4)*IN,cz]} center><div style={{background:"#fff",border:"1.5px solid #475467",borderRadius:8,padding:"1px 6px",fontSize:11,fontWeight:800,color:"#344054",whiteSpace:"nowrap"}}>{w.label}</div></Html>:null;
-      return <group key={"iw"+w.id}>{niEl}{acEl}{lbEl}<mesh position={[cx,wh/2*IN,cz]} rotation={[0,-ang,0]} castShadow receiveShadow><boxGeometry args={[l*IN,wh*IN,(w.th||4.5)*IN]}/><meshStandardMaterial color={look?.wall||"#f2f4f7"} roughness={0.85}/><Edges color="#5b6475"/></mesh>
+      const fy0=w.float&&w.float>0?Math.max(0,wh-w.float):0;
+      return <group key={"iw"+w.id}>{niEl}{acEl}{lbEl}<mesh position={[cx,(fy0+wh)/2*IN,cz]} rotation={[0,-ang,0]} castShadow receiveShadow><boxGeometry args={[l*IN,(wh-fy0)*IN,(w.th||4.5)*IN]}/><meshStandardMaterial color={look?.wall||"#f2f4f7"} roughness={0.85}/><Edges color="#5b6475"/></mesh>
       {w.glassTop&&wh<H&&<mesh position={[cx,(wh+(H-wh)/2)*IN,cz]} rotation={[0,-ang,0]}><boxGeometry args={[l*IN,(H-wh)*IN,0.4*IN]}/><meshPhysicalMaterial color="#cfe8f7" transparent opacity={0.28} roughness={0.05} metalness={0} /><Edges color="#7fb2d6"/></mesh>}</group>})}
     {photo3d?<TexturedScan room={room} wallColor={look?.wall}/>:scan&&room.scanCloud?<ScanCloud room={room} H={H}/>:ghost&&room.scanCloud&&<ScanCloud room={room} H={H} ghost/>}
     {!(scan&&(room.scanCloud||room.scanMesh))&&g.fixtures.map(f=><Fixture key={f.id} f={f} H={H} geom={g} look={look} selected={selected} onDown={onSelect?onDown:undefined}/>)}
