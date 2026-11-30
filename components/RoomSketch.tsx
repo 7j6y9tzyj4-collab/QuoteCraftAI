@@ -1,6 +1,7 @@
 "use client";
 import {useRef,useState,useEffect} from "react";
 import dynamic from "next/dynamic";
+import {createPortal} from "react-dom";
 const Room3D=dynamic(()=>import("@/components/Room3D"),{ssr:false,loading:()=>null});
 import type {ExportFn,ExportFmt,CaptureFn} from "@/components/Room3D";
 import {cloudTopView} from "@/lib/scanCloudLoad";
@@ -346,11 +347,18 @@ export default function RoomSketch({room,onRoom,onOpening,onPart,onFixture,onRen
       {[0,1,2,3].map(kk=>{const l=lbl(kk);const tap=edit&&!!onRoom;return <text key={kk} x={l.x} y={l.y} textAnchor="middle" dominantBaseline="middle" fontSize={12} fontWeight={700} fill={selEdge===kk?"#2f6df6":tap?"#1d4ed8":"#344054"} textDecoration={tap?"underline":undefined} style={tap?{cursor:"pointer"}:undefined} onPointerDown={tap?(e=>{e.stopPropagation();clearSel();setSelEdge(kk)}):undefined} transform={l.rot?`rotate(${l.rot} ${l.x} ${l.y})`:undefined}>{WALLS[kk]} · {f(len[kk])}</text>})}
       {parts.map((p,i)=>{if(p.kind!=="cut")return null;const kk=["AB","BC","CD","DA"].indexOf(p.wall);if(kk<0)return null;const c=add(add(corner[(kk+1)%4],dir[kk],-p.a/2),dir[(kk+1)%4],p.d/2);return <text key={"c"+i} x={X(c[0])} y={Y(c[1])} textAnchor="middle" dominantBaseline="middle" fontSize={10} fill="#98a2b3">{f(p.a)}×{f(p.d)}</text>})}
       {parts.map((p,i)=>{if(p.kind!=="add")return null;const kk=WALLS.indexOf(p.wall as any);if(kk<0)return null;const free=len[kk];const t=p.pos==="start"?0:p.pos==="middle"?(free-p.a)/2:free-p.a;const c=add(add(corner[kk],dir[kk],t+p.a/2),nrm[kk],p.d/2);return <text key={"a"+i} x={X(c[0])} y={Y(c[1])} textAnchor="middle" dominantBaseline="middle" fontSize={10} fill="#344054">{p.name||"ніша"} {f(p.a)}×{f(p.d)}</text>})}
-      <text x={X(L/2)} y={Y(W/2)-4} textAnchor="middle" fontSize={13} fontWeight={800} fill="#101828">{room.name||"Кімната"}</text>
-      <text x={X(L/2)} y={Y(W/2)+12} textAnchor="middle" fontSize={11} fill="#667085">{areas.floorSqft} sq ft{H?` · стеля ${f(H)}`:""}</text>
+      {dims===0&&<><text x={X(L/2)} y={Y(W/2)-4} textAnchor="middle" fontSize={13} fontWeight={800} fill="#101828" opacity={0.7}>{room.name||"Кімната"}</text>
+      <text x={X(L/2)} y={Y(W/2)+12} textAnchor="middle" fontSize={11} fill="#667085">{areas.floorSqft} sq ft{H?` · стеля ${f(H)}`:""}</text></>}
+      {dims>0&&room.ceiling&&(()=>{const c=room.ceiling;const T=c.tiers||[];const out:React.ReactNode[]=[];const col="#8a6420";
+        T.forEach((t,i)=>{const y0=c.cy-t.h/2;out.push(<text key={"cl"+i} x={X(c.cx)} y={Y(y0)+11} textAnchor="middle" fontSize={10} fontWeight={800} fill={col}>{t.w===t.h?f(t.w):`${f(t.w)}×${f(t.h)}`}</text>)});
+        const b=T[0];if(b&&dims===2){const x0=c.cx-b.w/2,x1=c.cx+b.w/2,y0=c.cy-b.h/2,y1=c.cy+b.h/2;
+          const ln=(k:string,ax:number,ay:number,bx:number,by:number,tx:number,ty:number,txt:string)=>out.push(<g key={k}><line x1={X(ax)} y1={Y(ay)} x2={X(bx)} y2={Y(by)} stroke={col} strokeDasharray="2 2"/><text x={X(tx)} y={Y(ty)} textAnchor="middle" dominantBaseline="middle" fontSize={9} fontWeight={700} fill={col} stroke="#fff" strokeWidth={3} paintOrder="stroke">{txt}</text></g>);
+          ln("cx0",0,c.cy,x0,c.cy,x0/2,c.cy-5,f(x0));ln("cx1",x1,c.cy,L,c.cy,(x1+L)/2,c.cy-5,f(L-x1));
+          ln("cy0",c.cx,0,c.cx,y0,c.cx+12,y0/2,f(y0));ln("cy1",c.cx,y1,c.cx,W,c.cx+12,(y1+W)/2,f(W-y1));}
+        return out})()}
     </svg>;
     if(!full)return body;
-    return <div style={{position:"fixed",inset:0,zIndex:9999,background:"#fff",display:"flex",flexDirection:"column",padding:"max(10px,env(safe-area-inset-top)) 10px max(10px,env(safe-area-inset-bottom))"}}>
+    const ov=<div style={{position:"fixed",inset:0,zIndex:2147483000,background:"#fff",display:"flex",flexDirection:"column",padding:"max(10px,env(safe-area-inset-top)) 10px max(10px,env(safe-area-inset-bottom))"}}>
       <div style={{display:"flex",gap:6,marginBottom:8,alignItems:"center",flexWrap:"wrap"}}>
         <b style={{fontSize:15}}>{room.name||"Кімната"}</b>
         {(["2d","3d"] as const).map(v=><button key={v} type="button" onClick={()=>{setView(v);if(v==="3d")setRot({yaw:35,pitch:30})}} style={{padding:"5px 12px",borderRadius:10,fontWeight:800,background:view===v?"#2f6df6":"#eef2f7",color:view===v?"#fff":"#344054"}}>{v==="2d"?"План":"3D"}</button>)}
@@ -366,7 +374,7 @@ export default function RoomSketch({room,onRoom,onOpening,onPart,onFixture,onRen
       {exportRow}{tilesPanel}
       {editBar}{undoBtn}{addBar}
       <div style={{flex:1,minHeight:0,display:"flex",alignItems:view==="3d"?"stretch":"center",justifyContent:"center"}}>{body}</div>
-    </div>;})()}
+    </div>;return typeof document!=="undefined"?createPortal(ov,document.body):ov;})()}
     <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:6,marginTop:8}}>
       {WALLS.map((wl,kk)=>{const opsA=byWall[wl].reduce((a,o)=>a+(parseInches(o.w)||0)*(parseInches(o.h)||0)/144*(o.count||1),0);const extra=parts.filter(p=>p.kind==="add"&&p.wall===wl).reduce((a,p)=>a+2*p.d,0);const area=H?Math.round(((len[kk]+extra)*H/144-opsA)*10)/10:null;
         return <div key={wl} className="linetotal" style={{padding:8}}><span>Стіна {wl}</span><b style={{fontSize:13}}>{f(len[kk])}{H?` × ${f(H)}`:""}</b><small className="muted" style={{display:"block",fontSize:11}}>{area!==null?`${area} sq ft`:"висота?"}{extra?" (з нішею)":""}{byWall[wl].length?` · ${byWall[wl].map(o=>o.name).join(", ")}`:""}</small></div>})}
