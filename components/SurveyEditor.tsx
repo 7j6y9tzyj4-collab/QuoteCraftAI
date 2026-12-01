@@ -5,7 +5,7 @@ import {supabase} from "@/lib/supabase";
 import {prepareJobPhoto} from "@/lib/jobPhotos";
 import {shrinkImage,dataUrlToBlob} from "@/lib/receiptImage";
 import type {CalcTask} from "@/lib/calcTypes";
-import {roomAreas,parseInches,fmtInches,newRoom,DOOR,WINDOW,FIXTURES,FIXTURE_MODELS,type Survey,type Room,type SurveyPhoto,type RoomPlan,type PlanTask,type Part,type Fixture} from "@/lib/survey";
+import {roomAreas,parseInches,fmtInches,newRoom,DOOR,WINDOW,FIXTURES,FIXTURE_MODELS,type Survey,type Room,type SurveyPhoto,type RoomPlan,type PlanTask,type Part,type Fixture,type InnerWall} from "@/lib/survey";
 import RoomDraw from "./RoomDraw";
 import RoomSketch from "@/components/RoomSketch";
 import {roomShareLink} from "@/lib/roomLink";
@@ -353,6 +353,30 @@ export default function SurveyEditor({survey,user,clientId,clientName,tasks,onCh
           <button className="secondary" style={{padding:"5px 10px",fontSize:13}} onClick={()=>setRoom(r.id,{openings:[...r.openings,{id:uid(),...WINDOW,count:1}]})}>＋ Вікно</button>
           <button className="secondary" style={{padding:"5px 10px",fontSize:13}} onClick={()=>{const w=prompt("Ширина прорізу, дюйми:","30");const h=w&&prompt("Висота, дюйми:","80");if(w&&h)setRoom(r.id,{openings:[...r.openings,{id:uid(),name:"Проріз",w,h,count:1}]})}}>＋ Свій</button>
         </div>
+        {(()=>{const L=parseInches(r.length),W=parseInches(r.width);const ws=(r.walls||[]).filter(w=>!w.glass&&!w.float);if(!L||!W||!ws.length)return null;
+          const n4=(x:number)=>Math.round(x*16)/16;const setW=(id:string,p:Partial<InnerWall>,extra?:Partial<Room>)=>setRoom(r.id,{...extra,walls:(r.walls||[]).map(w=>w.id===id?{...w,...p}:w)});
+          return <div style={{marginTop:8,padding:8,border:"1px solid #e4e7ec",borderRadius:10,fontSize:13}}>
+            <b>🧱 Перегородки — заміри по кімнатах</b>
+            {ws.map((w,i)=>{const th=w.th||4.5;const vert=Math.abs(w.x2-w.x1)<Math.abs(w.y2-w.y1);const pos=vert?(w.x1+w.x2)/2:(w.y1+w.y2)/2;const tot=vert?L:W;
+              const a1=n4(pos-th/2),a2=n4(tot-pos-th/2);const len=Math.hypot(w.x2-w.x1,w.y2-w.y1);
+              const full=len>=(vert?W:L)-th;
+              // змінюємо ліву/верхню частину: стіна зсувається, права/нижня лишається → загальна довжина міняється
+              const setA1=(v:number)=>{const np=v+th/2;const nt=np+a2+th/2;const d=np-pos;setW(w.id,vert?{x1:n4(w.x1+d),x2:n4(w.x2+d)}:{y1:n4(w.y1+d),y2:n4(w.y2+d)},vert?{length:String(n4(nt)),outline:undefined}:{width:String(n4(nt)),outline:undefined})};
+              const setA2=(v:number)=>{const nt=pos+th/2+v;setRoom(r.id,vert?{length:String(n4(nt)),outline:undefined}:{width:String(n4(nt)),outline:undefined})};
+              const num=(v:string)=>{const x=parseInches(v);return x!==null&&x>0?x:null};
+              return <div key={w.id} style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center",marginTop:6}}>
+                <span className="muted">#{i+1}</span>
+                <label>{vert?"Кімната зліва":"Кімната зверху"}<BInput inputMode="decimal" value={String(a1)} onCommit={v=>{const x=num(v);if(x)setA1(x)}} style={{width:80,padding:"6px 8px"}}/></label>
+                <label>{vert?"Кімната справа":"Кімната знизу"}<BInput inputMode="decimal" value={String(a2)} onCommit={v=>{const x=num(v);if(x)setA2(x)}} style={{width:80,padding:"6px 8px"}}/></label>
+                <label>Товщина<BInput inputMode="decimal" value={String(th)} onCommit={v=>{const x=num(v);if(x)setW(w.id,{th:x})}} style={{width:56,padding:"6px 8px"}}/></label>
+                {!full&&<label>Довжина стіни<BInput inputMode="decimal" value={String(n4(len))} onCommit={v=>{const x=num(v);if(!x)return;const ux=(w.x2-w.x1)/(len||1),uy=(w.y2-w.y1)/(len||1);setW(w.id,{x2:n4(w.x1+ux*x),y2:n4(w.y1+uy*x)})}} style={{width:70,padding:"6px 8px"}}/></label>}
+                {w.door?<><span>🚪 двері</span><label>ширина<BInput inputMode="decimal" value={String(w.door.w)} onCommit={v=>{const x=num(v);if(x)setW(w.id,{door:{...w.door!,w:x}})}} style={{width:60,padding:"6px 8px"}}/></label>
+                  <label>висота<BInput inputMode="decimal" value={String(w.door.h)} onCommit={v=>{const x=num(v);if(x)setW(w.id,{door:{...w.door!,h:x}})}} style={{width:60,padding:"6px 8px"}}/></label>
+                  <button className="secondary" style={{padding:"4px 8px",fontSize:12}} onClick={()=>setW(w.id,{door:undefined})}>× двері</button></>
+                :<button className="secondary" style={{padding:"4px 8px",fontSize:12}} onClick={()=>setW(w.id,{door:{at:Math.max(0,n4(len/2-15)),w:30,h:80}})}>＋ 🚪 двері в стіні</button>}
+              </div>})}
+            <small className="muted">Міряй кожну кімнату окремо від стіни до перегородки — загальна довжина порахується сама (кімната + товщина + кімната).</small>
+          </div>})()}
         {a.floorSqft!==null&&<div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:6,marginTop:10}}>
           {[["Підлога",a.floorSqft,"sq ft"],["Стіни",a.wallsSqft,"sq ft"],["Стеля",a.ceilingSqft,"sq ft"],["Периметр",a.perimeterFt,"lin ft"]].map(([k,v,u])=><div key={String(k)} className="linetotal"><span>{k}</span><b>{v===null?"—":`${v} ${u}`}</b></div>)}
         </div>}
