@@ -272,7 +272,9 @@ function ShowerTiles({g,room,H,tile}:{g:NonNullable<ReturnType<typeof roomGeom>>
     const out:{x:number;z:number;ang:number;len:number;h:number;y0:number;key:string}[]=[];
     const segs:{a:V;b:V;th:number;h:number}[]=[];
     g.pts.forEach((a,i)=>{const b=g.pts[(i+1)%g.pts.length];segs.push({a,b,th:0,h:H})});
-    (room.walls||[]).forEach(w=>{if(w.glass||w.float)return;segs.push({a:[w.x1,w.y1],b:[w.x2,w.y2],th:w.th||4.5,h:Math.min(H,w.h&&w.h>0?w.h:H)})});
+    (room.walls||[]).forEach(w=>{if(w.glass||w.float)return;const h=Math.min(H,w.h&&w.h>0?w.h:H),th=w.th||4.5;const l=Math.hypot(w.x2-w.x1,w.y2-w.y1);
+      if(w.door&&l>1){const ux=(w.x2-w.x1)/l,uy=(w.y2-w.y1)/l;const a0=Math.max(0,Math.min(l,w.door.at)),a1=Math.max(a0,Math.min(l,w.door.at+w.door.w));const P=(t:number):V=>[w.x1+ux*t,w.y1+uy*t];if(a0>1)segs.push({a:[w.x1,w.y1],b:P(a0),th,h});if(a1<l-1)segs.push({a:P(a1),b:[w.x2,w.y2],th,h});return}
+      segs.push({a:[w.x1,w.y1],b:[w.x2,w.y2],th,h})});
     g.fixtures.filter(f=>f.type==="shower"||f.type==="tub").forEach(f=>{
       const P=[f.p0,f.p1,f.p2,f.p3];const cx=(f.p0[0]+f.p2[0])/2,cy=(f.p0[1]+f.p2[1])/2;
       for(let i=0;i<4;i++){const a=P[i],b=P[(i+1)%4];const len=Math.hypot(b[0]-a[0],b[1]-a[1]);if(len<2)continue;const ux=(b[0]-a[0])/len,uy=(b[1]-a[1])/len;
@@ -424,7 +426,12 @@ function Scene({room,dims,captureRef,exportRef,selected,onSelect,onMove,scan,gho
           <mesh position={[px+nx*sd*0.5*IN,(3+ah*0.75)*IN,pz+nz*sd*0.5*IN]} rotation={[0,-ang,0]}><boxGeometry args={[4*IN,0.6*IN,0.6*IN]}/><meshStandardMaterial color="#c8cdd3" metalness={0.75} roughness={0.3}/></mesh></group>})():null;
       const lbEl=w.label&&EN?<Html position={[cx,(wh+4)*IN,cz]} center><div style={{background:"#fff",border:"1.5px solid #475467",borderRadius:8,padding:"1px 6px",fontSize:11,fontWeight:800,color:"#344054",whiteSpace:"nowrap"}}>{w.label}</div></Html>:null;
       const fy0=w.float&&w.float>0?Math.max(0,wh-w.float):0;
-      return <group key={"iw"+w.id}>{niEl}{acEl}{lbEl}<mesh position={[cx,(fy0+wh)/2*IN,cz]} rotation={[0,-ang,0]} castShadow receiveShadow><boxGeometry args={[l*IN,(wh-fy0)*IN,(w.th||4.5)*IN]}/><meshStandardMaterial color={look?.wall||"#f2f4f7"} roughness={0.85}/><Edges color="#5b6475"/></mesh>
+      // 🚪 двері в стіні: дві частини обабіч прорізу + перемичка над ним
+      const pieces:{t0:number;t1:number;y0:number;y1:number}[]=[];
+      if(w.door&&!w.float){const a0=Math.max(0,Math.min(l,w.door.at)),a1=Math.max(a0,Math.min(l,w.door.at+w.door.w)),dh=Math.min(wh,w.door.h);if(a0>0.5)pieces.push({t0:0,t1:a0,y0:0,y1:wh});if(a1<l-0.5)pieces.push({t0:a1,t1:l,y0:0,y1:wh});if(dh<wh)pieces.push({t0:a0,t1:a1,y0:dh,y1:wh})}
+      else pieces.push({t0:0,t1:l,y0:fy0,y1:wh});
+      const ux=(w.x2-w.x1)/l,uz=(w.y2-w.y1)/l;
+      return <group key={"iw"+w.id}>{niEl}{acEl}{lbEl}{pieces.map((pc,i)=><mesh key={i} position={[(w.x1+ux*(pc.t0+pc.t1)/2)*IN,(pc.y0+pc.y1)/2*IN,(w.y1+uz*(pc.t0+pc.t1)/2)*IN]} rotation={[0,-ang,0]} castShadow receiveShadow><boxGeometry args={[(pc.t1-pc.t0)*IN,(pc.y1-pc.y0)*IN,(w.th||4.5)*IN]}/><meshStandardMaterial color={look?.wall||"#f2f4f7"} roughness={0.85}/><Edges color="#5b6475"/></mesh>)}
       {w.glassTop&&wh<H&&<mesh position={[cx,(wh+(H-wh)/2)*IN,cz]} rotation={[0,-ang,0]}><boxGeometry args={[l*IN,(H-wh)*IN,0.4*IN]}/><meshPhysicalMaterial color="#cfe8f7" transparent opacity={0.28} roughness={0.05} metalness={0} /><Edges color="#7fb2d6"/></mesh>}</group>})}
     {photo3d?<TexturedScan room={room} wallColor={look?.wall}/>:scan&&room.scanCloud?<ScanCloud room={room} H={H}/>:ghost&&room.scanCloud&&<ScanCloud room={room} H={H} ghost/>}
     {!(scan&&(room.scanCloud||room.scanMesh))&&g.fixtures.map(f=><Fixture key={f.id} f={f} H={H} geom={g} look={look} selected={selected} onDown={onSelect?onDown:undefined}/>)}

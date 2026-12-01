@@ -12,7 +12,7 @@ export type RoomPlan={summary:string;condition:string;tasks:PlanTask[];questions
 /** додаткова ділянка нестандартної кімнати: ніша/виступ (додати) або вирізаний кут (відняти). depth — глибина від стіни */
 export type Part={id:string;name:string;kind:"add"|"cut";length:string;depth:string;/** ніша: стіна A–D; виріз: кут AB/BC/CD/DA */wall?:string;/** ніша: start|middle|end */pos?:string};
 /** внутрішня стіна / перестінок: відрізок у дюймах у координатах плану (0,0 — кут A/D), th — товщина */
-export type InnerWall={id:string;x1:number;y1:number;x2:number;y2:number;th?:number;/** висота стінки (низька/половинна), якщо не до стелі */h?:number;/** над стінкою скло до стелі */glassTop?:boolean;/** уся «стіна» — скло: глуха панель або скляні двері */glass?:"panel"|"door";/** підпис (видно клієнту в 3D) */label?:string;/** дверцята/люк обслуговування на одній зі сторін (1/-1) */access?:1|-1;/** плаваюча лавка/полиця: товщина плити (дюйми), під нею порожньо; h — висота верху */float?:number;/** ніша в стіні: at — від початку стіни (x1,y1) до лівого краю, y — від підлоги до низу, side — з якого боку стіни (1/-1), shelves — к-сть полиць */niche?:{at:number;w:number;h:number;y:number;side:1|-1;shelves?:number}};
+export type InnerWall={id:string;x1:number;y1:number;x2:number;y2:number;th?:number;/** висота стінки (низька/половинна), якщо не до стелі */h?:number;/** над стінкою скло до стелі */glassTop?:boolean;/** уся «стіна» — скло: глуха панель або скляні двері */glass?:"panel"|"door";/** підпис (видно клієнту в 3D) */label?:string;/** дверцята/люк обслуговування на одній зі сторін (1/-1) */access?:1|-1;/** плаваюча лавка/полиця: товщина плити (дюйми), під нею порожньо; h — висота верху */float?:number;/** ніша в стіні: at — від початку стіни (x1,y1) до лівого краю, y — від підлоги до низу, side — з якого боку стіни (1/-1), shelves — к-сть полиць */niche?:{at:number;w:number;h:number;y:number;side:1|-1;shelves?:number};/** 🚪 двері в стіні: at — від початку стіни (x1,y1) до краю прорізу, w×h — проріз */door?:{at:number;w:number;h:number}};
 /** багаторівнева стеля (tray): восьмигранники від центру (cx,cy); w — уздовж x, h — уздовж y, up — на скільки вище основної стелі */
 export type TrayCeiling={cx:number;cy:number;tiers:{w:number;h:number;up:number}[];label?:string};
 /** восьмигранник: зрізи кутів як у правильного восьмигранника ширини min(w,h) */
@@ -74,7 +74,26 @@ export function roomAreas(r:Room){
   const perimeter=perimIn!==null?perimIn/12:null;
   let openings=0;
   for(const o of r.openings||[]){const w=parseInches(o.w),h=parseInches(o.h);if(ok(w)&&ok(h))openings+=w*h/144*(Number(o.count)||1)}
-  const wallsGross=perimIn!==null&&ok(H)?perimIn*H/144:null;
+  // 🧱 внутрішні стіни/перегородки: обидві сторони + вільний торець (кінець, що впирається в стіну кімнати, закриває смугу на ній) + верх низької стінки − двері в стіні
+  let inner=0;
+  if(ok(H)){
+    const xs=o&&o.length>=4?o.map(p=>p[0]):[0,L||0],ys=o&&o.length>=4?o.map(p=>p[1]):[0,W||0];
+    const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
+    for(const w of r.walls||[]){
+      if(w.glass||w.float)continue;
+      const len=Math.hypot(w.x2-w.x1,w.y2-w.y1);if(len<1)continue;
+      const th=w.th||4.5,hh=Math.min(H,w.h&&w.h>0?w.h:H);
+      let a=2*len*hh;
+      if(hh<H)a+=len*th;
+      for(const [px,py] of [[w.x1,w.y1],[w.x2,w.y2]]){
+        const touch=Math.abs(px-x0)<=th||Math.abs(px-x1)<=th||Math.abs(py-y0)<=th||Math.abs(py-y1)<=th;
+        a+=touch?-th*hh:th*hh;
+      }
+      if(w.door&&w.door.w>0&&w.door.h>0)a-=2*w.door.w*Math.min(w.door.h,hh);
+      inner+=Math.max(0,a)/144;
+    }
+  }
+  const wallsGross=perimIn!==null&&ok(H)?perimIn*H/144+inner:null;
   const walls=wallsGross!==null?Math.max(0,wallsGross-openings):null;
   // площа кожної стіни окремо (A/B/C/D) за вирахуванням її прорізів + що на ній стоїть — щоб AI правильно рахував «плитка на 2 стінах, шпалери на 2 інших»
   const wallsByWall:Record<string,{lengthIn:number;grossSqft:number;openingsSqft:number;netSqft:number;openings:string[];fixtures:string[]}>={};
@@ -86,7 +105,7 @@ export function roomAreas(r:Room){
     wallsByWall,
     floorSqft:floor!==null?r1(floor):null,ceilingSqft:floor!==null?r1(floor):null,
     wallsSqft:walls!==null?r1(walls):null,wallsGrossSqft:wallsGross!==null?r1(wallsGross):null,
-    openingsSqft:r1(openings),perimeterFt:perimeter!==null?r1(perimeter):null,
+    openingsSqft:r1(openings),innerWallsSqft:r1(inner),perimeterFt:perimeter!==null?r1(perimeter):null,
     lengthFt:ok(L)?inchesToFt(L):null,widthFt:ok(W)?inchesToFt(W):null,heightFt:ok(H)?inchesToFt(H):null,
   };
 }
