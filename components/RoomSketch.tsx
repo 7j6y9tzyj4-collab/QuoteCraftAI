@@ -266,6 +266,17 @@ export default function RoomSketch({room,onRoom,onOpening,onPart,onFixture,onRen
         <span className="muted" style={{flexBasis:"100%",fontSize:12}}>Тягни пальцем уздовж стіни або на іншу стіну. Стрілки — по 1".</span></div>}
     // 📏 вибрана стіна кімнати — вписати довжину
     if(selEdge!==null&&edit&&onRoom){const kk=selEdge;return <div style={barBox}><b>Стіна {WALLS[kk]}</b><span>довжина</span><NumIn w={90} v={len[kk]} on={n=>{snap();onRoom(kk%2?{width:inStr(n)}:{length:inStr(n)})}}/>
+      {(()=>{// 🧱 стіна поділена перегородками → окремі відрізки по кімнатах
+        const alongX=kk%2===0;const edgeC=kk===0?0:kk===2?W:kk===1?L:0;
+        const cut=iwalls.filter(w=>!w.glass&&!w.float).filter(w=>{const perp=alongX?Math.abs(w.x2-w.x1)<Math.abs(w.y2-w.y1):Math.abs(w.y2-w.y1)<Math.abs(w.x2-w.x1);if(!perp)return false;const th=w.th||4.5;const e=alongX?[w.y1,w.y2]:[w.x1,w.x2];return e.some(v=>Math.abs(v-edgeC)<=th+1)})
+          .map(w=>({w,c:alongX?(w.x1+w.x2)/2:(w.y1+w.y2)/2,th:w.th||4.5})).sort((a,b)=>a.c-b.c);
+        if(!cut.length)return null;const tot=alongX?L:W;
+        const segsL:number[]=[];let prev=0;cut.forEach(x=>{segsL.push(x.c-x.th/2-prev);prev=x.c+x.th/2});segsL.push(tot-prev);
+        const setSeg=(j:number,n:number)=>{const d=n-segsL[j];if(Math.abs(d)<0.01)return;snap();
+          const moved=iwalls.map(w=>{const i=cut.findIndex(x=>x.w.id===w.id);if(i<0||i<j)return w;return alongX?{...w,x1:q4(w.x1+d),x2:q4(w.x2+d)}:{...w,y1:q4(w.y1+d),y2:q4(w.y2+d)}});
+          onRoom({walls:moved,outline:undefined,...(alongX?{length:inStr(tot+d)}:{width:inStr(tot+d)})})};
+        return <>{segsL.map((v,j)=><span key={j} style={{display:"inline-flex",gap:4,alignItems:"center"}}><span>{j===0?(alongX?"ліва кімната":"верхня кімната"):j===segsL.length-1?(alongX?"права кімната":"нижня кімната"):"кімната "+(j+1)}</span><NumIn w={70} v={Math.round(v*16)/16} on={n=>setSeg(j,n)}/></span>)}
+          <span className="muted" style={{fontSize:12}}>міряй кожну кімнату окремо — до перегородки</span></>})()}
       <span className="muted" style={{fontSize:12}}>{kk%2?"B і D":"A і C"} міняються разом (кімната — прямокутник)</span>
       <button type="button" style={{...B,marginLeft:"auto"}} onClick={()=>setSelEdge(null)}>Ок</button></div>}
     const fx=(room.fixtures||[]).find(x=>x.id===sel);if(!fx||!ed||!onFixture)return null;const nm=fx.label||FIXTURES[fx.type]?.name||fx.type;
