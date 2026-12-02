@@ -76,11 +76,16 @@ export default function RoomSketch({room,onRoom,onOpening,onPart,onFixture,onRen
   // «привид» скану під моделями і на плані — щоб ставити моделі точно на реальні предмети
   const [ghost,setGhost]=useState(false);const [top,setTop]=useState<string|null>(null);
   useEffect(()=>{let dead=false;setTop(null);if(room.scanCloud)cloudTopView(room).then(u=>{if(!dead)setTop(u)});return()=>{dead=true}},[room.scanCloud?.path,room.length,room.width,room.height]);// eslint-disable-line react-hooks/exhaustive-deps
-  const drag=useRef<{id:string;sx:number;sy:number;cx:number;cy:number;moved:boolean}|null>(null);
+  const drag=useRef<{id:string;sx:number;sy:number;cx:number;cy:number;moved:boolean;mi?:DOMMatrix|null}|null>(null);
   const [selOp,setSelOp]=useState<string|null>(null);const [selW,setSelW]=useState<string|null>(null);const [selEdge,setSelEdge]=useState<number|null>(null);
-  const drag2=useRef<{kind:"op"|"w"|"p1"|"p2";id:string;p0:[number,number];orig:InnerWall|null;moved:boolean}|null>(null);
+  const drag2=useRef<{kind:"op"|"w"|"p1"|"p2";id:string;p0:[number,number];orig:InnerWall|null;moved:boolean;mi?:DOMMatrix|null}|null>(null);
   const hist=useRef<string[]>([]);const [histN,setHistN]=useState(0);
   const svgRef=useRef<SVGSVGElement|null>(null);
+  // 🔍 план: зум / пересування / поворот двома пальцями (як у magicplan)
+  const vpRef=useRef<SVGGElement|null>(null);
+  const [pv,setPv]=useState({s:1,tx:0,ty:0,a:0});
+  const gest=useRef<{pts:Map<number,[number,number]>;start?:{pv:{s:number;tx:number;ty:number;a:number};pts:[number,number][]}}>({pts:new Map()});
+  const fut=useRef<string[]>([]);const [futN,setFutN]=useState(0);
   const [rot,setRot]=useState({yaw:35,pitch:30});
   const dragRef=useRef<{x:number;y:number;yaw:number;pitch:number}|null>(null);
   const L=parseInches(room.length),W=parseInches(room.width),H=parseInches(room.height);
@@ -109,17 +114,43 @@ export default function RoomSketch({room,onRoom,onOpening,onPart,onFixture,onRen
   const vh=(maxY-minY)*k+2*pad;
   const poly=pts.map(p=>`${X(p[0])},${Y(p[1])}`).join(" ");
   // ---- редагування плану пальцем ----
-  const snap=()=>{if(!onRoom)return;hist.current.push(JSON.stringify({length:room.length,width:room.width,openings:room.openings||[],fixtures:room.fixtures||[],walls:room.walls||[],outline:room.outline??null,parts:room.parts||[]}));if(hist.current.length>40)hist.current.shift();setHistN(hist.current.length)};
-  const undo=()=>{const h=hist.current.pop();setHistN(hist.current.length);if(!h||!onRoom)return;const o=JSON.parse(h);onRoom({...o,outline:o.outline||undefined})};
+  const cur=()=>JSON.stringify({length:room.length,width:room.width,openings:room.openings||[],fixtures:room.fixtures||[],walls:room.walls||[],outline:room.outline??null,parts:room.parts||[]});
+  const snap=()=>{if(!onRoom)return;hist.current.push(cur());if(hist.current.length>40)hist.current.shift();setHistN(hist.current.length);fut.current=[];setFutN(0)};
+  const undo=()=>{const h=hist.current.pop();setHistN(hist.current.length);if(!h||!onRoom)return;fut.current.push(cur());setFutN(fut.current.length);const o=JSON.parse(h);onRoom({...o,outline:o.outline||undefined})};
+  const redo=()=>{const h=fut.current.pop();setFutN(fut.current.length);if(!h||!onRoom)return;hist.current.push(cur());setHistN(hist.current.length);const o=JSON.parse(h);onRoom({...o,outline:o.outline||undefined})};
+  // екранна точка → координати viewBox (без зуму/повороту плану)
+  const toView=(e:{clientX:number;clientY:number}):[number,number]|null=>{const sv=svgRef.current;const m=sv?.getScreenCTM();if(!sv||!m)return null;const pt=sv.createSVGPoint();pt.x=e.clientX;pt.y=e.clientY;const q=pt.matrixTransform(m.inverse());return [q.x,q.y]};
+  const gestOn=full||edit;
+  const pvTf=`translate(${pv.tx} ${pv.ty}) translate(${vw/2} ${vh/2}) rotate(${pv.a}) scale(${pv.s}) translate(${-vw/2} ${-vh/2})`;
+  // точка плану (у координатах viewBox до трансформації), що зараз під екранною точкою q
+  const unTf=(q:[number,number],v:{s:number;tx:number;ty:number;a:number}):[number,number]=>{const r=-v.a*Math.PI/180;const x=q[0]-v.tx-vw/2,y=q[1]-v.ty-vh/2;return [(x*Math.cos(r)-y*Math.sin(r))/v.s+vw/2,(x*Math.sin(r)+y*Math.cos(r))/v.s+vh/2]};
+  const gDown=(e:React.PointerEvent)=>{clearSel();if(!gestOn)return;const q=toView(e);if(!q)return;try{svgRef.current?.setPointerCapture(e.pointerId)}catch{}const g=gest.current;g.pts.set(e.pointerId,q);g.start={pv,pts:[...g.pts.values()]}};
+  const gMove=(e:React.PointerEvent)=>{const g=gest.current;if(!g.pts.has(e.pointerId)||!g.start){if(edit)dragMove(e);return}
+    const q=toView(e);if(!q)return;g.pts.set(e.pointerId,q);const now=[...g.pts.values()];const st=g.start;
+    if(now.length===1&&st.pts.length===1){setPv({...st.pv,tx:st.pv.tx+now[0][0]-st.pts[0][0],ty:st.pv.ty+now[0][1]-st.pts[0][1]});return}
+    if(now.length>=2&&st.pts.length>=2){const [a0,b0]=st.pts,[a1,b1]=now;const d0=Math.hypot(b0[0]-a0[0],b0[1]-a0[1])||1,d1=Math.hypot(b1[0]-a1[0],b1[1]-a1[1])||1;
+      const ang0=Math.atan2(b0[1]-a0[1],b0[0]-a0[0]),ang1=Math.atan2(b1[1]-a1[1],b1[0]-a1[0]);
+      const s2=Math.max(0.4,Math.min(8,st.pv.s*d1/d0));let a2=st.pv.a+(ang1-ang0)*180/Math.PI;const near=Math.round(a2/90)*90;if(Math.abs(a2-near)<6)a2=near;
+      const m0:[number,number]=[(a0[0]+b0[0])/2,(a0[1]+b0[1])/2],m1:[number,number]=[(a1[0]+b1[0])/2,(a1[1]+b1[1])/2];
+      const p=unTf(m0,st.pv);const r=a2*Math.PI/180;const x=(p[0]-vw/2)*s2,y=(p[1]-vh/2)*s2;
+      setPv({s:s2,a:a2,tx:m1[0]-vw/2-(x*Math.cos(r)-y*Math.sin(r)),ty:m1[1]-vh/2-(x*Math.sin(r)+y*Math.cos(r))})}};
+  const gUp=(e:React.PointerEvent)=>{const g=gest.current;if(g.pts.delete(e.pointerId)){g.start=g.pts.size?{pv,pts:[...g.pts.values()]}:undefined;return}if(edit)dragEnd()};
+  const gWheel=(e:React.WheelEvent)=>{if(!gestOn)return;const q=toView(e);if(!q)return;const s2=Math.max(0.4,Math.min(8,pv.s*Math.exp(-e.deltaY*0.002)));const p=unTf(q,pv);const r=pv.a*Math.PI/180;const x=(p[0]-vw/2)*s2,y=(p[1]-vh/2)*s2;setPv({...pv,s:s2,tx:q[0]-vw/2-(x*Math.cos(r)-y*Math.sin(r)),ty:q[1]-vh/2-(x*Math.sin(r)+y*Math.cos(r))})};
+  const pvDefault=pv.s===1&&pv.tx===0&&pv.ty===0&&pv.a===0;
+  const pvBtns=view==="2d"&&<span style={{display:"inline-flex",gap:4}}>
+    <button type="button" title="Повернути план на 90°" onClick={()=>setPv(v=>({...v,a:(Math.round(v.a/90)*90+90)%360}))} style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:"#eef2f7",color:"#344054"}}>⟳ 90°</button>
+    {!pvDefault&&<button type="button" title="Вмістити план" onClick={()=>setPv({s:1,tx:0,ty:0,a:0})} style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:"#eef2f7",color:"#344054"}}>⤢ Вмістити</button>}</span>;
   const clearSel=()=>{setSel(null);setSelOp(null);setSelW(null);setSelEdge(null)};
-  const toPlan=(e:{clientX:number;clientY:number}):V|null=>{const sv=svgRef.current;const m=sv?.getScreenCTM();if(!sv||!m)return null;const pt=sv.createSVGPoint();pt.x=e.clientX;pt.y=e.clientY;const q=pt.matrixTransform(m.inverse());return [(q.x-pad)/k+minX,(q.y-pad)/k+minY]};
+  // mInv — матриця, «заморожена» на початку перетягування: коли під пальцем з'являється панель (план зсувається вниз), предмет не стрибає
+  const ctmInv=()=>(vpRef.current||svgRef.current)?.getScreenCTM()?.inverse()||null;
+  const toPlan=(e:{clientX:number;clientY:number},mInv?:DOMMatrix|null):V|null=>{const sv=svgRef.current;const mi=mInv||ctmInv();if(!sv||!mi)return null;const pt=sv.createSVGPoint();pt.x=e.clientX;pt.y=e.clientY;const q=pt.matrixTransform(mi);return [(q.x-pad)/k+minX,(q.y-pad)/k+minY]};
   const iwalls=room.walls||[];
   const q4=(n:number)=>Math.round(n*4)/4;
   // прилипання до стін кімнати й кінців інших стін (2")
   const snapV=(v:number,cands:number[])=>{let b=v,bd=2;for(const c of cands){const d=Math.abs(c-v);if(d<bd){bd=d;b=c}}return q4(b)};
   const setWalls=(list:InnerWall[])=>onRoom?.({walls:list});
   const updWall=(id:string,patch:Partial<InnerWall>)=>setWalls(iwalls.map(w=>w.id===id?{...w,...patch}:w));
-  const dragMove=(e:React.PointerEvent)=>{const d=drag2.current;if(!d)return;const p=toPlan(e);if(!p)return;const dx=p[0]-d.p0[0],dy=p[1]-d.p0[1];if(!d.moved&&Math.hypot(dx,dy)<0.8)return;d.moved=true;
+  const dragMove=(e:React.PointerEvent)=>{const d=drag2.current;if(!d)return;const p=toPlan(e,d.mi);if(!p)return;const dx=p[0]-d.p0[0],dy=p[1]-d.p0[1];if(!d.moved&&Math.hypot(dx,dy)<0.8)return;d.moved=true;
     if(d.kind==="op"){const o=(room.openings||[]).find(x=>x.id===d.id);if(!o)return;const wl=nearestWall(room,p[0],p[1]);const kk=WALLS.indexOf(wl as any);const ow=parseInches(o.w)||0;const along=(p[0]-corner[kk][0])*dir[kk][0]+(p[1]-corner[kk][1])*dir[kk][1];const free=len[kk]-ow;const st=Math.max(0,Math.min(free,q4(along-ow/2)));onOpening?.(o.id,{wall:wl,t:free>0?st/free:0});return}
     const w=d.orig;if(!w)return;const xs=[0,L,...iwalls.filter(x=>x.id!==w.id).flatMap(x=>[x.x1,x.x2])],ys=[0,W,...iwalls.filter(x=>x.id!==w.id).flatMap(x=>[x.y1,x.y2])];
     if(d.kind==="w"){const nx1=snapV(w.x1+dx,xs),ny1=snapV(w.y1+dy,ys);updWall(w.id,{x1:nx1,y1:ny1,x2:q4(w.x2+(nx1-w.x1)),y2:q4(w.y2+(ny1-w.y1))});return}
@@ -127,7 +158,7 @@ export default function RoomSketch({room,onRoom,onOpening,onPart,onFixture,onRen
     const fx=d.kind==="p1"?w.x2:w.x1,fy=d.kind==="p1"?w.y2:w.y1;let nx=p[0],ny=p[1];if(Math.abs(nx-fx)>Math.abs(ny-fy))ny=fy;else nx=fx;nx=snapV(Math.max(0,Math.min(L,nx)),xs);ny=snapV(Math.max(0,Math.min(W,ny)),ys);
     updWall(w.id,d.kind==="p1"?{x1:nx,y1:ny}:{x2:nx,y2:ny})};
   const dragEnd=()=>{drag2.current=null};
-  const startDrag=(e:React.PointerEvent,kind:"op"|"w"|"p1"|"p2",id:string)=>{e.stopPropagation();const p=toPlan(e);if(!p)return;try{svgRef.current?.setPointerCapture(e.pointerId)}catch{}snap();drag2.current={kind,id,p0:p,orig:iwalls.find(w=>w.id===id)||null,moved:false};clearSel();if(kind==="op")setSelOp(id);else setSelW(id)};
+  const startDrag=(e:React.PointerEvent,kind:"op"|"w"|"p1"|"p2",id:string)=>{e.stopPropagation();const mi=ctmInv();const p=toPlan(e,mi);if(!p)return;try{svgRef.current?.setPointerCapture(e.pointerId)}catch{}snap();drag2.current={kind,id,p0:p,orig:iwalls.find(w=>w.id===id)||null,moved:false,mi};clearSel();if(kind==="op")setSelOp(id);else setSelW(id)};
   async function sharePlan(){const sv=svgRef.current;if(!sv)return;const c0=sv.cloneNode(true) as SVGSVGElement;c0.setAttribute("width",String(vw*3));c0.setAttribute("height",String(vh*3));c0.style.border="none";
     const xml=new XMLSerializer().serializeToString(c0);const img=new Image();const url=URL.createObjectURL(new Blob([xml],{type:"image/svg+xml"}));
     await new Promise<void>((ok,bad)=>{img.onload=()=>ok();img.onerror=()=>bad(new Error("svg"));img.src=url});
@@ -302,9 +333,10 @@ export default function RoomSketch({room,onRoom,onOpening,onPart,onFixture,onRen
     <button type="button" style={B} onClick={()=>{snap();const id=crypto.randomUUID();onRoom({openings:[...(room.openings||[]),{id,name:"Вікно",w:"36",h:"48",count:1,wall:"A",t:0.5}]});clearSel();setSelOp(id)}}>＋ 🪟 Вікно</button>
     <select value="" onChange={e=>{const t=e.target.value;if(!t)return;const f=FIXTURES[t];const id=crypto.randomUUID();fxDo(id,{id,type:t,wall:"A",t:0.5,w:f.w,d:f.d});clearSel();setSel(id)}} style={{width:"auto",padding:"6px 8px",fontSize:15}}><option value="">＋ Предмет…</option>{Object.entries(FIXTURES).map(([kx,v])=><option key={kx} value={kx}>{v.name}</option>)}</select>
     {histN>0&&<button type="button" style={B} onClick={undo}>↶ Назад</button>}
+    {futN>0&&<button type="button" style={B} onClick={redo}>↷ Вперед</button>}
   </div>;
-  const undoBtn=edit&&histN>0&&(sel||selOp||selW||selEdge!==null)&&<button type="button" style={{...B,margin:"0 0 6px"}} onClick={undo}>↶ Назад</button>;
-  const editHint=<div className="muted" style={{fontSize:12,margin:"0 0 6px"}}>✏️ Тапни предмет, двері, вікно, стіну або розмір стіни (A · …), щоб посунути чи вписати розмір. Для зручності — ⛶ на весь екран.</div>;
+  const undoBtn=edit&&(histN>0||futN>0)&&(sel||selOp||selW||selEdge!==null)&&<div style={{display:"flex",gap:6,margin:"0 0 6px"}}>{histN>0&&<button type="button" style={B} onClick={undo}>↶ Назад</button>}{futN>0&&<button type="button" style={B} onClick={redo}>↷ Вперед</button>}</div>;
+  const editHint=<div className="muted" style={{fontSize:12,margin:"0 0 6px"}}>✏️ Тапни предмет, двері, вікно, стіну або розмір стіни (A · …), щоб посунути чи вписати розмір. Двома пальцями — збільшити, пересунути, повернути план. Для зручності — ⛶ на весь екран.</div>;
   return <div style={{marginTop:10}}>
     <div style={{display:"flex",gap:6,marginBottom:6,flexWrap:"wrap"}}>{(["2d","3d"] as const).map(v=><button key={v} type="button" onClick={()=>{setView(v);if(v==="3d")setRot({yaw:35,pitch:30})}} style={{padding:"5px 12px",borderRadius:10,fontWeight:800,background:view===v?"#2f6df6":"#eef2f7",color:view===v?"#fff":"#344054"}}>{v==="2d"?"План":"3D"}</button>)}
       <button type="button" onClick={()=>setDims(d=>(d+1)%3)} title="вимкнено → основні → усі" style={{padding:"5px 12px",borderRadius:10,fontWeight:800,background:dims?"#12b76a":"#eef2f7",color:dims?"#fff":"#344054",marginLeft:"auto"}}>📏 {dims===0?"Розміри: вимк":dims===1?"Основні":"Усі"}</button>
@@ -316,11 +348,13 @@ export default function RoomSketch({room,onRoom,onOpening,onPart,onFixture,onRen
       {view==="3d"&&onRoom&&<button type="button" onClick={()=>setTilesOpen(v=>!v)} style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:tilesOpen?"#344054":"#eef2f7",color:tilesOpen?"#fff":"#344054"}}>🧱 Плитка</button>}
       {view==="3d"&&<button type="button" onClick={()=>setExp(e=>!e)} title="Експорт 3D" style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:exp?"#344054":"#eef2f7",color:exp?"#fff":"#344054"}}>⬇ 3D</button>}
       {view==="2d"&&<button type="button" onClick={()=>{clearSel();setTimeout(()=>sharePlan().catch(e=>alert("Не вийшло: "+(e instanceof Error?e.message:String(e)))),50)}} title="Скинути план картинкою" style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:"#eef2f7",color:"#344054"}}>📤 План</button>}
+      {(full||edit)&&pvBtns}
       <button type="button" onClick={()=>setFull(f=>!f)} title="На весь екран" style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:full?"#344054":"#eef2f7",color:full?"#fff":"#344054"}}>{full?"✕":"⛶"}</button></div>
     {exportRow}{tilesPanel}
     {!full&&editBar}{!full&&undoBtn}{!full&&addBar}
     {!full&&edit&&!sel&&!selOp&&!selW&&selEdge===null&&editHint}
-    {(()=>{const body=view==="3d"?<Room3D room={room} pt={pt&&!edit} ghost={ghost&&!!room.scanCloud} scan={scanView&&!!(room.scanCloud||room.scanMesh)&&!edit} dims={dims} height={full?"100%":340} captureRef={captureRef} exportRef={exportRef} selected={edit?sel:null} onSelect={edit?setSel:undefined} onMove={ed?((id:string,px:number,py:number)=>{const f=(room.fixtures||[]).find(x=>x.id===id);if(f)ed?.(id,placeFixture(room,f,px,py))}):undefined}/>:<svg ref={svgRef} onPointerDown={()=>clearSel()} onPointerMove={edit?dragMove:undefined} onPointerUp={edit?dragEnd:undefined} onPointerCancel={edit?dragEnd:undefined} viewBox={`0 0 ${vw} ${vh}`} width="100%" height={full?"100%":undefined} style={{touchAction:sel||edit?"none":undefined,maxWidth:full?undefined:440,maxHeight:full?"100%":undefined,display:"block",background:"#fff",border:"1px solid #e4e7ec",borderRadius:12}}>
+    {(()=>{const body=view==="3d"?<Room3D room={room} pt={pt&&!edit} ghost={ghost&&!!room.scanCloud} scan={scanView&&!!(room.scanCloud||room.scanMesh)&&!edit} dims={dims} height={full?"100%":340} captureRef={captureRef} exportRef={exportRef} selected={edit?sel:null} onSelect={edit?setSel:undefined} onMove={ed?((id:string,px:number,py:number)=>{const f=(room.fixtures||[]).find(x=>x.id===id);if(f)ed?.(id,placeFixture(room,f,px,py))}):undefined}/>:<svg ref={svgRef} onPointerDown={gDown} onPointerMove={gMove} onPointerUp={gUp} onPointerCancel={gUp} onWheel={gWheel} viewBox={`0 0 ${vw} ${vh}`} width="100%" height={full?"100%":undefined} style={{touchAction:sel||gestOn?"none":undefined,overflow:"hidden",maxWidth:full?undefined:440,maxHeight:full?"100%":undefined,display:"block",background:"#fff",border:"1px solid #e4e7ec",borderRadius:12}}>
+      <g ref={vpRef} transform={pvTf}>
       {room.floorTile&&room.floorTile.w>0&&room.floorTile.h>0&&<defs><pattern id={"tile"+room.id} x={X(0)} y={Y(0)} width={room.floorTile.w*k} height={room.floorTile.h*k} patternUnits="userSpaceOnUse"><rect width={room.floorTile.w*k} height={room.floorTile.h*k} fill="#f8fafc" stroke="#d0d5dd" strokeWidth={0.6}/></pattern></defs>}
       <polygon points={poly} fill={room.floorTile?`url(#tile${room.id})`:"#f8fafc"} stroke="#101828" strokeWidth={3} strokeLinejoin="miter"/>
       {ghost&&top&&<image href={top} x={X(0)} y={Y(0)} width={L*k} height={W*k} preserveAspectRatio="none" opacity={0.7} style={{pointerEvents:"none"}}/>}
@@ -330,8 +364,8 @@ export default function RoomSketch({room,onRoom,onOpening,onPart,onFixture,onRen
         const c=add(add(p0,dir[kk],w/2),nrm[kk],-d/2);const lab=fx.label||FIXTURES[fx.type]?.name||fx.type;
         const isSel=sel===fx.id;
         return <g key={fx.id} style={{cursor:ed?"grab":undefined,touchAction:"none"}}
-          onPointerDown={ed?(e=>{e.stopPropagation();(e.target as Element).setPointerCapture?.(e.pointerId);snap();const [cx,cy]=fixtureCenter(room,fx);drag.current={id:fx.id,sx:e.clientX,sy:e.clientY,cx,cy,moved:false};clearSel();setSel(fx.id)}):undefined}
-          onPointerMove={ed?(e=>{const dr=drag.current;if(!dr||dr.id!==fx.id||!svgRef.current)return;const r=svgRef.current.getBoundingClientRect();const sc=(r.width/vw)*k;const dx=(e.clientX-dr.sx)/sc,dy=(e.clientY-dr.sy)/sc;if(Math.abs(dx)+Math.abs(dy)<1&&!dr.moved)return;dr.moved=true;ed?.(fx.id,placeFixture(room,fx,dr.cx+dx,dr.cy+dy))}):undefined}
+          onPointerDown={ed?(e=>{e.stopPropagation();(e.target as Element).setPointerCapture?.(e.pointerId);snap();const [cx,cy]=fixtureCenter(room,fx);const mi=ctmInv();const p0=toPlan(e,mi)||[0,0];drag.current={id:fx.id,sx:p0[0],sy:p0[1],cx,cy,moved:false,mi};clearSel();setSel(fx.id)}):undefined}
+          onPointerMove={ed?(e=>{const dr=drag.current;if(!dr||dr.id!==fx.id)return;const pp=toPlan(e,dr.mi);if(!pp)return;const dx=pp[0]-dr.sx,dy=pp[1]-dr.sy;if(Math.abs(dx)+Math.abs(dy)<1&&!dr.moved)return;dr.moved=true;ed?.(fx.id,placeFixture(room,fx,dr.cx+dx,dr.cy+dy))}):undefined}
           onPointerUp={ed?(()=>{drag.current=null}):undefined}>
           <g transform={m}>{fixtureSymbol(fx.type,w,d)}{isSel&&<rect x={-1.5} y={-1.5} width={w+3} height={d+3} fill="rgba(47,109,246,.12)" stroke="#2f6df6" strokeWidth={2} vectorEffect="non-scaling-stroke" strokeDasharray="4 3"/>}</g>{(fx.type==="other"||fx.type==="cabinet"||fx.label)&&<text x={X(c[0])} y={Y(c[1])} textAnchor="middle" dominantBaseline="middle" fontSize={9} fill="#344054">{lab.length>12?lab.slice(0,11)+"…":lab}</text>}</g>})}
       {segs.map((s,i)=><g key={i}>
@@ -374,6 +408,7 @@ export default function RoomSketch({room,onRoom,onOpening,onPart,onFixture,onRen
           ln("cx0",0,c.cy,x0,c.cy,x0/2,c.cy-5,f(x0));ln("cx1",x1,c.cy,L,c.cy,(x1+L)/2,c.cy-5,f(L-x1));
           ln("cy0",c.cx,0,c.cx,y0,c.cx+12,y0/2,f(y0));ln("cy1",c.cx,y1,c.cx,W,c.cx+12,(y1+W)/2,f(W-y1));}
         return out})()}
+      </g>
     </svg>;
     if(!full)return body;
     const ov=<div style={{position:"fixed",inset:0,zIndex:2147483000,background:"#fff",display:"flex",flexDirection:"column",padding:"max(10px,env(safe-area-inset-top)) 10px max(10px,env(safe-area-inset-bottom))"}}>
@@ -387,6 +422,7 @@ export default function RoomSketch({room,onRoom,onOpening,onPart,onFixture,onRen
       {view==="3d"&&onRender&&<button type="button" disabled={!!rendering} onClick={()=>{const c=captureRef.current?.();if(c)shrinkShot(c.url).then(u=>onRender(u,c.view,c.h/c.w));else alert("3D ще не готове — спробуй за секунду.")}} style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:"#7a5af8",color:"#fff",opacity:rendering?.6:1}}>{rendering?"⏳ Рендер…":"📸 Фото-рендер"}</button>}
       {view==="3d"&&<button type="button" onClick={()=>setPt(v=>!v)} title="Фото-реальний 3D (світло, відблиски, тіні)" style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:pt?"#f59e0b":"#fef3c7",color:pt?"#fff":"#92400e"}}>{pt?"✨ Звичайний":"✨ Фото-реальний"}</button>}
       {view==="3d"&&onRoom&&<button type="button" onClick={()=>setTilesOpen(v=>!v)} style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:tilesOpen?"#344054":"#eef2f7",color:tilesOpen?"#fff":"#344054"}}>🧱 Плитка</button>}
+        {pvBtns}
         <button type="button" onClick={()=>setFull(false)} style={{padding:"5px 12px",borderRadius:10,fontWeight:800,background:"#344054",color:"#fff"}}>✕</button>
       </div>
       {exportRow}{tilesPanel}
