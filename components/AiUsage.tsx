@@ -4,7 +4,7 @@ import type {User} from "@supabase/supabase-js";
 
 // ⚙ Налаштування → 🤖 Використання AI: мій місяць; для адміна — усі користувачі, ліміт і перекладач.
 const usd=(n:number)=>"$"+(Number(n)||0).toFixed(2);
-const NAMES:Record<string,string>={"parse-calculator-estimate":"естімейти","calc-edit":"✏️ зміни","calc-review":"🔍 перевірки","client-message":"💬 повідомлення","help-ask":"❓ довідка","transcribe":"🎙 голос","parse-receipt":"чеки (фото)","receipts-mail":"чеки з пошти","worker-receipt":"чеки помічника","photo-measurements":"розміри з фото","receipt-assign":"розклад чеків","voice-log":"голосові записи","translate":"переклад","translator":"🎧 перекладач","render":"візуалізація","room-plan":"план кімнати","parse-estimate":"старі AI-естімейти","shop-list":"🛒 покупки"};
+const NAMES:Record<string,string>={"parse-calculator-estimate":"естімейти","calc-edit":"✏️ зміни","calc-review":"🔍 перевірки","client-message":"💬 повідомлення","help-ask":"❓ довідка","transcribe":"🎙 голос","parse-receipt":"чеки (фото)","receipts-mail":"чеки з пошти","worker-receipt":"чеки помічника","photo-measurements":"розміри з фото","receipt-assign":"розклад чеків","voice-log":"голосові записи","translate":"переклад","translator":"🎧 перекладач","render":"візуалізація","room-plan":"план кімнати","parse-estimate":"старі AI-естімейти","shop-list":"🛒 покупки","plan-edit":"✏️ план словами"};
 export default function AiUsage({user}:{user:User|null}){
   const [d,setD]=useState<any>(null);const [msg,setMsg]=useState("");
   async function load(){const r=await fetch("/api/ai-usage");if(r.ok)setD(await r.json())}

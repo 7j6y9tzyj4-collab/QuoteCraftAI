@@ -86,6 +86,7 @@ export default function RoomSketch({room,onRoom,onOpening,onPart,onFixture,onRen
   const [sel,setSel]=useState<string|null>(null);
   const [edit,setEdit]=useState(false);
   const [anc,setAnc]=useState<"start"|"end">("start");
+  const [aiTxt,setAiTxt]=useState("");const [aiBusy,setAiBusy]=useState(false);const [aiMsg,setAiMsg]=useState("");
   const [scanView,setScanView]=useState(false);
   // «привид» скану під моделями і на плані — щоб ставити моделі точно на реальні предмети
   const [ghost,setGhost]=useState(false);const [top,setTop]=useState<string|null>(null);
@@ -378,6 +379,19 @@ export default function RoomSketch({room,onRoom,onOpening,onPart,onFixture,onRen
     {histN>0&&<button type="button" style={B} onClick={undo}>↶ Назад</button>}
     {futN>0&&<button type="button" style={B} onClick={redo}>↷ Вперед</button>}
   </div>;
+  // 🤖 правка плану словами (вбудований AI) — для тих, хто не хоче шукати кнопки
+  async function aiEdit(){const c=aiTxt.trim();if(!c||!onRoom||aiBusy)return;setAiBusy(true);setAiMsg("");
+    try{const r=await fetch("/api/plan-edit",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({command:c,lang:document.documentElement.lang==="en"?"en":"uk",room:{length:room.length,width:room.width,height:room.height,openings:room.openings||[],walls:room.walls||[],fixtures:room.fixtures||[]}}),signal:AbortSignal.timeout(60000)});
+      const j=await r.json();if(!r.ok)throw new Error(j?.error||"AI");
+      if(j.question){setAiMsg("❓ "+j.question);return}
+      snap();const pl=j.plan;onRoom({length:pl.length,width:pl.width,height:pl.height,openings:pl.openings,walls:pl.walls,fixtures:pl.fixtures});setAiTxt("");setAiMsg("✅ "+(j.summary||"Готово")+" · якщо не так — ↶ Назад");clearSel()}
+    catch(e){setAiMsg("⚠️ Не вийшло: "+(e instanceof Error?e.message:String(e)))}finally{setAiBusy(false)}}
+  const aiBox=edit&&onRoom&&view==="2d"&&<div style={{...barBox,background:"#f4f3ff",borderColor:"#d9d6fe"}}>
+    <b>🤖</b><input value={aiTxt} onChange={e=>setAiTxt(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")aiEdit()}} placeholder="Скажи, що змінити: «пересунь двері на 6 дюймів вліво»" style={{flex:1,minWidth:180,padding:"6px 8px",fontSize:15}}/>
+    <button type="button" disabled={aiBusy||!aiTxt.trim()} onClick={aiEdit} style={{...B,background:"#7a5af8",color:"#fff",opacity:aiBusy||!aiTxt.trim()?.6:1}}>{aiBusy?"⏳…":"Зробити"}</button>
+    {aiMsg&&<span style={{flexBasis:"100%",fontSize:13}}>{aiMsg}{aiMsg.startsWith("✅")&&histN>0&&<> <button type="button" style={B} onClick={()=>{undo();setAiMsg("")}}>↶ Назад</button></>}</span>}
+    {!aiMsg&&<span className="muted" style={{flexBasis:"100%",fontSize:12}}>Можна голосом — 🎤 на клавіатурі. Приклади: «двері на стіні C зроби 32 на 80», «додай перегородку 38 дюймів від лівої стіни», «кімната 101 3/8 на 86 13/16».</span>}
+  </div>;
   const undoBtn=edit&&(histN>0||futN>0)&&(sel||selOp||selW||selEdge!==null)&&<div style={{display:"flex",gap:6,margin:"0 0 6px"}}>{histN>0&&<button type="button" style={B} onClick={undo}>↶ Назад</button>}{futN>0&&<button type="button" style={B} onClick={redo}>↷ Вперед</button>}</div>;
   const editHint=<div className="muted" style={{fontSize:12,margin:"0 0 6px"}}>✏️ Тапни предмет, двері, вікно, стіну або розмір стіни (A · …), щоб посунути чи вписати розмір. Помаранчеві кружки в кутах — тягни, щоб змінити розмір кімнати (двері й предмети лишаються на місці). Двома пальцями — збільшити, пересунути, повернути план. Для зручності — ⛶ на весь екран.</div>;
   return <div style={{marginTop:10}}>
@@ -394,7 +408,7 @@ export default function RoomSketch({room,onRoom,onOpening,onPart,onFixture,onRen
       {(full||edit)&&pvBtns}
       <button type="button" onClick={()=>setFull(f=>!f)} title="На весь екран" style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:full?"#344054":"#eef2f7",color:full?"#fff":"#344054"}}>{full?"✕":"⛶"}</button></div>
     {exportRow}{tilesPanel}
-    {!full&&editBar}{!full&&undoBtn}{!full&&addBar}
+    {!full&&editBar}{!full&&undoBtn}{!full&&addBar}{!full&&aiBox}
     {!full&&edit&&!sel&&!selOp&&!selW&&selEdge===null&&editHint}
     {(()=>{const body=view==="3d"?<Room3D room={room} pt={pt&&!edit} ghost={ghost&&!!room.scanCloud} scan={scanView&&!!(room.scanCloud||room.scanMesh)&&!edit} dims={dims} height={full?"100%":340} captureRef={captureRef} exportRef={exportRef} selected={edit?sel:null} onSelect={edit?setSel:undefined} onMove={ed?((id:string,px:number,py:number)=>{const f=(room.fixtures||[]).find(x=>x.id===id);if(f)ed?.(id,placeFixture(room,f,px,py))}):undefined}/>:<svg ref={svgRef} onPointerDown={gDown} onPointerMove={gMove} onPointerUp={gUp} onPointerCancel={gUp} onWheel={gWheel} viewBox={`0 0 ${vw} ${vh}`} width="100%" height={full?"100%":undefined} style={{touchAction:sel||gestOn?"none":undefined,overflow:"hidden",maxWidth:full?undefined:440,maxHeight:full?"100%":undefined,display:"block",background:"#fff",border:"1px solid #e4e7ec",borderRadius:12}}>
       <g ref={vpRef} transform={pvTf}>
@@ -472,7 +486,7 @@ export default function RoomSketch({room,onRoom,onOpening,onPart,onFixture,onRen
         <button type="button" onClick={()=>setFull(false)} style={{padding:"5px 12px",borderRadius:10,fontWeight:800,background:"#344054",color:"#fff"}}>✕</button>
       </div>
       {exportRow}{tilesPanel}
-      {editBar}{undoBtn}{addBar}
+      {editBar}{undoBtn}{addBar}{aiBox}
       <div style={{flex:1,minHeight:0,display:"flex",alignItems:view==="3d"?"stretch":"center",justifyContent:"center"}}>{body}</div>
     </div>;return typeof document!=="undefined"?createPortal(ov,document.body):ov;})()}
     <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:6,marginTop:8}}>
