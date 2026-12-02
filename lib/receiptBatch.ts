@@ -30,6 +30,8 @@ export function findDuplicate(d:DupCheck,existing:Receipt[]):Receipt|null{
     const rs=normStore(r.store);
     const sameStore=!!st&&!!rs&&(st===rs||st.includes(rs)||rs.includes(st));
     if(sameStore&&dt&&dt===normDate(r.date)&&amt!==0&&Math.abs(amt-(Number(r.amount)||0))<=0.011)return r;
+    // AI інколи читає замість магазину місто філії («Hodgkins» замість Menards) — та сама дата і сума до цента (від $10) = той самий чек
+    if(dt&&dt===normDate(r.date)&&Math.abs(amt)>=10&&Math.abs(amt-(Number(r.amount)||0))<=0.011)return r;
   }
   return null;
 }
