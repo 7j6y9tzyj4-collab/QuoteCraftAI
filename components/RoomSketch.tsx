@@ -195,6 +195,25 @@ export default function RoomSketch({room,onRoom,onOpening,onPart,onFixture,onRen
   const f=(i:number)=>inStr(i)+"\"";
   const mid=(k:number)=>add(corner[k],dir[k],len[k]/2);
   const lbl=(kk:number)=>{const m=mid(kk);const edge=kk===0?minY:kk===1?maxX:kk===2?maxY:minX;const o:V=kk%2?[edge,m[1]]:[m[0],edge];const oo=add(o,nrm[kk],14/k);return {x:X(oo[0]),y:Y(oo[1]),rot:kk%2?90*(kk===1?1:-1):0}};
+  // 📏 живі розміри для вибраного: відстань до кутів уздовж стіни / до стін кімнати (видно, поки тягнеш)
+  const dimLn=(key:string,a:V,b:V,off:V,txt:string)=>{const A=add(a,off,1),Bp=add(b,off,1);const mx=(X(A[0])+X(Bp[0]))/2,my=(Y(A[1])+Y(Bp[1]))/2;const ln=Math.hypot(b[0]-a[0],b[1]-a[1]);if(ln<0.5)return null;
+    return <g key={key} pointerEvents="none"><line x1={X(A[0])} y1={Y(A[1])} x2={X(Bp[0])} y2={Y(Bp[1])} stroke="#f04438" strokeWidth={1.2}/>
+      <line x1={X(A[0])} y1={Y(A[1])-0} x2={X(a[0])} y2={Y(a[1])} stroke="#f04438" strokeWidth={0.8} strokeDasharray="2 2"/><line x1={X(Bp[0])} y1={Y(Bp[1])} x2={X(b[0])} y2={Y(b[1])} stroke="#f04438" strokeWidth={0.8} strokeDasharray="2 2"/>
+      <circle cx={X(A[0])} cy={Y(A[1])} r={2} fill="#f04438"/><circle cx={X(Bp[0])} cy={Y(Bp[1])} r={2} fill="#f04438"/>
+      <text x={mx} y={my} textAnchor="middle" dominantBaseline="middle" fontSize={11} fontWeight={800} fill="#b42318" stroke="#fff" strokeWidth={3} paintOrder="stroke">{txt}</text></g>};
+  const liveDims=(()=>{if(!edit)return null;const out:React.ReactNode[]=[];const inw=(kk:number,d:number):V=>[-nrm[kk][0]*d/k,-nrm[kk][1]*d/k];
+    if(selOp){const sg=segs.find(x=>x.id===selOp);if(sg){const kk=sg.k;const c0=corner[kk],c1=corner[(kk+1)%4];const o=inw(kk,22);
+      out.push(dimLn("lo0",c0,sg.p,o,f(Math.hypot(sg.p[0]-c0[0],sg.p[1]-c0[1]))),dimLn("lo1",sg.q,c1,o,f(Math.hypot(c1[0]-sg.q[0],c1[1]-sg.q[1]))))}}
+    if(sel){const fx=(room.fixtures||[]).find(x=>x.id===sel);const kk=fx?WALLS.indexOf(fx.wall as any):-1;if(fx&&kk>=0){const w=fx.w||24;const st=Math.max(0,Math.min(1,fx.t||0))*(len[kk]-w);const a=add(corner[kk],dir[kk],st),b=add(a,dir[kk],w);const c0=corner[kk],c1=corner[(kk+1)%4];const o=inw(kk,(fx.d||24)+(fx.off||0)+10);
+      out.push(dimLn("lf0",c0,a,o,f(st)),dimLn("lf1",b,c1,o,f(Math.max(0,len[kk]-w-st))))}}
+    if(selW){const w=iwalls.find(x=>x.id===selW);if(w){const hor=Math.abs(w.y2-w.y1)<Math.abs(w.x2-w.x1);const th=(w.th||4.5)/2;
+      if(hor){const y=(w.y1+w.y2)/2,x=(Math.min(w.x1,w.x2)+Math.max(w.x1,w.x2))/2,x0=Math.min(w.x1,w.x2),x1=Math.max(w.x1,w.x2);
+        out.push(dimLn("lw0",[x,0],[x,y-th],[0,0],f(y-th)),dimLn("lw1",[x,y+th],[x,W],[0,0],f(W-y-th)));
+        if(x0>1)out.push(dimLn("lw2",[0,y],[x0,y],[0,-8/k],f(x0)));if(L-x1>1)out.push(dimLn("lw3",[x1,y],[L,y],[0,-8/k],f(L-x1)))}
+      else{const x=(w.x1+w.x2)/2,y=(Math.min(w.y1,w.y2)+Math.max(w.y1,w.y2))/2,y0=Math.min(w.y1,w.y2),y1=Math.max(w.y1,w.y2);
+        out.push(dimLn("lw0",[0,y],[x-th,y],[0,0],f(x-th)),dimLn("lw1",[x+th,y],[L,y],[0,0],f(L-x-th)));
+        if(y0>1)out.push(dimLn("lw2",[x,0],[x,y0],[8/k,0],f(y0)));if(W-y1>1)out.push(dimLn("lw3",[x,y1],[x,W],[8/k,0],f(W-y1)))}}}
+    return out.length?out:null})();
   const areas=roomAreas(room);
   const ed=edit?onFixture:undefined; // тапи по предметах працюють лише в режимі «Редагувати»
   // 🧱 плитка для 3D: фото плитки (з телефону або скрін з сайту магазину) + розмір, шов, укладка
@@ -434,6 +453,7 @@ export default function RoomSketch({room,onRoom,onOpening,onPart,onFixture,onRen
           ln("cx0",0,c.cy,x0,c.cy,x0/2,c.cy-5,f(x0));ln("cx1",x1,c.cy,L,c.cy,(x1+L)/2,c.cy-5,f(L-x1));
           ln("cy0",c.cx,0,c.cx,y0,c.cx+12,y0/2,f(y0));ln("cy1",c.cx,y1,c.cx,W,c.cx+12,(y1+W)/2,f(W-y1));}
         return out})()}
+      {liveDims}
       </g>
     </svg>;
     if(!full)return body;
