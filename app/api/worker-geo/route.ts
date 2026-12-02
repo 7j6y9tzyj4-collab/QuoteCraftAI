@@ -2,7 +2,7 @@ import {NextRequest,NextResponse} from "next/server";
 import {supabaseAdmin} from "@/lib/supabaseAdmin";
 import {loadLink,workerView,type WorkerLink,type WorkerView} from "@/lib/workerView";
 import {geocode} from "@/lib/geo";
-import {sendPush} from "@/lib/push";
+import {sendPush,sendWorkerPush} from "@/lib/push";
 
 export const runtime="nodejs";
 export const maxDuration=30;
@@ -60,6 +60,7 @@ async function finish(link:WorkerLink,shift:any,endIso:string,who:string){
   await supabaseAdmin.from("worker_inbox").insert({token:link.token,user_id:link.user_id,worker:link.worker,sid:shift.sid,kind:"hours",
     payload:{date,hours,note:`📍 авто ${tm(shift.start_at)}–${tm(endIso)} · на місці (без обіду — перевір)`,shift:shift.id}});
   await sendPush(link.user_id,{title:`👷 ${link.worker}${who?` · ${who}`:""}`,body:`⏹ Пішов о ${tm(endIso)}: ${hours} год (${tm(shift.start_at)}–${tm(endIso)}) · 📍 авто`,url:`/?screen=pay&sid=${encodeURIComponent(shift.sid)}`,tag:`shift-${shift.id}`});
+  await sendWorkerPush(link.expo_token,{title:"⏹ Зміну закрито",body:`${who?who+": ":""}${hours} год (${tm(shift.start_at)}–${tm(endIso)})`,url:`/w/${link.token}`});
   return hours;
 }
 
@@ -115,6 +116,7 @@ export async function POST(req:NextRequest){
     const {data:row,error}=await supabaseAdmin.from("worker_shifts").insert({token:link.token,user_id:link.user_id,sid,worker:link.worker,start_at:atIso,start_dist_m:0,source:"geo"}).select("id").single();
     if(error)throw error;
     await sendPush(link.user_id,{title:`👷 ${link.worker}${name(sid)?` · ${name(sid)}`:""}`,body:`▶ Прибув о ${tm(atIso)} · 📍 авто`,url:`/?screen=pay&sid=${encodeURIComponent(sid)}`,tag:`shift-${row.id}`});
+    await sendWorkerPush(link.expo_token,{title:"📍 Ти на об'єкті — час пішов",body:`${name(sid)||"Об'єкт"} · з ${tm(atIso)}`,url:`/w/${link.token}`});
     return NextResponse.json({ok:true,started:true});
   }catch(e){return NextResponse.json({error:e instanceof Error?e.message:"error"},{status:500})}
 }

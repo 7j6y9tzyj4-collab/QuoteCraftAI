@@ -278,6 +278,10 @@ export default function WorkerPortal({token,v}:{token:string;v:WorkerView}){
   const [i,setI]=useState(0);
   const [lang,setLang]=useState<Lang>("uk");
   useEffect(()=>{try{const l=localStorage.getItem("qc_w_lang");if(l==="en"||l==="uk")setLang(l)}catch{}},[]);
+  // 🔔 у застосунку на iPhone: дозвіл на сповіщення і токен → сервер, щоб приходило «📍 Ти на об'єкті — час пішов» / «⏹ Зміну закрито»
+  useEffect(()=>{const rn=(window as unknown as {ReactNativeWebView?:{postMessage(s:string):void}}).ReactNativeWebView;if(!rn)return;
+    const f=(e:Event)=>{const d=(e as CustomEvent).detail as {granted?:boolean;token?:string}|undefined;if(d?.granted&&d.token)fetch("/api/worker",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token,action:"push_token",expoToken:d.token})}).catch(()=>{})};
+    window.addEventListener("qc-push",f);rn.postMessage("qc:push:on");return()=>window.removeEventListener("qc-push",f)},[token]);
   const pick=(l:Lang)=>{setLang(l);try{localStorage.setItem("qc_w_lang",l)}catch{}};
   const L=T[lang];
   const p=v.projects[i];

@@ -67,3 +67,9 @@ export async function statementTitle(userId:string,sid:string){
     return s?String(s.client||s.project||"").trim():"";
   }catch{return ""}
 }
+
+/** 👷 сповіщення помічнику на його iPhone (токен Expo з його посилання). Помилки не ламають основну дію. */
+export async function sendWorkerPush(expoToken:string|null|undefined,msg:PushMsg){
+  if(!expoToken||!/^Expo(nent)?PushToken\[/.test(expoToken))return;
+  try{await fetch("https://exp.host/--/api/v2/push/send",{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify([{to:expoToken,title:msg.title,body:msg.body,sound:"default",data:{url:msg.url||""}}])})}catch{/* ігноруємо */}
+}

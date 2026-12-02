@@ -4,7 +4,7 @@ import type {SavedCalc} from "./calcTypes";
 import {normDate} from "./receiptBatch";
 
 // Дані для сторінки помічника /w/<token>: тільки його проєкти, без цін клієнта і мого заробітку.
-export type WorkerLink={token:string;user_id:string;worker:string;rate:number;projects:string[];revoked:boolean};
+export type WorkerLink={token:string;user_id:string;worker:string;rate:number;projects:string[];revoked:boolean;expo_token?:string|null};
 export type WorkerDay={date:string;hours:number;note:string;pending:boolean};
 export type WorkerProject={sid:string;client:string;project:string;address:string;phone:string;access?:string;
   scope:{name:string;qty:number;unit:string;note:string;optional:boolean}[];notes:string;

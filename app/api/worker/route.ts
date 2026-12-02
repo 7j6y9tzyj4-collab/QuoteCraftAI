@@ -25,6 +25,9 @@ export async function POST(req:NextRequest){
     const b=await req.json();
     const link=await loadLink(String(b?.token||""));
     if(!link)return NextResponse.json({error:"Посилання не дійсне. Попроси нове."},{status:404});
+    // 🔔 токен сповіщень з iPhone помічника (застосунок QuoteCraft) — щоб йому приходило «Ти на об'єкті»
+    if(b?.action==="push_token"){const tok=String(b.expoToken||"");if(!/^Expo(nent)?PushToken\[[A-Za-z0-9_-]{10,80}\]$/.test(tok))return NextResponse.json({error:"Bad token"},{status:400});
+      await supabaseAdmin.from("worker_links").update({expo_token:tok}).eq("token",link.token);return NextResponse.json({ok:true})}
     const sid=String(b?.sid||"");
     if(!link.projects.includes(sid))return NextResponse.json({error:"Немає доступу до цього проєкту."},{status:403});
     const base={token:link.token,user_id:link.user_id,worker:link.worker,sid};
