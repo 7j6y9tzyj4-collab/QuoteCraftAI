@@ -47,6 +47,19 @@ function NumIn({v,on,w=64,title}:{v:number;on:(n:number)=>void;w?:number;title?:
 }
 // знімок 3D для рендеру: на iPhone (3× екран) PNG виходить >2 МБ і сервер його не приймав → зменшуємо до 1280px JPEG
 function shrinkShot(url:string):Promise<string>{return new Promise(ok=>{const im=new Image();im.onload=()=>{const k=Math.min(1,1280/Math.max(im.width,im.height));const c=document.createElement("canvas");c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);const g=c.getContext("2d")!;g.fillStyle="#fff";g.fillRect(0,0,c.width,c.height);g.drawImage(im,0,0,c.width,c.height);ok(c.toDataURL("image/jpeg",0.9))};im.onerror=()=>ok(url);im.src=url})}
+// 📐 змінити розмір кімнати так, щоб двері/вікна/предмети/перегородки лишились на тій самій відстані від нерухомого кута
+type RzBase={L:number;W:number;openings:Opening[];fixtures:Fixture[];walls:InnerWall[];ceiling?:Room["ceiling"]};
+function resizePatch(b:RzBase,nL:number,nW:number,fixX:"start"|"end",fixY:"start"|"end"):Partial<Room>{
+  const dx=nL-b.L,dy=nW-b.W,sx=fixX==="end"?dx:0,sy=fixY==="end"?dy:0;
+  const oldLen=[b.L,b.W,b.L,b.W],newLen=[nL,nW,nL,nW],shift=[sx,sy,dx-sx,dy-sy];
+  const ix=(wl?:string)=>Math.max(0,["A","B","C","D"].indexOf(wl||"A"));
+  const reT=(wl:string|undefined,t:number|undefined,w:number)=>{const k=ix(wl);const of=Math.max(0,oldLen[k]-w),nf=Math.max(0,newLen[k]-w);const st=(typeof t==="number"?t:0.5)*of+shift[k];return nf>0?Math.max(0,Math.min(1,st/nf)):0};
+  return {length:inStr(nL),width:inStr(nW),outline:undefined,
+    openings:b.openings.map(o=>({...o,t:reT(o.wall,o.t,parseInches(o.w)||0)})),
+    fixtures:b.fixtures.map(f=>({...f,t:reT(f.wall,f.t,f.w||24)})),
+    walls:b.walls.map(w=>({...w,x1:w.x1+sx,x2:w.x2+sx,y1:w.y1+sy,y2:w.y2+sy})),
+    ...(b.ceiling?{ceiling:{...b.ceiling,cx:b.ceiling.cx+sx,cy:b.ceiling.cy+sy}}:{})};
+}
 const FROM=["від лівого кута","від верхнього кута","від правого кута","від нижнього кута"];
 const FIX_H:Record<string,number>={toilet:30,vanity:34,sink:34,tub:20,shower:80,washer:36,dryer:36,fan:6,light:6,heater:24,cabinet:84,other:30};
 const CEIL=new Set(["fan","light"]);
@@ -72,13 +85,14 @@ export default function RoomSketch({room,onRoom,onOpening,onPart,onFixture,onRen
   const [full,setFull]=useState(false);
   const [sel,setSel]=useState<string|null>(null);
   const [edit,setEdit]=useState(false);
+  const [anc,setAnc]=useState<"start"|"end">("start");
   const [scanView,setScanView]=useState(false);
   // «привид» скану під моделями і на плані — щоб ставити моделі точно на реальні предмети
   const [ghost,setGhost]=useState(false);const [top,setTop]=useState<string|null>(null);
   useEffect(()=>{let dead=false;setTop(null);if(room.scanCloud)cloudTopView(room).then(u=>{if(!dead)setTop(u)});return()=>{dead=true}},[room.scanCloud?.path,room.length,room.width,room.height]);// eslint-disable-line react-hooks/exhaustive-deps
   const drag=useRef<{id:string;sx:number;sy:number;cx:number;cy:number;moved:boolean;mi?:DOMMatrix|null}|null>(null);
   const [selOp,setSelOp]=useState<string|null>(null);const [selW,setSelW]=useState<string|null>(null);const [selEdge,setSelEdge]=useState<number|null>(null);
-  const drag2=useRef<{kind:"op"|"w"|"p1"|"p2";id:string;p0:[number,number];orig:InnerWall|null;moved:boolean;mi?:DOMMatrix|null}|null>(null);
+  const drag2=useRef<{kind:"op"|"w"|"p1"|"p2"|"c";id:string;p0:[number,number];orig:InnerWall|null;moved:boolean;mi?:DOMMatrix|null;ci?:number;base?:RzBase}|null>(null);
   const hist=useRef<string[]>([]);const [histN,setHistN]=useState(0);
   const svgRef=useRef<SVGSVGElement|null>(null);
   // 🔍 план: зум / пересування / поворот двома пальцями (як у magicplan)
@@ -151,6 +165,9 @@ export default function RoomSketch({room,onRoom,onOpening,onPart,onFixture,onRen
   const setWalls=(list:InnerWall[])=>onRoom?.({walls:list});
   const updWall=(id:string,patch:Partial<InnerWall>)=>setWalls(iwalls.map(w=>w.id===id?{...w,...patch}:w));
   const dragMove=(e:React.PointerEvent)=>{const d=drag2.current;if(!d)return;const p=toPlan(e,d.mi);if(!p)return;const dx=p[0]-d.p0[0],dy=p[1]-d.p0[1];if(!d.moved&&Math.hypot(dx,dy)<0.8)return;d.moved=true;
+    if(d.kind==="c"&&d.base){const b=d.base,ci=d.ci||0;const right=ci===1||ci===2,bottom=ci===2||ci===3;
+      const nL=Math.max(12,q4(right?b.L+dx:b.L-dx)),nW=Math.max(12,q4(bottom?b.W+dy:b.W-dy));
+      onRoom?.(resizePatch(b,nL,nW,right?"start":"end",bottom?"start":"end"));return}
     if(d.kind==="op"){const o=(room.openings||[]).find(x=>x.id===d.id);if(!o)return;const wl=nearestWall(room,p[0],p[1]);const kk=WALLS.indexOf(wl as any);const ow=parseInches(o.w)||0;const along=(p[0]-corner[kk][0])*dir[kk][0]+(p[1]-corner[kk][1])*dir[kk][1];const free=len[kk]-ow;const st=Math.max(0,Math.min(free,q4(along-ow/2)));onOpening?.(o.id,{wall:wl,t:free>0?st/free:0});return}
     const w=d.orig;if(!w)return;const xs=[0,L,...iwalls.filter(x=>x.id!==w.id).flatMap(x=>[x.x1,x.x2])],ys=[0,W,...iwalls.filter(x=>x.id!==w.id).flatMap(x=>[x.y1,x.y2])];
     if(d.kind==="w"){const nx1=snapV(w.x1+dx,xs),ny1=snapV(w.y1+dy,ys);updWall(w.id,{x1:nx1,y1:ny1,x2:q4(w.x2+(nx1-w.x1)),y2:q4(w.y2+(ny1-w.y1))});return}
@@ -159,6 +176,8 @@ export default function RoomSketch({room,onRoom,onOpening,onPart,onFixture,onRen
     updWall(w.id,d.kind==="p1"?{x1:nx,y1:ny}:{x2:nx,y2:ny})};
   const dragEnd=()=>{drag2.current=null};
   const startDrag=(e:React.PointerEvent,kind:"op"|"w"|"p1"|"p2",id:string)=>{e.stopPropagation();const mi=ctmInv();const p=toPlan(e,mi);if(!p)return;try{svgRef.current?.setPointerCapture(e.pointerId)}catch{}snap();drag2.current={kind,id,p0:p,orig:iwalls.find(w=>w.id===id)||null,moved:false,mi};clearSel();if(kind==="op")setSelOp(id);else setSelW(id)};
+  const baseNow=():RzBase=>({L,W,openings:room.openings||[],fixtures:room.fixtures||[],walls:iwalls,ceiling:room.ceiling});
+  const startCorner=(e:React.PointerEvent,ci:number)=>{e.stopPropagation();const mi=ctmInv();const p=toPlan(e,mi);if(!p)return;try{svgRef.current?.setPointerCapture(e.pointerId)}catch{}snap();drag2.current={kind:"c",id:"c"+ci,p0:p,orig:null,moved:false,mi,ci,base:baseNow()};clearSel()};
   async function sharePlan(){const sv=svgRef.current;if(!sv)return;const c0=sv.cloneNode(true) as SVGSVGElement;c0.setAttribute("width",String(vw*3));c0.setAttribute("height",String(vh*3));c0.style.border="none";
     const xml=new XMLSerializer().serializeToString(c0);const img=new Image();const url=URL.createObjectURL(new Blob([xml],{type:"image/svg+xml"}));
     await new Promise<void>((ok,bad)=>{img.onload=()=>ok();img.onerror=()=>bad(new Error("svg"));img.src=url});
@@ -288,6 +307,7 @@ export default function RoomSketch({room,onRoom,onOpening,onPart,onFixture,onRen
       return <div style={barBox}><b>{isDoor?"🚪":"🪟"} {op.name}</b>
         <select value={op.wall||"A"} onChange={e=>u({wall:e.target.value})} style={{width:"auto",padding:"5px 6px",fontSize:15}}>{WALLS.map(x=><option key={x}>{x}</option>)}</select>
         <span>{FROM[kk]}</span><NumIn v={st} on={n=>u({t:free>0?Math.max(0,Math.min(1,n/free)):0})}/>
+        <span>до іншого кута</span><NumIn v={Math.max(0,free-st)} on={n=>u({t:free>0?Math.max(0,Math.min(1,(free-n)/free)):0})}/>
         <span>ширина</span><NumIn v={ow} on={n=>{const nf=Math.max(0,len[kk]-n);u({w:inStr(n),t:nf>0?Math.max(0,Math.min(1,st/nf)):0})}}/>
         <span>висота</span><NumIn v={parseInches(op.h)||0} on={n=>u({h:inStr(n)})}/>
         <button type="button" style={B} onClick={()=>u({t:free>0?Math.max(0,st-1)/free:0})}>←</button><button type="button" style={B} onClick={()=>u({t:free>0?Math.min(free,st+1)/free:0})}>→</button>
@@ -296,7 +316,11 @@ export default function RoomSketch({room,onRoom,onOpening,onPart,onFixture,onRen
         <button type="button" style={{...B,marginLeft:"auto"}} onClick={()=>setSelOp(null)}>Ок</button>
         <span className="muted" style={{flexBasis:"100%",fontSize:12}}>Тягни пальцем уздовж стіни або на іншу стіну. Стрілки — по 1".</span></div>}
     // 📏 вибрана стіна кімнати — вписати довжину
-    if(selEdge!==null&&edit&&onRoom){const kk=selEdge;return <div style={barBox}><b>Стіна {WALLS[kk]}</b><span>довжина</span><NumIn w={90} v={len[kk]} on={n=>{snap();onRoom(kk%2?{width:inStr(n)}:{length:inStr(n)})}}/>
+    if(selEdge!==null&&edit&&onRoom){const kk=selEdge;const ax=kk%2===0;const setLen=(n:number)=>{if(n<=0)return;snap();onRoom(room.outline?(ax?{length:inStr(n)}:{width:inStr(n)}):resizePatch(baseNow(),ax?n:L,ax?W:n,anc,anc))};
+      return <div style={barBox}><b>Стіна {WALLS[kk]}</b><span>довжина</span><NumIn w={90} v={len[kk]} on={setLen}/>
+      {!room.outline&&<span style={{display:"inline-flex",gap:4}} title="який кут лишається на місці, коли міняєш довжину">
+        <button type="button" style={anc==="start"?{...B,background:"#2f6df6",color:"#fff"}:B} onClick={()=>setAnc("start")}>📌 {ax?"лівий":"верхній"} кут на місці</button>
+        <button type="button" style={anc==="end"?{...B,background:"#2f6df6",color:"#fff"}:B} onClick={()=>setAnc("end")}>📌 {ax?"правий":"нижній"} кут на місці</button></span>}
       {(()=>{// 🧱 стіна поділена перегородками → окремі відрізки по кімнатах
         const alongX=kk%2===0;const edgeC=kk===0?0:kk===2?W:kk===1?L:0;
         const cut=iwalls.filter(w=>!w.glass&&!w.float).filter(w=>{const perp=alongX?Math.abs(w.x2-w.x1)<Math.abs(w.y2-w.y1):Math.abs(w.y2-w.y1)<Math.abs(w.x2-w.x1);if(!perp)return false;const th=w.th||4.5;const e=alongX?[w.y1,w.y2]:[w.x1,w.x2];return e.some(v=>Math.abs(v-edgeC)<=th+1)})
@@ -336,7 +360,7 @@ export default function RoomSketch({room,onRoom,onOpening,onPart,onFixture,onRen
     {futN>0&&<button type="button" style={B} onClick={redo}>↷ Вперед</button>}
   </div>;
   const undoBtn=edit&&(histN>0||futN>0)&&(sel||selOp||selW||selEdge!==null)&&<div style={{display:"flex",gap:6,margin:"0 0 6px"}}>{histN>0&&<button type="button" style={B} onClick={undo}>↶ Назад</button>}{futN>0&&<button type="button" style={B} onClick={redo}>↷ Вперед</button>}</div>;
-  const editHint=<div className="muted" style={{fontSize:12,margin:"0 0 6px"}}>✏️ Тапни предмет, двері, вікно, стіну або розмір стіни (A · …), щоб посунути чи вписати розмір. Двома пальцями — збільшити, пересунути, повернути план. Для зручності — ⛶ на весь екран.</div>;
+  const editHint=<div className="muted" style={{fontSize:12,margin:"0 0 6px"}}>✏️ Тапни предмет, двері, вікно, стіну або розмір стіни (A · …), щоб посунути чи вписати розмір. Помаранчеві кружки в кутах — тягни, щоб змінити розмір кімнати (двері й предмети лишаються на місці). Двома пальцями — збільшити, пересунути, повернути план. Для зручності — ⛶ на весь екран.</div>;
   return <div style={{marginTop:10}}>
     <div style={{display:"flex",gap:6,marginBottom:6,flexWrap:"wrap"}}>{(["2d","3d"] as const).map(v=><button key={v} type="button" onClick={()=>{setView(v);if(v==="3d")setRot({yaw:35,pitch:30})}} style={{padding:"5px 12px",borderRadius:10,fontWeight:800,background:view===v?"#2f6df6":"#eef2f7",color:view===v?"#fff":"#344054"}}>{v==="2d"?"План":"3D"}</button>)}
       <button type="button" onClick={()=>setDims(d=>(d+1)%3)} title="вимкнено → основні → усі" style={{padding:"5px 12px",borderRadius:10,fontWeight:800,background:dims?"#12b76a":"#eef2f7",color:dims?"#fff":"#344054",marginLeft:"auto"}}>📏 {dims===0?"Розміри: вимк":dims===1?"Основні":"Усі"}</button>
@@ -396,6 +420,8 @@ export default function RoomSketch({room,onRoom,onOpening,onPart,onFixture,onRen
         return <g key={"dm"+i} fontSize={9} fill="#1d4ed8"><text x={X(m[0])} y={Y(m[1])} textAnchor="middle" dominantBaseline="middle">{f(w)}</text>{off>6&&segs.filter(x=>x.k===sg.k).length<=2&&<text x={X(o[0])} y={Y(o[1])} textAnchor="middle" dominantBaseline="middle" fill="#98a2b3">{f(off)}</text>}</g>})}
       {dims>=2&&(room.fixtures||[]).map(fx=>{const kk=WALLS.indexOf(fx.wall as any);if(kk<0)return null;const w=fx.w||24,d=fx.d||24;const t=Math.max(0,Math.min(1,fx.t||0));const start=t*(len[kk]-w);const p0=add(corner[kk],dir[kk],start);const c=add(add(p0,dir[kk],w/2),nrm[kk],-(d+7/k));
         return <text key={"fd"+fx.id} x={X(c[0])} y={Y(c[1])} textAnchor="middle" dominantBaseline="middle" fontSize={8} fill="#475467">{f(w)} × {f(d)}{fx.h?` · h ${f(fx.h)}`:""}{fx.y?` · ↑${f(fx.y)}`:""}</text>})}
+      {edit&&onRoom&&!room.outline&&!sel&&!selOp&&!selW&&selEdge===null&&corner.map((c,ci)=><g key={"cn"+ci} style={{cursor:"nwse-resize",touchAction:"none"}} onPointerDown={e=>startCorner(e,ci)}>
+        <circle cx={X(c[0])} cy={Y(c[1])} r={16} fill="transparent"/><circle cx={X(c[0])} cy={Y(c[1])} r={8} fill="#fff" stroke="#f79009" strokeWidth={3}/></g>)}
       {[0,1,2,3].map(kk=>{const l=lbl(kk);const tap=edit&&!!onRoom;return <text key={kk} x={l.x} y={l.y} textAnchor="middle" dominantBaseline="middle" fontSize={12} fontWeight={700} fill={selEdge===kk?"#2f6df6":tap?"#1d4ed8":"#344054"} textDecoration={tap?"underline":undefined} style={tap?{cursor:"pointer"}:undefined} onPointerDown={tap?(e=>{e.stopPropagation();clearSel();setSelEdge(kk)}):undefined} transform={l.rot?`rotate(${l.rot} ${l.x} ${l.y})`:undefined}>{WALLS[kk]} · {f(len[kk])}</text>})}
       {parts.map((p,i)=>{if(p.kind!=="cut")return null;const kk=["AB","BC","CD","DA"].indexOf(p.wall);if(kk<0)return null;const c=add(add(corner[(kk+1)%4],dir[kk],-p.a/2),dir[(kk+1)%4],p.d/2);return <text key={"c"+i} x={X(c[0])} y={Y(c[1])} textAnchor="middle" dominantBaseline="middle" fontSize={10} fill="#98a2b3">{f(p.a)}×{f(p.d)}</text>})}
       {parts.map((p,i)=>{if(p.kind!=="add")return null;const kk=WALLS.indexOf(p.wall as any);if(kk<0)return null;const free=len[kk];const t=p.pos==="start"?0:p.pos==="middle"?(free-p.a)/2:free-p.a;const c=add(add(corner[kk],dir[kk],t+p.a/2),nrm[kk],p.d/2);return <text key={"a"+i} x={X(c[0])} y={Y(c[1])} textAnchor="middle" dominantBaseline="middle" fontSize={10} fill="#344054">{p.name||"ніша"} {f(p.a)}×{f(p.d)}</text>})}
