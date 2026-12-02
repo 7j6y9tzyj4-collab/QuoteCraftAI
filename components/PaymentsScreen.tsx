@@ -6,7 +6,7 @@ import {isMatFeeLine,matFeePctOfLine} from "@/lib/matFee";
 import type {User} from "@supabase/supabase-js";
 import {supabase} from "@/lib/supabase";
 import {prepareReceiptFile,isPdf,isReceiptFile,filesFromDataTransfer,filesFromClipboardItems,prepareReceiptPages,joinReceiptImages} from "@/lib/receiptFile";
-import {imageHash,findDuplicate,findManualMatch,hasPhoto,matchStatementByName,baseName,normDate} from "@/lib/receiptBatch";
+import {imageHash,findDuplicate,findManualMatch,hasPhoto,matchStatementByName,baseName,normDate,normNo} from "@/lib/receiptBatch";
 import ReceiptBatch,{type Draft} from "@/components/ReceiptBatch";
 import DateInput from "@/components/DateInput";
 import ClientPicker from "@/components/ClientPicker";
@@ -501,6 +501,15 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
        }catch{/* без фото, але з сумою */}
        return photo;
        };
+       // ↩ повернення до чека, який уже стоїть в ІНШОМУ проєкті → кладемо повернення туди ж (а не в той, де фотографували)
+       const origNo=normNo(String(d.orig_receipt_no||""));
+       const origHit=origNo.length>=6&&info.amount<0?listRef.current.filter(x=>x.id!==target.id).map(x=>({x,r:(x.receipts||[]).find(r=>normNo(r.receiptNo)===origNo)})).find(o=>o.r):undefined;
+       if(origHit&&!findDuplicate(info,origHit.x.receipts||[])){
+         const rid2=uid();const ph=await savePhoto(origHit.x.id,rid2);
+         const fresh=listRef.current.find(x=>x.id===origHit.x.id)||origHit.x;
+         patchStatement(fresh.id,{receipts:[...(fresh.receipts||[]),{id:rid2,...info,paidBy:fresh.own?undefined:payerFor(card,undefined,cardList()),...ph}].sort((a,b)=>new Date(a.date).getTime()-new Date(b.date).getTime())});
+         attached.push(`↩ повернення ${money(info.amount)} до чека від ${origHit.r!.date} → «${origHit.x.own?"Мої витрати":origHit.x.client||"Без імені"}»`);continue;
+       }
        // 0а) такий чек уже є в іншому проєкті, але БЕЗ фото (внесений з пошти/акаунта магазину) → просто прикріплюємо фото до нього
        const otherNoPhoto=listRef.current.filter(x=>x.id!==target.id).map(x=>({x,r:findDuplicate(info,x.receipts||[])})).find(o=>o.r&&!hasPhoto(o.r));
        if(otherNoPhoto){
@@ -652,7 +661,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
        const j=await res.json();
        if(!res.ok)throw new Error(j?.error||"AI error");
        const m=new Map<string,{project_id:string;confidence:number;reason:string}>((j.assign||[]).map((a:any)=>[a.key,a]));
-       setB(x=>x&&x.map(d=>{const a=m.get(d.key);return a&&projs.some(p=>p.id===a.project_id)?{...d,targetId:a.project_id,aiConf:a.confidence,aiReason:a.reason}:d}));
+       setB(x=>x&&x.map(d=>{const a=m.get(d.key);return a&&!d.aiReason?.startsWith("↩")&&projs.some(p=>p.id===a.project_id)?{...d,targetId:a.project_id,aiConf:a.confidence,aiReason:a.reason}:d}));
        setMsg("");
      }catch(e){setMsg("Не вдалося розкласти по проєктах автоматично ("+errText(e)+") — вибери проєкт біля кожного чека.")}
    }
@@ -672,6 +681,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
        try{scan=await scanReceipt(orig,j.box||null)}catch{try{scan=await scanReceipt(d.dataUrl,j.box||null)}catch{/* лишаємо як є */}}
        finally{URL.revokeObjectURL(orig)}
      }
+     {const on=normNo(String(j.orig_receipt_no||""));if(on.length>=6&&(Number(j.total)||0)<0){const hit=listRef.current.find(x=>(x.receipts||[]).some(r=>normNo(r.receiptNo)===on));if(hit)patchDraft(key,{targetId:hit.id,aiConf:1,aiReason:`↩ повернення до чека №${j.orig_receipt_no} — він у цьому проєкті`})}}
      patchDraft(key,{status:"ok",date:j.date||today(),store:j.store||"",items:j.items||"",amount:Number(j.total)||0,
        receiptNo:String(j.receipt_no||""),card:String(j.card_last4||"").replace(/\D/g,"").slice(-4),confidence:typeof j.confidence==="number"?j.confidence:1,hash:await imageHash(d.dataUrl),scan,include:(Number(j.total)||0)!==0});
    }catch(e){patchDraft(key,{status:"error",error:errText(e),include:false})}

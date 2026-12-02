@@ -8,7 +8,7 @@ export async function imageHash(dataUrl:string):Promise<string>{
 }
 
 export const normStore=(s:string)=>String(s||"").toLowerCase().replace(/[^a-z0-9]/g,"").replace(/^the/,"");
-const normNo=(s?:string)=>String(s||"").replace(/[^0-9a-z]/gi,"").toLowerCase();
+export const normNo=(s?:string)=>String(s||"").replace(/[^0-9a-z]/gi,"").toLowerCase();
 
 // MM/DD/YYYY, M/D/YY, YYYY-MM-DD … → YYYY-MM-DD (або "")
 export function normDate(s:string):string{
