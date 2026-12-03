@@ -83,7 +83,7 @@ export default async function SharedQuotePage({params,searchParams}:{params:Prom
     const list=(await clientProjects(data.user_id,c.client)).filter(x=>x.t.total>0.005||x.t.paid>0.005);
     const toks=await Promise.all(list.map(x=>invoiceTokenFor(data.user_id,x.s,c.company||"",c.contact||"")));
     const {data:open}=await supabaseAdmin.from("shared_quotes").select("token,data,status").eq("user_id",data.user_id).in("status",["sent","viewed"]);
-    const waiting=((open||[]) as any[]).filter(r=>{const k=r.data?.kind;return k!=="invoice"&&k!=="client"&&k!=="bundle"&&String(r.data?.client||"").trim().toLowerCase()===String(c.client||"").trim().toLowerCase()});
+    const waiting=((open||[]) as any[]).filter(r=>{const k=r.data?.kind;return k!=="invoice"&&k!=="client"&&k!=="bundle"&&k!=="room3d"&&String(r.data?.client||"").trim().toLowerCase()===String(c.client||"").trim().toLowerCase()});
     const bal=list.reduce((a,x)=>a+Math.max(0,x.t.balance),0);const now=list.reduce((a,x)=>a+x.due.now,0);
     const active=list.filter(x=>x.t.balance>0.005);const done=list.filter(x=>x.t.balance<=0.005);
     const row=(x:typeof list[number],i:number,tok:string)=><a key={i} href={`/q/${tok}`} style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,padding:16,borderRadius:14,border:"1px solid #d0d5dd",textDecoration:"none",color:"#101828"}}>
