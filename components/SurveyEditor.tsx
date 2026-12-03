@@ -8,6 +8,7 @@ import type {CalcTask} from "@/lib/calcTypes";
 import {roomAreas,parseInches,fmtInches,newRoom,DOOR,WINDOW,FIXTURES,FIXTURE_MODELS,type Survey,type Room,type SurveyPhoto,type RoomPlan,type PlanTask,type Part,type Fixture,type InnerWall} from "@/lib/survey";
 import RoomDraw from "./RoomDraw";
 import RoomSketch from "@/components/RoomSketch";
+import FloorDraft from "@/components/FloorDraft";
 import {roomShareLink} from "@/lib/roomLink";
 import {importScan,type ScanPayload} from "@/lib/scanImport";
 
@@ -140,6 +141,7 @@ export default function SurveyEditor({survey,user,clientId,clientName,tasks,onCh
   const [scanWait,setScanWait]=useState<{rid:string;token:string;pin:string;native?:boolean}|null>(null);
   const [scanMsg,setScanMsg]=useState("");
   const [drawRoom,setDrawRoom]=useState("");
+  const [draft,setDraft]=useState(false);
   const scanTimer=useRef<ReturnType<typeof setInterval>|null>(null);
   function stopScanWait(){if(scanTimer.current)clearInterval(scanTimer.current);scanTimer.current=null;setScanWait(null)}
   async function startScan(rid:string){
@@ -290,7 +292,8 @@ export default function SurveyEditor({survey,user,clientId,clientName,tasks,onCh
 
   const ready=survey.rooms.some(r=>r.plan?.tasks.length||r.notes.trim());
   return <>
-    <div className="screenbar noPrint"><button onClick={onBack}>← Клієнт</button><b>📋 Огляд</b><span/></div>
+    <div className="screenbar noPrint"><button onClick={onBack}>← Клієнт</button><b>📋 Огляд</b><button onClick={()=>setDraft(true)}>📐 Креслення</button></div>
+    {draft&&<FloorDraft rooms={survey.rooms} onRoom={setRoom} onAdd={p=>save({rooms:[...sRef.current.rooms,{...newRoom(),...p}]})} onClose={()=>setDraft(false)}/>}
     {survey.rooms.length>1&&<div className="noPrint" style={{position:"sticky",top:stickTop,zIndex:15,display:"flex",gap:6,overflowX:"auto",padding:"8px 2px",margin:"0 -2px 10px",background:"var(--bg)",WebkitOverflowScrolling:"touch"}}>
       {[{id:"",name:"Усі кімнати"},...survey.rooms.map((r,i)=>({id:r.id,name:r.name||`Кімната ${i+1}`}))].map(x=>{const on=(onlyRoom||"")===x.id;
         return <button key={x.id||"all"} type="button" onClick={()=>{setOnlyRoom(x.id||null);try{window.scrollTo({top:0})}catch{}}} style={{flex:"0 0 auto",padding:"9px 13px",borderRadius:999,fontWeight:800,fontSize:14,whiteSpace:"nowrap",border:"1px solid "+(on?"#2f6df6":"#d0d5dd"),background:on?"#2f6df6":"#fff",color:on?"#fff":"#344054"}}>{x.name}</button>})}
