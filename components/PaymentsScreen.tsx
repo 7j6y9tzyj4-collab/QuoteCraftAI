@@ -43,6 +43,7 @@ import StoreImport from "@/components/StoreImport";
 import type {SavedCalc} from "@/lib/calcTypes";
 import {useScheduleJobs,upcomingStart,shortDate} from "@/lib/scheduleStarts";
 import {dueNowOf,recAmt,pendingDeposits,payerFor,isFresh,profitOf,normalizeCrew,jobRate,newStatement,statementTotals,OWN_ID,OWN_CATS,newOwnStatement,guessOwnCategory,crewSummary,statementStatus,STATUS_META,type StatusKey,type Statement,type Receipt,type Payment,type StatementLine} from "@/lib/statement";
+import {merge3} from "@/lib/merge3";
 import {buildStatementPdf,statementFileName,buildReceiptsPdf,receiptsFileName,type ReceiptPhoto} from "@/lib/statementPdf";
 import {scanReceipt,shrinkImage,dataUrlToBlob,blobToDataUrl,imageSize} from "@/lib/receiptImage";
 
@@ -175,6 +176,27 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
    if(!changed.length&&!deleted.length)return;
    savingRef.current++;
    try{
+     // 🔒 перед збереженням звіряємось з акаунтом: якщо проєкт там змінили (інший пристрій, Claude) — зливаємо, а не затираємо
+     if(changed.length){
+       const {data:fresh,error:fe}=await supabase.from("user_statements").select("statements").eq("user_id",user.id).maybeSingle();
+       const cloud=Array.isArray(fresh?.statements)?fresh!.statements as Statement[]:null;
+       if(!fe&&cloud){
+         let pulled=0;
+         for(let i=0;i<changed.length;i++){
+           const x=changed[i];const c=cloud.find(s=>s.id===x.id);const bj=base.get(x.id);
+           if(!c||!bj)continue;
+           const cj=JSON.stringify(c);if(cj===bj)continue;
+           const merged=merge3(JSON.parse(bj) as Statement,x,c);
+           if(JSON.stringify(merged)!==JSON.stringify(x)){changed[i]=merged;pulled++}
+         }
+         if(pulled){
+           const ids=new Map(changed.map(s=>[s.id,s]));
+           next=listRef.current.map(s=>ids.get(s.id)||s);
+           listRef.current=next;setList(next);try{localStorage.setItem(SK,JSON.stringify(next))}catch{}
+           setToast("🔄 Підтягнув свіжі зміни з акаунта й зберіг разом з твоїми");
+         }
+       }
+     }
      const {error}=await supabase.rpc("save_statements",{p_changed:changed,p_deleted:deleted});
      if(error){
        // запасний варіант (функції ще нема) — як раніше, весь список
