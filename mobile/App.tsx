@@ -5,7 +5,7 @@ import * as SecureStore from "expo-secure-store";
 import { WebView as RNWebView, type WebViewProps } from "react-native-webview";
 // типи бібліотеки зводять пропси до never без параметра — задаємо явно
 const WebView = RNWebView as unknown as ComponentType<WebViewProps & { ref?: unknown }>;
-import { BASE, clearToken, getToken, setToken, stopGeofences, syncGeofences, type GeoStatus } from "./geo";
+import { BASE, clearToken, getToken, reportGeoStatus, setToken, stopGeofences, syncGeofences, type GeoStatus } from "./geo";
 import { docScanAvailable, scanDocument, scanRoom, scanSupported } from "./modules/qc-scan";
 import { ownerOnSite, ownerSiteDone, stopOwnerGeofences, syncOwnerGeofences, type OwnerSite } from "./ownerGeo";
 import { onPushOpen, pushEnable, pushStatus, type PushState } from "./push";
@@ -38,7 +38,7 @@ export default function App() {
     setReady(true);
   })(); }, []);
 
-  const refreshGeo = useCallback(async () => { setGeo(await syncGeofences()); }, []);
+  const refreshGeo = useCallback(async () => { const st = await syncGeofences(); setGeo(st); void reportGeoStatus(st); }, []);
   // помічник: зони оновлюються при запуску і щоразу, коли застосунок відкривають
   useEffect(() => {
     if (mode !== "worker") return;
@@ -100,12 +100,12 @@ export default function App() {
 
   const uri = mode === "worker" ? `${BASE}/w/${token}?app=1` : start ? BASE + start : `${BASE}/?app=1`;
   const banner = mode === "worker" && geo && geo !== "on" ? (
-    geo === "no-permission" ? { t: "📍 Щоб години рахувались самі, дозволь доступ до місця «Завжди».", a: "Відкрити налаштування", f: () => Linking.openSettings() }
+    geo === "no-permission" ? { t: "⚠️ Автоматичний облік годин ВИМКНЕНО. Натисни нижче → Location → «Always» (Завжди) і увімкни «Precise Location». Коли iPhone питає про місце — завжди вибирай «Always».", a: "Відкрити налаштування →", f: () => Linking.openSettings(), red: true }
       : geo === "no-sites" ? { t: "📍 Поки немає об'єктів з адресою — години записуй кнопкою.", a: "Оновити", f: refreshGeo }
         : { t: "📍 Не вдалося оновити зони об'єктів (нема інтернету?).", a: "Спробувати ще", f: refreshGeo }) : null;
 
   return <SafeAreaView style={s.wrap}><StatusBar style="dark" />
-    {banner && <View style={s.banner}><Text style={s.bannerT}>{banner.t}</Text><Pressable onPress={banner.f}><Text style={s.bannerA}>{banner.a}</Text></Pressable></View>}
+    {banner && <View style={[s.banner, (banner as { red?: boolean }).red ? s.bannerRed : null]}><Text style={[s.bannerT, (banner as { red?: boolean }).red ? s.bannerRedT : null]}>{banner.t}</Text><Pressable onPress={banner.f}><Text style={s.bannerA}>{banner.a}</Text></Pressable></View>}
     <WebView ref={web} source={{ uri }} style={{ flex: 1 }}
       originWhitelist={["https://*"]}
       geolocationEnabled javaScriptEnabled domStorageEnabled
@@ -151,6 +151,6 @@ const s = StyleSheet.create({
   or: { textAlign: "center", color: "#8e8e93", marginVertical: 8 }, label: { fontSize: 15, fontWeight: "600" },
   input: { backgroundColor: "#fff", borderRadius: 12, padding: 14, fontSize: 15, borderWidth: 1, borderColor: "#d0d5dd" },
   err: { color: "#b42318" },
-  banner: { backgroundColor: "#fffaeb", borderBottomWidth: 1, borderColor: "#fedf89", padding: 10, gap: 4 }, bannerT: { fontSize: 14 }, bannerA: { color: "#2f6df6", fontWeight: "700" },
+  banner: { backgroundColor: "#fffaeb", borderBottomWidth: 1, borderColor: "#fedf89", padding: 10, gap: 4 }, bannerT: { fontSize: 14 }, bannerA: { color: "#2f6df6", fontWeight: "700" }, bannerRed: { backgroundColor: "#fef3f2", borderColor: "#fda29b", padding: 14 }, bannerRedT: { color: "#b42318", fontWeight: "700", fontSize: 15 },
   foot: { paddingVertical: 4, alignItems: "center" }, footT: { fontSize: 11, color: "#8e8e93" },
 });

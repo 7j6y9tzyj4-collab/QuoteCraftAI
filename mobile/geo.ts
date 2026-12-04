@@ -73,3 +73,12 @@ export async function syncGeofences(): Promise<GeoStatus> {
 export async function stopGeofences() {
   try { if (await Location.hasStartedGeofencingAsync(GEO_TASK)) await Location.stopGeofencingAsync(GEO_TASK); } catch {}
 }
+
+/** Повідомити сервер, чи працює автоматичний облік (щоб власник знав, коли доступ «Завжди» злетів). */
+export async function reportGeoStatus(status: GeoStatus) {
+  try {
+    const token = await getToken();
+    if (!token) return;
+    await fetch(`${BASE}/api/worker`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, action: "geo_status", status }) });
+  } catch {}
+}

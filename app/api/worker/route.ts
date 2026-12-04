@@ -28,6 +28,16 @@ export async function POST(req:NextRequest){
     // 🔔 токен сповіщень з iPhone помічника (застосунок QuoteCraft) — щоб йому приходило «Ти на об'єкті»
     if(b?.action==="push_token"){const tok=String(b.expoToken||"");if(!/^Expo(nent)?PushToken\[[A-Za-z0-9_-]{10,80}\]$/.test(tok))return NextResponse.json({error:"Bad token"},{status:400});
       await supabaseAdmin.from("worker_links").update({expo_token:tok}).eq("token",link.token);return NextResponse.json({ok:true})}
+    // 📍 стан автоматичного обліку в застосунку помічника: злетів доступ «Завжди» → пуш власнику
+    if(b?.action==="geo_status"){
+      const st=String(b.status||"").slice(0,20);
+      const {data:prev}=await supabaseAdmin.from("worker_links").select("geo_status").eq("token",link.token).maybeSingle();
+      const was=(prev as any)?.geo_status||"";
+      await supabaseAdmin.from("worker_links").update({geo_status:st,geo_status_at:new Date().toISOString()}).eq("token",link.token);
+      if(st==="no-permission"&&was!=="no-permission")await sendPush(link.user_id,{title:`👷 ${link.worker}`,body:"⚠️ У нього вимкнено доступ до місця «Завжди» — години самі не рахуватимуться. Попроси: Settings → QuoteCraft → Location → Always.",url:"/?screen=pay"});
+      else if(st==="on"&&was==="no-permission")await sendPush(link.user_id,{title:`👷 ${link.worker}`,body:"✅ Автоматичний облік годин знову працює.",url:"/?screen=pay"});
+      return NextResponse.json({ok:true});
+    }
     // ⏸ перерва між змінами (виїжджав з об'єкта): помічник каже, рахувати її чи ні
     if(b?.action==="gap_answer"){
       const {data:g}=await supabaseAdmin.from("worker_gaps").select("*").eq("id",String(b.id||"")).eq("token",link.token).is("answer",null).maybeSingle();
