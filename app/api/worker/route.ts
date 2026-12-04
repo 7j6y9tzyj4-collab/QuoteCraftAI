@@ -54,7 +54,14 @@ export async function POST(req:NextRequest){
       const num=(x:unknown)=>{const v=Number(x);return Number.isFinite(v)?v:null};
       const lat=num(b.lat),lng=num(b.lng),acc=num(b.acc);const here=lat!=null&&lng!=null?{lat,lng}:null;
       const {data:openRows}=await supabaseAdmin.from("worker_shifts").select("*").eq("token",link.token).is("end_at",null).order("start_at",{ascending:false}).limit(1);
-      const open=(openRows||[])[0] as any;
+      let open=(openRows||[])[0] as any;
+      // ⏰ забута зміна (понад 14 год): на «Почав роботу» закриваємо її з 0 год і просимо власника вписати години
+      if(b.action==="clock_in"&&open&&(Date.now()-new Date(open.start_at).getTime())/3600e3>14){
+        await supabaseAdmin.from("worker_shifts").update({end_at:new Date().toISOString(),hours:0}).eq("id",open.id).is("end_at",null);
+        const ot=await statementTitle(link.user_id,open.sid);
+        await sendPush(link.user_id,{title:`👷 ${link.worker}${ot?` · ${ot}`:""}`,body:`⚠️ Не закрив зміну від ${new Date(open.start_at).toLocaleString("en-US",{timeZone:"America/Chicago",month:"numeric",day:"numeric",hour:"numeric",minute:"2-digit"})} — закрив з 0 год. Впиши, скільки він реально працював.`,url:`/?screen=pay&sid=${encodeURIComponent(open.sid)}`});
+        open=null;
+      }
       const tm=(iso:string)=>new Date(iso).toLocaleTimeString("en-US",{timeZone:"America/Chicago",hour:"numeric",minute:"2-digit"});
       if(b.action==="clock_in"){
         if(open)return NextResponse.json({error:open.sid===sid?"Зміна вже йде — натисни «Закінчив роботу».":"Спершу закінчи зміну на іншому об'єкті."},{status:400});
