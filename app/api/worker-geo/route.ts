@@ -112,11 +112,23 @@ export async function POST(req:NextRequest){
         }
       }
     }
+    // повернувся на той самий об'єкт того ж дня після перерви ≥20 хв (обід, за матеріалом) → питаємо помічника, чи рахувати перерву
+    let gapMin=0;
+    if(!open){
+      const {data:prevRows}=await supabaseAdmin.from("worker_shifts").select("id,sid,end_at,source").eq("token",link.token).in("sid",sids).not("end_at","is",null).order("end_at",{ascending:false}).limit(1);
+      const prev=(prevRows||[])[0] as any;
+      const day=(t:number|string)=>new Date(t).toLocaleDateString("sv-SE",{timeZone:"America/Chicago"});
+      if(prev&&prev.source==="geo"&&day(prev.end_at)===day(at)){
+        const g=(at-new Date(prev.end_at).getTime())/60e3;
+        if(g>=REJOIN_MIN&&g<=6*60){gapMin=Math.round(g);await supabaseAdmin.from("worker_gaps").insert({token:link.token,user_id:link.user_id,sid:prev.sid,worker:link.worker,from_at:prev.end_at,to_at:atIso})}
+      }
+    }
     const sid=pickSid(v,sids);
     const {data:row,error}=await supabaseAdmin.from("worker_shifts").insert({token:link.token,user_id:link.user_id,sid,worker:link.worker,start_at:atIso,start_dist_m:0,source:"geo"}).select("id").single();
     if(error)throw error;
     await sendPush(link.user_id,{title:`👷 ${link.worker}${name(sid)?` · ${name(sid)}`:""}`,body:`▶ Прибув о ${tm(atIso)} · 📍 авто`,url:`/?screen=pay&sid=${encodeURIComponent(sid)}`,tag:`shift-${row.id}`});
-    await sendWorkerPush(link.expo_token,{title:"📍 Ти на об'єкті — час пішов",body:`${name(sid)||"Об'єкт"} · з ${tm(atIso)}`,url:`/w/${link.token}`});
+    if(gapMin)await sendWorkerPush(link.expo_token,{title:"🔁 Повернувся — час пішов знову",body:`Тебе не було ${gapMin} хв. Відкрий і скажи: це за матеріалом (рахувати) чи обід/особисте?`,url:`/w/${link.token}`});
+    else await sendWorkerPush(link.expo_token,{title:"📍 Ти на об'єкті — час пішов",body:`${name(sid)||"Об'єкт"} · з ${tm(atIso)}`,url:`/w/${link.token}`});
     return NextResponse.json({ok:true,started:true});
   }catch(e){return NextResponse.json({error:e instanceof Error?e.message:"error"},{status:500})}
 }

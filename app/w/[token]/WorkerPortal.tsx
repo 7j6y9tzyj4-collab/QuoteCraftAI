@@ -311,6 +311,7 @@ export default function WorkerPortal({token,v}:{token:string;v:WorkerView}){
     <MyReceipts token={token} v={v} lang={lang}/>
     {v.reimb>0&&<small style={{display:"block",color:"#8e8e93",padding:"6px 8px 0"}}>{en?"Receipts paid with your own card are added to what you are owed.":"Чеки, оплачені твоєю карткою, додаються до того, що тобі винні."}</small>}
 
+    <GapCards token={token} gaps={v.gaps||[]} en={lang==="en"}/>
     {v.shift&&(()=>{const pr=v.projects.find(x=>x.sid===v.shift!.sid);return <button onClick={()=>open(v.shift!.sid,"w-clock")} style={{...card,width:"100%",textAlign:"left",border:"2px solid #079455",cursor:"pointer",color:"#101828"}}>
       🟢 <b>{en?"Shift running":"Зміна йде"}</b>{pr?` · ${pr.client}`:""} · {en?"since":"з"} {new Date(v.shift!.start).toLocaleTimeString(en?"en-US":"uk-UA",{hour:"numeric",minute:"2-digit"})} — <span style={{color:"#d92d20",fontWeight:700}}>{en?"tap to finish":"натисни, щоб закінчити"}</span></button>})()}
     {v.today.length>0&&<><h2 style={h2s}>{en?"Today":"Сьогодні"}</h2>
@@ -391,4 +392,23 @@ function ShiftClock({token,sid,shift,en,address}:{token:string;sid:string;shift:
     </>}
     {msg&&<p style={{margin:"8px 0 0",fontSize:14}}>{msg}</p>}
   </div>;
+}
+
+// ⏸ «Тебе не було на об'єкті 11:40–12:35 — рахувати?» (виїзд і повернення за GPS)
+function GapCards({token,gaps,en}:{token:string;gaps:NonNullable<WorkerView["gaps"]>;en:boolean}){
+  const [done,setDone]=useState<string[]>([]);const [busy,setBusy]=useState("");const [err,setErr]=useState("");
+  const tm=(iso:string)=>new Date(iso).toLocaleTimeString(en?"en-US":"uk-UA",{hour:"numeric",minute:"2-digit"});
+  const left=gaps.filter(g=>!done.includes(g.id));if(!left.length)return null;
+  async function ans(id:string,count:boolean){setBusy(id);setErr("");try{await post({token,action:"gap_answer",id,count});setDone(d=>[...d,id])}catch(e){setErr(e instanceof Error?e.message:String(e))}finally{setBusy("")}}
+  const b:React.CSSProperties={flex:1,border:"none",borderRadius:12,padding:"12px 10px",fontWeight:700,fontSize:15};
+  return <>{left.map(g=><div key={g.id} style={{...card,border:"2px solid #f79009"}}>
+    <b style={{fontSize:16}}>⏸ {en?`You were off site ${tm(g.from)}–${tm(g.to)} (${g.min} min)`:`Тебе не було на об'єкті ${tm(g.from)}–${tm(g.to)} (${g.min} хв)`}</b>
+    {g.client&&<div style={{color:"#8e8e93",fontSize:13,marginTop:2}}>{g.client}</div>}
+    <div style={{color:"#475467",fontSize:14,margin:"6px 0 10px"}}>{en?"Count this time in your workday?":"Рахувати цей час у робочий день?"}</div>
+    <div style={{display:"flex",gap:8}}>
+      <button disabled={busy===g.id} onClick={()=>ans(g.id,true)} style={{...b,background:"#079455",color:"#fff"}}>🛒 {en?"Work (materials)":"Так, по роботі"}</button>
+      <button disabled={busy===g.id} onClick={()=>ans(g.id,false)} style={{...b,background:"#f2f4f7",color:"#344054"}}>🍔 {en?"Lunch / personal":"Ні, обід / особисте"}</button>
+    </div>
+    {err&&<div style={{color:"#b42318",fontSize:13,marginTop:6}}>{err}</div>}
+  </div>)}</>;
 }

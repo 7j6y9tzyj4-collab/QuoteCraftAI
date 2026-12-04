@@ -28,6 +28,23 @@ export async function POST(req:NextRequest){
     // 🔔 токен сповіщень з iPhone помічника (застосунок QuoteCraft) — щоб йому приходило «Ти на об'єкті»
     if(b?.action==="push_token"){const tok=String(b.expoToken||"");if(!/^Expo(nent)?PushToken\[[A-Za-z0-9_-]{10,80}\]$/.test(tok))return NextResponse.json({error:"Bad token"},{status:400});
       await supabaseAdmin.from("worker_links").update({expo_token:tok}).eq("token",link.token);return NextResponse.json({ok:true})}
+    // ⏸ перерва між змінами (виїжджав з об'єкта): помічник каже, рахувати її чи ні
+    if(b?.action==="gap_answer"){
+      const {data:g}=await supabaseAdmin.from("worker_gaps").select("*").eq("id",String(b.id||"")).eq("token",link.token).is("answer",null).maybeSingle();
+      if(!g)return NextResponse.json({ok:true,ignored:true});
+      const count=!!b.count;const why=String(b.why||"").slice(0,60);
+      const tmz=(iso:string)=>new Date(iso).toLocaleTimeString("en-US",{timeZone:"America/Chicago",hour:"numeric",minute:"2-digit"});
+      const min=(new Date((g as any).to_at).getTime()-new Date((g as any).from_at).getTime())/60e3;
+      await supabaseAdmin.from("worker_gaps").update({answer:count?"count":"skip"}).eq("id",(g as any).id);
+      const gt=await statementTitle(link.user_id,(g as any).sid);
+      if(count){
+        const hours=Math.max(0.25,Math.round(min/15)/4);
+        const date=new Date((g as any).from_at).toLocaleDateString("sv-SE",{timeZone:"America/Chicago"});
+        await supabaseAdmin.from("worker_inbox").insert({token:link.token,user_id:link.user_id,worker:link.worker,sid:(g as any).sid,kind:"hours",payload:{date,hours,note:`🛒 Поза об'єктом ${tmz((g as any).from_at)}–${tmz((g as any).to_at)}${why?` · ${why}`:" · за матеріалом / по роботі"}`,gap:(g as any).id}});
+        await sendPush(link.user_id,{title:`👷 ${link.worker}${gt?` · ${gt}`:""}`,body:`🛒 Перерва ${tmz((g as any).from_at)}–${tmz((g as any).to_at)} (${Math.round(min)} хв) — каже, по роботі: +${hours} год на підтвердження`,url:`/?screen=pay&sid=${encodeURIComponent((g as any).sid)}`});
+      }
+      return NextResponse.json({ok:true});
+    }
     const sid=String(b?.sid||"");
     if(!link.projects.includes(sid))return NextResponse.json({error:"Немає доступу до цього проєкту."},{status:403});
     const base={token:link.token,user_id:link.user_id,worker:link.worker,sid};

@@ -18,7 +18,8 @@ export type WorkerView={company:string;worker:string;rate:number;projects:Worker
   week:{hours:number;earned:number};today:{sid:string;client:string;title:string;address:string;phone:string;access?:string;time?:string}[];
   soon:{client:string;title:string;start:string;time?:string}[];lastPaid:{date:string;amount:number;method?:string}|null;
   /** понеділок цього тижня (YYYY-MM-DD) — для перегляду по тижнях */weekFrom:string;
-  /** відкрита зміна (натиснув «Почав роботу») */shift?:{id:string;sid:string;start:string;dist:number|null}|null};
+  /** відкрита зміна (натиснув «Почав роботу») */shift?:{id:string;sid:string;start:string;dist:number|null}|null;
+  /** перерви між змінами за GPS (виїжджав з об'єкта), на які ще не відповів «рахувати чи ні» */gaps?:{id:string;sid:string;client:string;from:string;to:string;min:number}[]};
 
 const n=(s:string)=>String(s||"").trim().toLowerCase();
 
@@ -99,5 +100,8 @@ export async function workerView(link:WorkerLink):Promise<WorkerView>{
   const from3=shift(tISO,-3);
   for(const p of projects)if(!today.some(x=>x.sid===p.sid)&&p.days.some(d=>d.date>=from3&&d.date<=tISO))today.push({sid:p.sid,client:p.client,title:p.project,address:p.address,phone:p.phone,access:p.access});
   const soon=jobs.filter(j=>String(j.start)>tISO&&String(j.start)<=shift(tISO,14)).sort((a,b)=>String(a.start).localeCompare(String(b.start))).slice(0,4).map(j=>({client:String(j.client||""),title:String(j.title||""),start:String(j.start),time:j.time||undefined}));
-  return {shift:shiftRow?{id:shiftRow.id,sid:shiftRow.sid,start:shiftRow.start_at,dist:shiftRow.start_dist_m??null}:null,weekFrom,week:{hours:r2(wkH),earned:r2(wkE)},today,soon,lastPaid,company:String((set as any)?.company?.name||""),worker:link.worker,rate:link.rate,projects,hours:r2(hours),earned:r2(earned),paid:r2(paid),reimb:r2(reimbAll),owed:r2(earned+reimbAll-paid)};
+  let gaps:WorkerView["gaps"]=[];
+  try{const {data:gr}=await supabaseAdmin.from("worker_gaps").select("id,sid,from_at,to_at").eq("token",link.token).is("answer",null).gte("from_at",new Date(Date.now()-3*86400e3).toISOString()).order("from_at");
+    gaps=((gr||[]) as any[]).filter(g=>link.projects.includes(g.sid)).map(g=>({id:g.id,sid:g.sid,client:projects.find(p=>p.sid===g.sid)?.client||"",from:g.from_at,to:g.to_at,min:Math.round((new Date(g.to_at).getTime()-new Date(g.from_at).getTime())/60e3)}))}catch{}
+  return {gaps,shift:shiftRow?{id:shiftRow.id,sid:shiftRow.sid,start:shiftRow.start_at,dist:shiftRow.start_dist_m??null}:null,weekFrom,week:{hours:r2(wkH),earned:r2(wkE)},today,soon,lastPaid,company:String((set as any)?.company?.name||""),worker:link.worker,rate:link.rate,projects,hours:r2(hours),earned:r2(earned),paid:r2(paid),reimb:r2(reimbAll),owed:r2(earned+reimbAll-paid)};
 }
