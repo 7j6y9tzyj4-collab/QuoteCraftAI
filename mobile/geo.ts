@@ -7,6 +7,10 @@ export const BASE = "https://quotecraftai-app.vercel.app";
 export const GEO_TASK = "qc-geofence";
 const TOKEN_KEY = "qc_worker_token";
 const QUEUE_KEY = "qc_geo_queue";
+const STARTED_KEY = "qc_geo_started";
+const SIG_KEY = "qc_geo_sig";
+// після (пере)запуску зон iOS одразу «визначає стан» кожної зони і може прислати хибний «вийшов» — ці секунди ігноруємо
+const SETTLE_MS = 90 * 1000;
 // доступно у фоні після першого розблокування телефона
 const OPTS: SecureStore.SecureStoreOptions = { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK };
 
@@ -14,7 +18,7 @@ export const getToken = () => SecureStore.getItemAsync(TOKEN_KEY, OPTS);
 export const setToken = (t: string) => SecureStore.setItemAsync(TOKEN_KEY, t, OPTS);
 export const clearToken = () => SecureStore.deleteItemAsync(TOKEN_KEY, OPTS);
 
-type GeoEvent = { id: string; event: "enter" | "exit"; at: string };
+type GeoEvent = { id: string; event: "enter" | "exit"; at: string; live?: boolean };
 
 async function readQueue(): Promise<GeoEvent[]> {
   try { return JSON.parse((await SecureStore.getItemAsync(QUEUE_KEY, OPTS)) || "[]"); } catch { return []; }
@@ -42,7 +46,11 @@ TaskManager.defineTask<{ eventType: Location.GeofencingEventType; region: Locati
   if (error || !data?.region?.identifier) return;
   const event = data.eventType === Location.GeofencingEventType.Enter ? "enter" : data.eventType === Location.GeofencingEventType.Exit ? "exit" : null;
   if (!event) return;
-  await flushEvents({ id: data.region.identifier, event, at: new Date().toISOString() });
+  const started = Number((await SecureStore.getItemAsync(STARTED_KEY, OPTS)) || 0);
+  const settling = Date.now() - started < SETTLE_MS;
+  if (settling && event === "exit") return;
+  // live — справжній перетин межі (не стартове визначення стану): лише тоді сервер може сповістити «пішов без приїзду»
+  await flushEvents({ id: data.region.identifier, event, at: new Date().toISOString(), live: !settling });
 });
 
 export type GeoStatus = "on" | "no-permission" | "no-sites" | "error";
@@ -64,7 +72,14 @@ export async function syncGeofences(): Promise<GeoStatus> {
       if (await Location.hasStartedGeofencingAsync(GEO_TASK)) await Location.stopGeofencingAsync(GEO_TASK);
       return "no-sites";
     }
-    await Location.startGeofencingAsync(GEO_TASK, regions);
+    // ті самі зони вже стоять — не перезапускаємо (перезапуск = хибні «вийшов» і скинутий стан)
+    const sig = JSON.stringify(regions.map(g => [g.identifier, Math.round(g.latitude * 1e5), Math.round(g.longitude * 1e5), g.radius]));
+    const running = await Location.hasStartedGeofencingAsync(GEO_TASK);
+    if (!running || (await SecureStore.getItemAsync(SIG_KEY, OPTS)) !== sig) {
+      await SecureStore.setItemAsync(STARTED_KEY, String(Date.now()), OPTS);
+      await Location.startGeofencingAsync(GEO_TASK, regions);
+      await SecureStore.setItemAsync(SIG_KEY, sig, OPTS);
+    }
     // уже стоїть на об'єкті (ввімкнули «Завжди» чи відкрив застосунок на місці) — входу в зону не буде, тож почати зміну зараз
     await enterIfInside(regions);
     await flushEvents();
