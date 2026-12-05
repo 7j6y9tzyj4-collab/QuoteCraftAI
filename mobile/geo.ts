@@ -65,9 +65,33 @@ export async function syncGeofences(): Promise<GeoStatus> {
       return "no-sites";
     }
     await Location.startGeofencingAsync(GEO_TASK, regions);
+    // уже стоїть на об'єкті (ввімкнули «Завжди» чи відкрив застосунок на місці) — входу в зону не буде, тож почати зміну зараз
+    await enterIfInside(regions);
     await flushEvents();
     return "on";
   } catch { return "error"; }
+}
+
+function distM(a: { latitude: number; longitude: number }, b: { latitude: number; longitude: number }) {
+  const R = 6371000, r = Math.PI / 180;
+  const dLat = (b.latitude - a.latitude) * r, dLng = (b.longitude - a.longitude) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.latitude * r) * Math.cos(b.latitude * r) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+/** Якщо телефон зараз у зоні об'єкта — надіслати «enter» (сервер ігнорує, коли зміна вже йде). */
+async function enterIfInside(regions: { identifier: string; latitude: number; longitude: number; radius: number }[]) {
+  try {
+    const pos = await Promise.race([
+      Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
+      new Promise<null>(res => setTimeout(() => res(null), 10000)),
+    ]);
+    if (!pos) return;
+    const acc = pos.coords.accuracy ?? 0;
+    if (acc > 150) return; // неточна позиція — краще промовчати, ніж почати зміну не там
+    const here = regions.find(g => distM(pos.coords, g) <= g.radius);
+    if (here) await flushEvents({ id: here.identifier, event: "enter", at: new Date().toISOString() });
+  } catch {}
 }
 
 export async function stopGeofences() {

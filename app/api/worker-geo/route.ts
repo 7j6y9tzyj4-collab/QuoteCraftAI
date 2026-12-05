@@ -82,7 +82,16 @@ export async function POST(req:NextRequest){
     const open=(openRows||[])[0] as any;
 
     if(event==="exit"){
-      if(!open||!sids.includes(open.sid))return NextResponse.json({ok:true,ignored:"no open shift here"});
+      if(!open||!sids.includes(open.sid)){
+        // пішов, а приїзд телефон не зловив — не мовчимо: власник має знати час виходу, щоб вписати години
+        const {data:recent}=await supabaseAdmin.from("worker_shifts").select("id").eq("token",link.token).in("sid",sids).gte("end_at",new Date(at-30*60e3).toISOString()).limit(1);
+        if(!open&&!(recent||[]).length){
+          const sid=pickSid(v,sids);
+          await sendPush(link.user_id,{title:`👷 ${link.worker}${name(sid)?` · ${name(sid)}`:""}`,body:`⏹ Пішов о ${tm(atIso)} · приїзд не зафіксовано — впиши години вручну`,url:`/?screen=pay&sid=${encodeURIComponent(sid)}`,tag:`exit-${link.token}-${sid}`});
+          return NextResponse.json({ok:true,orphanExit:true});
+        }
+        return NextResponse.json({ok:true,ignored:"no open shift here"});
+      }
       if((at-new Date(open.start_at).getTime())/3600e3>MAX_SHIFT_H){
         await supabaseAdmin.from("worker_shifts").update({end_at:atIso,hours:null}).eq("id",open.id);
         await sendPush(link.user_id,{title:`👷 ${link.worker} · ${name(open.sid)}`,body:"⚠️ Зміна довша за 16 год — вихід не зафіксовано. Впиши години вручну.",url:`/?screen=pay&sid=${encodeURIComponent(open.sid)}`});
