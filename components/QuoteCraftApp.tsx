@@ -54,7 +54,7 @@ import {companyName,companyContact,ownerFirst,setCompany,cleanCompany} from "@/l
 import {buildShoppingList} from "@/lib/shoppingList";
 import {calcDefaults} from "@/lib/calcPricing";
 import {legacyIdMap} from "@/lib/catalog";
-import {computeCalcLine,computeCalcTotals,computeOptionalTotal} from "@/lib/calcEngine";
+import {computeCalcLine,computeCalcTotals,computeOptionalTotal,dedupeCategoryMinimums} from "@/lib/calcEngine";
 import {buildQuoteSnapshot,type QuoteStatus} from "@/lib/sharedQuote";
 import {newStatement,type Statement} from "@/lib/statement";
 import WorkerPreviewRows from "@/components/WorkerPreviewRows";
@@ -578,7 +578,7 @@ export default function QuoteCraftApp(){
       return item;
     });
 
-    setCalcItems(items);
+    setCalcItems(dedupeCategoryMinimums(items));
     setCalcMeasurementNotes(measurementNotes||"");
     const custom=items.filter(i=>!i.taskId).length;
     setCalcMessage(custom?`${custom} робіт не знайдено в бібліотеці цін — оберіть завдання вручну.`:"AI розібрав опис. Перевір позиції, кількість і складність."+(Number(data?.lessonsUsed)>0?` 🧠 Враховано твої правила (${data.lessonsUsed}).`:""));

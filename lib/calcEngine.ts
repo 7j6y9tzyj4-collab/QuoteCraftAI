@@ -53,3 +53,21 @@ export function computeCalcTotals(items:CalcItem[],locationMultiplier:number,inc
 export function computeOptionalTotal(items:CalcItem[],locationMultiplier:number,includeFinish=true){
   return items.filter(li=>li.optional).reduce((s,li)=>s+computeCalcLine(li,locationMultiplier,includeFinish).lineTotal,0);
 }
+
+/**
+ * Одна мінімалка на один вид робіт: якщо в естімейті кілька дрібних рядків однієї категорії
+ * (напр. «зняти гіпс» + «шпаклювати» на латку 2×1 ft), мінімальна ціна лишається тільки на рядку
+ * з найбільшим мінімумом, на решті — 0. Так дрібний ремонт не набирає $500+$600 мінімалок за одну латку.
+ */
+export function dedupeCategoryMinimums<T extends CalcItem>(items:T[]):T[]{
+  const best=new Map<string,{id:string;min:number}>();
+  for(const li of items){
+    if(li.optional||!(Number(li.minPrice)>0))continue;
+    const k=String(li.category||"").trim().toLowerCase();if(!k||k==="custom")continue;
+    const b=best.get(k);if(!b||Number(li.minPrice)>b.min)best.set(k,{id:li.id,min:Number(li.minPrice)});
+  }
+  return items.map(li=>{
+    const k=String(li.category||"").trim().toLowerCase();const b=best.get(k);
+    return b&&!li.optional&&Number(li.minPrice)>0&&li.id!==b.id?{...li,minPrice:0}:li;
+  });
+}
