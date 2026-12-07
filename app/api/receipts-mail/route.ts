@@ -17,6 +17,16 @@ const html2text=(h:string)=>h.replace(/<(style|script|head)[\s\S]*?<\/\1>/gi," "
   .replace(/&nbsp;|&zwnj;|&#8204;/g," ").replace(/&amp;/g,"&").replace(/&#36;|&dollar;/g,"$").replace(/&[a-z#0-9]+;/gi," ").replace(/[ \t]+/g," ").replace(/\n\s*\n+/g,"\n").trim();
 const money=(n:number)=>(n<0?"−":"")+"$"+Math.abs(n).toFixed(2);
 
+/** AI іноді «читає» банер як чек і вигадує зразок (2023 рік, картка 4321, № HD123456789, коди 1234…). Такий результат відкидаємо. */
+function looksFake(p:{date?:string;receipt_no?:string;card_last4?:string;codes?:string;total?:unknown}|null|undefined){
+  if(!p)return true;
+  const d=new Date(String(p.date||""));
+  if(!isNaN(d.getTime())){const days=(Date.now()-d.getTime())/864e5;if(days>120||days<-2)return true}
+  const no=String(p.receipt_no||""),card=String(p.card_last4||""),codes=String(p.codes||"");
+  if(/123456|987654|112233|000000/.test(no+" "+codes))return true;
+  if(/^(1234|4321|0000|1111)$/.test(card))return true;
+  return false;
+}
 export async function POST(req:NextRequest){
   try{
     const b=await req.json();
@@ -44,7 +54,8 @@ export async function POST(req:NextRequest){
     if(src&&/^https:\/\//.test(src)){
       const r=await fetch(src);if(!r.ok)throw new Error("receipt image "+r.status);
       const buf=Buffer.from(await r.arrayBuffer());const type=r.headers.get("content-type")||"image/jpeg";
-      const p=await parseReceiptAI(`data:${type};base64,${buf.toString("base64")}`);
+      const p0=await parseReceiptAI(`data:${type};base64,${buf.toString("base64")}`);
+      const p=looksFake(p0)?{...p0,total:0}:p0;
       rec={date:p.date,store:p.store||store,items:p.items,amount:Number(p.total)||0,receiptNo:p.receipt_no||"",job:p.job||"",card:String(p.card_last4||"").replace(/\D/g,"").slice(-4)};conf=p.confidence;codes=String(p.codes||"").slice(0,900);full=String(p.all_items||"").slice(0,600);
       const id=crypto.randomUUID();photoPath=`${userId}/mail/${id}.jpg`;
       if(!dry){const up=await supabaseAdmin.storage.from("receipts").upload(photoPath,buf,{contentType:type,upsert:true});if(up.error)photoPath=""}
@@ -53,14 +64,14 @@ export async function POST(req:NextRequest){
     if(!rec.amount){photoPath="";codes="";full=""}
     const pp=!rec.amount&&pdf?await parseReceiptAI(`data:application/pdf;base64,${pdf}`):null;
     if(rec.amount){/* чек уже прочитано з картинки */}
-    else if(pp&&Number(pp.total)){
+    else if(pp&&Number(pp.total)&&!looksFake(pp)){
       const p=pp;
       // 2) чек у PDF-вкладенні (Home Depot: «your Home Depot receipt for # H…», eReceipt)
       rec={date:p.date,store:p.store||store,items:p.items,amount:Number(p.total)||0,receiptNo:p.receipt_no||"",job:p.job||"",card:String(p.card_last4||"").replace(/\D/g,"").slice(-4)};conf=p.confidence;codes=String(p.codes||"").slice(0,900);full=String(p.all_items||"").slice(0,600);
     }else{
       // 3) текст листа (онлайн-замовлення, Menards, Lowe's)
       const p=await parseReceiptText(`From: ${from}\nSubject: ${subject}\n\n${html2text(html)}`);
-      if(!p.is_receipt||!p.total){
+      if(!p.is_receipt||!p.total||looksFake(p)){
         if(dry)return NextResponse.json({ok:true,dry:true,skipped:"not a receipt",parsed:p});
         await supabaseAdmin.from("mail_receipts").insert({user_id:userId,msg_id:msgId,store,subject,status:"skipped",reason:"не чек",payload:{}});
         return NextResponse.json({ok:true,skipped:"not a receipt"});
@@ -75,7 +86,7 @@ export async function POST(req:NextRequest){
       return NextResponse.json({ok:true,skipped:"no amount"});
     }
     const payload={id:crypto.randomUUID(),date:rec.date,store:rec.store,items:rec.items,amount:rec.amount,receiptNo:rec.receiptNo||undefined,card:rec.card||undefined,codes:codes||undefined,full:full||undefined,photoPath:photoPath||undefined,job:rec.job||undefined,readConf:conf};
-    const status=a.dupOf?"skipped":a.sid?"auto":"review";
+    const status=a.dupOf?"skipped":a.sid&&(Number(conf)||0)>=0.6?"auto":"review";
     if(dry)return NextResponse.json({ok:true,dry:true,status,assign:a,receipt:payload});
     const {error}=await supabaseAdmin.from("mail_receipts").insert({user_id:userId,msg_id:msgId,store:rec.store,subject,payload,sid:a.sid,suggest:a.suggest,reason:a.reason,confidence:a.confidence,status});
     if(error)throw error;
