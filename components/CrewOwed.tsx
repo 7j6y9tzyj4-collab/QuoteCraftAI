@@ -18,12 +18,14 @@ export function crewOwedAll(list:Statement[]):Row[]{
   for(const s of list){if(s.own)continue;
     for(const r of crewSummary(s).rows){if(r.self)continue;
       if(!(r.accrued||r.reimb||r.paid))continue;
+      // закритий проєкт (усе виплачено) — не показуємо, інакше його старі чеки виглядають як борг
+      if(Math.abs(r.owed)<=0.5)continue;
       const k=r.name.trim().toLowerCase();const row=m.get(k)||{name:r.name,work:0,receipts:0,paid:0,owed:0,projects:[]};
       row.work+=r.accrued;row.receipts+=r.reimb;row.paid+=r.paid;row.owed+=r.owed;
       row.projects.push({sid:s.id,workerId:r.id,label:`${s.client||"Без імені"}${s.project?` — ${s.project}`:""}`,work:r.accrued,receipts:r.reimb,paid:r.paid,owed:r.owed});
       m.set(k,row);
     }}
-  return [...m.values()].filter(r=>Math.abs(r.owed)>0.5||r.receipts>0);
+  return [...m.values()].filter(r=>Math.abs(r.owed)>0.5);
 }
 export default function CrewOwed({list,onPay}:{list:Statement[];onPay?:(parts:{sid:string;workerId:string;amount:number;method?:string}[],name:string,amount:number)=>Promise<string|void>|string|void}){
   const rows=crewOwedAll(list);
