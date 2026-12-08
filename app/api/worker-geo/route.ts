@@ -86,6 +86,17 @@ export async function POST(req:NextRequest){
         // пішов, а приїзд телефон не зловив — не мовчимо: власник має знати час виходу, щоб вписати години
         const {data:recent}=await supabaseAdmin.from("worker_shifts").select("id").eq("token",link.token).in("sid",sids).gte("end_at",new Date(at-30*60e3).toISOString()).limit(1);
         if(b?.live===true&&!open&&!(recent||[]).length){
+          // відкриття застосунку дає «пачку» хибних «вийшов» з усіх об'єктів разом із «прийшов» — чекаємо кілька секунд і дивимось, чи це пачка
+          const mine=new Date().toISOString();
+          const {data:lk}=await supabaseAdmin.from("worker_links").select("last_orphan_at").eq("token",link.token).maybeSingle();
+          const prev=lk?.last_orphan_at?new Date(lk.last_orphan_at as string).getTime():0;
+          await supabaseAdmin.from("worker_links").update({last_orphan_at:mine}).eq("token",link.token);
+          if(Date.now()-prev<120e3)return NextResponse.json({ok:true,ignored:"orphan burst"});
+          await new Promise(r=>setTimeout(r,8000));
+          const {data:lk2}=await supabaseAdmin.from("worker_links").select("last_orphan_at").eq("token",link.token).maybeSingle();
+          if(lk2?.last_orphan_at&&new Date(lk2.last_orphan_at as string).getTime()>new Date(mine).getTime())return NextResponse.json({ok:true,ignored:"orphan burst"});
+          const {data:fresh}=await supabaseAdmin.from("worker_shifts").select("id").eq("token",link.token).gte("created_at",new Date(Date.now()-180e3).toISOString()).limit(1);
+          if((fresh||[]).length)return NextResponse.json({ok:true,ignored:"arrival nearby in time"});
           const sid=pickSid(v,sids);
           await sendPush(link.user_id,{title:`👷 ${link.worker}${name(sid)?` · ${name(sid)}`:""}`,body:`⏹ Пішов о ${tm(atIso)} · приїзд не зафіксовано — впиши години вручну`,url:`/?screen=pay&sid=${encodeURIComponent(sid)}`,tag:`exit-${link.token}-${sid}`});
           return NextResponse.json({ok:true,orphanExit:true});
