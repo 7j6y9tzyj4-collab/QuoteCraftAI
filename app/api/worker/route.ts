@@ -99,6 +99,7 @@ export async function POST(req:NextRequest){
         try{const v=await workerView(link);const addr=v.projects.find(x=>x.sid===sid)?.address||"";site=await geocode(addr)}catch{}
         const dist=here&&site?Math.round(distM(here,site)):null;
         const {data:row,error}=await supabaseAdmin.from("worker_shifts").insert({token:link.token,user_id:link.user_id,sid,worker:link.worker,start_lat:lat,start_lng:lng,start_acc:acc,start_dist_m:dist,site_lat:site?.lat??null,site_lng:site?.lng??null}).select("id,start_at").single();
+        if(error&&(error as any).code==="23505")return NextResponse.json({error:"Зміна вже йде — онови сторінку."},{status:400});
         if(error)throw error;
         await notify(`▶ Почав роботу о ${tm(row.start_at)}${here?(dist!=null?` · 📍 ${distText(dist)}${dist>250?" ⚠️":""}`:" · 📍 GPS є"):" · ⚠️ без GPS"}`);
         return NextResponse.json({ok:true,shift:{id:row.id,sid,start:row.start_at,dist}});
