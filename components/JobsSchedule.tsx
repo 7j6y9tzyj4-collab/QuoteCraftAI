@@ -38,13 +38,24 @@ export default function JobsSchedule({user,list,onClose}:{user:User|null;list:St
   async function save(next:Job[]){
     setJobs(next);
     if(!user)return;
-    // спершу беремо свіжий графік з акаунта і зливаємо по роботах — щоб не затерти зміни з іншого пристрою чи від Claude
-    const {data:fresh}=await supabase.from("user_settings").select("schedule").eq("user_id",user.id).maybeSingle() as {data:any};
-    const cloud:Job[]=Array.isArray(fresh?.schedule)?fresh.schedule:base.current;
-    const merged=merge3(base.current,next,cloud);
+    // compare-and-swap: читаємо графік і його версію (schedule_rev), зливаємо по роботах і записуємо,
+    // лише якщо версія не змінилась; інакше — ще раз від свіжої версії (до 3 разів)
+    let error:any=null;let merged=next;let saved=false;
+    for(let attempt=0;attempt<3&&!saved;attempt++){
+      const {data:fresh,error:fe}=await supabase.from("user_settings").select("schedule,schedule_rev").eq("user_id",user.id).maybeSingle() as {data:any;error:any};
+      if(fe){error=fe;break}
+      if(!fresh){
+        const r=await supabase.from("user_settings").insert({user_id:user.id,schedule:next,updated_at:new Date().toISOString()});
+        if(r.error&&r.error.code==="23505")continue;error=r.error;saved=!r.error;break;
+      }
+      const cloud:Job[]=Array.isArray(fresh.schedule)?fresh.schedule:[];
+      merged=merge3(base.current,next,cloud);
+      const r=await supabase.from("user_settings").update({schedule:merged,updated_at:new Date().toISOString()}).eq("user_id",user.id).eq("schedule_rev",fresh.schedule_rev).select("schedule_rev");
+      if(r.error){error=r.error;break}
+      if(r.data&&r.data.length){saved=true;base.current=merged} // інакше: base лишається тим, від якого ми редагували
+    }
+    if(!saved&&!error)error={message:"Графік щойно змінили на іншому пристрої — онови й перевір."};
     if(JSON.stringify(merged)!==JSON.stringify(next))setJobs(merged);
-    const {error}=await supabase.from("user_settings").upsert({user_id:user.id,schedule:merged,updated_at:new Date().toISOString()},{onConflict:"user_id"});
-    if(!error)base.current=merged;
     if(!error)window.dispatchEvent(new Event("qc-schedule-changed"));
     setMsg(error?"Не вдалося зберегти: "+error.message:"");
   }

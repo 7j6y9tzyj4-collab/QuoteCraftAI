@@ -83,7 +83,7 @@ export type CalcDraft={
 };
 
 /** збережений естімейт з калькулятора */
-export type SavedCalc=CalcDraft&{id:string;updatedAt:string;total:number};
+export type SavedCalc=CalcDraft&{id:string;updatedAt:string;total:number;/** незмінний id клієнта */clientId?:string};
 
 export type CalcAIItem={
   taskId:string;

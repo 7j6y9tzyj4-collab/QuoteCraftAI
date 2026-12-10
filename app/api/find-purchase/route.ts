@@ -77,7 +77,7 @@ export async function POST(req:NextRequest){
     for(const n of exact)picked.set(n,{confidence:1,why:"Код з упаковки збігається з кодом у чеку.",exact:true});
     for(const m of (j.matches||[])){const n=Math.round(Number(m.n));if(!list[n-1]||picked.has(n))continue;if(m.confidence<0.3)continue;picked.set(n,{confidence:Math.min(0.95,Number(m.confidence)||0),why:String(m.why||"").slice(0,200),exact:false})}
     const top=[...picked.entries()].sort((a,b)=>b[1].confidence-a[1].confidence).slice(0,5);
-    const paths=top.map(([n])=>list[n-1].r.photoPath).filter(Boolean) as string[];
+    const paths=(top.map(([n])=>list[n-1].r.photoPath).filter(Boolean) as string[]).filter(p=>p.startsWith(`${uid}/`));
     const signed=new Map<string,string>();
     if(paths.length){const {data:su}=await supabaseAdmin.storage.from("receipts").createSignedUrls(paths,86400);for(const x of su||[])if(x.path&&x.signedUrl)signed.set(x.path,x.signedUrl)}
     const matches=top.map(([n,m])=>{const x=list[n-1];const t=ts(x.r.date);return {

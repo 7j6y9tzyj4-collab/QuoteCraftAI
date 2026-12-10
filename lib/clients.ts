@@ -9,7 +9,11 @@ export type Client={id:string;name:string;phone?:string;email?:string;address?:s
   /** 🎙 записані зустрічі: підсумок, обсяг робіт, питання, текст розмови */ meetings?:import("./meeting").Meeting[]};
 export const normName=(s:string)=>String(s||"").trim().toLowerCase().replace(/\s+/g," ");
 export const newClient=(name="",extra:Partial<Client>={}):Client=>({id:crypto.randomUUID(),name:name.trim(),createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),...extra});
-export const findClient=(clients:Client[],name:string)=>{const n=normName(name);return n?clients.find(c=>normName(c.name)===n)||null:null};
+/** Клієнт за незмінним id (якщо є), інакше — за ім'ям (старі записи без clientId). Перейменування клієнта не рве зв'язок. */
+export const findClient=(clients:Client[],name:string,id?:string|null)=>{
+  if(id){const byId=clients.find(c=>c.id===id);if(byId)return byId}
+  const n=normName(name);return n?clients.find(c=>normName(c.name)===n)||null:null;
+};
 
 // телефон у вигляді для посилань tel:/sms:
 export const telHref=(p?:string)=>{const d=String(p||"").replace(/[^\d+]/g,"");return d?`tel:${d}`:""};

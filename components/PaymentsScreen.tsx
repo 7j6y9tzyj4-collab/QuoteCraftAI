@@ -176,34 +176,39 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
    if(!changed.length&&!deleted.length)return;
    savingRef.current++;
    try{
-     // 🔒 перед збереженням звіряємось з акаунтом: якщо проєкт там змінили (інший пристрій, Claude) — зливаємо, а не затираємо
-     if(changed.length){
-       const {data:fresh,error:fe}=await supabase.from("user_statements").select("statements").eq("user_id",user.id).maybeSingle();
-       const cloud=Array.isArray(fresh?.statements)?fresh!.statements as Statement[]:null;
-       if(!fe&&cloud){
-         let pulled=0;
-         for(let i=0;i<changed.length;i++){
-           const x=changed[i];const c=cloud.find(s=>s.id===x.id);const bj=base.get(x.id);
-           if(!c||!bj)continue;
-           const cj=JSON.stringify(c);if(cj===bj)continue;
-           const merged=merge3(JSON.parse(bj) as Statement,x,c);
-           if(JSON.stringify(merged)!==JSON.stringify(x)){changed[i]=merged;pulled++}
-         }
-         if(pulled){
-           const ids=new Map(changed.map(s=>[s.id,s]));
-           next=listRef.current.map(s=>ids.get(s.id)||s);
-           listRef.current=next;setList(next);try{localStorage.setItem(SK,JSON.stringify(next))}catch{}
-           setToast("🔄 Підтягнув свіжі зміни з акаунта й зберіг разом з твоїми");
+     // 🔒 Compare-and-swap: кожен проєкт має номер версії (rev). Сервер приймає зміну, лише якщо rev не змінився з того часу,
+     // як ми його бачили; інакше повертає конфлікт — тоді підтягуємо свіжу версію, зливаємо й пробуємо ще раз (до 3 разів).
+     let todo=changed,pulledAny=false;
+     for(let attempt=0;attempt<3;attempt++){
+       if(todo.length){
+         const {data:fresh,error:fe}=await supabase.from("user_statements").select("statements").eq("user_id",user.id).maybeSingle();
+         const cloud=Array.isArray(fresh?.statements)?fresh!.statements as Statement[]:null;
+         if(!fe&&cloud){
+           for(let i=0;i<todo.length;i++){
+             const x=todo[i];const c=cloud.find(s=>s.id===x.id);const bj=base.get(x.id);
+             if(!c)continue;
+             const cj=JSON.stringify(c);
+             if(bj&&cj===bj)continue;
+             const merged=merge3((bj?JSON.parse(bj):c) as Statement,x,c);
+             if(JSON.stringify(merged)!==JSON.stringify(x)){todo[i]=merged;pulledAny=true}
+             base.set(x.id,cj);
+           }
          }
        }
+       const {data:res,error}=await supabase.rpc("save_statements_cas",{p_changed:todo,p_deleted:attempt===0?deleted:[]});
+       if(error){setMsg("Не вдалося зберегти в акаунт: "+error.message);return}
+       const revs=(res?.revs||{}) as Record<string,number>;const conflicts=new Set<string>((res?.conflicts||[]) as string[]);
+       const saved=todo.filter(x=>!conflicts.has(x.id)).map(x=>({...x,rev:revs[x.id]??(x as any).rev}) as Statement);
+       const byId=new Map(saved.map(s=>[s.id,s]));
+       next=listRef.current.map(s=>byId.get(s.id)||s);
+       listRef.current=next;setList(next);try{localStorage.setItem(SK,JSON.stringify(next))}catch{}
+       for(const x of saved)base.set(x.id,JSON.stringify(x));
+       if(attempt===0)for(const id of deleted)base.delete(id);
+       todo=todo.filter(x=>conflicts.has(x.id));
+       if(!todo.length)break;
+       if(attempt===2)setMsg("Проєкт змінили на іншому пристрої під час збереження — онови сторінку й перевір.");
      }
-     const {error}=await supabase.rpc("save_statements",{p_changed:changed,p_deleted:deleted});
-     if(error){
-       // запасний варіант (функції ще нема) — як раніше, весь список
-       const {error:e2}=await supabase.from("user_statements").upsert({user_id:user.id,statements:next,updated_at:new Date().toISOString()},{onConflict:"user_id"});
-       if(e2){setMsg("Не вдалося зберегти в акаунт: "+e2.message);return}
-     }
-     for(const x of changed)base.set(x.id,JSON.stringify(x));for(const id of deleted)base.delete(id);
+     if(pulledAny)setToast("🔄 Підтягнув свіжі зміни з акаунта й зберіг разом з твоїми");
    }finally{savingRef.current--}
  }
  // повернувся в програму (з іншого пристрою могли щось додати) — підтягуємо свіже з акаунта
@@ -928,7 +933,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
      </div>}
      {clients.length===0?<p className="empty">Ще немає розрахунків.</p>:[...clients].filter(s=>inTab(s,statusFilter)).sort((a,b)=>ORDER[stOf(a)]-ORDER[stOf(b)]).map(s=>{const t=statementTotals(s);const st=stOf(s);const m=STATUS_META[st];const start=startOf(s);return(
        <button key={s.id} className="estimate" onClick={()=>{setOpenId(s.id);setMsg("")}} style={{borderLeft:`6px solid ${m.color}`,background:m.bg,opacity:st==="done"?0.85:1}}>
-         <span><b>{s.client||"Без імені"}</b><small>{s.project||"Payment statement"}</small>{findClient(clientBook,s.client)?.address&&<small>📍 {findClient(clientBook,s.client)!.address}</small>}<small style={{color:m.color,fontWeight:800,marginTop:3}}>{st==="done"?"✓ ":st==="planned"?"🗓 ":"● "}{m.label}{st==="planned"&&start?` · з ${shortDate(start)}`:""}{s.status?" ✎":""}{st==="done"&&jobRate(s).hours>0?` · ${money(jobRate(s).rate)}/год`:""}</small>{(()=>{const p=profitOf(s);return p.cost>0&&p.margin!==null?<small style={{color:p.low?"#b42318":"#067647",fontWeight:700}}>💰 прибуток {money(p.profit)} · {p.margin}%{p.low?" ⚠":""}</small>:null})()}{st==="done"&&!s.reviewAsked?<small style={{color:"#b54708",fontWeight:700}}>⭐ попроси відгук у Google</small>:null}</span>
+         <span><b>{s.client||"Без імені"}</b><small>{s.project||"Payment statement"}</small>{findClient(clientBook,s.client,s.clientId)?.address&&<small>📍 {findClient(clientBook,s.client,s.clientId)!.address}</small>}<small style={{color:m.color,fontWeight:800,marginTop:3}}>{st==="done"?"✓ ":st==="planned"?"🗓 ":"● "}{m.label}{st==="planned"&&start?` · з ${shortDate(start)}`:""}{s.status?" ✎":""}{st==="done"&&jobRate(s).hours>0?` · ${money(jobRate(s).rate)}/год`:""}</small>{(()=>{const p=profitOf(s);return p.cost>0&&p.margin!==null?<small style={{color:p.low?"#b42318":"#067647",fontWeight:700}}>💰 прибуток {money(p.profit)} · {p.margin}%{p.low?" ⚠":""}</small>:null})()}{st==="done"&&!s.reviewAsked?<small style={{color:"#b54708",fontWeight:700}}>⭐ попроси відгук у Google</small>:null}</span>
          <span style={{textAlign:"right"}}><strong>{money(t.balance)}</strong><small className="muted">залишок</small></span>
        </button>)})}
      {apple&&<><h2 style={{margin:"22px 0 6px",fontSize:20}}>Інструменти</h2>
@@ -1022,9 +1027,9 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
        <div className="apSeg">{tabs.map(([k,l,n])=><button key={k} className={ptab===k?"on":""} onClick={()=>setPtab(k)}>{l}{n?<i>{n}</i>:null}{freshRows([cur]).some(f=>f.tab===k)&&<b style={{marginLeft:4,background:"#fdb022",color:"#fff",borderRadius:6,padding:"0 5px",fontSize:10}}>НОВЕ</b>}</button>)}</div>
      </div>})()}
    {show("over")&&<section className="panel grid">
-     <ClientPicker value={cur.client} onChange={v=>update({client:v})} clients={clientBook} onAdd={c=>onAddClient?.(c)}/>
+     <ClientPicker value={cur.client} onChange={v=>update({client:v,clientId:findClient(clientBook,v)?.id})} clients={clientBook} onAdd={c=>onAddClient?.(c)}/>
      {!cur.own&&<label className="noPrint" style={{display:"block",margin:"8px 0"}}><small className="muted">🔑 Як зайти на об’єкт (код гаража, де ключ) — бачиш ти й помічник, клієнт не бачить</small><input value={cur.access||""} onChange={e=>update({access:e.target.value.slice(0,300)||undefined})} placeholder="Напр.: гараж — код 1234" autoComplete="off"/></label>}
-     {!cur.own&&<StoreLinks address={findClient(clientBook,cur.client)?.address}/>}
+     {!cur.own&&<StoreLinks address={findClient(clientBook,cur.client,cur.clientId)?.address}/>}
      <label>Project<input value={cur.project} onChange={e=>update({project:e.target.value})}/></label>
     <label>Статус проєкту<select value={cur.status||"auto"} onChange={e=>update({status:e.target.value==="auto"?undefined:e.target.value as StatusKey})}>
       <option value="auto">Авто — зараз: {STATUS_META[statementStatus({...cur,status:undefined},startOf(cur))].label}</option>
@@ -1130,8 +1135,8 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
 
    {show("crew")&&<div id="crew-panel"><CrewPanel st={cur} all={list} onPatch={update} forceOpen={apple}/></div>}
    {show("crew")&&<WorkerLinks user={user} st={cur}/>}
-   {show("crew")&&<section className="panel"><ShopList key={"p"+cur.id} kind="punch" call={shopCall}/><SignoffBox user={user} st={cur} phone={findClient(clientBook,cur.client)?.phone}/></section>}
-   {show("over")&&<ReviewAsk st={cur} phone={findClient(clientBook,cur.client)?.phone} done={stOf(cur)==="done"} onPatch={update}/>}
+   {show("crew")&&<section className="panel"><ShopList key={"p"+cur.id} kind="punch" call={shopCall}/><SignoffBox user={user} st={cur} phone={findClient(clientBook,cur.client,cur.clientId)?.phone}/></section>}
+   {show("over")&&<ReviewAsk st={cur} phone={findClient(clientBook,cur.client,cur.clientId)?.phone} done={stOf(cur)==="done"} onPatch={update}/>}
    {show("photo")&&<StatementPhotos st={cur} onPatch={update} forceOpen={apple}/>}
 
    {show("over")&&<section className="panel"><label>Примітка в PDF<textarea rows={3} value={cur.notes} onChange={e=>update({notes:e.target.value})}/></label></section>}

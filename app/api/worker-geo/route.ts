@@ -3,6 +3,7 @@ import {supabaseAdmin} from "@/lib/supabaseAdmin";
 import {loadLink,workerView,type WorkerLink,type WorkerView} from "@/lib/workerView";
 import {geocode} from "@/lib/geo";
 import {sendPush,sendWorkerPush} from "@/lib/push";
+import {rateOk} from "@/lib/rateLimit";
 
 export const runtime="nodejs";
 export const maxDuration=30;
@@ -50,21 +51,27 @@ export async function GET(req:NextRequest){
   return NextResponse.json({regions});
 }
 
+/** Закрити зміну атомарно (одна транзакція: зміна + запис годин) і лише раз: повторна подія нічого не дублює. */
+async function closeShift(id:string,endIso:string,hours:number|null,inbox:Record<string,unknown>|null):Promise<boolean>{
+  const {data,error}=await supabaseAdmin.rpc("close_shift",{p_shift:id,p_end:endIso,p_hours:hours,p_inbox:inbox});
+  if(error)throw error;
+  return data===true;
+}
 async function finish(link:WorkerLink,shift:any,endIso:string,who:string){
   const hrsRaw=(new Date(endIso).getTime()-new Date(shift.start_at).getTime())/3600e3;
-  if(hrsRaw*60<MIN_VISIT_MIN){await supabaseAdmin.from("worker_shifts").update({end_at:endIso,hours:0}).eq("id",shift.id);return 0}
+  if(hrsRaw*60<MIN_VISIT_MIN){await closeShift(shift.id,endIso,0,null);return 0}
   const hours=Math.min(16,Math.round(hrsRaw*4)/4);
   const date=new Date(shift.start_at).toLocaleDateString("sv-SE",{timeZone:"America/Chicago"});
-  await supabaseAdmin.from("worker_shifts").update({end_at:endIso,hours}).eq("id",shift.id);
-  // один запис годин на зміну (якщо зміну «перевідкрито» — старий непереглянутий запис прибираємо нижче)
-  await supabaseAdmin.from("worker_inbox").insert({token:link.token,user_id:link.user_id,worker:link.worker,sid:shift.sid,kind:"hours",
-    payload:{date,hours,note:`📍 авто ${tm(shift.start_at)}–${tm(endIso)} · на місці (без обіду — перевір)`,shift:shift.id}});
+  // зміна + один запис годин у вхідні — однією транзакцією; якщо зміну вже закрила інша подія — нічого не дублюємо
+  const closed=await closeShift(shift.id,endIso,hours,{date,hours,note:`📍 авто ${tm(shift.start_at)}–${tm(endIso)} · на місці (без обіду — перевір)`});
+  if(!closed)return hours;
   await sendPush(link.user_id,{title:`👷 ${link.worker}${who?` · ${who}`:""}`,body:`⏹ Пішов о ${tm(endIso)}: ${hours} год (${tm(shift.start_at)}–${tm(endIso)}) · 📍 авто`,url:`/?screen=pay&sid=${encodeURIComponent(shift.sid)}`,tag:`shift-${shift.id}`});
   await sendWorkerPush(link.expo_token,{title:"⏹ Зміну закрито",body:`${who?who+": ":""}${hours} год (${tm(shift.start_at)}–${tm(endIso)})`,url:`/w/${link.token}`});
   return hours;
 }
 
 export async function POST(req:NextRequest){
+  let saved:{token:string;eid:string}|null=null; // id події — якщо обробка впаде, знімаємо його, щоб телефон міг повторити
   try{
     const b=await req.json();
     const link=await loadLink(String(b?.token||""));
@@ -72,6 +79,23 @@ export async function POST(req:NextRequest){
     const sids=String(b?.id||"").split(",").filter(x=>link.projects.includes(x));
     const event=b?.event==="enter"?"enter":b?.event==="exit"?"exit":"";
     if(!sids.length||!event)return NextResponse.json({error:"bad event"},{status:400});
+    // захист: частота подій з одного посилання
+    if(!(await rateOk(`geo:${link.token}`,30,60)))return NextResponse.json({error:"too many events"},{status:429});
+    // прив'язка до пристрою: перший телефон, що надіслав подію, стає «своїм»; події з іншого телефона не приймаємо
+    const device=typeof b?.device==="string"&&/^[A-Za-z0-9-]{16,64}$/.test(b.device)?b.device:"";
+    const {data:dl}=await supabaseAdmin.from("worker_links").select("geo_device").eq("token",link.token).maybeSingle();
+    const bound=(dl as any)?.geo_device as string|null;
+    if(bound&&device&&bound!==device)return NextResponse.json({error:"device mismatch"},{status:403});
+    if(bound&&!device)return NextResponse.json({error:"device required"},{status:403});
+    if(!bound&&device)await supabaseAdmin.from("worker_links").update({geo_device:device}).eq("token",link.token).is("geo_device",null);
+    // захист від повтору: кожна подія має свій id, повторно її не обробляємо
+    const eid=typeof b?.eid==="string"&&/^[A-Za-z0-9-]{8,64}$/.test(b.eid)?b.eid:"";
+    if(eid){
+      const evAt=Date.parse(String(b?.at||""));
+      const {error:dup}=await supabaseAdmin.from("worker_geo_events").insert({token:link.token,eid,event,at:Number.isFinite(evAt)?new Date(evAt).toISOString():null});
+      if(dup&&(dup as any).code==="23505")return NextResponse.json({ok:true,ignored:"duplicate event"});
+      if(!dup)saved={token:link.token,eid};
+    }
     // час події з телефона (могла чекати інтернету), але не з майбутнього і не старше доби
     const now=Date.now();let at=new Date(String(b?.at||"")).getTime();
     if(!Number.isFinite(at)||at>now+60e3||at<now-24*3600e3)at=now;
@@ -106,7 +130,7 @@ export async function POST(req:NextRequest){
       // «вийшов» через секунди після «прийшов» без справжнього перетину — це стартове визначення стану iOS, не від'їзд
       if(b?.live!==true&&at-new Date(open.start_at).getTime()<2*60e3)return NextResponse.json({ok:true,ignored:"settling"});
       if((at-new Date(open.start_at).getTime())/3600e3>MAX_SHIFT_H){
-        await supabaseAdmin.from("worker_shifts").update({end_at:atIso,hours:null}).eq("id",open.id);
+        if(!(await closeShift(open.id,atIso,null,null)))return NextResponse.json({ok:true,ignored:"already closed"});
         await sendPush(link.user_id,{title:`👷 ${link.worker} · ${name(open.sid)}`,body:"⚠️ Зміна довша за 16 год — вихід не зафіксовано. Впиши години вручну.",url:`/?screen=pay&sid=${encodeURIComponent(open.sid)}`});
         return NextResponse.json({ok:true,stale:true});
       }
@@ -118,7 +142,7 @@ export async function POST(req:NextRequest){
     if(open){
       if(sids.includes(open.sid))return NextResponse.json({ok:true,ignored:"already on site"});
       // відкрита зміна на іншому об'єкті (вихід звідти не дійшов) — закриваємо її цим моментом
-      if((at-new Date(open.start_at).getTime())/3600e3>MAX_SHIFT_H)await supabaseAdmin.from("worker_shifts").update({end_at:atIso,hours:null}).eq("id",open.id);
+      if((at-new Date(open.start_at).getTime())/3600e3>MAX_SHIFT_H)await closeShift(open.id,atIso,null,null);
       else await finish(link,open,atIso,name(open.sid));
     }else{
       // щойно вийшов і повернувся (до машини, в магазин поруч) — продовжуємо ту саму зміну
@@ -154,5 +178,8 @@ export async function POST(req:NextRequest){
     if(gapMin)await sendWorkerPush(link.expo_token,{title:"🔁 Повернувся — час пішов знову",body:`Тебе не було ${gapMin} хв. Відкрий і скажи: це за матеріалом (рахувати) чи обід/особисте?`,url:`/w/${link.token}`});
     else await sendWorkerPush(link.expo_token,{title:"📍 Ти на об'єкті — час пішов",body:`${name(sid)||"Об'єкт"} · з ${tm(atIso)}`,url:`/w/${link.token}`});
     return NextResponse.json({ok:true,started:true});
-  }catch(e){return NextResponse.json({error:e instanceof Error?e.message:"error"},{status:500})}
+  }catch(e){
+    if(saved)await supabaseAdmin.from("worker_geo_events").delete().eq("token",saved.token).eq("eid",saved.eid);
+    return NextResponse.json({error:e instanceof Error?e.message:"error"},{status:500});
+  }
 }

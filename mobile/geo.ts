@@ -18,7 +18,15 @@ export const getToken = () => SecureStore.getItemAsync(TOKEN_KEY, OPTS);
 export const setToken = (t: string) => SecureStore.setItemAsync(TOKEN_KEY, t, OPTS);
 export const clearToken = () => SecureStore.deleteItemAsync(TOKEN_KEY, OPTS);
 
-type GeoEvent = { id: string; event: "enter" | "exit"; at: string; live?: boolean };
+type GeoEvent = { id: string; event: "enter" | "exit"; at: string; live?: boolean; eid?: string };
+const DEVICE_KEY = "qc_device_id";
+const rnd = () => Array.from({ length: 32 }, () => "0123456789abcdef"[Math.floor(Math.random() * 16)]).join("");
+/** постійний id цього телефона (сервер приймає події годин лише з прив'язаного телефона) */
+export async function deviceId(): Promise<string> {
+  let d = await SecureStore.getItemAsync(DEVICE_KEY, OPTS);
+  if (!d) { d = rnd(); await SecureStore.setItemAsync(DEVICE_KEY, d, OPTS); }
+  return d;
+}
 
 async function readQueue(): Promise<GeoEvent[]> {
   try { return JSON.parse((await SecureStore.getItemAsync(QUEUE_KEY, OPTS)) || "[]"); } catch { return []; }
@@ -30,11 +38,12 @@ export async function flushEvents(extra?: GeoEvent) {
   const token = await getToken();
   if (!token) return;
   const q = await readQueue();
-  if (extra) q.push(extra);
+  if (extra) q.push({ ...extra, eid: extra.eid || rnd() });
+  const device = await deviceId();
   const left: GeoEvent[] = [];
   for (let i = 0; i < q.length; i++) {
     try {
-      const r = await fetch(`${BASE}/api/worker-geo`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, ...q[i] }) });
+      const r = await fetch(`${BASE}/api/worker-geo`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, device, ...q[i], eid: q[i].eid || rnd() }) });
       // 4xx — подія не підходить (старе посилання тощо): не повторюємо; 5xx / мережа — лишаємо в черзі
       if (r.status >= 500) { left.push(...q.slice(i)); break; }
     } catch { left.push(...q.slice(i)); break; }

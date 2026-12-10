@@ -5,6 +5,7 @@ import {assignMailReceipt} from "@/lib/mailAssign";
 import {sendPush} from "@/lib/push";
 import {aiGuard} from "@/lib/aiGuard";
 import {OWN_ID} from "@/lib/statement";
+import {safeFetch} from "@/lib/safeFetch";
 
 export const runtime="nodejs";
 export const maxDuration=60;
@@ -52,8 +53,8 @@ export async function POST(req:NextRequest){
     const pdf=pdfRaw.length>200&&pdfRaw.length<5_000_000&&/^[A-Za-z0-9+/=]+$/.test(pdfRaw)?pdfRaw:"";
     let rec={date:"",store,items:"",amount:0,receiptNo:"",job:"",card:""};let codes="",full="";let photoPath="";let conf=0;
     if(src&&/^https:\/\//.test(src)){
-      const r=await fetch(src);if(!r.ok)throw new Error("receipt image "+r.status);
-      const buf=Buffer.from(await r.arrayBuffer());const type=r.headers.get("content-type")||"image/jpeg";
+      // картинка з листа: лише публічний https, лише зображення, до 8 МБ (захист від SSRF)
+      const {buf,type:t0}=await safeFetch(src,{accept:/^image\/(jpe?g|png|webp|gif)/i});const type=t0.split(";")[0]||"image/jpeg";
       const p0=await parseReceiptAI(`data:${type};base64,${buf.toString("base64")}`);
       const p=looksFake(p0)?{...p0,total:0}:p0;
       rec={date:p.date,store:p.store||store,items:p.items,amount:Number(p.total)||0,receiptNo:p.receipt_no||"",job:p.job||"",card:String(p.card_last4||"").replace(/\D/g,"").slice(-4)};conf=p.confidence;codes=String(p.codes||"").slice(0,900);full=String(p.all_items||"").slice(0,600);

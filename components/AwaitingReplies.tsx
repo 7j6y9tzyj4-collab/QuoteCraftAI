@@ -35,7 +35,7 @@ export default function AwaitingReplies({user,clients,calcs,onOpenCalc}:{user:Us
       const isChange=d.kind==="change";
       const what=isChange?`Change order #${d.no}${d.title?` — ${d.title}`:""}`:(d.project||"Estimate");
       const total=isChange?d.total:(d.tiers?.length?Math.min(...d.tiers.map((t:any)=>t.totals.total)):d.totals?.total);
-      const c=findClient(clients,d.client||"");
+      const c=findClient(clients,d.client||"",d.clientId);
       const first=String(d.client||"").trim().split(/\s+/)[0]||"there";
       const link=`${typeof window!=="undefined"?window.location.origin:""}/q/${r.token}`;
       const sentDays=days(r.updated_at||r.created_at),viewDays=days(r.viewed_at);

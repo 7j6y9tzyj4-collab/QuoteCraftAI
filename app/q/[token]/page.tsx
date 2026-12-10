@@ -65,7 +65,7 @@ export default async function SharedQuotePage({params,searchParams}:{params:Prom
     const {data:row}=await supabaseAdmin.from("user_statements").select("statements").eq("user_id",data.user_id).maybeSingle();
     const st=((row?.statements||[]) as Statement[]).find(x=>x.id===inv.sid);
     if(!st)return <main className="shared"><div className="sharedCard" style={{textAlign:"center"}}><h1>Invoice not found</h1><p>Please contact us for an updated invoice.</p></div></main>;
-    const paths=st.receipts.map(r=>r.photoPath).filter(Boolean) as string[];
+    const paths=(st.receipts.map(r=>r.photoPath).filter(Boolean) as string[]).filter(p=>p.startsWith(`${data.user_id}/`)); // лише файли власника цього посилання
     const signed=new Map<string,string>();
     if(paths.length){const {data:su}=await supabaseAdmin.storage.from("receipts").createSignedUrls(paths,3600);for(const x of su||[])if(x.path&&x.signedUrl)signed.set(x.path,x.signedUrl)}
     const t=statementTotals(st);

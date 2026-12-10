@@ -132,7 +132,7 @@ export default function AppleHome({user,statements,clients=[],draftLabel,inbox,o
 
     {todayJobs.length>0&&<section className="apGroup">
       <h2>Сьогодні</h2>
-      <div className="apCard">{todayJobs.map((j,i)=>{const c=findClient(clients,String(j.client||""));const addr=j.address||c?.address||"";const st=stFor(j);
+      <div className="apCard">{todayJobs.map((j,i)=>{const c=findClient(clients,String(j.client||""),(j as any).clientId);const addr=j.address||c?.address||"";const st=stFor(j);
         return <div key={i} className="apRow" style={{display:"block"}}>
           <b style={{display:"block"}}>{j.client||"Робота"}{j.time?<span className="apTag" style={{marginLeft:8}}>{j.time}</span>:null}</b>
           {j.title&&<small style={{display:"block"}}>{j.title}</small>}

@@ -4,6 +4,8 @@ import { StatusBar } from "expo-status-bar";
 import * as SecureStore from "expo-secure-store";
 import { WebView as RNWebView, type WebViewProps } from "react-native-webview";
 // типи бібліотеки зводять пропси до never без параметра — задаємо явно
+// сайти, яким дозволено слати команди застосунку
+const TRUSTED_ORIGINS = ["https://quotecraftai-app.vercel.app", "https://quotemaister.com"];
 const WebView = RNWebView as unknown as ComponentType<WebViewProps & { ref?: unknown }>;
 import { BASE, clearToken, getToken, reportGeoStatus, setToken, stopGeofences, syncGeofences, type GeoStatus } from "./geo";
 import { docScanAvailable, scanDocument, scanRoom, scanSupported } from "./modules/qc-scan";
@@ -124,21 +126,36 @@ export default function App() {
       onShouldStartLoadWithRequest={req => {
         // телефон, пошта, карти, SMS та чужі сайти — відкриваємо поза застосунком
         const u = req.url;
-        if (u.startsWith(BASE) || u.startsWith("about:") || u.startsWith("blob:") || u.startsWith("data:")) return true;
+        let o = ""; try { o = new URL(u).origin; } catch {}
+        if (TRUSTED_ORIGINS.includes(o) || u.startsWith("about:") || u.startsWith("blob:") || u.startsWith("data:")) return true;
         if (/^https:\/\/[a-z0-9-]+\.supabase\.co\//i.test(u)) return true;
         Linking.openURL(u).catch(() => {});
         return false;
       }}
       injectedJavaScriptBeforeContentLoaded={NATIVE_FLAGS}
       onMessage={e => {
-        const d = e.nativeEvent.data;
+        // лише повідомлення з нашого сайту (точний origin), лише відомі команди, з перевіркою ролі й даних
+        let origin = "";
+        try { origin = new URL(e.nativeEvent.url).origin; } catch { return; }
+        if (!TRUSTED_ORIGINS.includes(origin)) return;
+        const d = String(e.nativeEvent.data || "");
+        if (d.length > 20000) return;
+        const owner = mode === "owner", worker = mode === "worker";
         if (d === "qc:signout") signOut();
-        else if (d === "qc:geo") refreshGeo();
-        else if (d.startsWith("qc:scan:") && e.nativeEvent.url.startsWith(BASE)) startScan(d.slice(8));
-        else if (d.startsWith("qc:docscan:") && e.nativeEvent.url.startsWith(BASE)) startDocScan(d.slice(11));
-        else if (d.startsWith("qc:ownergeo:") && mode === "owner" && e.nativeEvent.url.startsWith(BASE)) { try { void syncOwnerGeofences(JSON.parse(d.slice(12)) as OwnerSite[]); } catch {} }
-        else if (d === "qc:onsite" && mode === "owner") void tellOnSite();
-        else if (d.startsWith("qc:onsite:done:") && mode === "owner") void ownerSiteDone(d.slice(15)).then(tellOnSite);
+        else if (d === "qc:geo" && worker) refreshGeo();
+        else if (d.startsWith("qc:scan:") && owner && /^[0-9a-f]{32}$/.test(d.slice(8))) startScan(d.slice(8));
+        else if (d.startsWith("qc:docscan:") && /^[a-z0-9]{6,20}$/.test(d.slice(11))) startDocScan(d.slice(11));
+        else if (d.startsWith("qc:ownergeo:") && owner) {
+          try {
+            const raw = JSON.parse(d.slice(12));
+            if (!Array.isArray(raw) || raw.length > 50) return;
+            const sites = raw.filter((x: OwnerSite) => x && typeof x.id === "string" && x.id.length <= 200 && Number.isFinite(x.lat) && Math.abs(x.lat) <= 90 && Number.isFinite(x.lng) && Math.abs(x.lng) <= 180 && Number.isFinite(x.radius) && x.radius >= 50 && x.radius <= 1000)
+              .map((x: OwnerSite) => ({ id: x.id, lat: x.lat, lng: x.lng, radius: x.radius, title: String(x.title || "").slice(0, 80) }));
+            void syncOwnerGeofences(sites);
+          } catch {}
+        }
+        else if (d === "qc:onsite" && owner) void tellOnSite();
+        else if (d.startsWith("qc:onsite:done:") && owner && d.length < 300) void ownerSiteDone(d.slice(15)).then(tellOnSite);
         else if (d === "qc:push:status") pushStatus().then(tellPush);
         else if (d === "qc:push:on") pushEnable().then(tellPush);
       }}

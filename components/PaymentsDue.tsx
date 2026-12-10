@@ -35,7 +35,7 @@ export default function PaymentsDue({user,statements,clients,zelle,onOpen,embed}
     try{
       const link=await invoiceLink(user,s);
       const text=reminderText(s,balance,link,zelle);
-      const phone=findClient(clients,s.client)?.phone;
+      const phone=findClient(clients,s.client,s.clientId)?.phone;
       if(!copy&&phone){window.location.href=smsHref(phone,text);return}
       const nav=navigator as Navigator&{share?:(d:ShareData)=>Promise<void>};
       if(!copy&&nav.share&&/iPhone|iPad|Android/i.test(navigator.userAgent)){try{await nav.share({text});return}catch{}}

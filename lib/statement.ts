@@ -34,6 +34,8 @@ export type Payment={id:string;date:string;amount:number;method:string};
 export type Decision={id:string;question:string;answer:string;date:string;history?:{answer:string;date:string}[]};
 export type ScheduleStep={id:string;label:string;amount:number;due?:string};
 export type Statement={
+  /** незмінний id клієнта з user_clients (ім'я може змінитися) */ clientId?:string;
+  /** версія проєкту на сервері (optimistic locking) */ rev?:number;
   id:string;
   client:string;
   project:string;

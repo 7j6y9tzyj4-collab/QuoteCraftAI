@@ -198,7 +198,7 @@ export async function POST(req:NextRequest){
         const rc=((((st as any)?.statements)||[]) as Statement[]).find(x=>x.id===sid)?.receipts.find(r=>r.id===rid);
         if(rc&&String(rc.by||"").trim().toLowerCase()===link.worker.trim().toLowerCase())path=String(rc.photoPath||"");
       }
-      if(!path)return NextResponse.json({error:"Фото чека немає."},{status:404});
+      if(!path||!path.startsWith(`${link.user_id}/`))return NextResponse.json({error:"Фото чека немає."},{status:404});
       const {data:su}=await supabaseAdmin.storage.from(BUCKET).createSignedUrl(path,86400);
       return NextResponse.json({url:su?.signedUrl||""});
     }

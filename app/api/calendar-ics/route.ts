@@ -1,4 +1,5 @@
 import {NextRequest,NextResponse} from "next/server";
+import {safeFetch} from "@/lib/safeFetch";
 
 export const runtime="nodejs";
 
@@ -36,10 +37,9 @@ export async function POST(req:NextRequest){
     return NextResponse.json({error:"Потрібне посилання «Secret address in iCal format» з Google Calendar (calendar.google.com …ics)"},{status:400});
   }
   try{
-    const ctl=new AbortController();const to=setTimeout(()=>ctl.abort(),12000);
-    const r=await fetch(u.toString(),{signal:ctl.signal,cache:"no-store"});clearTimeout(to);
-    if(!r.ok)return NextResponse.json({error:`Google відповів ${r.status}`},{status:502});
-    const text=(await r.text()).slice(0,4_000_000);
+    // лише Google (і редіректи теж лише на Google), тайм-аут, до 4 МБ
+    const {buf}=await safeFetch(u.toString(),{allowHosts:/(^|\.)(google\.com|googleusercontent\.com)$/i,maxBytes:4_000_000,timeoutMs:12000});
+    const text=buf.toString("utf8");
     const events:Ev[]=[];
     for(const block of unfold(text).split("BEGIN:VEVENT").slice(1)){
       const body=block.split("END:VEVENT")[0];
