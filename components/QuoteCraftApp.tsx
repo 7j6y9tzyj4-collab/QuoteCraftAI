@@ -1,5 +1,6 @@
 "use client";
 import HelperFresh from "@/components/HelperFresh";
+import {upsertMerged} from "@/lib/upsertMerged";
 import {useEffect,useMemo,useRef,useState} from "react";
 import type {Estimate,EstimateStatus,Item,PriceRule,Unit} from "@/lib/types";
 import {prepareJobPhoto,type JobPhoto} from "@/lib/jobPhotos";
@@ -224,6 +225,8 @@ export default function QuoteCraftApp(){
  useEffect(()=>{if(screen==="pay"&&inbox.total)window.dispatchEvent(new Event("qc-inbox-new"))},[screen,inbox.total]);
  // ---- клієнти (таблиця user_clients, по рядку на клієнта; локальна копія qc_clients) ----
  const [clients,setClients]=useState<Client[]>([]);
+ const clientBase=useRef(new Map<string,Client>()); // які клієнти зараз в акаунті (щоб не затирати чужі зміни)
+ const calcBase=useRef(new Map<string,SavedCalc>());
  const [payStatements,setPayStatements]=useState<Statement[]>([]); // список Оплат для історії клієнта
  useEffect(()=>{try{setClients(JSON.parse(localStorage.getItem("qc_clients")||"[]"))}catch{}},[]);
  useEffect(()=>{
@@ -232,6 +235,7 @@ export default function QuoteCraftApp(){
    supabase.from("user_clients").select("id,data,updated_at").eq("user_id",user.id).then(({data,error}:{data:any[]|null;error:any})=>{
      if(!on||error||!data)return;
      const cloud:Client[]=data.map(r=>({...(r.data as Client),id:r.id,updatedAt:r.updated_at}));
+     for(const r of data)clientBase.current.set(r.id,r.data as Client);
      setClients(local=>{
        const map=new Map<string,Client>();
        for(const c of cloud)map.set(c.id,c);
@@ -247,8 +251,9 @@ export default function QuoteCraftApp(){
  },[user,screen==="clients",syncTick]);
  function pushClient(c:Client){
    if(!user)return;
-   supabase.from("user_clients").upsert({id:c.id,user_id:user.id,data:c,updated_at:c.updatedAt},{onConflict:"id"})
-     .then(({error}:{error:any})=>{if(error&&/user_clients/.test(error.message))setMessage("Клієнти збережені на цьому пристрої. Щоб бачити на телефоні — потрібна таблиця user_clients (Claude зробить).")});
+   upsertMerged("user_clients",user.id,c,clientBase.current.get(c.id))
+     .then(({data:m,error}:{data:Client;error:any})=>{
+       if(!error){clientBase.current.set(m.id,m);if(m!==c)setClients(prev=>{const next=prev.map(x=>x.id===m.id?m:x);try{localStorage.setItem("qc_clients",JSON.stringify(next))}catch{}return next})}if(error&&/user_clients/.test(error.message))setMessage("Клієнти збережені на цьому пристрої. Щоб бачити на телефоні — потрібна таблиця user_clients (Claude зробить).")});
  }
  function saveClient(c:Client){
    setClients(prev=>{const next=[c,...prev.filter(x=>x.id!==c.id)];try{localStorage.setItem("qc_clients",JSON.stringify(next))}catch{}return next});
@@ -681,6 +686,7 @@ export default function QuoteCraftApp(){
    supabase.from("user_calc_estimates").select("id,data,updated_at").eq("user_id",user.id).then(({data,error}:{data:any[]|null;error:any})=>{
      if(!on||error||!data)return;
      const cloud:SavedCalc[]=data.map(r=>({...(r.data as SavedCalc),id:r.id,updatedAt:r.updated_at}));
+     for(const r of data)calcBase.current.set(r.id,r.data as SavedCalc);
      setCalcSaved(local=>{
        // об'єднуємо: новіша версія перемагає; локальні, яких нема в акаунті, — дозаливаємо
        const map=new Map<string,SavedCalc>();
@@ -696,8 +702,9 @@ export default function QuoteCraftApp(){
  },[user,syncTick]);
  function pushCalc(s:SavedCalc){
    if(!user)return;
-   supabase.from("user_calc_estimates").upsert({id:s.id,user_id:user.id,data:s,updated_at:s.updatedAt},{onConflict:"id"})
-     .then(({error}:{error:any})=>{if(error)setCalcMessage(/user_calc_estimates/.test(error.message)?"Збережено на цьому пристрої. Щоб бачити й на телефоні — створи таблицю user_calc_estimates (SQL від Claude).":"Не вдалося зберегти в акаунт: "+error.message)});
+   upsertMerged("user_calc_estimates",user.id,s,calcBase.current.get(s.id))
+     .then(({data:m,error}:{data:SavedCalc;error:any})=>{
+       if(!error){calcBase.current.set(m.id,m);if(m!==s)setCalcSaved(prev=>{const next=prev.map(x=>x.id===m.id?m:x);try{localStorage.setItem(CSK,JSON.stringify(next))}catch{}return next})}if(error)setCalcMessage(/user_calc_estimates/.test(error.message)?"Збережено на цьому пристрої. Щоб бачити й на телефоні — створи таблицю user_calc_estimates (SQL від Claude).":"Не вдалося зберегти в акаунт: "+error.message)});
  }
  function storeCalcList(next:SavedCalc[]){setCalcSaved(next);try{localStorage.setItem(CSK,JSON.stringify(next))}catch{}}
  function currentCalc(id:string):SavedCalc{

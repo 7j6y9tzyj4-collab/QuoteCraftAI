@@ -1,9 +1,10 @@
 "use client";
-import {useEffect,useMemo,useState} from "react";
+import {useEffect,useMemo,useRef,useState} from "react";
 import type {User} from "@supabase/supabase-js";
 import {supabase} from "@/lib/supabase";
 import type {Statement} from "@/lib/statement";
 import {normDate} from "@/lib/receiptBatch";
+import {merge3} from "@/lib/merge3";
 
 // 📅 Графік робіт: заплановані роботи (клієнт, з якого дня, скільки робочих днів) + де вже працював (години) + вільні дні.
 export type Job={id:string;client:string;title:string;start:string;days:number;sat:boolean;sid?:string;
@@ -27,16 +28,23 @@ export default function JobsSchedule({user,list,onClose}:{user:User|null;list:St
   const [month,setMonth]=useState(()=>{const d=new Date();return new Date(d.getFullYear(),d.getMonth(),1)});
   const [edit,setEdit]=useState<Job|null>(null);
   const [msg,setMsg]=useState("");
+  const base=useRef<Job[]>([]); // графік, яким він був в акаунті, коли я його востаннє бачив
   useEffect(()=>{
     if(!user)return;
-    supabase.from("user_settings").select("schedule").eq("user_id",user.id).maybeSingle().then(({data}:{data:any})=>setJobs(Array.isArray(data?.schedule)?data.schedule:[]));
+    supabase.from("user_settings").select("schedule").eq("user_id",user.id).maybeSingle().then(({data}:{data:any})=>{const j=Array.isArray(data?.schedule)?data.schedule:[];base.current=j;setJobs(j)});
   },[user]);
   // повернувся в програму — підтягнути свіжий графік (якщо зараз нічого не редагую)
-  useEffect(()=>{if(!user)return;const f=()=>{if(edit)return;supabase.from("user_settings").select("schedule").eq("user_id",user.id).maybeSingle().then(({data}:{data:any})=>{if(Array.isArray(data?.schedule))setJobs(data.schedule)})};window.addEventListener("qc-sync",f);return()=>window.removeEventListener("qc-sync",f)},[user,edit]);
+  useEffect(()=>{if(!user)return;const f=()=>{if(edit)return;supabase.from("user_settings").select("schedule").eq("user_id",user.id).maybeSingle().then(({data}:{data:any})=>{if(Array.isArray(data?.schedule)){base.current=data.schedule;setJobs(data.schedule)}})};window.addEventListener("qc-sync",f);return()=>window.removeEventListener("qc-sync",f)},[user,edit]);
   async function save(next:Job[]){
     setJobs(next);
     if(!user)return;
-    const {error}=await supabase.from("user_settings").upsert({user_id:user.id,schedule:next,updated_at:new Date().toISOString()},{onConflict:"user_id"});
+    // спершу беремо свіжий графік з акаунта і зливаємо по роботах — щоб не затерти зміни з іншого пристрою чи від Claude
+    const {data:fresh}=await supabase.from("user_settings").select("schedule").eq("user_id",user.id).maybeSingle() as {data:any};
+    const cloud:Job[]=Array.isArray(fresh?.schedule)?fresh.schedule:base.current;
+    const merged=merge3(base.current,next,cloud);
+    if(JSON.stringify(merged)!==JSON.stringify(next))setJobs(merged);
+    const {error}=await supabase.from("user_settings").upsert({user_id:user.id,schedule:merged,updated_at:new Date().toISOString()},{onConflict:"user_id"});
+    if(!error)base.current=merged;
     if(!error)window.dispatchEvent(new Event("qc-schedule-changed"));
     setMsg(error?"Не вдалося зберегти: "+error.message:"");
   }

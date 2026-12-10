@@ -47,6 +47,14 @@ export default function App() {
     return () => sub.remove();
   }, [mode, refreshGeo]);
 
+  // повернувся в застосунок — сторінці кажемо підтягнути свіжі дані (WebView сам цього не помічає)
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", s => {
+      if (s === "active") web.current?.injectJavaScript(`window.dispatchEvent(new Event("focus"));document.dispatchEvent(new Event("visibilitychange"));true;`);
+    });
+    return () => sub.remove();
+  }, []);
+
   async function asOwner() { await SecureStore.setItemAsync(MODE_KEY, "owner"); setMode("owner"); }
   async function asWorker() {
     const t = tokenFrom(link);
