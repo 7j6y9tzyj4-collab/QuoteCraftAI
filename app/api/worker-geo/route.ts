@@ -3,7 +3,8 @@ import {supabaseAdmin} from "@/lib/supabaseAdmin";
 import {loadLink,workerView,type WorkerLink,type WorkerView} from "@/lib/workerView";
 import {geocode} from "@/lib/geo";
 import {sendPush,sendWorkerPush} from "@/lib/push";
-import {rateOk} from "@/lib/rateLimit";
+import {rateCheck} from "@/lib/rateLimit";
+import {deviceHash,parseFix,arrivalCheck} from "@/lib/geoCheck";
 
 export const runtime="nodejs";
 export const maxDuration=30;
@@ -79,30 +80,42 @@ export async function POST(req:NextRequest){
     const sids=String(b?.id||"").split(",").filter(x=>link.projects.includes(x));
     const event=b?.event==="enter"?"enter":b?.event==="exit"?"exit":"";
     if(!sids.length||!event)return NextResponse.json({error:"bad event"},{status:400});
-    // захист: частота подій з одного посилання
-    if(!(await rateOk(`geo:${link.token}`,30,60)))return NextResponse.json({error:"too many events"},{status:429});
-    // прив'язка до пристрою: перший телефон, що надіслав подію, стає «своїм»; події з іншого телефона не приймаємо
-    const device=typeof b?.device==="string"&&/^[A-Za-z0-9-]{16,64}$/.test(b.device)?b.device:"";
-    const {data:dl}=await supabaseAdmin.from("worker_links").select("geo_device").eq("token",link.token).maybeSingle();
-    const bound=(dl as any)?.geo_device as string|null;
-    if(bound&&device&&bound!==device)return NextResponse.json({error:"device mismatch"},{status:403});
-    if(bound&&!device)return NextResponse.json({error:"device required"},{status:403});
+    // захист: частота подій з одного посилання. Облік недоступний → 503 (телефон повторить), а не «пропустити» і не 4xx (подія загубилась би)
+    const rs=await rateCheck(`geo:${link.token}`,30,60);
+    if(rs==="limited")return NextResponse.json({error:"too many events"},{status:429});
+    if(rs==="error")return NextResponse.json({error:"try again"},{status:503});
+    // прив'язка до пристрою: перший телефон стає «своїм» (атомарно в базі, у базі лише хеш id); інші телефони — 403
+    const dev=deviceHash(b?.device);
+    const {data:dl,error:dle}=await supabaseAdmin.from("worker_links").select("geo_device").eq("token",link.token).maybeSingle();
+    if(dle)return NextResponse.json({error:"try again"},{status:503});
+    let bound=(dl as {geo_device?:string|null}|null)?.geo_device||null;
+    if(bound&&!dev)return NextResponse.json({error:"device required"},{status:403});
     // 🔒 старі події (без device/eid — стара версія застосунку) приймаємо лише поки телефон не прив'язаний.
-    //    Щойно оновлений застосунок прив'язав телефон — посилання назавжди переходить у суворий режим.
     //    GEO_REQUIRE_DEVICE=1 (Vercel env) вимикає старі події для всіх, коли всі помічники оновились.
-    if(!bound&&!device&&process.env.GEO_REQUIRE_DEVICE==="1")return NextResponse.json({error:"app update required"},{status:426});
-    if(!bound&&device)await supabaseAdmin.from("worker_links").update({geo_device:device}).eq("token",link.token).is("geo_device",null);
+    if(!bound&&!dev&&process.env.GEO_REQUIRE_DEVICE==="1")return NextResponse.json({error:"app update required"},{status:426});
+    let newlyBound=false;
+    if(!bound&&dev){
+      const {data:won,error:be}=await supabaseAdmin.rpc("bind_geo_device",{p_token:link.token,p_device_hash:dev});
+      if(be)return NextResponse.json({error:"try again"},{status:503});
+      bound=(won as string|null)||null;newlyBound=bound===dev;
+    }
+    if(bound&&bound!==dev)return NextResponse.json({error:"device mismatch"},{status:403});
+    if(newlyBound)await sendPush(link.user_id,{title:`📱 ${link.worker}`,body:"Телефон помічника прив'язано до його посилання. Якщо це не його телефон — створи нове посилання.",url:"/",tag:`bind-${link.token}`}).catch(()=>{});
     // захист від повтору: кожна подія має свій id, повторно її не обробляємо
     const eid=typeof b?.eid==="string"&&/^[A-Za-z0-9-]{8,64}$/.test(b.eid)?b.eid:"";
-    if((bound||device)&&!eid)return NextResponse.json({error:"event id required"},{status:400});
+    if(bound&&!eid)return NextResponse.json({error:"event id required"},{status:400});
     if(eid){
       const evAt=Date.parse(String(b?.at||""));
       const {error:dup}=await supabaseAdmin.from("worker_geo_events").insert({token:link.token,eid,event,at:Number.isFinite(evAt)?new Date(evAt).toISOString():null});
-      if(dup&&(dup as any).code==="23505")return NextResponse.json({ok:true,ignored:"duplicate event"});
-      if(!dup)saved={token:link.token,eid};
+      if(dup&&(dup as {code?:string}).code==="23505")return NextResponse.json({ok:true,ignored:"duplicate event"});
+      // інша помилка запису id — не обробляємо подію без захисту від повтору: 503, телефон повторить
+      if(dup)return NextResponse.json({error:"try again"},{status:503});
+      saved={token:link.token,eid};
       // прибирання: id подій старші 30 днів більше не потрібні (телефон не повторює події, старші за добу)
       if(Math.random()<0.02)await supabaseAdmin.from("worker_geo_events").delete().lt("created_at",new Date(Date.now()-30*864e5).toISOString());
     }
+    // координати з події (новий застосунок): перевіряємо, що «прийшов» справді біля об'єкта
+    const fix=parseFix(b);
     // час події з телефона (могла чекати інтернету), але не з майбутнього і не старше доби
     const now=Date.now();let at=new Date(String(b?.at||"")).getTime();
     if(!Number.isFinite(at)||at>now+60e3||at<now-24*3600e3)at=now;
@@ -146,6 +159,11 @@ export async function POST(req:NextRequest){
     }
 
     // ---- enter ----
+    // «прийшов» з координатами далеко від об'єкта (підробка / стара подія) — зміну не відкриваємо
+    const addr=v.projects.find(p=>sids.includes(p.sid)&&n(p.address).length>=5)?.address||"";
+    const site=fix&&addr?await coords(addr):null;
+    const chk=arrivalCheck(fix,site,RADIUS);
+    if(!chk.ok){console.warn("geo enter rejected:",chk.reason);return NextResponse.json({error:"location does not match the site"},{status:422})}
     if(open){
       if(sids.includes(open.sid))return NextResponse.json({ok:true,ignored:"already on site"});
       // відкрита зміна на іншому об'єкті (вихід звідти не дійшов) — закриваємо її цим моментом
@@ -156,13 +174,10 @@ export async function POST(req:NextRequest){
       const {data:lastRows}=await supabaseAdmin.from("worker_shifts").select("*").eq("token",link.token).in("sid",sids).not("end_at","is",null).order("end_at",{ascending:false}).limit(1);
       const last=(lastRows||[])[0] as any;
       if(last&&last.source==="geo"&&at-new Date(last.end_at).getTime()<REJOIN_MIN*60e3){
-        const {data:pend}=await supabaseAdmin.from("worker_inbox").select("id,applied_at").eq("token",link.token).eq("kind","hours").eq("payload->>shift",last.id);
-        const applied=(pend||[]).some((r:any)=>r.applied_at);
-        if(!applied){
-          if(pend?.length)await supabaseAdmin.from("worker_inbox").delete().in("id",(pend as any[]).map(r=>r.id));
-          await supabaseAdmin.from("worker_shifts").update({end_at:null,hours:null}).eq("id",last.id);
-          return NextResponse.json({ok:true,rejoined:true});
-        }
+        // одна транзакція в базі: години ще не додані власником → прибираємо їх і відкриваємо зміну знову
+        const {data:reopened,error:re}=await supabaseAdmin.rpc("reopen_shift",{p_shift:last.id,p_token:link.token});
+        if(re)throw re;
+        if(reopened)return NextResponse.json({ok:true,rejoined:true});
       }
     }
     // повернувся на той самий об'єкт того ж дня після перерви ≥20 хв (обід, за матеріалом) → питаємо помічника, чи рахувати перерву
@@ -177,7 +192,7 @@ export async function POST(req:NextRequest){
       }
     }
     const sid=pickSid(v,sids);
-    const {data:row,error}=await supabaseAdmin.from("worker_shifts").insert({token:link.token,user_id:link.user_id,sid,worker:link.worker,start_at:atIso,start_dist_m:0,source:"geo"}).select("id").single();
+    const {data:row,error}=await supabaseAdmin.from("worker_shifts").insert({token:link.token,user_id:link.user_id,sid,worker:link.worker,start_at:atIso,start_dist_m:chk.dist??0,start_lat:fix?.lat??null,start_lng:fix?.lng??null,start_acc:fix?.acc??null,site_lat:site?.lat??null,site_lng:site?.lng??null,source:"geo"}).select("id").single();
     // дві події «прийшов» одночасно (стартова перевірка + iOS) — друга натикається на унікальний індекс: зміна вже йде
     if(error&&(error as any).code==="23505")return NextResponse.json({ok:true,ignored:"already on site"});
     if(error)throw error;

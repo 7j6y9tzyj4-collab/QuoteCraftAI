@@ -1,17 +1,23 @@
 # Tests
 
-## Unit / concurrency (offline)
+CI (`.github/workflows/ci.yml`) runs on every push/PR: typecheck (web + iOS wrapper), ESLint, unit/regression tests, production build. It never deploys and needs no secrets.
+
+## Unit / regression / concurrency (offline)
     npm run test:unit
 - `cas_concurrency.test.mjs` — two devices save the same record concurrently; both edits survive, a stale write is rejected.
 - `redact_merge.test.mjs` — log redaction removes tokens/JWT/keys/emails/phones; 3-way merge keeps both sides' edits.
-- `safeFetch.test.mjs` — SSRF guard rejects http, IP literals, localhost, metadata IPs, credentials, non-443 ports, non-allow-listed hosts.
+- `safeFetch.test.mjs` — SSRF guard: URL/IP rejections, DNS-rebinding (socket lookup pinned to the validated IP), TLS verification kept (local self-signed server, cert generated per run).
+- `round3.test.mjs` — device id hashing, GPS coordinate validation and arrival distance check, rate-limit DB errors reported (not silently allowed), Expo token claim rules (no takeover by another account), client portal link pick (legacy name-only link never moves to another client).
 
-## Database (run against a Supabase branch or, read-only, inside a rolled-back transaction)
-Each file is wrapped by the caller in `BEGIN; … ROLLBACK;` so nothing is kept:
-
-    psql "$DB_URL" -v owner_user=<uuid> -v second_user=<uuid> \
-      -c 'begin' -f tests/sql/p0_cas_and_shift.sql -f tests/sql/p1_stripe_links.sql -f tests/sql/tenant_isolation.sql -c 'rollback'
-
-- `p0_cas_and_shift.sql` — project revision bump, CAS stale/fresh writes, client revision guard, atomic idempotent shift close.
+## Database (inside a rolled-back transaction; psql vars `owner_user`, `second_user`)
+    psql "$DB_URL" -v owner_user=<uuid> -v second_user=<uuid> -f tests/sql/<file>.sql
+- `p0_cas_and_shift.sql` — revision bump, CAS stale/fresh writes, client revision guard, atomic idempotent shift close.
 - `p1_stripe_links.sql` — Stripe payment recorded exactly once; new shared links get a default expiry.
 - `tenant_isolation.sql` — a second real account cannot read/modify the first account's rows, storage files or privileged RPCs, and cannot self-grant subscription/AI limits.
+- `round3_bind_reopen.sql` — atomic device binding (first device wins, revoked link not bindable, hash only), atomic reopen_shift (refuses applied hours, foreign token, second open shift), functions not callable by users.
+- `compat_prod_main.sql` — write patterns of the current production code still work on the migrated schema.
+- `backup_restore.sql` — every table of the pre-audit backup restores row-for-row.
+
+## HTTP (against a preview deployment, fixtures in tests/http/fixtures*.sql)
+    node tests/http/security.test.mjs https://<preview>
+Results of the runs are kept in `tests/http/RESULTS-*.md`.

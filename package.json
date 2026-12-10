@@ -7,7 +7,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test:unit": "for t in tests/unit/*.test.mjs; do tsx \"$t\" || exit 1; done"
+    "test:unit": "for t in tests/unit/*.test.mjs; do tsx \"$t\" || exit 1; done",
+    "lint": "eslint . --max-warnings=200",
+    "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
     "@react-three/drei": "^10.0.6",
@@ -28,11 +30,15 @@
     "web-push": "^3.6.7"
   },
   "devDependencies": {
+    "@next/eslint-plugin-next": "^16.2.12",
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@types/three": "^0.170.0",
+    "eslint": "^9.39.1",
+    "eslint-plugin-react-hooks": "^5.2.0",
     "tsx": "^4.23.15",
-    "typescript": "^5.0.0"
+    "typescript": "^5.0.0",
+    "typescript-eslint": "^8.46.4"
   }
 }

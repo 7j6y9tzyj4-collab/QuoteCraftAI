@@ -1,4 +1,5 @@
 import {rateOk} from "@/lib/rateLimit";
+import {deviceHash} from "@/lib/geoCheck";
 import {NextRequest,NextResponse} from "next/server";
 import {supabaseAdmin} from "@/lib/supabaseAdmin";
 import {loadLink} from "@/lib/workerView";
@@ -36,13 +37,16 @@ export async function POST(req:NextRequest){
       if((other||[]).length)return NextResponse.json({error:"Device is linked to another account"},{status:409});
       // push-токен прив'язаний до того самого телефона, що й GPS: якщо посилання вже має свій телефон,
       // змінити токен може лише він (чужий, хто дізнався посилання, не перехопить сповіщення помічника)
-      const device=typeof b?.device==="string"&&/^[A-Za-z0-9-]{16,64}$/.test(b.device)?b.device:"";
+      const dev=deviceHash(b?.device);
       if(!(await rateOk(`push:${link.token}`,10,3600)))return NextResponse.json({error:"too many"},{status:429});
-      const {data:me}=await supabaseAdmin.from("worker_links").select("geo_device,expo_token").eq("token",link.token).maybeSingle();
-      const bound=(me as any)?.geo_device as string|null;
-      if(bound&&device!==bound&&(me as any)?.expo_token!==tok)return NextResponse.json({error:"device mismatch"},{status:403});
-      if(!bound&&device)await supabaseAdmin.from("worker_links").update({geo_device:device}).eq("token",link.token).is("geo_device",null);
-      if(!bound&&!device&&(me as any)?.expo_token&&(me as any).expo_token!==tok&&process.env.PUSH_REQUIRE_DEVICE==="1")return NextResponse.json({error:"device required"},{status:403});
+      const {data:me,error:me_e}=await supabaseAdmin.from("worker_links").select("geo_device,expo_token").eq("token",link.token).maybeSingle();
+      if(me_e)return NextResponse.json({error:"try again"},{status:503});
+      let bound=(me as {geo_device?:string|null}|null)?.geo_device||null;
+      const curTok=(me as {expo_token?:string|null}|null)?.expo_token||null;
+      if(!bound&&!dev&&curTok&&curTok!==tok&&process.env.PUSH_REQUIRE_DEVICE==="1")return NextResponse.json({error:"device required"},{status:403});
+      if(!bound&&dev){const {data:won,error:be}=await supabaseAdmin.rpc("bind_geo_device",{p_token:link.token,p_device_hash:dev});if(be)return NextResponse.json({error:"try again"},{status:503});bound=(won as string|null)||null}
+      // той самий токен повторно — нічого не міняє; новий токен — лише з прив'язаного телефона
+      if(bound&&dev!==bound&&curTok!==tok)return NextResponse.json({error:"device mismatch"},{status:403});
       // один телефон — одне посилання цього власника: знімаємо токен з інших його посилань
       await supabaseAdmin.from("worker_links").update({expo_token:null}).eq("expo_token",tok).eq("user_id",link.user_id).neq("token",link.token);
       await supabaseAdmin.from("worker_links").update({expo_token:tok}).eq("token",link.token);return NextResponse.json({ok:true})}

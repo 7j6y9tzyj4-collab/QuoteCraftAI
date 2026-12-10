@@ -4,12 +4,13 @@
 //   worker link  a0d17e57-0000-4000-8000-00000000a001  (projects: __audit_test__, no open shift → exit events never notify anyone)
 //   shared link  ...b001 revoked,  ...b002 expired   (data contains canaries LEAK-CANARY-1/2 that must never be served)
 // Every check only uses requests that cannot send a push notification or change real data.
-export async function run(BASE, log=console.log){
+export async function run(BASE, log=console.log, SITE_SID=""){
   const W="a0d17e57-0000-4000-8000-00000000a001", REV="a0d17e57-0000-4000-8000-00000000b001", EXP="a0d17e57-0000-4000-8000-00000000b002";
   const res=[];const ok=(name,pass,detail="")=>{res.push({name,pass,detail});log(`${pass?"PASS":"FAIL"}  ${name}${detail?"  — "+detail:""}`)};
   const post=(p,b,h={})=>fetch(BASE+p,{method:"POST",headers:{"Content-Type":"application/json",...h},body:typeof b==="string"?b:JSON.stringify(b)});
   const rnd=()=>Array.from(crypto.getRandomValues(new Uint8Array(12)),x=>x.toString(16).padStart(2,"0")).join("");
-  const D1="dev-"+rnd(), D2="dev-"+rnd();
+  const D1="dev-audit-fixed-device-0001", D2="dev-"+rnd(); // D1 is pre-bound by fixtures.sql (hash only)
+  const SITE=SITE_SID;
 
   // ---- malicious / expired / revoked shared links ----
   for(const [label,tok] of [["revoked link page",REV],["expired link page",EXP]]){
@@ -45,12 +46,16 @@ export async function run(BASE, log=console.log){
   const geo=b=>post("/api/worker-geo",{token:W,id:"__audit_test__",event:"exit",at:new Date().toISOString(),...b});
   { const r=await post("/api/worker-geo",{token:crypto.randomUUID(),id:"__audit_test__",event:"exit",device:D1,eid:rnd()});ok("geo: unknown link → 404",r.status===404,`HTTP ${r.status}`); }
   const E1=rnd();
-  { const r=await geo({device:D1,eid:E1});const j=await r.json().catch(()=>({}));ok("geo: first event binds device",r.status===200&&j.ok===true,JSON.stringify(j)); }
+  { const r=await geo({device:D1,eid:E1});const j=await r.json().catch(()=>({}));ok("geo: bound device accepted",r.status===200&&j.ok===true,JSON.stringify(j)); }
   { const r=await geo({device:D1,eid:E1});const j=await r.json().catch(()=>({}));ok("geo: replayed event id ignored",r.status===200&&j.ignored==="duplicate event",JSON.stringify(j)); }
   { const r=await geo({device:D2,eid:rnd()});ok("geo: other device rejected",r.status===403,`HTTP ${r.status}`); }
   { const r=await geo({eid:rnd()});ok("geo: legacy event without device rejected once bound",r.status===403,`HTTP ${r.status}`); }
   { const r=await geo({device:D1});ok("geo: event without id rejected once bound",r.status===400,`HTTP ${r.status}`); }
   { const r=await post("/api/worker-geo",{token:W,id:"someone-elses-project",event:"exit",device:D1,eid:rnd()});ok("geo: project not on this link rejected",r.status===400,`HTTP ${r.status}`); }
+  if(SITE){ // 'enter' with coordinates far from the job site (spoofed / stale) → rejected before any shift is opened
+    const r=await post("/api/worker-geo",{token:W,id:SITE,event:"enter",at:new Date().toISOString(),device:D1,eid:rnd(),lat:34.0522,lng:-118.2437,acc:10});
+    ok("geo: 'arrived' 2,800 km from the site rejected",r.status===422,`HTTP ${r.status}`); }
+  { const r=await geo({device:"short",eid:rnd()});ok("geo: malformed device id treated as missing → rejected",r.status===403,`HTTP ${r.status}`); }
   { const rs=await Promise.all(Array.from({length:34},()=>geo({device:D1,eid:rnd()})));const n429=rs.filter(r=>r.status===429).length;
     ok("geo: rate limit (30/min) enforced",n429>0,`${n429} of 34 got 429`); }
 
@@ -64,5 +69,5 @@ export async function run(BASE, log=console.log){
 }
 if(typeof process!=="undefined"&&process.argv?.[1]?.endsWith("security.test.mjs")){
   const BASE=process.argv[2];if(!BASE){console.error("usage: node tests/http/security.test.mjs <base-url>");process.exit(2)}
-  run(BASE.replace(/\/$/,"")).then(r=>process.exit(r.failed.length?1:0));
+  run(BASE.replace(/\/$/,""),console.log,process.argv[3]||"").then(r=>process.exit(r.failed.length?1:0));
 }

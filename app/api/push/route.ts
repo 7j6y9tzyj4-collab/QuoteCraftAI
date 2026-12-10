@@ -1,6 +1,9 @@
 import {NextRequest,NextResponse} from "next/server";
 import {supabaseAdmin} from "@/lib/supabaseAdmin";
 import {vapidKeys,sendPush} from "@/lib/push";
+import {rateOk} from "@/lib/rateLimit";
+import {deviceHash} from "@/lib/geoCheck";
+import {expoClaim,type ExpoRow} from "@/lib/pushClaim";
 
 export const runtime="nodejs";
 
@@ -24,7 +27,24 @@ export async function POST(req:NextRequest){
     if(b?.expoToken){
       const tok=String(b.expoToken);
       if(!/^Expo(nent)?PushToken\[[A-Za-z0-9_-]{10,80}\]$/.test(tok))return NextResponse.json({error:"Bad token"},{status:400});
-      const {error}=await supabaseAdmin.from("push_subs").upsert({endpoint:"expo:"+tok,user_id:uid,sub:{expo:tok},ua:String(req.headers.get("user-agent")||"").slice(0,200),created_at:new Date().toISOString()},{onConflict:"endpoint"});
+      if(!(await rateOk(`push-reg:${uid}`,20,3600)))return NextResponse.json({error:"too many"},{status:429});
+      // захист від переприв'язки: чужий токен (інший акаунт) переписати можна лише з того самого телефона
+      const dev=deviceHash(b.device);
+      const endpoint="expo:"+tok;
+      const {data:ex}=await supabaseAdmin.from("push_subs").select("user_id,sub").eq("endpoint",endpoint).maybeSingle();
+      const decision=expoClaim(ex as ExpoRow,uid,dev);
+      if(decision==="conflict")return NextResponse.json({error:"This phone is linked to another account"},{status:409});
+      // токен помічника (посилання іншого власника) власник собі не забирає
+      const {data:wl}=await supabaseAdmin.from("worker_links").select("user_id").eq("expo_token",tok).neq("user_id",uid).limit(1);
+      if((wl||[]).length)return NextResponse.json({error:"This phone is linked to a helper of another account"},{status:409});
+      const sub={expo:tok,...((dev||(ex as ExpoRow)?.sub?.device)?{device:dev||(ex as ExpoRow)!.sub!.device}:{})};
+      const row={endpoint,user_id:uid,sub,ua:String(req.headers.get("user-agent")||"").slice(0,200),created_at:new Date().toISOString()};
+      // insert — лише якщо запису ще немає; інакше умовне оновлення того самого власника (без «гонки» upsert)
+      const q=decision==="insert"
+        ?supabaseAdmin.from("push_subs").insert(row)
+        :supabaseAdmin.from("push_subs").update(row).eq("endpoint",endpoint).eq("user_id",(ex as ExpoRow)!.user_id);
+      const {error}=await q;
+      if(error&&(error as {code?:string}).code==="23505")return NextResponse.json({error:"Try again"},{status:409});
       if(error)throw error;
       return NextResponse.json({ok:true});
     }

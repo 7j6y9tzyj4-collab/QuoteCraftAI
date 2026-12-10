@@ -33,7 +33,7 @@ export default function PushSetup({user,compact}:{user:User|null;compact?:boolea
       if(d.granted&&d.token){
         setNativeTok(d.token);
         const h=await authHeader();if(!h)return;
-        const r=await fetch("/api/push",{method:"POST",headers:{"Content-Type":"application/json",...h},body:JSON.stringify({expoToken:d.token})}).catch(()=>null);
+        const r=await fetch("/api/push",{method:"POST",headers:{"Content-Type":"application/json",...h},body:JSON.stringify({expoToken:d.token,device:(d as {device?:string}).device||""})}).catch(()=>null);
         if(r?.ok)setSt("on");else{setSt("off");setMsg("Не вдалося зберегти — спробуй ще раз.")}
       }else if(d.granted){setSt("off");setMsg("Телефон не видав ключ сповіщень — спробуй ще раз трохи згодом.")}
       else setSt(d.denied?"denied":"off");

@@ -334,8 +334,14 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
  }
  async function pullWorkerInboxInner(){
    if(!user)return;
-   const {data,error}=await supabase.from("worker_inbox").select("id,token,worker,sid,kind,payload,created_at").eq("user_id",user.id).is("applied_at",null).order("created_at");
-   if(error||!data?.length)return;
+   const {data:fresh,error}=await supabase.from("worker_inbox").select("id,token,worker,sid,kind,payload,created_at").eq("user_id",user.id).is("applied_at",null).order("created_at");
+   if(error||!fresh?.length)return;
+   // спершу «забираємо» записи атомарно (applied_at лише там, де ще порожньо), і додаємо тільки забрані:
+   // запис, який сервер щойно прибрав (помічник повернувся на об'єкт) або який уже забрав інший пристрій, не подвоїться
+   const {data:claimed,error:ce}=await supabase.from("worker_inbox").update({applied_at:new Date().toISOString()}).in("id",(fresh as any[]).map(r=>r.id)).is("applied_at",null).select("id");
+   if(ce||!claimed?.length)return;
+   const mine=new Set((claimed as any[]).map(r=>r.id));
+   const data=(fresh as any[]).filter(r=>mine.has(r.id));
    const {data:links}=await supabase.from("worker_links").select("token,rate").eq("user_id",user.id);
    const rateOf=(t:string)=>Number((links||[]).find((l:any)=>l.token===t)?.rate)||0;
    const us=(d:string)=>{const m=String(d||"").match(/^(\d{4})-(\d{2})-(\d{2})/);return m?`${m[2]}/${m[3]}/${m[1]}`:today()};
@@ -356,7 +362,6 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
      next=next.map(x=>x.id===s.id?{...s,updatedAt:new Date().toISOString()}:x);used.push(it.id);
    }
    persist(next);
-   await supabase.from("worker_inbox").update({applied_at:new Date().toISOString()}).in("id",used);
    window.dispatchEvent(new Event("qc-inbox-applied"));
    const txt=Object.entries(sum).map(([w,v])=>`👷 ${w}: ${[v.h?`${v.h} год`:"",v.r?`чеків ${v.r}`:"",v.p?`фото ${v.p}`:""].filter(Boolean).join(", ")}`).join("; ");
    if(txt)setMsg(txt+" — додано. Нижче в «🆕 Записали помічники» натисни рядок — відкриється потрібний проєкт і підсвітиться запис."+(Object.values(sum).some(v=>v.r)?" Чеки з фото перевір: чи правильно програма прочитала суму.":""));
