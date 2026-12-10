@@ -1970,6 +1970,10 @@ export default function QuoteCraftApp(){
     <button className="primary apGo" onClick={()=>generateCalc()} disabled={calcListening||calcThinking||calcTranscribing||!calcPrompt.trim()}>{calcThinking?"AI рахує…":"Створити естімейт"}</button>
     <button className="apLink" onClick={addCalcItem}>Скласти вручну, без AI</button>
    </div>}
+   {screen==="calc"&&calcItems.length>0&&!calcSavedId&&!calcThinking&&<div className="noPrint" style={{position:"fixed",left:12,right:12,bottom:"calc(env(safe-area-inset-bottom) + 88px)",zIndex:60,maxWidth:560,margin:"0 auto",display:"flex",gap:10,alignItems:"center",padding:"10px 12px",borderRadius:16,background:"#101828",color:"#fff",boxShadow:"0 8px 24px rgba(16,24,40,.25)"}}>
+     <span style={{flex:1,fontSize:14,lineHeight:1.3}}>Естімейт ще не збережено</span>
+     <button onClick={()=>saveCalc()} style={{background:"#12b76a",color:"#fff",fontWeight:800,borderRadius:12,padding:"10px 14px"}}>💾 Зберегти</button>
+   </div>}
    {screen==="calc"&&!(apple&&calcItems.length===0)&&<>
     <div className="screenbar noPrint"><button onClick={()=>setScreen("home")}>← Back</button><b>Calculator{calcSavedId&&<small className="muted" style={{fontWeight:400,marginLeft:6}}>✓ збережено</small>}</b><button onClick={clearCalc}>{calcSavedId?"Новий":"Clear"}</button></div>
     <section className="assistant noPrint">
