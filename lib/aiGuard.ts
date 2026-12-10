@@ -26,6 +26,7 @@ async function ownerFromWorkerToken(req:NextRequest):Promise<string|null>{
 export async function aiGuard(req:NextRequest,feature:string,cost:number,userId?:string|null):Promise<{ok:true;userId:string|null}|{ok:false;res:NextResponse}>{
   const uid=userId??await userFromReq(req)??await ownerFromWorkerToken(req);
   if(!uid)return {ok:false,res:NextResponse.json({error:"Увійдіть в акаунт."},{status:401})};
+  if(!isAdmin(uid)){const {accessOf}=await import("./billing");const a=await accessOf(uid);if(!a.ok)return {ok:false,res:NextResponse.json({error:"Пробний період закінчився. Оформи підписку: Більше → 💳 Підписка.",subscription:"expired"},{status:402})}}
   if(!isAdmin(uid)&&!(await rateOk(`ai:${uid}`,40,60)))return {ok:false,res:NextResponse.json({error:"Забагато запитів підряд. Зачекайте хвилину."},{status:429})};
   if(!(await rateOk(`ai-ip:${ipOf(req)}`,120,60)))return {ok:false,res:NextResponse.json({error:"Забагато запитів. Зачекайте хвилину."},{status:429})};
   try{

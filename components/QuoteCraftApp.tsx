@@ -20,6 +20,7 @@ import CalcEditBox from "@/components/CalcEditBox";
 import ViewSettings from "@/components/ViewSettings";
 import AutoTranslate from "@/components/AutoTranslate";
 import Onboarding from "@/components/Onboarding";
+import Subscription from "@/components/Subscription";
 import CompanyProfile from "@/components/CompanyProfile";
 import AiUsage from "@/components/AiUsage";
 import FeedbackAdmin from "@/components/FeedbackAdmin";
@@ -2111,7 +2112,7 @@ export default function QuoteCraftApp(){
 
    {<section hidden={screen!=="prices"} className="panel">{apple&&(moreSec===""?<div className="apMore">
      <h1 style={{margin:"0 0 10px"}}>Ще</h1>
-     <div className="apCard">{([["prices","💲","Мої ціни","Ставки, з яких рахується естімейт"],["company","🏢","Компанія і картки","Назва, логотип, телефон, бізнес-картки"],["owner","💵","Оплата й умови","Zelle, завдаток, умови в естімейті"],["view","🎨","Вигляд і мова","Стиль, розмір тексту, що показувати"],["push","🔔","Сповіщення","Push на цей телефон"],["mail","📧","Чеки з пошти","Автоматично з Gmail"],["lessons","🧠","Чого навчилась програма","Правки, які AI запам'ятав"],["ai","🤖","Використання AI","Витрати, користувачі, відгуки"],["backup","💾","Резервна копія","Завантажити всі дані"],["account","🔑","Пароль і вихід",user?.email||""]] as [string,string,string,string][]).map(([k,ic,l,d])=><button key={k} className="apRow" onClick={()=>{setMoreSec(k);document.querySelector("main")?.scrollTo({top:0})}}><span style={{fontSize:22,flex:"none",width:30}}>{ic}</span><span style={{flex:1,minWidth:0}}><b>{l}</b><small>{d}</small></span><span style={{color:"#c7c7cc",fontSize:20}}>›</span></button>)}
+     <div className="apCard">{([["prices","💲","Мої ціни","Ставки, з яких рахується естімейт"],["company","🏢","Компанія і картки","Назва, логотип, телефон, бізнес-картки"],["owner","💵","Оплата й умови","Zelle, завдаток, умови в естімейті"],["view","🎨","Вигляд і мова","Стиль, розмір тексту, що показувати"],["push","🔔","Сповіщення","Push на цей телефон"],["sub","💳","Підписка","Пробний період і оплата QuoteMaister"],["mail","📧","Чеки з пошти","Автоматично з Gmail"],["lessons","🧠","Чого навчилась програма","Правки, які AI запам'ятав"],["ai","🤖","Використання AI","Витрати, користувачі, відгуки"],["backup","💾","Резервна копія","Завантажити всі дані"],["account","🔑","Пароль і вихід",user?.email||""]] as [string,string,string,string][]).map(([k,ic,l,d])=><button key={k} className="apRow" onClick={()=>{setMoreSec(k);document.querySelector("main")?.scrollTo({top:0})}}><span style={{fontSize:22,flex:"none",width:30}}>{ic}</span><span style={{flex:1,minWidth:0}}><b>{l}</b><small>{d}</small></span><span style={{color:"#c7c7cc",fontSize:20}}>›</span></button>)}
        <a className="apRow" href="/translate" style={{textDecoration:"none",color:"inherit"}}><span style={{fontSize:22,flex:"none",width:30}}>🎧</span><span style={{flex:1,minWidth:0}}><b>Перекладач UA ⇄ EN</b><small>Розмова з клієнтом через AirPods</small></span><span style={{color:"#c7c7cc",fontSize:20}}>›</span></a>
      </div><WorkerPreviewRows user={user}/></div>
      :<button className="noPrint" onClick={()=>setMoreSec("")} style={{border:"none",background:"none",color:"#2f6df6",fontWeight:600,fontSize:16,padding:"0 0 10px"}}>‹ Ще</button>)}<div className="noPrint" hidden={apple} style={{display:"flex",justifyContent:"flex-end",marginBottom:8}}><button className={prefsOpen?"primary":"secondary"} onClick={()=>{setPrefsOpen(v=>!v);document.querySelector("main")?.scrollTo({top:0})}} style={{padding:"10px 14px",fontWeight:800}}>{prefsOpen?"← До цін":"⚙ Налаштування"}</button></div>{(apple?moreSec==="prices":!prefsOpen)&&<><span className="eyebrow">PRICE LIBRARY</span><h1>Твої ціни</h1><p className="muted">AI визначає роботу, але не вигадує ціну. Ставка береться звідси.</p><RegionPrices user={user} prices={prices} onSave={savePrices}/><PriceHistory saved={calcSaved} old={all} prices={prices}/><PriceEditor key={user?.id||"guest"} prices={prices} onSave={savePrices}/></>}
@@ -2125,6 +2126,7 @@ export default function QuoteCraftApp(){
   {ms("push")&&<div style={{marginTop:apple?0:20}}><PushSetup user={user}/></div>}
   {ms("mail")&&<MailReceiptsSetup user={user}/>}
   {ms("lessons")&&<LessonsPanel user={user}/>}
+  {ms("sub")&&<Subscription user={user}/>}
   {ms("ai")&&<AiUsage user={user}/>}
   {ms("ai")&&user?.id==="239d3941-68b8-4f7d-b058-f1a87f861143"&&<FeedbackAdmin/>}
   <div hidden={!ms("account")}>

@@ -2,6 +2,8 @@ import {NextRequest,NextResponse} from "next/server";
 import {supabaseAdmin} from "@/lib/supabaseAdmin";
 import {verifyStripe,stripeReq,unpackAlloc} from "@/lib/stripe";
 import {sendPush} from "@/lib/push";
+import {saveSub} from "@/lib/billing";
+import {ADMIN_IDS} from "@/lib/aiGuard";
 
 export const runtime="nodejs";
 const money=(n:number)=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(n||0);
@@ -15,6 +17,18 @@ export async function POST(req:NextRequest){
   if(!secret||!verifyStripe(raw,req.headers.get("stripe-signature"),secret))return NextResponse.json({error:"bad signature"},{status:400});
   const ev=JSON.parse(raw);
   const ses=ev?.data?.object||{};const m=ses.metadata||{};
+  // 💳 підписка QuoteMaister
+  try{
+    if(ev.type==="checkout.session.completed"&&ses.mode==="subscription"&&m.qm_uid){
+      const sub=await stripeReq("GET",`subscriptions/${ses.subscription}`);await saveSub(String(m.qm_uid),sub);
+      for(const a of ADMIN_IDS)await sendPush(a,{title:"💳 Нова підписка QuoteMaister",body:String(ses.customer_details?.email||ses.customer_email||""),url:"/?screen=prices"});
+      return NextResponse.json({ok:true,sub:true});
+    }
+    if(/^customer\.subscription\.(created|updated|deleted)$/.test(String(ev.type))&&ses?.metadata?.qm_uid){
+      await saveSub(String(ses.metadata.qm_uid),ev.type==="customer.subscription.deleted"?{...ses,status:"canceled"}:ses);
+      return NextResponse.json({ok:true,sub:true});
+    }
+  }catch(e){return NextResponse.json({error:e instanceof Error?e.message:"error"},{status:500})}
   if(!m.uid||!m.alloc)return NextResponse.json({ok:true,skipped:true});
   const alloc=unpackAlloc(m.alloc);const total=alloc.reduce((a,x)=>a+x.amount,0);const who=String(m.client||"Клієнт");
   try{
