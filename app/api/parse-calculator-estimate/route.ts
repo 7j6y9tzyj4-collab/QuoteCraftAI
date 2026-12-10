@@ -385,6 +385,14 @@ export async function POST(request:NextRequest){
 
     const parsed=JSON.parse(raw);
     notBathroomGuard(parsed,text);
+    // зняття шпалер — лише коли про це сказали
+    if(Array.isArray(parsed?.items)&&!/(remov|strip|scrap|зняти|здерти|зідрати|демонт)[^.;]{0,40}(wallpaper|шпалер)|(wallpaper|шпалер)[^.;]{0,25}(remov|strip|зняти|здерти)/i.test(text))
+      parsed.items=parsed.items.filter((i:any)=>i?.taskId!=="wallpaper_remove_sqft");
+    // плитка навколо каміна (surround / стіна) — стінова, а не підлогова
+    if(Array.isArray(parsed?.items)&&/fireplace|камін/i.test(text)){
+      const m=text.match(/surround[^0-9]{0,25}(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)[^0-9]{0,15}surround/i);const sq=m?Number(m[1]||m[2]):0;
+      if(sq>0)for(const i of parsed.items)if(/^(floor_tile_sqft|kp_floor_tile_sqft)$/.test(String(i?.taskId))&&Math.abs(Number(i.quantity)-sq)<0.6)i.taskId="wall_tile_sqft";
+    }
     const bathroom=applyBathroomMeasurements(parsed,text,"taskId");
     const verified=bathroom.applied&&calculateBathroomAreas(text)?parsed:applyCalcMeasurements(parsed,text);
 
