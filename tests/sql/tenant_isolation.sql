@@ -1,7 +1,9 @@
 -- Tenant isolation: a second, unrelated account (B) must see and change nothing of account A.
 -- Runs inside BEGIN ... ROLLBACK. Raises on any leak.
+select set_config('qm.owner_user', :'owner_user', false), set_config('qm.second_user', :'second_user', false);  -- psql variables are not substituted inside DO $$ … $$
+begin;
 do $$
-declare a uuid := :'owner_user'; b uuid := :'second_user'; -- any other real account id (FK to auth.users); run: psql -v second_user=<uuid>
+declare a uuid := current_setting('qm.owner_user')::uuid; b uuid := current_setting('qm.second_user')::uuid; -- any other real account id (FK to auth.users); run: psql -v second_user=<uuid>
   t text; n int; leaks text[] := '{}'; ok boolean;
 begin
   perform set_config('request.jwt.claims', json_build_object('sub',b,'role','authenticated')::text, true);
@@ -43,3 +45,5 @@ begin
   if array_length(leaks,1) > 0 then raise exception 'TENANT LEAKS: %', leaks; end if;
   raise notice 'tenant isolation: all checks passed';
 end $$;
+select 'OK' as result;
+rollback;

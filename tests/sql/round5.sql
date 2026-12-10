@@ -1,9 +1,9 @@
--- Round 5. Runs inside BEGIN ... ROLLBACK together with migration 20261210200000 (not applied to production).
+-- Round 5. Runs inside BEGIN ... ROLLBACK on a database where migration 20261210200000 is applied (local test DB, or production after approval).
 -- psql -v owner_user=<uuid> -v second_user=<uuid>
+select set_config('qm.owner_user', :'owner_user', false), set_config('qm.second_user', :'second_user', false);  -- psql variables are not substituted inside DO $$ … $$
 begin;
-\ir ../../supabase/migrations/20261210200000_audit_round5.sql
 do $$
-declare a uuid := :'owner_user'; b uuid := :'second_user'; lk uuid; r1 uuid; r2 uuid; r3 uuid; c1 uuid; c2 uuid; n int; done uuid[]; st text; r text;
+declare a uuid := current_setting('qm.owner_user')::uuid; b uuid := current_setting('qm.second_user')::uuid; lk uuid; r1 uuid; r2 uuid; r3 uuid; c1 uuid; c2 uuid; n int; done uuid[]; st text; r text;
   sid text; hd text := encode(sha256('dev-A-0123456789'::bytea),'hex'); hd2 text := encode(sha256('dev-B-0123456789'::bytea),'hex'); lk2 uuid := gen_random_uuid();
 begin
   select token into lk from worker_links where user_id=a limit 1;

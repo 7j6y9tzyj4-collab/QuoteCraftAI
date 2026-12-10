@@ -1,9 +1,10 @@
 -- Backward compatibility: replays the write patterns used by the CURRENT production code (origin/main, cf21a4b)
 -- against the migrated schema. Runs inside BEGIN ... ROLLBACK: nothing is kept.
 -- psql -v owner_user=<uuid> -f tests/sql/compat_prod_main.sql
+select set_config('qm.owner_user', :'owner_user', false);  -- psql variables are not substituted inside DO $$ … $$
 begin;
 do $$
-declare uid uuid := :'owner_user'; n0 int; n1 int; r0 int; r1 int; s jsonb; cid uuid; tok uuid := gen_random_uuid(); lk uuid; sh uuid;
+declare uid uuid := current_setting('qm.owner_user')::uuid; n0 int; n1 int; r0 int; r1 int; s jsonb; cid uuid; tok uuid := gen_random_uuid(); lk uuid; sh uuid;
 begin
   perform set_config('request.jwt.claims', json_build_object('sub',uid,'role','authenticated')::text, true);
   set local role authenticated;

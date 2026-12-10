@@ -3,9 +3,10 @@
 -- Run as one transaction; it changes exactly one row or nothing. Nothing is deleted.
 --   :token     — the link token from the URL /q/<token>
 --   :client_id — the id of the client (user_clients.id) the owner confirms this link belongs to
+select set_config('qm.client_id', :'client_id', false), set_config('qm.token', :'token', false);  -- psql variables are not substituted inside DO $$ … $$
 begin;
 do $$
-declare t uuid := :'token'; c uuid := :'client_id'; q shared_quotes; cl user_clients; n int;
+declare t uuid := current_setting('qm.token')::uuid; c uuid := current_setting('qm.client_id')::uuid; q shared_quotes; cl user_clients; n int;
 begin
   select * into q from shared_quotes where token = t for update;
   if not found then raise exception 'link not found'; end if;

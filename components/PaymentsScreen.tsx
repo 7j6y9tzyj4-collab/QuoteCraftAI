@@ -162,8 +162,6 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
 
  function persist(next:Statement[]){
    next=normalizeCrew(next).list;
-   // проєкт без clientId, а ім'я однозначно вказує на клієнта зі списку — прив'язуємо назавжди (кабінет клієнта бере проєкти за id)
-   if(clientBook.length)next=next.map(s=>s.own||s.clientId||!s.client?s:((c)=>c?{...s,clientId:c.id}:s)(findClient(clientBook,s.client)));
    listRef.current=next;
    setList(next);
    try{localStorage.setItem(SK,JSON.stringify(next))}catch{}
@@ -393,7 +391,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
  const nrm=(x:string)=>String(x||"").trim().toLowerCase();
  function statementFromQuote(p:Pending):Statement{
    const q=p.q;const st=newStatement();
-   st.client=q.client||"";st.clientId=(q as {clientId?:string}).clientId||findClient(clientBook,st.client)?.id;st.project=q.project||"";st.quoteToken=p.token;
+   st.client=q.client||"";st.clientId=(q as {clientId?:string}).clientId||undefined; // лише id з естімейту (явний вибір), не за іменемst.project=q.project||"";st.quoteToken=p.token;
    const calc=calcs.find(c=>c.shareToken===p.token);if(calc)st.calcId=calc.id;
    const tier=q.tiers?.length&&typeof q.chosenTier==="number"?q.tiers[q.chosenTier]:null;
    const lines=[...(tier?tier.lines:q.lines),...(q.chosenOptions||[]).map(i=>q.optional[i]).filter(Boolean)];
@@ -1046,7 +1044,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
        <div className="apSeg">{tabs.map(([k,l,n])=><button key={k} className={ptab===k?"on":""} onClick={()=>setPtab(k)}>{l}{n?<i>{n}</i>:null}{freshRows([cur]).some(f=>f.tab===k)&&<b style={{marginLeft:4,background:"#fdb022",color:"#fff",borderRadius:6,padding:"0 5px",fontSize:10}}>НОВЕ</b>}</button>)}</div>
      </div>})()}
    {show("over")&&<section className="panel grid">
-     <ClientPicker value={cur.client} onChange={v=>update({client:v,clientId:findClient(clientBook,v)?.id})} clients={clientBook} onAdd={c=>onAddClient?.(c)}/>
+     <ClientPicker value={cur.client} onChange={v=>update({client:v,clientId:findClient(clientBook,v)?.id})} clients={clientBook} onAdd={c=>{onAddClient?.(c);if(c.name.trim().toLowerCase()===cur.client.trim().toLowerCase())update({clientId:c.id})}}/>
      {!cur.own&&<label className="noPrint" style={{display:"block",margin:"8px 0"}}><small className="muted">🔑 Як зайти на об’єкт (код гаража, де ключ) — бачиш ти й помічник, клієнт не бачить</small><input value={cur.access||""} onChange={e=>update({access:e.target.value.slice(0,300)||undefined})} placeholder="Напр.: гараж — код 1234" autoComplete="off"/></label>}
      {!cur.own&&<StoreLinks address={findClient(clientBook,cur.client,cur.clientId)?.address}/>}
      <label>Project<input value={cur.project} onChange={e=>update({project:e.target.value})}/></label>

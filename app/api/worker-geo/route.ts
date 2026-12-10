@@ -122,7 +122,14 @@ export async function POST(req:NextRequest){
     }
     // координати з події (новий застосунок): перевіряємо, що «прийшов» справді біля об'єкта
     // подію обробили (будь-яке рішення, навіть «проігноровано» чи 422) — позначаємо її processed
-    const done=async(r:NextResponse)=>{if(saved){const {error}=await supabaseAdmin.rpc("finish_geo_event",{p_token:saved.token,p_eid:saved.eid,p_ok:true});if(error)console.error("finish_geo_event failed")}return r};
+    // телефон отримує «ок» лише коли подію позначено processed; інакше 503 — подія лишається в черзі телефона,
+    // а повтор (після 2 хв «pending») обробляється ідемпотентно (зміна вже відкрита/закрита, перерва вже записана)
+    const done=async(r:NextResponse)=>{
+      if(saved){const {error}=await supabaseAdmin.rpc("finish_geo_event",{p_token:saved.token,p_eid:saved.eid,p_ok:true});
+        if(error){console.error("finish_geo_event failed");return NextResponse.json({error:"not confirmed, try again"},{status:503})}}
+      return r};
+    // помилка читання бази ≠ «нічого не знайдено»: кидаємо, щоб не відкрити/закрити зміну навмання (→ 500, телефон повторить)
+    const must=<T,>(res:{data:T;error:unknown})=>{if(res.error)throw new Error("db read failed");return res.data};
     const fix=parseFix(b);
     // час події з телефона (могла чекати інтернету), але не з майбутнього і не старше доби
     const now=Date.now();let at=new Date(String(b?.at||"")).getTime();
@@ -130,24 +137,24 @@ export async function POST(req:NextRequest){
     const atIso=new Date(at).toISOString();
     const v=await workerView(link);
     const name=(sid:string)=>v.projects.find(p=>p.sid===sid)?.client||"";
-    const {data:openRows}=await supabaseAdmin.from("worker_shifts").select("*").eq("token",link.token).is("end_at",null).order("start_at",{ascending:false}).limit(1);
+    const openRows=must(await supabaseAdmin.from("worker_shifts").select("*").eq("token",link.token).is("end_at",null).order("start_at",{ascending:false}).limit(1));
     const open=(openRows||[])[0] as any;
 
     if(event==="exit"){
       if(!open||!sids.includes(open.sid)){
         // пішов, а приїзд телефон не зловив — не мовчимо: власник має знати час виходу, щоб вписати години
-        const {data:recent}=await supabaseAdmin.from("worker_shifts").select("id").eq("token",link.token).in("sid",sids).gte("end_at",new Date(at-30*60e3).toISOString()).limit(1);
+        const recent=must(await supabaseAdmin.from("worker_shifts").select("id").eq("token",link.token).in("sid",sids).gte("end_at",new Date(at-30*60e3).toISOString()).limit(1));
         if(b?.live===true&&!open&&!(recent||[]).length){
           // відкриття застосунку дає «пачку» хибних «вийшов» з усіх об'єктів разом із «прийшов» — чекаємо кілька секунд і дивимось, чи це пачка
           const mine=new Date().toISOString();
-          const {data:lk}=await supabaseAdmin.from("worker_links").select("last_orphan_at").eq("token",link.token).maybeSingle();
+          const lk=must(await supabaseAdmin.from("worker_links").select("last_orphan_at").eq("token",link.token).maybeSingle());
           const prev=lk?.last_orphan_at?new Date(lk.last_orphan_at as string).getTime():0;
           await supabaseAdmin.from("worker_links").update({last_orphan_at:mine}).eq("token",link.token);
           if(Date.now()-prev<120e3)return done(NextResponse.json({ok:true,ignored:"orphan burst"}));
           await new Promise(r=>setTimeout(r,8000));
-          const {data:lk2}=await supabaseAdmin.from("worker_links").select("last_orphan_at").eq("token",link.token).maybeSingle();
+          const lk2=must(await supabaseAdmin.from("worker_links").select("last_orphan_at").eq("token",link.token).maybeSingle());
           if(lk2?.last_orphan_at&&new Date(lk2.last_orphan_at as string).getTime()>new Date(mine).getTime())return done(NextResponse.json({ok:true,ignored:"orphan burst"}));
-          const {data:fresh}=await supabaseAdmin.from("worker_shifts").select("id").eq("token",link.token).gte("created_at",new Date(Date.now()-180e3).toISOString()).limit(1);
+          const fresh=must(await supabaseAdmin.from("worker_shifts").select("id").eq("token",link.token).gte("created_at",new Date(Date.now()-180e3).toISOString()).limit(1));
           if((fresh||[]).length)return done(NextResponse.json({ok:true,ignored:"arrival nearby in time"}));
           const sid=pickSid(v,sids);
           await sendPush(link.user_id,{title:`👷 ${link.worker}${name(sid)?` · ${name(sid)}`:""}`,body:`⏹ Пішов о ${tm(atIso)} · приїзд не зафіксовано — впиши години вручну`,url:`/?screen=pay&sid=${encodeURIComponent(sid)}`,tag:`exit-${link.token}-${sid}`});
@@ -156,6 +163,8 @@ export async function POST(req:NextRequest){
         return done(NextResponse.json({ok:true,ignored:"no open shift here"}));
       }
       // «вийшов» через секунди після «прийшов» без справжнього перетину — це стартове визначення стану iOS, не від'їзд
+      // подія з черги офлайн, старша за початок поточної зміни, — стосується минулого, цю зміну не закриває
+      if(at<=new Date(open.start_at).getTime())return done(NextResponse.json({ok:true,ignored:"event older than the open shift"}));
       if(b?.live!==true&&at-new Date(open.start_at).getTime()<2*60e3)return done(NextResponse.json({ok:true,ignored:"settling"}));
       if((at-new Date(open.start_at).getTime())/3600e3>MAX_SHIFT_H){
         if(!(await closeShift(open.id,atIso,null,null)))return done(NextResponse.json({ok:true,ignored:"already closed"}));
@@ -179,7 +188,7 @@ export async function POST(req:NextRequest){
       else await finish(link,open,atIso,name(open.sid));
     }else{
       // щойно вийшов і повернувся (до машини, в магазин поруч) — продовжуємо ту саму зміну
-      const {data:lastRows}=await supabaseAdmin.from("worker_shifts").select("*").eq("token",link.token).in("sid",sids).not("end_at","is",null).order("end_at",{ascending:false}).limit(1);
+      const lastRows=must(await supabaseAdmin.from("worker_shifts").select("*").eq("token",link.token).in("sid",sids).not("end_at","is",null).order("end_at",{ascending:false}).limit(1));
       const last=(lastRows||[])[0] as any;
       if(last&&last.source==="geo"&&at-new Date(last.end_at).getTime()<REJOIN_MIN*60e3){
         // одна транзакція в базі: години ще не додані власником → прибираємо їх і відкриваємо зміну знову
@@ -191,12 +200,17 @@ export async function POST(req:NextRequest){
     // повернувся на той самий об'єкт того ж дня після перерви ≥20 хв (обід, за матеріалом) → питаємо помічника, чи рахувати перерву
     let gapMin=0;
     if(!open){
-      const {data:prevRows}=await supabaseAdmin.from("worker_shifts").select("id,sid,end_at,source").eq("token",link.token).in("sid",sids).not("end_at","is",null).order("end_at",{ascending:false}).limit(1);
+      const prevRows=must(await supabaseAdmin.from("worker_shifts").select("id,sid,end_at,source").eq("token",link.token).in("sid",sids).not("end_at","is",null).order("end_at",{ascending:false}).limit(1));
       const prev=(prevRows||[])[0] as any;
       const day=(t:number|string)=>new Date(t).toLocaleDateString("sv-SE",{timeZone:"America/Chicago"});
       if(prev&&prev.source==="geo"&&day(prev.end_at)===day(at)){
         const g=(at-new Date(prev.end_at).getTime())/60e3;
-        if(g>=REJOIN_MIN&&g<=6*60){gapMin=Math.round(g);await supabaseAdmin.from("worker_gaps").insert({token:link.token,user_id:link.user_id,sid:prev.sid,worker:link.worker,from_at:prev.end_at,to_at:atIso})}
+        if(g>=REJOIN_MIN&&g<=6*60){
+          // ідемпотентно: повтор тієї ж події не створює другий запис перерви (унікальний ключ token + from_at)
+          const {data:gi,error:ge2}=await supabaseAdmin.from("worker_gaps").upsert({token:link.token,user_id:link.user_id,sid:prev.sid,worker:link.worker,from_at:prev.end_at,to_at:atIso},{onConflict:"token,from_at",ignoreDuplicates:true}).select("token");
+          if(ge2)throw ge2;
+          if((gi||[]).length)gapMin=Math.round(g);   // питання помічнику — лише коли перерву записано вперше
+        }
       }
     }
     const sid=pickSid(v,sids);

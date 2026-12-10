@@ -35,6 +35,27 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: placeholder
           OPENAI_API_KEY: placeholder
           NEXT_TELEMETRY_DISABLED: "1"
+  sql:
+    # every migration on an empty PostgreSQL 16 (Supabase stand-ins) + all SQL regression tests; never touches production
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - name: Migrations + SQL tests
+        run: tests/localdb/run.sh
   mobile:
     runs-on: ubuntu-latest
     timeout-minutes: 15

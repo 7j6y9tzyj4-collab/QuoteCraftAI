@@ -1,9 +1,10 @@
 -- NOTE: written for migration 20261210180000 (round 4). After migration 20261210200000 the inbox functions take a claim id — see tests/sql/round5.sql.
 -- Round 4: lease-based inbox processing, reopen vs claimed rows, atomic push ownership, legacy link pinning.
 -- Runs inside BEGIN ... ROLLBACK (after migration 20261210180000). psql -v owner_user=<uuid> -v second_user=<uuid>
+select set_config('qm.owner_user', :'owner_user', false), set_config('qm.second_user', :'second_user', false);  -- psql variables are not substituted inside DO $$ … $$
 begin;
 do $$
-declare a uuid := :'owner_user'; b uuid := :'second_user'; lk uuid; lk2 uuid := gen_random_uuid(); r1 uuid; r2 uuid; n int; r text; sh uuid; ok boolean;
+declare a uuid := current_setting('qm.owner_user')::uuid; b uuid := current_setting('qm.second_user')::uuid; lk uuid; lk2 uuid := gen_random_uuid(); r1 uuid; r2 uuid; n int; r text; sh uuid; ok boolean;
   hd text := encode(sha256('dev-A-0123456789'::bytea),'hex'); hd2 text := encode(sha256('dev-B-0123456789'::bytea),'hex');
 begin
   -- ===== inbox: claim → finish / release, lease, other account

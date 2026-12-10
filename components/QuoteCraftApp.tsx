@@ -180,6 +180,9 @@ export default function QuoteCraftApp(){
 
  const [calcItems,setCalcItems]=useState<CalcItem[]>([]);
  const [calcClient,setCalcClient]=useState("");
+ // незмінний id клієнта — лише коли власник явно вибрав клієнта (поле «Клієнт», «＋ Зберегти клієнта», картка клієнта); за іменем не вгадуємо
+ const [calcClientId,setCalcClientId]=useState("");
+ const pickCalcClient=(v:string)=>{setCalcClient(v);setCalcClientId(findClient(clients,v)?.id||"")};
  const [calcProject,setCalcProject]=useState("");
  // 🔄 повернувся в програму → підтягнути свіже з акаунта (клієнти, естімейти, проєкти, графік)
  const [syncTick,setSyncTick]=useState(0);
@@ -312,7 +315,7 @@ export default function QuoteCraftApp(){
    }
    const draft=load<CalcDraft>(CDK,freshCalcDraft());
    setCalcItems(draft.items||[]);
-   setCalcClient(draft.client||"");
+   setCalcClient(draft.client||"");setCalcClientId((draft as {clientId?:string}).clientId||"");
    setCalcProject(draft.project||"");
    setCalcLocationMultiplier(draft.locationMultiplier??1);
    setCalcDiscountType(draft.discountType??"percent");
@@ -328,9 +331,9 @@ export default function QuoteCraftApp(){
  },[]);
 
  useEffect(()=>{
-   const draft:CalcDraft={items:calcItems,client:calcClient,project:calcProject,locationMultiplier:calcLocationMultiplier,notes:calcNotes,discountType:calcDiscountType,discountValue:calcDiscountValue,includeFinish:calcIncludeFinish,shareToken:calcShareToken||undefined,savedId:calcSavedId||undefined,depositPct:calcDepositPct,matFeePct:calcMatFeePct,measurementNotes:calcMeasurementNotes||undefined};
+   const draft:CalcDraft={items:calcItems,client:calcClient,...(calcClientId?{clientId:calcClientId}:{}),project:calcProject,locationMultiplier:calcLocationMultiplier,notes:calcNotes,discountType:calcDiscountType,discountValue:calcDiscountValue,includeFinish:calcIncludeFinish,shareToken:calcShareToken||undefined,savedId:calcSavedId||undefined,depositPct:calcDepositPct,matFeePct:calcMatFeePct,measurementNotes:calcMeasurementNotes||undefined};
    localStorage.setItem(CDK,JSON.stringify(draft));
- },[calcItems,calcClient,calcProject,calcLocationMultiplier,calcNotes,calcDiscountType,calcDiscountValue,calcIncludeFinish,calcShareToken,calcSavedId,calcDepositPct,calcMatFeePct,calcMeasurementNotes]);
+ },[calcItems,calcClient,calcClientId,calcProject,calcLocationMultiplier,calcNotes,calcDiscountType,calcDiscountValue,calcIncludeFinish,calcShareToken,calcSavedId,calcDepositPct,calcMatFeePct,calcMeasurementNotes]);
  // рядок «Material purchasing & delivery» завжди дорівнює відсотку від оцінки матеріалів
  useEffect(()=>{const next=syncMatFee(calcItems,calcMatFeePct,calcLocationMultiplier,calcIncludeFinish);if(next!==calcItems)setCalcItems(next)},[calcItems,calcMatFeePct,calcLocationMultiplier,calcIncludeFinish]);
 
@@ -416,7 +419,7 @@ export default function QuoteCraftApp(){
    setCalcItems([]);clearCalcFields();
  }
  function clearCalcFields(){
-   setCalcClient("");setCalcProject("");setCalcLocationMultiplier(1);setCalcNotes(DEFAULT_CALC_NOTES);setCalcPrompt("");setCalcMessage("");setCalcShareToken("");setCalcQuote(null);setCalcSavedId("");setCalcSavedAt("");setCalcDepositPct(25);setCalcMatFeePct(MAT_FEE_DEFAULT);setCalcMeasurementNotes("");setCalcPhotos([]);setCalcDiscountValue(0);setCalcTiers(undefined);
+   setCalcClient("");setCalcClientId("");setCalcProject("");setCalcLocationMultiplier(1);setCalcNotes(DEFAULT_CALC_NOTES);setCalcPrompt("");setCalcMessage("");setCalcShareToken("");setCalcQuote(null);setCalcSavedId("");setCalcSavedAt("");setCalcDepositPct(25);setCalcMatFeePct(MAT_FEE_DEFAULT);setCalcMeasurementNotes("");setCalcPhotos([]);setCalcDiscountValue(0);setCalcTiers(undefined);
  }
 
  function needsCalcRecorderFallback(){
@@ -709,7 +712,7 @@ export default function QuoteCraftApp(){
  }
  function storeCalcList(next:SavedCalc[]){setCalcSaved(next);try{localStorage.setItem(CSK,JSON.stringify(next))}catch{}}
  function currentCalc(id:string):SavedCalc{
-   return {id,updatedAt:new Date().toISOString(),total:Math.round(calcGrandTotal*100)/100,items:calcItems,client:calcClient,clientId:findClient(clients,calcClient)?.id,project:calcProject,locationMultiplier:calcLocationMultiplier,notes:calcNotes,discountType:calcDiscountType,discountValue:calcDiscountValue,includeFinish:calcIncludeFinish,shareToken:calcShareToken||undefined,depositPct:calcDepositPct,matFeePct:calcMatFeePct,measurementNotes:calcMeasurementNotes||undefined,tiers:calcTiers};
+   return {id,updatedAt:new Date().toISOString(),total:Math.round(calcGrandTotal*100)/100,items:calcItems,client:calcClient,clientId:calcClientId||undefined,project:calcProject,locationMultiplier:calcLocationMultiplier,notes:calcNotes,discountType:calcDiscountType,discountValue:calcDiscountValue,includeFinish:calcIncludeFinish,shareToken:calcShareToken||undefined,depositPct:calcDepositPct,matFeePct:calcMatFeePct,measurementNotes:calcMeasurementNotes||undefined,tiers:calcTiers};
  }
  function saveCalc(silent=false):string|undefined{
    if(!calcItems.length){if(!silent)setCalcMessage("Спочатку додай позиції.");return}
@@ -733,7 +736,7 @@ export default function QuoteCraftApp(){
  function openCalc(s:SavedCalc){
    if(calcItems.length&&!calcSavedId&&!confirm("Поточний розрахунок у калькуляторі не збережений. Відкрити інший замість нього?"))return;
    calcAutoRef.current=false;
-   setCalcItems(s.items||[]);setCalcClient(s.client||"");setCalcProject(s.project||"");setCalcLocationMultiplier(s.locationMultiplier??1);
+   setCalcItems(s.items||[]);setCalcClient(s.client||"");setCalcClientId(s.clientId||"");setCalcProject(s.project||"");setCalcLocationMultiplier(s.locationMultiplier??1);
    setCalcNotes(s.notes??DEFAULT_CALC_NOTES);setCalcDiscountType(s.discountType??"percent");setCalcDiscountValue(Number(s.discountValue)||0);
    setCalcIncludeFinish(s.includeFinish!==false);setCalcShareToken(s.shareToken||"");setCalcQuote(null);
    setCalcDepositPct(s.depositPct??25);setCalcMatFeePct(s.matFeePct??0);setCalcMeasurementNotes(s.measurementNotes||"");setCalcPhotos([]);setCalcTiers(s.tiers);
@@ -769,7 +772,7 @@ export default function QuoteCraftApp(){
    setCalcPdfBusy(true);setCalcMessage("");
    try{
      const data=buildQuoteSnapshot({client:calcClient,project:calcProject,items:calcItems,locationMultiplier:calcLocationMultiplier,includeFinish:calcIncludeFinish,totals:calcTotalsValue,discount:calcDiscount,discountLabel:calcDiscountLabel,grandTotal:calcGrandTotal,notes:calcNotes,depositPct:calcDepositPct,measurementNotes:calcMeasurementNotes,tiers:calcTiers,discountType:calcDiscountType,discountValue:calcDiscountValue});
-     {const cid=findClient(clients,calcClient)?.id;if(cid)(data as any).clientId=cid} // незмінний id клієнта (ім'я може змінитися)
+     if(calcClientId)(data as any).clientId=calcClientId; // незмінний id явно вибраного клієнта (ім'я може змінитися)
      if(calcQuote?.status==="accepted"&&typeof calcTiers?.chosen==="number")data.chosenTier=calcTiers.chosen; // не губимо вибір клієнта
      if(calcQuote?.status==="accepted"){if(calcQuote.chosenOptions)data.chosenOptions=calcQuote.chosenOptions}
      let token=calcShareToken;
@@ -867,7 +870,7 @@ export default function QuoteCraftApp(){
    }
    const s=newStatement();
    const cid=calcSavedId||saveCalc(true); // план/факт бере цифри зі збереженого естімейту
-   s.client=calcClient;s.clientId=findClient(clients,calcClient)?.id;s.project=calcProject;s.quoteToken=calcShareToken||undefined;s.calcId=cid||undefined;
+   s.client=calcClient;s.clientId=calcClientId||undefined;s.project=calcProject;s.quoteToken=calcShareToken||undefined;s.calcId=cid||undefined;
    // рядок плати за закупівлю матеріалів: якщо матеріали йдуть за чеками — у розрахунку це відсоток від чеків (а не фіксована сума з естімейту)
    const feeItem=items.find(li=>!li.optional&&isMatFeeItem(li));
    s.labor=items.filter(li=>!li.optional&&!isMatFeeItem(li)).map(li=>({id:crypto.randomUUID(),description:li.name,amount:r2(computeCalcLine(li,calcLocationMultiplier,calcIncludeFinish).labor)})).filter(l=>l.amount>0);
@@ -1955,7 +1958,7 @@ export default function QuoteCraftApp(){
     <div className="screenbar"><button onClick={()=>setScreen("home")}>← Головна</button><b/><span/></div>
     <h1>Новий естімейт</h1>
     <p className="apSub">Розкажи, що треба зробити. AI розкладе роботу на рядки з цінами з твого прайсу.</p>
-    <div className="apCard apFields"><ClientPicker value={calcClient} onChange={setCalcClient} clients={clients} onAdd={saveClient}/><label>Проєкт<input value={calcProject} placeholder="напр. Hall bathroom" onChange={e=>setCalcProject(e.target.value)}/></label></div>
+    <div className="apCard apFields"><ClientPicker value={calcClient} onChange={pickCalcClient} clients={clients} onAdd={c=>{saveClient(c);if(c.name.trim().toLowerCase()===calcClient.trim().toLowerCase())setCalcClientId(c.id)}}/><label>Проєкт<input value={calcProject} placeholder="напр. Hall bathroom" onChange={e=>setCalcProject(e.target.value)}/></label></div>
     <div className="apMicWrap">
      {!calcListening?<button className="apMic" onClick={startCalcVoice} disabled={calcTranscribing||calcThinking} aria-label="Говорити">
        <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
@@ -1995,7 +1998,7 @@ export default function QuoteCraftApp(){
       {calcTranscribing&&<div className="recHint">Розпізнаю голос… це займає кілька секунд.</div>}
     </section>
 
-    <section className="panel grid noPrint"><ClientPicker value={calcClient} onChange={setCalcClient} clients={clients} onAdd={saveClient}/><label>Project<input value={calcProject} onChange={e=>setCalcProject(e.target.value)}/></label><label>Location multiplier<input type="number" min="0.5" max="3" step="0.01" value={calcLocationMultiplier} onChange={e=>setCalcLocationMultiplier(Number(e.target.value)||1)}/></label><label>Знижка на роботу<select value={calcDiscountType} onChange={e=>setCalcDiscountType(e.target.value as "percent"|"amount")}><option value="percent">відсоток, %</option><option value="amount">сума, $</option></select></label><label>{calcDiscountType==="percent"?"Знижка, %":"Знижка, $"}<input type="number" min="0" step={calcDiscountType==="percent"?"1":"10"} value={calcDiscountValue} onChange={e=>setCalcDiscountValue(Math.max(0,Number(e.target.value)||0))}/></label><label>Deposit, %<input type="number" min="0" max="100" step="5" value={calcDepositPct} onChange={e=>setCalcDepositPct(Math.min(100,Math.max(0,Number(e.target.value)||0)))}/></label><label>Закупівля матеріалів, %<input type="number" min="0" max="50" step="5" value={calcMatFeePct} onChange={e=>setCalcMatFeePct(Math.min(50,Math.max(0,Number(e.target.value)||0)))}/><small className="muted">окремий рядок в естімейті; 0 — не брати</small></label></section>
+    <section className="panel grid noPrint"><ClientPicker value={calcClient} onChange={pickCalcClient} clients={clients} onAdd={c=>{saveClient(c);if(c.name.trim().toLowerCase()===calcClient.trim().toLowerCase())setCalcClientId(c.id)}}/><label>Project<input value={calcProject} onChange={e=>setCalcProject(e.target.value)}/></label><label>Location multiplier<input type="number" min="0.5" max="3" step="0.01" value={calcLocationMultiplier} onChange={e=>setCalcLocationMultiplier(Number(e.target.value)||1)}/></label><label>Знижка на роботу<select value={calcDiscountType} onChange={e=>setCalcDiscountType(e.target.value as "percent"|"amount")}><option value="percent">відсоток, %</option><option value="amount">сума, $</option></select></label><label>{calcDiscountType==="percent"?"Знижка, %":"Знижка, $"}<input type="number" min="0" step={calcDiscountType==="percent"?"1":"10"} value={calcDiscountValue} onChange={e=>setCalcDiscountValue(Math.max(0,Number(e.target.value)||0))}/></label><label>Deposit, %<input type="number" min="0" max="100" step="5" value={calcDepositPct} onChange={e=>setCalcDepositPct(Math.min(100,Math.max(0,Number(e.target.value)||0)))}/></label><label>Закупівля матеріалів, %<input type="number" min="0" max="50" step="5" value={calcMatFeePct} onChange={e=>setCalcMatFeePct(Math.min(50,Math.max(0,Number(e.target.value)||0)))}/><small className="muted">окремий рядок в естімейті; 0 — не брати</small></label></section>
     {calcMeasurementNotes&&<section className="panel noPrint"><b>Попередній естімейт — потрібні заміри на обʼєкті</b><p>{PRELIMINARY_NOTE}</p><details><summary>Підтверджені приблизні розміри</summary><p style={{whiteSpace:"pre-wrap"}}>{calcMeasurementNotes}</p></details><button className="secondary" onClick={()=>{if(confirm("Прибрати позначку «попередній»? (коли вже зробив точні заміри)"))setCalcMeasurementNotes("")}}>Заміри зроблено — прибрати позначку</button></section>}
 
     <section className="panel"><div className="head"><h2>Line items</h2><button className="add noPrint" onClick={addCalcItem}>＋ Add item</button></div>
@@ -2098,13 +2101,13 @@ export default function QuoteCraftApp(){
      user={user} tasks={calcTasks}
      onMeetingToEstimate={(c,m)=>{
        if(calcItems.length&&!calcSavedId&&!confirm("Поточний розрахунок у калькуляторі не збережений. Почати новий з розмови?"))return;
-       clearCalc();setCalcClient(c.name);setCalcProject(m.title||"");
+       clearCalc();setCalcClient(c.name);setCalcClientId(c.id);setCalcProject(m.title||"");
        const text=m.estimatePrompt||m.scope.join("; ");setCalcPrompt(text);setScreen("calc");
        void generateCalc(undefined,text);
      }}
      onSurveyToEstimate={(c:Client,s:Survey)=>{
        if(calcItems.length&&!calcSavedId&&!confirm("Поточний розрахунок у калькуляторі не збережений. Почати новий з огляду?"))return;
-       clearCalc();setCalcClient(c.name);setCalcProject(s.title.replace(/^Огляд\s*/,"")||s.rooms.map(r=>r.name).filter(Boolean).join(", "));
+       clearCalc();setCalcClient(c.name);setCalcClientId(c.id);setCalcProject(s.title.replace(/^Огляд\s*/,"")||s.rooms.map(r=>r.name).filter(Boolean).join(", "));
        const text=surveyToPrompt(s);setCalcPrompt(text);setScreen("calc");
        void generateCalc(undefined,text);
      }}/>}

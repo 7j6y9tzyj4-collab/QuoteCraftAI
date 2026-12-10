@@ -1,6 +1,8 @@
 -- Runs inside BEGIN ... ROLLBACK (no data is kept). Raises an exception on any failed assertion.
+select set_config('qm.owner_user', :'owner_user', false);  -- psql variables are not substituted inside DO $$ … $$
+begin;
 do $$
-declare uid uuid := :'owner_user'; sid text; r0 int; r1 int; res jsonb; item jsonb; ok boolean; sh uuid; n int;
+declare uid uuid := current_setting('qm.owner_user')::uuid; sid text; r0 int; r1 int; res jsonb; item jsonb; ok boolean; sh uuid; n int;
 begin
   -- statements: trigger bumps rev of the changed project only
   select e->>'id', coalesce((e->>'rev')::int,0) into sid, r0 from user_statements s, jsonb_array_elements(s.statements) e where s.user_id=uid limit 1;
@@ -36,3 +38,5 @@ begin
   if n<>1 then raise exception 'expected 1 inbox row, got %', n; end if;
   raise notice 'P0 SQL tests passed';
 end $$;
+select 'OK' as result;
+rollback;

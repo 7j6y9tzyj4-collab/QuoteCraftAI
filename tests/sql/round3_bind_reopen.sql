@@ -1,8 +1,9 @@
 -- Round 3: atomic device binding + atomic shift reopen. Runs inside BEGIN ... ROLLBACK (after the round-3 migration).
 -- psql -v owner_user=<uuid> -f tests/sql/round3_bind_reopen.sql
+select set_config('qm.owner_user', :'owner_user', false), set_config('qm.second_user', :'second_user', false);  -- psql variables are not substituted inside DO $$ … $$
 begin;
 do $$
-declare uid uuid := :'owner_user'; tok uuid := gen_random_uuid(); h1 text := encode(sha256('device-one'::bytea),'hex'); h2 text := encode(sha256('device-two'::bytea),'hex');
+declare uid uuid := current_setting('qm.owner_user')::uuid; tok uuid := gen_random_uuid(); h1 text := encode(sha256('device-one'::bytea),'hex'); h2 text := encode(sha256('device-two'::bytea),'hex');
   r text; sh uuid; ok boolean; n int;
 begin
   insert into worker_links(token,user_id,worker,projects) values (tok,uid,'🧪 round3','{t}');
@@ -48,7 +49,7 @@ rollback;
 -- psql -v owner_user=<uuid> -v second_user=<uuid>
 begin;
 do $$
-declare uid uuid := :'owner_user'; b uuid := :'second_user'; lk uuid; rid uuid; n int;
+declare uid uuid := current_setting('qm.owner_user')::uuid; b uuid := current_setting('qm.second_user')::uuid; lk uuid; rid uuid; n int;
 begin
   select token into lk from worker_links where user_id=uid limit 1;
   insert into worker_inbox(token,user_id,worker,sid,kind,payload) values (lk,uid,'🧪 claim','x','hours','{"date":"2026-12-10","hours":1}') returning id into rid;

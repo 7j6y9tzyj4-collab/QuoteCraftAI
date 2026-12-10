@@ -60,7 +60,7 @@ export type CalcTotals={
   high:number;
 };
 
-export type CalcDraft={
+export type CalcDraft={/** id явно вибраного клієнта */clientId?:string;
   /** id збереженого естімейту калькулятора (якщо збережений) */
   savedId?:string;
   shareToken?:string;
