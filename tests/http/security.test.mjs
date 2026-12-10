@@ -53,7 +53,7 @@ export async function run(BASE, log=console.log, SITE_SID=""){
   { const r=await geo({device:D1});ok("geo: event without id rejected once bound",r.status===400,`HTTP ${r.status}`); }
   { const r=await post("/api/worker-geo",{token:W,id:"someone-elses-project",event:"exit",device:D1,eid:rnd()});ok("geo: project not on this link rejected",r.status===400,`HTTP ${r.status}`); }
   if(SITE){ // 'enter' with coordinates far from the job site (spoofed / stale) → rejected before any shift is opened
-    const r=await post("/api/worker-geo",{token:W,id:SITE,event:"enter",at:new Date().toISOString(),device:D1,eid:rnd(),lat:34.0522,lng:-118.2437,acc:10});
+    const r=await post("/api/worker-geo",{token:W,id:SITE,event:"enter",at:new Date().toISOString(),device:D1,eid:rnd(),lat:34.0522,lng:-118.2437,acc:10,fixAt:Date.now()}); // fresh + accurate fix → must be rejected (a stale fix would only be "unverified")
     ok("geo: 'arrived' 2,800 km from the site rejected",r.status===422,`HTTP ${r.status}`); }
   { const r=await geo({device:"short",eid:rnd()});ok("geo: malformed device id treated as missing → rejected",r.status===403,`HTTP ${r.status}`); }
   { const rs=await Promise.all(Array.from({length:34},()=>geo({device:D1,eid:rnd()})));const n429=rs.filter(r=>r.status===429).length;

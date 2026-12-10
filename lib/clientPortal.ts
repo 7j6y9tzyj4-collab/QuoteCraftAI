@@ -1,23 +1,17 @@
 import {supabaseAdmin} from "./supabaseAdmin";
 import {statementTotals,dueNowOf,type Statement} from "./statement";
 import {normName} from "./clients";
+import {belongs,sameClient} from "./clientPortalRules";
+export {belongs,sameClient};
 
-export const sameClient=(a:string,b:string)=>normName(a)===normName(b);
 
-/** Чий це клієнт: незмінний clientId (новіші посилання) або, для старих посилань, ім'я — лише якщо воно
- *  однозначно вказує на ОДНОГО клієнта. Два клієнти з однаковим ім'ям = ambiguous → нічого не показуємо. */
-export async function resolveClient(userId:string,name:string,clientId?:string|null){
+/** Чий це кабінет. Посилання з clientId — лише записи цього клієнта (за id).
+ *  Старе посилання без clientId — лише записи, що теж не мають clientId і мають те саме ім'я;
+ *  записи з clientId (тобто прив'язані до конкретного клієнта) через старе посилання НЕ видно ніколи —
+ *  навіть якщо клієнта видалили і створили іншого з таким самим ім'ям. */
+export async function resolveClient(_userId:string,name:string,clientId?:string|null){
   if(clientId)return {id:String(clientId),ambiguous:false};
-  const n=normName(name);if(!n)return {id:null,ambiguous:true};
-  const {data}=await supabaseAdmin.from("user_clients").select("id,data").eq("user_id",userId);
-  const hits=((data||[]) as {id:string;data:{name?:string}}[]).filter(r=>normName(r.data?.name||"")===n);
-  return hits.length>1?{id:null,ambiguous:true}:{id:hits[0]?.id??null,ambiguous:false};
-}
-/** чи належить запис (проєкт / естімейт) цьому клієнтові: за id, а старий запис без id — за ім'ям */
-export function belongs(rec:{client?:string;clientId?:string|null},who:{id:string|null;ambiguous:boolean},name:string){
-  if(who.ambiguous)return false;
-  if(rec.clientId)return !!who.id&&rec.clientId===who.id;
-  return sameClient(rec.client||"",name);
+  return {id:null as string|null,ambiguous:!normName(name)};
 }
 /** проєкти клієнта з цифрами — для кабінету клієнта і оплати «все одразу» */
 export async function clientProjects(userId:string,client:string,clientId?:string|null){
@@ -33,6 +27,6 @@ export async function invoiceTokenFor(userId:string,s:Statement,company:string,c
   const tok=(rows as any[]|null)?.[0]?.token as string|undefined;
   if(tok)return tok; // живе посилання (не відкликане і не прострочене)
   const token=crypto.randomUUID();
-  await supabaseAdmin.from("shared_quotes").insert({token,user_id:userId,status:"sent",data:{v:1,kind:"invoice",sid:s.id,client:s.client,project:s.project,company,contact}});
+  await supabaseAdmin.from("shared_quotes").insert({token,user_id:userId,status:"sent",data:{v:1,kind:"invoice",sid:s.id,client:s.client,...(s.clientId?{clientId:s.clientId}:{}),project:s.project,company,contact}});
   return token;
 }

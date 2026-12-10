@@ -64,7 +64,7 @@ async function finish(link:WorkerLink,shift:any,endIso:string,who:string){
   const hours=Math.min(16,Math.round(hrsRaw*4)/4);
   const date=new Date(shift.start_at).toLocaleDateString("sv-SE",{timeZone:"America/Chicago"});
   // зміна + один запис годин у вхідні — однією транзакцією; якщо зміну вже закрила інша подія — нічого не дублюємо
-  const closed=await closeShift(shift.id,endIso,hours,{date,hours,note:`📍 авто ${tm(shift.start_at)}–${tm(endIso)} · на місці (без обіду — перевір)`});
+  const closed=await closeShift(shift.id,endIso,hours,{date,hours,note:`📍 авто ${tm(shift.start_at)}–${tm(endIso)} · на місці (без обіду — перевір)${shift.start_verified===false?" · ⚠️ прихід не підтверджено координатами":""}`});
   if(!closed)return hours;
   await sendPush(link.user_id,{title:`👷 ${link.worker}${who?` · ${who}`:""}`,body:`⏹ Пішов о ${tm(endIso)}: ${hours} год (${tm(shift.start_at)}–${tm(endIso)}) · 📍 авто`,url:`/?screen=pay&sid=${encodeURIComponent(shift.sid)}`,tag:`shift-${shift.id}`});
   await sendWorkerPush(link.expo_token,{title:"⏹ Зміну закрито",body:`${who?who+": ":""}${hours} год (${tm(shift.start_at)}–${tm(endIso)})`,url:`/w/${link.token}`});
@@ -162,7 +162,7 @@ export async function POST(req:NextRequest){
     // «прийшов» з координатами далеко від об'єкта (підробка / стара подія) — зміну не відкриваємо
     const addr=v.projects.find(p=>sids.includes(p.sid)&&n(p.address).length>=5)?.address||"";
     const site=fix&&addr?await coords(addr):null;
-    const chk=arrivalCheck(fix,site,RADIUS);
+    const chk=arrivalCheck(fix,site,RADIUS,at);
     if(!chk.ok){console.warn("geo enter rejected:",chk.reason);return NextResponse.json({error:"location does not match the site"},{status:422})}
     if(open){
       if(sids.includes(open.sid))return NextResponse.json({ok:true,ignored:"already on site"});
@@ -192,7 +192,7 @@ export async function POST(req:NextRequest){
       }
     }
     const sid=pickSid(v,sids);
-    const {data:row,error}=await supabaseAdmin.from("worker_shifts").insert({token:link.token,user_id:link.user_id,sid,worker:link.worker,start_at:atIso,start_dist_m:chk.dist??0,start_lat:fix?.lat??null,start_lng:fix?.lng??null,start_acc:fix?.acc??null,site_lat:site?.lat??null,site_lng:site?.lng??null,source:"geo"}).select("id").single();
+    const {data:row,error}=await supabaseAdmin.from("worker_shifts").insert({token:link.token,user_id:link.user_id,sid,worker:link.worker,start_at:atIso,start_dist_m:chk.dist??0,start_lat:fix?.lat??null,start_lng:fix?.lng??null,start_acc:fix?.acc??null,site_lat:site?.lat??null,site_lng:site?.lng??null,start_verified:chk.verified,source:"geo"}).select("id").single();
     // дві події «прийшов» одночасно (стартова перевірка + iOS) — друга натикається на унікальний індекс: зміна вже йде
     if(error&&(error as any).code==="23505")return NextResponse.json({ok:true,ignored:"already on site"});
     if(error)throw error;

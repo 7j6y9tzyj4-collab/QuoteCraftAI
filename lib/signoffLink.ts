@@ -13,7 +13,7 @@ export async function signoffLink(user:User,s:Statement):Promise<string>{
   const cur=await getSignoff(user,s.id);
   const dead=!!cur&&((cur as any).revoked_at||((cur as any).expires_at&&new Date((cur as any).expires_at).getTime()<=Date.now()));
   let token=dead?undefined:cur?.token; // відкликане / прострочене посилання не віддаємо клієнту знову
-  const data={v:1,kind:"signoff",sid:s.id,client:s.client,project:s.project,company:companyName(),contact:companyContact()};
+  const data={v:1,kind:"signoff",sid:s.id,client:s.client,...(s.clientId?{clientId:s.clientId}:{}),project:s.project,company:companyName(),contact:companyContact()};
   if(token&&cur?.status!=="accepted")await supabase.from("shared_quotes").update({data:{...cur?.data,...data},updated_at:new Date().toISOString()}).eq("token",token);
   if(!token){
     token=crypto.randomUUID();

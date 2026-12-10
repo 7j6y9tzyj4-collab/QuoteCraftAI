@@ -835,7 +835,7 @@ export default function QuoteCraftApp(){
      tokens.push(token);
    }
    storeCalcList(next);
-   const bdata={v:1,kind:"bundle",company:companyName(),contact:companyContact(),client:c.name,tokens};
+   const bdata={v:1,kind:"bundle",company:companyName(),contact:companyContact(),client:c.name,clientId:c.id,tokens};
    let bt=c.bundleToken||"";
    if(bt){const {data:row}=await supabase.from("shared_quotes").update({data:bdata,updated_at:new Date().toISOString()}).eq("token",bt).select("token").maybeSingle();if(!row)bt=""}
    if(!bt){
@@ -867,7 +867,7 @@ export default function QuoteCraftApp(){
    }
    const s=newStatement();
    const cid=calcSavedId||saveCalc(true); // план/факт бере цифри зі збереженого естімейту
-   s.client=calcClient;s.project=calcProject;s.quoteToken=calcShareToken||undefined;s.calcId=cid||undefined;
+   s.client=calcClient;s.clientId=findClient(clients,calcClient)?.id;s.project=calcProject;s.quoteToken=calcShareToken||undefined;s.calcId=cid||undefined;
    // рядок плати за закупівлю матеріалів: якщо матеріали йдуть за чеками — у розрахунку це відсоток від чеків (а не фіксована сума з естімейту)
    const feeItem=items.find(li=>!li.optional&&isMatFeeItem(li));
    s.labor=items.filter(li=>!li.optional&&!isMatFeeItem(li)).map(li=>({id:crypto.randomUUID(),description:li.name,amount:r2(computeCalcLine(li,calcLocationMultiplier,calcIncludeFinish).labor)})).filter(l=>l.amount>0);

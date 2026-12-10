@@ -14,6 +14,13 @@ drop index if exists worker_inbox_one_hours_per_shift;
 -- P1
 drop trigger if exists trg_shared_quote_expiry on shared_quotes;
 drop function if exists record_stripe_payment(uuid, text, jsonb, text, text);
+-- round 4
+drop function if exists claim_inbox(int);
+drop function if exists finish_inbox(uuid[]);
+drop function if exists release_inbox(uuid[]);
+drop function if exists claim_push_endpoint(uuid, text, jsonb, text, text);
+drop function if exists claim_worker_push(uuid, text, text, boolean);
+-- (kept: worker_inbox.claimed_at, worker_shifts.start_verified, clientId keys added to shared_quotes.data)
 -- round 3
 drop function if exists bind_geo_device(uuid, text);
 drop function if exists reopen_shift(uuid, uuid);

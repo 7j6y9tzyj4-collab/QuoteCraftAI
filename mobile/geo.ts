@@ -18,7 +18,7 @@ export const getToken = () => SecureStore.getItemAsync(TOKEN_KEY, OPTS);
 export const setToken = (t: string) => SecureStore.setItemAsync(TOKEN_KEY, t, OPTS);
 export const clearToken = () => SecureStore.deleteItemAsync(TOKEN_KEY, OPTS);
 
-type GeoEvent = { id: string; event: "enter" | "exit"; at: string; live?: boolean; eid?: string; lat?: number; lng?: number; acc?: number };
+type GeoEvent = { id: string; event: "enter" | "exit"; at: string; live?: boolean; eid?: string; lat?: number; lng?: number; acc?: number; fixAt?: number };
 const DEVICE_KEY = "qc_device_id";
 const rnd = () => Array.from({ length: 32 }, () => "0123456789abcdef"[Math.floor(Math.random() * 16)]).join("");
 /** постійний id цього телефона (сервер приймає події годин лише з прив'язаного телефона) */
@@ -59,11 +59,14 @@ TaskManager.defineTask<{ eventType: Location.GeofencingEventType; region: Locati
   const settling = Date.now() - started < SETTLE_MS;
   if (settling && event === "exit") return;
   // live — справжній перетин межі (не стартове визначення стану): лише тоді сервер може сповістити «пішов без приїзду»
-  // координати для перевірки на сервері (останнє відоме місце, не старше 10 хв; без них подія теж іде)
-  let fix: { lat?: number; lng?: number; acc?: number } = {};
+  // координати для перевірки на сервері: свіжа позиція (до 8 с), інакше остання відома не старша 2 хв; без них подія теж іде
+  let fix: { lat?: number; lng?: number; acc?: number; fixAt?: number } = {};
   try {
-    const p = await Location.getLastKnownPositionAsync({ maxAge: 10 * 60e3 });
-    if (p) fix = { lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy ?? 100) };
+    const p = await Promise.race([
+      Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
+      new Promise<null>(res => setTimeout(() => res(null), 8000)),
+    ]) || await Location.getLastKnownPositionAsync({ maxAge: 2 * 60e3 });
+    if (p) fix = { lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy ?? 1000), fixAt: p.timestamp };
   } catch {}
   await flushEvents({ id: data.region.identifier, event, at: new Date().toISOString(), live: !settling, ...fix });
 });
@@ -120,7 +123,7 @@ async function enterIfInside(regions: { identifier: string; latitude: number; lo
     const acc = pos.coords.accuracy ?? 0;
     if (acc > 150) return; // неточна позиція — краще промовчати, ніж почати зміну не там
     const here = regions.find(g => distM(pos.coords, g) <= g.radius);
-    if (here) await flushEvents({ id: here.identifier, event: "enter", at: new Date().toISOString(), lat: pos.coords.latitude, lng: pos.coords.longitude, acc: Math.round(acc) });
+    if (here) await flushEvents({ id: here.identifier, event: "enter", at: new Date().toISOString(), lat: pos.coords.latitude, lng: pos.coords.longitude, acc: Math.round(acc), fixAt: pos.timestamp });
   } catch {}
 }
 

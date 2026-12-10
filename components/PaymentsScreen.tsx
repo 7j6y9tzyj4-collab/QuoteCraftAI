@@ -28,6 +28,7 @@ import JobsSchedule from "@/components/JobsSchedule";
 import WorkerLinks from "@/components/WorkerLinks";
 import ShopList from "@/components/ShopList";
 import {cardList} from "@/lib/company";
+import {processInbox,type InboxRow,type InboxResult} from "@/lib/inboxApply";
 import FoldTitle from "@/components/FoldTitle";
 import {useFold} from "@/lib/useFold";
 import ProfitCard from "@/components/ProfitCard";
@@ -161,6 +162,8 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
 
  function persist(next:Statement[]){
    next=normalizeCrew(next).list;
+   // проєкт без clientId, а ім'я однозначно вказує на клієнта зі списку — прив'язуємо назавжди (кабінет клієнта бере проєкти за id)
+   if(clientBook.length)next=next.map(s=>s.own||s.clientId||!s.client?s:((c)=>c?{...s,clientId:c.id}:s)(findClient(clientBook,s.client)));
    listRef.current=next;
    setList(next);
    try{localStorage.setItem(SK,JSON.stringify(next))}catch{}
@@ -168,12 +171,13 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
  }
  // ☁️ Зберігаємо в акаунт ТІЛЬКИ змінені проєкти (save_statements) — щоб телефон і комп'ютер не стирали зміни один одного
  function setBase(arr:Statement[]){const m=new Map<string,string>();for(const x of arr)m.set(x.id,JSON.stringify(x));baseRef.current=m}
- async function saveCloud(next:Statement[]){
-   if(!user)return;
+ /** true — усі змінені проєкти збережені в акаунті (без помилок і без невирішених конфліктів) */
+ async function saveCloud(next:Statement[]):Promise<boolean>{
+   if(!user)return false;
    const base=baseRef.current;
    const changed=next.filter(x=>base.get(x.id)!==JSON.stringify(x));
    const deleted=[...base.keys()].filter(id=>!next.some(x=>x.id===id));
-   if(!changed.length&&!deleted.length)return;
+   if(!changed.length&&!deleted.length)return true;
    savingRef.current++;
    try{
      // 🔒 Compare-and-swap: кожен проєкт має номер версії (rev). Сервер приймає зміну, лише якщо rev не змінився з того часу,
@@ -196,7 +200,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
          }
        }
        const {data:res,error}=await supabase.rpc("save_statements_cas",{p_changed:todo,p_deleted:attempt===0?deleted:[]});
-       if(error){setMsg("Не вдалося зберегти в акаунт: "+error.message);return}
+       if(error){setMsg("Не вдалося зберегти в акаунт: "+error.message);return false}
        const revs=(res?.revs||{}) as Record<string,number>;const conflicts=new Set<string>((res?.conflicts||[]) as string[]);
        const saved=todo.filter(x=>!conflicts.has(x.id)).map(x=>({...x,rev:revs[x.id]??(x as any).rev}) as Statement);
        const byId=new Map(saved.map(s=>[s.id,s]));
@@ -206,10 +210,11 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
        if(attempt===0)for(const id of deleted)base.delete(id);
        todo=todo.filter(x=>conflicts.has(x.id));
        if(!todo.length)break;
-       if(attempt===2)setMsg("Проєкт змінили на іншому пристрої під час збереження — онови сторінку й перевір.");
+       if(attempt===2){setMsg("Проєкт змінили на іншому пристрої під час збереження — онови сторінку й перевір.");return false}
      }
      if(pulledAny)setToast("🔄 Підтягнув свіжі зміни з акаунта й зберіг разом з твоїми");
-   }finally{savingRef.current--}
+     return true;
+   }catch{return false}finally{savingRef.current--}
  }
  // повернувся в програму (з іншого пристрою могли щось додати) — підтягуємо свіже з акаунта
  useEffect(()=>{
@@ -224,6 +229,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
        const merged=[...cloud.map(c=>dirty.get(c.id)||c),...local.filter(x=>dirty.has(x.id)&&!cloud.some(c=>c.id===x.id))];
        setBase(cloud);listRef.current=merged;setList(merged);try{localStorage.setItem(SK,JSON.stringify(merged))}catch{}
        if(dirty.size)void saveCloud(merged);
+       void pullWorkerInbox(); // записи помічників, які не встигли зберегтися раніше, — ще раз
      });
    };
    document.addEventListener("visibilitychange",onVis);
@@ -273,6 +279,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
 
  // ---- 👷 що надіслав помічник за посиланням (worker_inbox) → у розрахунки ----
  const pulling=useRef(false);
+ const inboxRetry=useRef(0);
  async function pullWorkerInbox(){
    if(!user||pulling.current)return;pulling.current=true;
    try{await pullWorkerInboxInner();await pullMail();await pullStripe()}finally{pulling.current=false}
@@ -333,38 +340,30 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
    persist(next);setMsg(`↪ Чек ${r.store||""} ${money(Number(r.amount)||0)} перенесено в «${dst.client}${dst.project?` — ${dst.project}`:""}».`);
  }
  async function pullWorkerInboxInner(){
-   if(!user)return;
-   const {data:fresh,error}=await supabase.from("worker_inbox").select("id,token,worker,sid,kind,payload,created_at").eq("user_id",user.id).is("applied_at",null).order("created_at");
-   if(error||!fresh?.length)return;
-   // спершу «забираємо» записи атомарно (applied_at лише там, де ще порожньо), і додаємо тільки забрані:
-   // запис, який сервер щойно прибрав (помічник повернувся на об'єкт) або який уже забрав інший пристрій, не подвоїться
-   const {data:claimed,error:ce}=await supabase.from("worker_inbox").update({applied_at:new Date().toISOString()}).in("id",(fresh as any[]).map(r=>r.id)).is("applied_at",null).select("id");
-   if(ce||!claimed?.length)return;
-   const mine=new Set((claimed as any[]).map(r=>r.id));
-   const data=(fresh as any[]).filter(r=>mine.has(r.id));
+   if(!user||!cloudOk.current)return;
    const {data:links}=await supabase.from("worker_links").select("token,rate").eq("user_id",user.id);
    const rateOf=(t:string)=>Number((links||[]).find((l:any)=>l.token===t)?.rate)||0;
-   const us=(d:string)=>{const m=String(d||"").match(/^(\d{4})-(\d{2})-(\d{2})/);return m?`${m[2]}/${m[3]}/${m[1]}`:today()};
-   let next=listRef.current.slice();const used:string[]=[];const sum:Record<string,{h:number;r:number;p:number}>={};
-   for(const it of data as any[]){
-     const s0=next.find(x=>x.id===it.sid);if(!s0){used.push(it.id);continue}
-     let s={...s0};const p=it.payload||{};const who=String(it.worker||"").trim();
-     const k=who;sum[k]||={h:0,r:0,p:0};
-     if(it.kind==="hours"){
-       let crew=[...(s.crew||[])];let w=crew.find(c=>!c.self&&c.name.trim().toLowerCase()===who.toLowerCase());
-       if(!w){w={id:uid(),name:who,rate:rateOf(it.token)};crew=[...crew,w]}
-       s={...s,crew,workLog:[...(s.workLog||[]),{id:it.id,date:us(p.date),workerId:w.id,hours:Number(p.hours)||0,note:p.note||undefined,by:who,at:it.created_at}]};sum[k].h+=Number(p.hours)||0;
-     }else if(it.kind==="receipt"){
-       if(!s.receipts.some(r=>r.id===p.id))s={...s,receipts:[...s.receipts,{id:p.id||it.id,date:p.date||today(),store:p.store||"",items:p.items||"",amount:Number(p.amount)||0,photoPath:p.photoPath,receiptNo:p.receiptNo||undefined,card:p.card||undefined,codes:p.codes||undefined,full:p.full||undefined,paidBy:p.paidBy||payerFor(p.card,who,cardList()),by:who,at:it.created_at}].sort(byDate)};sum[k].r++;
-     }else if(it.kind==="photo"){
-       if(!(s.photos||[]).some(x=>x.id===p.id))s={...s,photos:[...(s.photos||[]),{id:p.id||it.id,path:p.path,date:us(p.date),by:who,note:p.note||undefined,at:it.created_at}]};sum[k].p++;
-     }
-     next=next.map(x=>x.id===s.id?{...s,updatedAt:new Date().toISOString()}:x);used.push(it.id);
+   // без втрат: забрати (на 10 хв) → додати → зберегти в акаунт → перевірити → лише тоді позначити доданими
+   const r=await processInbox({
+     claim:async()=>{const {data,error}=await supabase.rpc("claim_inbox",{p_lease_sec:600});if(error)throw error;return ((data||[]) as InboxRow[]).sort((a,b)=>a.created_at.localeCompare(b.created_at))},
+     current:()=>listRef.current,
+     save:async(next)=>{
+       next=normalizeCrew(next).list;listRef.current=next;setList(next);try{localStorage.setItem(SK,JSON.stringify(next))}catch{}
+       return saveCloud(next);
+     },
+     cloud:async()=>{const {data,error}=await supabase.from("user_statements").select("statements").eq("user_id",user.id).maybeSingle();if(error)return null;return Array.isArray(data?.statements)?data!.statements as Statement[]:null},
+     finish:async(ids)=>{const {error}=await supabase.rpc("finish_inbox",{p_ids:ids});return !error},
+     release:async(ids)=>{await supabase.rpc("release_inbox",{p_ids:ids})},
+     helpers:{newId:uid,today,payer:(card,who)=>payerFor(card as string|undefined,who,cardList()),rateOf},
+   }).catch(e=>({applied:[],returned:[],orphan:[],sum:{},error:e instanceof Error?e.message:"error"}) as InboxResult);
+   if(r.applied.length)window.dispatchEvent(new Event("qc-inbox-applied"));
+   if(r.error&&r.returned.length){
+     setMsg(`Записи помічників (${r.returned.length}) поки не збережено в акаунт — нічого не втрачено, спробую ще раз автоматично.`);
+     if(!inboxRetry.current)inboxRetry.current=window.setTimeout(()=>{inboxRetry.current=0;void pullWorkerInbox()},60e3); // повтор через хвилину (немає інтернету / конфлікт)
+     return;
    }
-   persist(next);
-   window.dispatchEvent(new Event("qc-inbox-applied"));
-   const txt=Object.entries(sum).map(([w,v])=>`👷 ${w}: ${[v.h?`${v.h} год`:"",v.r?`чеків ${v.r}`:"",v.p?`фото ${v.p}`:""].filter(Boolean).join(", ")}`).join("; ");
-   if(txt)setMsg(txt+" — додано. Нижче в «🆕 Записали помічники» натисни рядок — відкриється потрібний проєкт і підсвітиться запис."+(Object.values(sum).some(v=>v.r)?" Чеки з фото перевір: чи правильно програма прочитала суму.":""));
+   const txt=Object.entries(r.sum).map(([w,v])=>`👷 ${w}: ${[v.h?`${v.h} год`:"",v.r?`чеків ${v.r}`:"",v.p?`фото ${v.p}`:""].filter(Boolean).join(", ")}`).join("; ");
+   if(txt&&r.applied.length)setMsg(txt+" — додано. Нижче в «🆕 Записали помічники» натисни рядок — відкриється потрібний проєкт і підсвітиться запис."+(Object.values(r.sum).some(v=>v.r)?" Чеки з фото перевір: чи правильно програма прочитала суму.":""));
  }
  useEffect(()=>{if(!ready||!user)return;const on=()=>void pullWorkerInbox();window.addEventListener("qc-inbox-new",on);return()=>window.removeEventListener("qc-inbox-new",on)
  // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -379,7 +378,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
  const nrm=(x:string)=>String(x||"").trim().toLowerCase();
  function statementFromQuote(p:Pending):Statement{
    const q=p.q;const st=newStatement();
-   st.client=q.client||"";st.project=q.project||"";st.quoteToken=p.token;
+   st.client=q.client||"";st.clientId=(q as {clientId?:string}).clientId||findClient(clientBook,st.client)?.id;st.project=q.project||"";st.quoteToken=p.token;
    const calc=calcs.find(c=>c.shareToken===p.token);if(calc)st.calcId=calc.id;
    const tier=q.tiers?.length&&typeof q.chosenTier==="number"?q.tiers[q.chosenTier]:null;
    const lines=[...(tier?tier.lines:q.lines),...(q.chosenOptions||[]).map(i=>q.optional[i]).filter(Boolean)];

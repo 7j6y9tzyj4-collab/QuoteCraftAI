@@ -87,7 +87,7 @@ export default function ChangeOrders({st,user,onPatch,setMsg}:{st:Statement;user
     if(!user){setMsg("Увійди в акаунт, щоб надіслати посилання.");return null}
     const total=changeTotal(co);
     if(!co.lines.some(l=>l.description.trim()&&l.amount)){setMsg("Додай опис і суму доплати.");return null}
-    const data:ChangeSnapshot={v:1,kind:"change",company:companyName(),contact:companyContact(),client:st.client,project:st.project,
+    const data:ChangeSnapshot={v:1,kind:"change",company:companyName(),contact:companyContact(),client:st.client,...(st.clientId?{clientId:st.clientId}:{}),project:st.project,
       date:new Date().toLocaleDateString("en-US"),no:co.no,title:co.title,lines:co.lines.filter(l=>l.description.trim()||l.amount).map(l=>({description:l.description,amount:Number(l.amount)||0})),total,notes:co.notes||""};
     try{
       let token=co.token||"";

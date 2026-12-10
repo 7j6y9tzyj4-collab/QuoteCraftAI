@@ -29,27 +29,20 @@ export async function POST(req:NextRequest){
     if(!link)return NextResponse.json({error:"Посилання не дійсне. Попроси нове."},{status:404});
     // 🔔 токен сповіщень з iPhone помічника (застосунок QuoteMaister) — щоб йому приходило «Ти на об'єкті»
     if(b?.action==="push_token"){const tok=String(b.expoToken||"");if(!/^Expo(nent)?PushToken\[[A-Za-z0-9_-]{10,80}\]$/.test(tok))return NextResponse.json({error:"Bad token"},{status:400});
-      // це телефон власника (відкрив перегляд «як бачить помічник») — не записуємо, інакше сповіщення помічника йдуть власнику
-      const {data:own}=await supabaseAdmin.from("push_subs").select("endpoint").eq("user_id",link.user_id).eq("endpoint","expo:"+tok).limit(1);
-      if((own||[]).length)return NextResponse.json({ok:true,ignored:"owner device"});
-      // той самий телефон уже прив'язаний до помічника іншого власника — не переприв'язуємо
-      const {data:other}=await supabaseAdmin.from("worker_links").select("token").eq("expo_token",tok).neq("user_id",link.user_id).limit(1);
-      if((other||[]).length)return NextResponse.json({error:"Device is linked to another account"},{status:409});
-      // push-токен прив'язаний до того самого телефона, що й GPS: якщо посилання вже має свій телефон,
-      // змінити токен може лише він (чужий, хто дізнався посилання, не перехопить сповіщення помічника)
-      const dev=deviceHash(b?.device);
       if(!(await rateOk(`push:${link.token}`,10,3600)))return NextResponse.json({error:"too many"},{status:429});
-      const {data:me,error:me_e}=await supabaseAdmin.from("worker_links").select("geo_device,expo_token").eq("token",link.token).maybeSingle();
-      if(me_e)return NextResponse.json({error:"try again"},{status:503});
-      let bound=(me as {geo_device?:string|null}|null)?.geo_device||null;
-      const curTok=(me as {expo_token?:string|null}|null)?.expo_token||null;
-      if(!bound&&!dev&&curTok&&curTok!==tok&&process.env.PUSH_REQUIRE_DEVICE==="1")return NextResponse.json({error:"device required"},{status:403});
-      if(!bound&&dev){const {data:won,error:be}=await supabaseAdmin.rpc("bind_geo_device",{p_token:link.token,p_device_hash:dev});if(be)return NextResponse.json({error:"try again"},{status:503});bound=(won as string|null)||null}
-      // той самий токен повторно — нічого не міняє; новий токен — лише з прив'язаного телефона
-      if(bound&&dev!==bound&&curTok!==tok)return NextResponse.json({error:"device mismatch"},{status:403});
-      // один телефон — одне посилання цього власника: знімаємо токен з інших його посилань
-      await supabaseAdmin.from("worker_links").update({expo_token:null}).eq("expo_token",tok).eq("user_id",link.user_id).neq("token",link.token);
-      await supabaseAdmin.from("worker_links").update({expo_token:tok}).eq("token",link.token);return NextResponse.json({ok:true})}
+      // усі перевірки й запис — однією транзакцією в базі (claim_worker_push):
+      //  телефон власника (перегляд «як бачить помічник») не записуємо; телефон іншого власника — 409;
+      //  якщо посилання вже має свій телефон, змінити токен може лише він; один телефон — одне посилання власника
+      const {data:res,error:pe}=await supabaseAdmin.rpc("claim_worker_push",{p_token:link.token,p_expo:tok,p_device_hash:deviceHash(b?.device),p_require_device:process.env.PUSH_REQUIRE_DEVICE==="1"});
+      if(pe)return NextResponse.json({error:"try again"},{status:503});
+      const r=String(res||"");
+      if(r==="ok")return NextResponse.json({ok:true});
+      if(r==="owner_device")return NextResponse.json({ok:true,ignored:"owner device"});
+      if(r==="conflict")return NextResponse.json({error:"Device is linked to another account"},{status:409});
+      if(r==="device_mismatch")return NextResponse.json({error:"device mismatch"},{status:403});
+      if(r==="device_required")return NextResponse.json({error:"device required"},{status:403});
+      if(r==="no_link")return NextResponse.json({error:"Посилання не дійсне."},{status:404});
+      return NextResponse.json({error:"not saved"},{status:500})}
     // 📍 стан автоматичного обліку в застосунку помічника: злетів доступ «Завжди» → пуш власнику
     if(b?.action==="geo_status"){
       const st=String(b.status||"").slice(0,20);
