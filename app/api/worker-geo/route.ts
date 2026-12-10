@@ -87,14 +87,21 @@ export async function POST(req:NextRequest){
     const bound=(dl as any)?.geo_device as string|null;
     if(bound&&device&&bound!==device)return NextResponse.json({error:"device mismatch"},{status:403});
     if(bound&&!device)return NextResponse.json({error:"device required"},{status:403});
+    // 🔒 старі події (без device/eid — стара версія застосунку) приймаємо лише поки телефон не прив'язаний.
+    //    Щойно оновлений застосунок прив'язав телефон — посилання назавжди переходить у суворий режим.
+    //    GEO_REQUIRE_DEVICE=1 (Vercel env) вимикає старі події для всіх, коли всі помічники оновились.
+    if(!bound&&!device&&process.env.GEO_REQUIRE_DEVICE==="1")return NextResponse.json({error:"app update required"},{status:426});
     if(!bound&&device)await supabaseAdmin.from("worker_links").update({geo_device:device}).eq("token",link.token).is("geo_device",null);
     // захист від повтору: кожна подія має свій id, повторно її не обробляємо
     const eid=typeof b?.eid==="string"&&/^[A-Za-z0-9-]{8,64}$/.test(b.eid)?b.eid:"";
+    if((bound||device)&&!eid)return NextResponse.json({error:"event id required"},{status:400});
     if(eid){
       const evAt=Date.parse(String(b?.at||""));
       const {error:dup}=await supabaseAdmin.from("worker_geo_events").insert({token:link.token,eid,event,at:Number.isFinite(evAt)?new Date(evAt).toISOString():null});
       if(dup&&(dup as any).code==="23505")return NextResponse.json({ok:true,ignored:"duplicate event"});
       if(!dup)saved={token:link.token,eid};
+      // прибирання: id подій старші 30 днів більше не потрібні (телефон не повторює події, старші за добу)
+      if(Math.random()<0.02)await supabaseAdmin.from("worker_geo_events").delete().lt("created_at",new Date(Date.now()-30*864e5).toISOString());
     }
     // час події з телефона (могла чекати інтернету), але не з майбутнього і не старше доби
     const now=Date.now();let at=new Date(String(b?.at||"")).getTime();

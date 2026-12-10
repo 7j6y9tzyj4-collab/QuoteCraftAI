@@ -12,7 +12,10 @@ export const newClient=(name="",extra:Partial<Client>={}):Client=>({id:crypto.ra
 /** Клієнт за незмінним id (якщо є), інакше — за ім'ям (старі записи без clientId). Перейменування клієнта не рве зв'язок. */
 export const findClient=(clients:Client[],name:string,id?:string|null)=>{
   if(id){const byId=clients.find(c=>c.id===id);if(byId)return byId}
-  const n=normName(name);return n?clients.find(c=>normName(c.name)===n)||null:null;
+  const n=normName(name);if(!n)return null;
+  const hits=clients.filter(c=>normName(c.name)===n);
+  return hits.length===1?hits[0]:null; // два клієнти з однаковим ім'ям — не вгадуємо
+
 };
 
 // телефон у вигляді для посилань tel:/sms:

@@ -1,3 +1,4 @@
+import {rateOk} from "@/lib/rateLimit";
 import {NextRequest,NextResponse} from "next/server";
 import {supabaseAdmin} from "@/lib/supabaseAdmin";
 import {loadLink} from "@/lib/workerView";
@@ -33,6 +34,15 @@ export async function POST(req:NextRequest){
       // той самий телефон уже прив'язаний до помічника іншого власника — не переприв'язуємо
       const {data:other}=await supabaseAdmin.from("worker_links").select("token").eq("expo_token",tok).neq("user_id",link.user_id).limit(1);
       if((other||[]).length)return NextResponse.json({error:"Device is linked to another account"},{status:409});
+      // push-токен прив'язаний до того самого телефона, що й GPS: якщо посилання вже має свій телефон,
+      // змінити токен може лише він (чужий, хто дізнався посилання, не перехопить сповіщення помічника)
+      const device=typeof b?.device==="string"&&/^[A-Za-z0-9-]{16,64}$/.test(b.device)?b.device:"";
+      if(!(await rateOk(`push:${link.token}`,10,3600)))return NextResponse.json({error:"too many"},{status:429});
+      const {data:me}=await supabaseAdmin.from("worker_links").select("geo_device,expo_token").eq("token",link.token).maybeSingle();
+      const bound=(me as any)?.geo_device as string|null;
+      if(bound&&device!==bound&&(me as any)?.expo_token!==tok)return NextResponse.json({error:"device mismatch"},{status:403});
+      if(!bound&&device)await supabaseAdmin.from("worker_links").update({geo_device:device}).eq("token",link.token).is("geo_device",null);
+      if(!bound&&!device&&(me as any)?.expo_token&&(me as any).expo_token!==tok&&process.env.PUSH_REQUIRE_DEVICE==="1")return NextResponse.json({error:"device required"},{status:403});
       // один телефон — одне посилання цього власника: знімаємо токен з інших його посилань
       await supabaseAdmin.from("worker_links").update({expo_token:null}).eq("expo_token",tok).eq("user_id",link.user_id).neq("token",link.token);
       await supabaseAdmin.from("worker_links").update({expo_token:tok}).eq("token",link.token);return NextResponse.json({ok:true})}
@@ -123,9 +133,11 @@ export async function POST(req:NextRequest){
       const gps=[open.start_dist_m!=null?`прийшов ${distText(open.start_dist_m)}`:open.start_lat!=null?"прийшов з GPS":"прийшов без GPS",dist!=null?`пішов ${distText(dist)}`:here?"пішов з GPS":"пішов без GPS"].join(", ");
       const far=(open.start_dist_m??0)>250||(dist??0)>250;
       const noteTxt=`📍 ${tm(open.start_at)}–${tm(end.toISOString())}${lunch?" −30 хв обід":""}${b.hours!=null&&b.hours!==""?" (години вписав сам)":""} · ${gps}${far?" ⚠️":""}${b.note?` · ${String(b.note).slice(0,120)}`:""}`;
-      await supabaseAdmin.from("worker_shifts").update({end_at:end.toISOString(),end_lat:lat,end_lng:lng,end_acc:acc,end_dist_m:dist,hours}).eq("id",open.id);
-      const {error}=await supabaseAdmin.from("worker_inbox").insert({...base,kind:"hours",payload:{date,hours,note:noteTxt.slice(0,240),shift:open.id}});
+      // одна транзакція: закрити зміну + один запис годин; повторне/паралельне закриття (GPS чи друге натискання) нічого не дублює
+      const {data:closed,error}=await supabaseAdmin.rpc("close_shift",{p_shift:open.id,p_end:end.toISOString(),p_hours:hours,p_inbox:{date,hours,note:noteTxt.slice(0,240)}});
       if(error)throw error;
+      if(!closed)return NextResponse.json({ok:true,already:true});
+      await supabaseAdmin.from("worker_shifts").update({end_lat:lat,end_lng:lng,end_acc:acc,end_dist_m:dist}).eq("id",open.id);
       await notify(`⏹ Закінчив: ${hours} год (${tm(open.start_at)}–${tm(end.toISOString())})${far?" · ⚠️ GPS далеко від об'єкта":""}`);
       return NextResponse.json({ok:true,hours});
     }

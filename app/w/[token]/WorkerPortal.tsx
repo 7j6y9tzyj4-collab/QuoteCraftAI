@@ -280,7 +280,7 @@ export default function WorkerPortal({token,v,preview}:{token:string;v:WorkerVie
   useEffect(()=>{try{const l=localStorage.getItem("qc_w_lang");if(l==="en"||l==="uk")setLang(l)}catch{}},[]);
   // 🔔 у застосунку на iPhone: дозвіл на сповіщення і токен → сервер, щоб приходило «📍 Ти на об'єкті — час пішов» / «⏹ Зміну закрито»
   useEffect(()=>{const rn=(window as unknown as {ReactNativeWebView?:{postMessage(s:string):void}}).ReactNativeWebView;if(!rn||preview)return; // перегляд власником — не підміняти телефон помічника своїм
-    const f=(e:Event)=>{const d=(e as CustomEvent).detail as {granted?:boolean;token?:string}|undefined;if(d?.granted&&d.token)fetch("/api/worker",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token,action:"push_token",expoToken:d.token})}).catch(()=>{})};
+    const f=(e:Event)=>{const d=(e as CustomEvent).detail as {granted?:boolean;token?:string;device?:string}|undefined;if(d?.granted&&d.token)fetch("/api/worker",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token,action:"push_token",expoToken:d.token,device:d.device||""})}).catch(()=>{})};
     window.addEventListener("qc-push",f);rn.postMessage("qc:push:on");return()=>window.removeEventListener("qc-push",f)},[token,preview]);
   const pick=(l:Lang)=>{setLang(l);try{localStorage.setItem("qc_w_lang",l)}catch{}};
   const L=T[lang];
@@ -363,7 +363,7 @@ function ShiftClock({token,sid,shift,en,address}:{token:string;sid:string;shift:
       setDenied(false);
       const r=await post({token,sid,action,...g,lunch,...(need&&manual?{hours:Number(manual)}:{})});
       if(action==="clock_in"){setFails(0);setMsg(g.lat!=null?(en?"✓ Started. Location saved.":"✓ Почав. Місце записано."):(en?"✓ Started without location.":"✓ Почав без місця."))}
-      else{setMsg(en?`✓ Done: ${r.hours} h sent.`:`✓ Готово: ${r.hours} год надіслано.`);setNeed(false);setManual("");setLunch(false)}
+      else{setMsg(r.already?(en?"✓ This shift was already closed.":"✓ Цю зміну вже закрито."):en?`✓ Done: ${r.hours} h sent.`:`✓ Готово: ${r.hours} год надіслано.`);setNeed(false);setManual("");setLunch(false)}
       router.refresh();
     }catch(e){const m=e instanceof Error?e.message:String(e);setMsg(m);if(/14/.test(m))setNeed(true)}finally{setBusy(false)}
   }

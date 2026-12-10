@@ -24,7 +24,7 @@ export async function POST(req:NextRequest){
       const t=statementTotals(s);const amt=full?Math.max(0,t.balance):dueNowOf(s,t).now;
       alloc=[{sid:s.id,amount:amt}];name=`Payment — ${s.project||"Project"}`;client=s.client;
     }else{
-      const list=await clientProjects(sq.user_id,d.client);
+      const list=await clientProjects(sq.user_id,d.client,d.clientId);
       alloc=list.map(x=>({sid:x.s.id,amount:full?Math.max(0,x.t.balance):x.due.now}));
       name=`Payment — ${list.filter(x=>alloc.find(a=>a.sid===x.s.id&&a.amount>0)).map(x=>x.s.project).join(", ")}`.slice(0,240);client=d.client;
     }

@@ -1161,7 +1161,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
        try{await navigator.clipboard.writeText(link);setMsg("Посилання на рахунок скопійовано: "+link)}catch{setMsg("Посилання на рахунок: "+link)}
      }catch(e){setMsg("Не вдалося: "+(e instanceof Error?e.message:String(e)))}}}>🔗 Рахунок клієнту (посилання, завжди свіжі цифри)</button></div>}
    {user&&!cur.own&&cur.client&&<div className="actions noPrint" style={{marginTop:8}}><button className="secondary" disabled={busy} onClick={async()=>{
-     try{const link=await clientPortalLink(user,cur.client);
+     try{const link=await clientPortalLink(user,cur.client,cur.clientId);
        const nav=navigator as Navigator&{share?:(d:ShareData)=>Promise<void>};
        if(nav.share&&/iPhone|iPad|Android/i.test(navigator.userAgent)){try{await nav.share({text:link});setMsg("Кабінет клієнта: "+link);return}catch{}}
        try{await navigator.clipboard.writeText(link);setMsg(`Кабінет клієнта «${cur.client}» (усі його проєкти й залишки) скопійовано: `+link)}catch{setMsg("Кабінет клієнта: "+link)}

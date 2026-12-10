@@ -13,11 +13,11 @@ export function roomSnapshot(r:Room):Room{
 }
 // 🧊 3D-план для клієнта (/q/<token>, kind "room3d") — одне посилання на кімнату, при повторному «поділитись» оновлюється
 export async function roomShareLink(user:User,room:Room,client?:string,project?:string):Promise<string>{
-  const {data:rows}=await supabase.from("shared_quotes").select("token,data").eq("user_id",user.id).eq("data->>kind","room3d");
-  const hit=((rows||[]) as any[]).find(r=>r.data?.roomId===room.id);
+  const {data:rows}=await supabase.from("shared_quotes").select("token,data,revoked_at,expires_at").eq("user_id",user.id).eq("data->>kind","room3d");
+  const hit=((rows||[]) as any[]).find(r=>r.data?.roomId===room.id&&!r.revoked_at&&(!r.expires_at||new Date(r.expires_at).getTime()>Date.now()));
   const data={v:1,kind:"room3d",roomId:room.id,room:roomSnapshot(room),client:client||"",project:project||room.name||"",company:companyName(),contact:companyContact()};
   let token=hit?.token as string|undefined;
-  if(token){const {error}=await supabase.from("shared_quotes").update({data,status:"sent",updated_at:new Date().toISOString()}).eq("token",token);if(error)throw error}
+  if(token){const {error}=await supabase.from("shared_quotes").update({data,status:"sent",expires_at:new Date(Date.now()+365*864e5).toISOString(),updated_at:new Date().toISOString()}).eq("token",token);if(error)throw error}
   else{token=crypto.randomUUID();const {error}=await supabase.from("shared_quotes").insert({token,user_id:user.id,data,status:"sent"});if(error)throw error}
   return `${window.location.origin}/q/${token}`;
 }

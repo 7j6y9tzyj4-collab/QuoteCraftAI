@@ -7,7 +7,7 @@ import { WebView as RNWebView, type WebViewProps } from "react-native-webview";
 // сайти, яким дозволено слати команди застосунку
 const TRUSTED_ORIGINS = ["https://quotecraftai-app.vercel.app", "https://quotemaister.com"];
 const WebView = RNWebView as unknown as ComponentType<WebViewProps & { ref?: unknown }>;
-import { BASE, clearToken, getToken, reportGeoStatus, setToken, stopGeofences, syncGeofences, type GeoStatus } from "./geo";
+import { BASE, clearToken, deviceId, getToken, reportGeoStatus, setToken, stopGeofences, syncGeofences, type GeoStatus } from "./geo";
 import { docScanAvailable, scanDocument, scanRoom, scanSupported } from "./modules/qc-scan";
 import { ownerOnSite, ownerSiteDone, stopOwnerGeofences, syncOwnerGeofences, type OwnerSite } from "./ownerGeo";
 import { onPushOpen, pushEnable, pushStatus, type PushState } from "./push";
@@ -87,7 +87,8 @@ export default function App() {
 
   // картка «⏱ Ви на об'єкті» на сайті: де власник зараз / був сьогодні (з геозон)
   const tellOnSite = async () => { const sites = await ownerOnSite(); web.current?.injectJavaScript(`window.dispatchEvent(new CustomEvent("qc-onsite",{detail:${JSON.stringify({ sites })}}));true;`); };
-  const tellPush = (st: PushState) => web.current?.injectJavaScript(`window.dispatchEvent(new CustomEvent("qc-push",{detail:${JSON.stringify(st)}}));true;`);
+  // device — той самий id, що й у GPS-подіях: сервер прив'язує push-токен помічника до його телефона
+  const tellPush = (st: PushState) => { deviceId().catch(() => "").then(device => web.current?.injectJavaScript(`window.dispatchEvent(new CustomEvent("qc-push",{detail:${JSON.stringify({ ...st, device })}}));true;`)); };
   // натиснули на сповіщення → відкриваємо потрібний екран сайту
   useEffect(() => {
     if (mode !== "owner") return;
