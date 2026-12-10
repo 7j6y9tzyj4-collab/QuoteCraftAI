@@ -14,6 +14,9 @@ drop index if exists worker_inbox_one_hours_per_shift;
 -- P1
 drop trigger if exists trg_shared_quote_expiry on shared_quotes;
 drop function if exists record_stripe_payment(uuid, text, jsonb, text, text);
+-- round 3
+drop function if exists bind_geo_device(uuid, text);
+drop function if exists reopen_shift(uuid, uuid);
 -- hardening
 grant execute on function public.keep_quote_version() to public, anon, authenticated;
 -- kept on purpose (data-preserving): user_clients.revision, user_calc_estimates.revision, user_settings.schedule_rev,

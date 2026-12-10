@@ -43,3 +43,28 @@ begin
 end $$;
 select 'ROUND3 SQL OK' as result;
 rollback;
+
+-- Owner inbox claim-before-apply (components/PaymentsScreen.tsx): a foreign account cannot claim, the owner claims exactly once.
+-- psql -v owner_user=<uuid> -v second_user=<uuid>
+begin;
+do $$
+declare uid uuid := :'owner_user'; b uuid := :'second_user'; lk uuid; rid uuid; n int;
+begin
+  select token into lk from worker_links where user_id=uid limit 1;
+  insert into worker_inbox(token,user_id,worker,sid,kind,payload) values (lk,uid,'🧪 claim','x','hours','{"date":"2026-12-10","hours":1}') returning id into rid;
+  perform set_config('request.jwt.claims', json_build_object('sub',b,'role','authenticated')::text, true);
+  set local role authenticated;
+  update worker_inbox set applied_at=now() where id=rid and applied_at is null; get diagnostics n=row_count;
+  if n<>0 then raise exception 'foreign account claimed inbox row'; end if;
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub',uid,'role','authenticated')::text, true);
+  set local role authenticated;
+  update worker_inbox set applied_at=now() where id=rid and applied_at is null; get diagnostics n=row_count;
+  if n<>1 then raise exception 'owner claim failed rows=%', n; end if;
+  update worker_inbox set applied_at=now() where id=rid and applied_at is null; get diagnostics n=row_count;
+  if n<>0 then raise exception 'second claim succeeded'; end if;
+  reset role;
+end $$;
+select 'OWNER CLAIM OK' as result;
+rollback;
+-- Results 2026-12-10: dry run before the migration → ROUND3 SQL OK; after applying → ROUND3 SQL OK (applied schema); OWNER CLAIM OK.
