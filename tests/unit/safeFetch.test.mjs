@@ -2,6 +2,12 @@
 import assert from "node:assert/strict";
 import https from "node:https";
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import {execFileSync} from "node:child_process";
+// throwaway self-signed cert generated per run (no key material is committed)
+const dir=fs.mkdtempSync(path.join(os.tmpdir(),"sf-"));const KEY=path.join(dir,"k.pem"),CRT=path.join(dir,"c.pem");
+execFileSync("openssl",["req","-x509","-newkey","rsa:2048","-nodes","-keyout",KEY,"-out",CRT,"-days","1","-subj","/CN=test.example","-addext","subjectAltName=DNS:test.example"],{stdio:"ignore"});
 const sf=await import("../../lib/safeFetch.ts");
 const {assertPublicUrl,safeFetch,pinnedLookup,privateIp,requestOptions,_getOnceForTest}=sf;
 let n=0;const ok=m=>{n++;};
@@ -37,7 +43,7 @@ for(const ip of ["8.8.8.8","142.250.190.78","2606:4700::1111"]){assert.equal(pri
 // 3) safeFetch end-to-end against a server reached via a rebinding name: no connection is made.
 {
   let hits=0;
-  const srv=https.createServer({key:fs.readFileSync("tests/fixtures/test.key"),cert:fs.readFileSync("tests/fixtures/test.crt")},(q,s)=>{hits++;s.end("secret")});
+  const srv=https.createServer({key:fs.readFileSync(KEY),cert:fs.readFileSync(CRT)},(q,s)=>{hits++;s.end("secret")});
   await new Promise(r=>srv.listen(0,"127.0.0.1",r));const port=srv.address().port;
   await assert.rejects(()=>safeFetch("https://test.example/x",{_resolve:async()=>[{address:"127.0.0.1",family:4}],_port:port}),/private/);ok();
   assert.equal(hits,0,"server must never be contacted");ok();
@@ -50,10 +56,10 @@ for(const ip of ["8.8.8.8","142.250.190.78","2606:4700::1111"]){assert.equal(pri
   // untrusted self-signed cert -> rejected
   await assert.rejects(()=>_getOnceForTest(u,{_port:port},{lookup:testLookup}),e=>/self.signed|certificate/i.test(e.message));ok();
   // trusted CA + right hostname -> works
-  const got=await _getOnceForTest(u,{_port:port,_ca:fs.readFileSync("tests/fixtures/test.crt")},{lookup:testLookup});
+  const got=await _getOnceForTest(u,{_port:port,_ca:fs.readFileSync(CRT)},{lookup:testLookup});
   assert.equal(got.buf.toString(),"secret");ok();
   // trusted CA but wrong hostname -> rejected (hostname verification on)
-  await assert.rejects(()=>_getOnceForTest(new URL("https://other.example/x"),{_port:port,_ca:fs.readFileSync("tests/fixtures/test.crt")},{lookup:testLookup}),e=>/altnames|hostname|does not match/i.test(e.message));ok();
+  await assert.rejects(()=>_getOnceForTest(new URL("https://other.example/x"),{_port:port,_ca:fs.readFileSync(CRT)},{lookup:testLookup}),e=>/altnames|hostname|does not match/i.test(e.message));ok();
   srv.close();
 }
 console.log(`safeFetch: ${n} checks passed (rejections, DNS-rebinding pinning, TLS verification)`);
