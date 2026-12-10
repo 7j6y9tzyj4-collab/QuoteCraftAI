@@ -1,5 +1,7 @@
 import OpenAI from "openai";
-import {aiGuard} from "@/lib/aiGuard";
+import {aiGuard,isAdmin} from "@/lib/aiGuard";
+import {supabaseAdmin} from "@/lib/supabaseAdmin";
+import {calcDefaults} from "@/lib/calcPricing";
 import {getLessons,lessonsPrompt} from "@/lib/lessons";
 import {NextRequest,NextResponse} from "next/server";
 import {applyBathroomMeasurements,calculateBathroomAreas} from "@/lib/bathroomGeometry";
@@ -234,7 +236,17 @@ export async function POST(request:NextRequest){
 
     const body=await request.json();
     const text=String(body?.text||"").trim();
-    const tasks=(Array.isArray(body?.tasks)?body.tasks:[]) as CalcTaskLite[];
+    let tasks=(Array.isArray(body?.tasks)?body.tasks:[]) as CalcTaskLite[];
+    // 🧪 Перевірка точності (лише власник програми): каталог будується на сервері, модель можна вибрати
+    const admin=isAdmin(_ai.userId);
+    const benchModel=admin&&typeof body?.model==="string"&&/^(gpt-[\w.-]+|o\d[\w-]*|claude-[\w.-]+)$/.test(body.model)?body.model:"";
+    if(admin&&body?.bench&&!tasks.length){
+      const {data:pr}=await supabaseAdmin.from("user_prices").select("prices_data").eq("user_id",_ai.userId).maybeSingle();
+      const own=(((pr as any)?.prices_data)||[]) as any[];
+      const ids=new Set(calcDefaults.map(t=>t.id));
+      tasks=[...calcDefaults.map(t=>({id:t.id,name:t.name,category:t.category,unit:t.unit as CalcTaskLite["unit"],notes:t.notes||""})),
+        ...own.filter(p=>p?.id&&!ids.has(p.id)).map(p=>({id:String(p.id),name:String(p.name||p.id),category:String(p.category||"Custom"),unit:(["each","sqft","hour","linear_ft","room"].includes(p.unit)?p.unit:"each") as CalcTaskLite["unit"],notes:""}))];
+    }
 
     if(!text){
       return NextResponse.json({error:"Job description is empty."},{status:400});
@@ -253,10 +265,10 @@ export async function POST(request:NextRequest){
     }));
 
     const client=new OpenAI({apiKey:process.env.OPENAI_API_KEY});
-    const model=process.env.OPENAI_MODEL||"gpt-4.1-mini";
+    const model=benchModel||process.env.OPENAI_MODEL||"gpt-4.1-mini";
     const rules=await getLessons(_ai.userId,30);const rulesText=lessonsPrompt(rules,"generate");
 
-    const completion=await client.chat.completions.create({
+    const req:any={
       model,
       temperature:0,
       messages:[
@@ -344,9 +356,24 @@ export async function POST(request:NextRequest){
           }
         }
       }
-    });
-
-    const raw=completion.choices[0]?.message?.content;
+    };
+    if(/^(gpt-5|o\d)/.test(model))delete req.temperature; // ці моделі не приймають temperature
+    let raw:string|null|undefined;
+    if(model.startsWith("claude-")){
+      if(!process.env.ANTHROPIC_API_KEY)return NextResponse.json({error:"ANTHROPIC_API_KEY is not configured in Vercel."},{status:503});
+      const sys=req.messages.filter((m:any)=>m.role==="system").map((m:any)=>m.content).join("\n\n");
+      const user=req.messages.filter((m:any)=>m.role==="user").map((m:any)=>m.content).join("\n\n");
+      const schema=req.response_format.json_schema.schema;
+      const r=await fetch("https://api.anthropic.com/v1/messages",{method:"POST",headers:{"content-type":"application/json","x-api-key":process.env.ANTHROPIC_API_KEY,"anthropic-version":"2023-06-01"},
+        body:JSON.stringify({model,max_tokens:8000,temperature:0,system:sys,messages:[{role:"user",content:user}],tools:[{name:"calculator_estimate_items",description:"Return the estimate line items.",input_schema:schema}],tool_choice:{type:"tool",name:"calculator_estimate_items"}})});
+      const j:any=await r.json();
+      if(!r.ok)return NextResponse.json({error:"Claude: "+(j?.error?.message||r.status)},{status:502});
+      const tu=(j.content||[]).find((c:any)=>c.type==="tool_use");
+      raw=tu?JSON.stringify(tu.input):null;
+    }else{
+      const completion=await client.chat.completions.create(req);
+      raw=completion.choices[0]?.message?.content;
+    }
     if(!raw){
       return NextResponse.json({error:"AI returned an empty response."},{status:502});
     }
@@ -360,7 +387,7 @@ export async function POST(request:NextRequest){
     remapCustomByName(verified,tasks);
     dropDuplicateAreas(verified);
     keepOnlyStatedPrices(verified,text);
-    return NextResponse.json({...verified,lessonsUsed:rules.length});
+    return NextResponse.json({...verified,lessonsUsed:rules.length,...(benchModel?{model}:{})});
   }catch(error){
     console.error(error);
     const message=error instanceof Error?error.message:"Unknown server error";
