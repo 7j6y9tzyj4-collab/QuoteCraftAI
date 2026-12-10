@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 const {redact}=await import("../../lib/redact.ts");
-const s=redact("open https://quotemaister.com/w/6b9f75cb-a337-4102-9c84-e602db94d44b mail a.b@gmail.com tel (773) 957-7709 jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijk ExponentPushToken[abc123] sk_live_ABCDEFGHIJKLMN");
-for(const leak of ["6b9f75cb","a.b@gmail.com","957-7709","eyJhbGci","abc123","sk_live_ABCD"])assert(!s.includes(leak),"leak: "+leak);
+const s=redact("open https://quotemaister.com/w/0f0e0d0c-1111-4222-8333-444455556666 mail a.b@gmail.com tel (555) 010-0199 jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijk ExponentPushToken[abc123] sk_live_FAKEFAKEFAKE00");
+for(const leak of ["0f0e0d0c","a.b@gmail.com","010-0199","eyJhbGci","abc123","sk_live_FAKE"])assert(!s.includes(leak),"leak: "+leak);
 const {merge3}=await import("../../lib/merge3.ts");
 // concurrent edits of different fields both survive; a real conflict keeps the local change
 const base={id:"1",a:1,b:1,items:[{id:"x",q:1},{id:"y",q:1}]};
