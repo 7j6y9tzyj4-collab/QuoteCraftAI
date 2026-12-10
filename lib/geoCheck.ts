@@ -50,3 +50,30 @@ export function arrivalCheck(fix:Fix|null,site:{lat:number;lng:number}|null,radi
   if(dist>radius+fix.acc+REJECT_MARGIN_M)return {ok:false,verified:false,dist,reason:`far from site: ${dist} m`};
   return {ok:true,verified:false,dist,reason:"between verify and reject distance"};
 }
+
+/** Підтвердження обробки GPS-події: лише явне true від finish_geo_event (рядок справді оновлено). Будь-що інше → 503, телефон повторить. */
+export function finishConfirmed(res:{data:unknown;error:unknown}):boolean{
+  return !res.error&&res.data===true;
+}
+
+/** Рішення для «прийшов» (enter) з урахуванням порядку подій (офлайн-черга може доставити стару подію пізно).
+ *  at — час події; open — відкрита зміна (будь-який об'єкт); lastExitAny — найпізніший кінець закритої зміни помічника (будь-який об'єкт);
+ *  lastHere — остання закрита зміна на цьому об'єкті. */
+export type EnterDecision="ignore_older_than_open"|"already_on_site"|"switch_site"|"ignore_older_than_last_exit"|"rejoin"|"start";
+export function enterDecision(p:{at:number;sameSite:boolean;openStart:number|null;lastExitAny:number|null;lastHere:{end:number;geo:boolean}|null;rejoinMs:number}):EnterDecision{
+  if(p.openStart!=null){
+    if(p.at<=p.openStart)return "ignore_older_than_open";       // стара подія прибуття не закриває новішу зміну
+    return p.sameSite?"already_on_site":"switch_site";
+  }
+  if(p.lastExitAny!=null&&p.at<p.lastExitAny)return "ignore_older_than_last_exit"; // прибуття до вже записаного виходу — минуле
+  if(p.lastHere&&p.lastHere.geo&&p.at>=p.lastHere.end&&p.at-p.lastHere.end<p.rejoinMs)return "rejoin";
+  return "start";
+}
+/** Рішення для «вийшов» (exit) відкритої зміни на цьому об'єкті. */
+export type ExitDecision="ignore_older_than_open"|"settling"|"stale"|"close";
+export function exitDecision(p:{at:number;openStart:number;live:boolean;maxShiftMs:number}):ExitDecision{
+  if(p.at<=p.openStart)return "ignore_older_than_open";
+  if(!p.live&&p.at-p.openStart<2*60e3)return "settling";
+  if(p.at-p.openStart>p.maxShiftMs)return "stale";
+  return "close";
+}

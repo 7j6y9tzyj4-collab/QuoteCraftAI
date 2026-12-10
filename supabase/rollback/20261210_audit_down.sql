@@ -14,6 +14,9 @@ drop index if exists worker_inbox_one_hours_per_shift;
 -- P1
 drop trigger if exists trg_shared_quote_expiry on shared_quotes;
 drop function if exists record_stripe_payment(uuid, text, jsonb, text, text);
+-- round 7 (only if 20261210230000 was applied)
+drop function if exists reopen_shift(uuid, uuid, timestamptz);
+-- (finish_geo_event is dropped in the round-5 section below; the 2-arg reopen_shift returns to the round-6 body by re-running 20261210220000)
 -- round 6 (only if 20261210220000 was applied)
 drop index if exists worker_gaps_one_per_break;
 -- (reopen_shift / claim_push_endpoint revert to the round-5 bodies by re-running 20261210200000)

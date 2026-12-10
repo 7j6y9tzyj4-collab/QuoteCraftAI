@@ -4,7 +4,7 @@ import {loadLink,workerView,type WorkerLink,type WorkerView} from "@/lib/workerV
 import {geocode} from "@/lib/geo";
 import {sendPush,sendWorkerPush} from "@/lib/push";
 import {rateCheck} from "@/lib/rateLimit";
-import {deviceHash,parseFix,arrivalCheck,bindOutcome} from "@/lib/geoCheck";
+import {deviceHash,parseFix,arrivalCheck,bindOutcome,finishConfirmed,enterDecision,exitDecision} from "@/lib/geoCheck";
 
 export const runtime="nodejs";
 export const maxDuration=30;
@@ -125,8 +125,9 @@ export async function POST(req:NextRequest){
     // телефон отримує «ок» лише коли подію позначено processed; інакше 503 — подія лишається в черзі телефона,
     // а повтор (після 2 хв «pending») обробляється ідемпотентно (зміна вже відкрита/закрита, перерва вже записана)
     const done=async(r:NextResponse)=>{
-      if(saved){const {error}=await supabaseAdmin.rpc("finish_geo_event",{p_token:saved.token,p_eid:saved.eid,p_ok:true});
-        if(error){console.error("finish_geo_event failed");return NextResponse.json({error:"not confirmed, try again"},{status:503})}}
+      if(saved){const res=await supabaseAdmin.rpc("finish_geo_event",{p_token:saved.token,p_eid:saved.eid,p_ok:true});
+        // успіх лише коли база явно підтвердила (true = рядок події справді позначено processed)
+        if(!finishConfirmed(res)){console.error("finish_geo_event not confirmed");return NextResponse.json({error:"not confirmed, try again"},{status:503})}}
       return r};
     // помилка читання бази ≠ «нічого не знайдено»: кидаємо, щоб не відкрити/закрити зміну навмання (→ 500, телефон повторить)
     const must=<T,>(res:{data:T;error:unknown})=>{if(res.error)throw new Error("db read failed");return res.data};
@@ -164,9 +165,10 @@ export async function POST(req:NextRequest){
       }
       // «вийшов» через секунди після «прийшов» без справжнього перетину — це стартове визначення стану iOS, не від'їзд
       // подія з черги офлайн, старша за початок поточної зміни, — стосується минулого, цю зміну не закриває
-      if(at<=new Date(open.start_at).getTime())return done(NextResponse.json({ok:true,ignored:"event older than the open shift"}));
-      if(b?.live!==true&&at-new Date(open.start_at).getTime()<2*60e3)return done(NextResponse.json({ok:true,ignored:"settling"}));
-      if((at-new Date(open.start_at).getTime())/3600e3>MAX_SHIFT_H){
+      const xd=exitDecision({at,openStart:new Date(open.start_at).getTime(),live:b?.live===true,maxShiftMs:MAX_SHIFT_H*3600e3});
+      if(xd==="ignore_older_than_open")return done(NextResponse.json({ok:true,ignored:"event older than the open shift"}));
+      if(xd==="settling")return done(NextResponse.json({ok:true,ignored:"settling"}));
+      if(xd==="stale"){
         if(!(await closeShift(open.id,atIso,null,null)))return done(NextResponse.json({ok:true,ignored:"already closed"}));
         await sendPush(link.user_id,{title:`👷 ${link.worker} · ${name(open.sid)}`,body:"⚠️ Зміна довша за 16 год — вихід не зафіксовано. Впиши години вручну.",url:`/?screen=pay&sid=${encodeURIComponent(open.sid)}`});
         return done(NextResponse.json({ok:true,stale:true}));
@@ -181,21 +183,25 @@ export async function POST(req:NextRequest){
     const site=fix&&addr?await coords(addr):null;
     const chk=arrivalCheck(fix,site,RADIUS,at);
     if(!chk.ok){console.warn("geo enter rejected:",chk.reason);return done(NextResponse.json({error:"location does not match the site"},{status:422}))}
-    if(open){
-      if(sids.includes(open.sid))return done(NextResponse.json({ok:true,ignored:"already on site"}));
-      // відкрита зміна на іншому об'єкті (вихід звідти не дійшов) — закриваємо її цим моментом
+    // порядок подій: стара подія з офлайн-черги не закриває новішу зміну і не відкриває зміну «в минулому»
+    const lastAnyRows=open?[]:must(await supabaseAdmin.from("worker_shifts").select("end_at").eq("token",link.token).not("end_at","is",null).order("end_at",{ascending:false}).limit(1));
+    const lastRows=open?[]:must(await supabaseAdmin.from("worker_shifts").select("*").eq("token",link.token).in("sid",sids).not("end_at","is",null).order("end_at",{ascending:false}).limit(1));
+    const last=(lastRows||[])[0] as any;
+    const ed=enterDecision({at,sameSite:!!open&&sids.includes(open.sid),openStart:open?new Date(open.start_at).getTime():null,
+      lastExitAny:(lastAnyRows||[])[0]?new Date((lastAnyRows as any[])[0].end_at).getTime():null,
+      lastHere:last?{end:new Date(last.end_at).getTime(),geo:last.source==="geo"}:null,rejoinMs:REJOIN_MIN*60e3});
+    if(ed==="ignore_older_than_open")return done(NextResponse.json({ok:true,ignored:"event older than the open shift"}));
+    if(ed==="already_on_site")return done(NextResponse.json({ok:true,ignored:"already on site"}));
+    if(ed==="ignore_older_than_last_exit")return done(NextResponse.json({ok:true,ignored:"event older than the last recorded exit"}));
+    if(ed==="switch_site"){
+      // відкрита зміна на іншому об'єкті (вихід звідти не дійшов) — закриваємо її цим моментом (подія новіша за її початок)
       if((at-new Date(open.start_at).getTime())/3600e3>MAX_SHIFT_H)await closeShift(open.id,atIso,null,null);
       else await finish(link,open,atIso,name(open.sid));
-    }else{
-      // щойно вийшов і повернувся (до машини, в магазин поруч) — продовжуємо ту саму зміну
-      const lastRows=must(await supabaseAdmin.from("worker_shifts").select("*").eq("token",link.token).in("sid",sids).not("end_at","is",null).order("end_at",{ascending:false}).limit(1));
-      const last=(lastRows||[])[0] as any;
-      if(last&&last.source==="geo"&&at-new Date(last.end_at).getTime()<REJOIN_MIN*60e3){
-        // одна транзакція в базі: години ще не додані власником → прибираємо їх і відкриваємо зміну знову
-        const {data:reopened,error:re}=await supabaseAdmin.rpc("reopen_shift",{p_shift:last.id,p_token:link.token});
-        if(re)throw re;
-        if(reopened)return done(NextResponse.json({ok:true,rejoined:true}));
-      }
+    }else if(ed==="rejoin"){
+      // щойно вийшов і повернувся — та сама зміна. Одна транзакція в базі; база ще раз перевіряє, що повернення не раніше виходу
+      const {data:reopened,error:re}=await supabaseAdmin.rpc("reopen_shift",{p_shift:last.id,p_token:link.token,p_at:atIso});
+      if(re)throw re;
+      if(reopened===true)return done(NextResponse.json({ok:true,rejoined:true}));
     }
     // повернувся на той самий об'єкт того ж дня після перерви ≥20 хв (обід, за матеріалом) → питаємо помічника, чи рахувати перерву
     let gapMin=0;

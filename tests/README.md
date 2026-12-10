@@ -11,10 +11,13 @@ CI (`.github/workflows/ci.yml`) runs on every push/PR: typecheck (web + iOS wrap
 - `round4.test.mjs` (round 4 + 5) — reservations with claim id (stale process after lease expiry cannot finish/release), entries keyed by the unique inbox row id (payload.id collisions), bind outcome (NULL / other hash stops processing), portal: no matching by name at all;
   earlier scenarios: helper inbox without loss or duplicates (offline save, CAS failure, app killed before confirm, save overwritten by another device, verification failure, lease expiry), GPS verified / unverified / rejected thresholds, portal record pinning rules.
 
+Unit (`npm run test:unit`) — `round7.test.mjs` calls the real `resolvePick`/`findClient`/`clientHistory`/`enterDecision`/`exitDecision`/`finishConfirmed` and renders `ClientPicker`.
+
 ## Database — local, automatic (CI job `sql`)
     PGHOST=… PGUSER=… tests/localdb/run.sh
 Creates an empty PostgreSQL database with Supabase stand-ins (`tests/localdb/supabase_stubs.sql`), applies **every migration in order**, loads synthetic data (`tests/localdb/seed.sql`) and runs all SQL tests below (each in its own rolled-back transaction). Production is never touched.
 - `round6.sql` — save OK → crash before finish → lease expired → reopen_shift must keep the hours and the old shift closed; recovery finishes exactly once; a retried GPS event cannot create a second break; a refused owner push claim leaves the helper's binding intact.
+- `round7.sql` — finish_geo_event returns true only for a real update; reopen_shift(…, p_at) refuses a return before the exit, outside 20 min, after a newer shift, or without a time.
 - `manual_pin.sql` — runs `supabase/manual/pin_legacy_client_link.sql` with real psql variables: pins a legacy link, refuses a second pin and a client of another account.
 
 ## Database (inside a rolled-back transaction; psql vars `owner_user`, `second_user`)

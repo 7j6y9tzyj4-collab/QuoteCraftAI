@@ -29,7 +29,7 @@ export default function ClientsScreen({clients,calcs,statements,onSave,onDelete,
   const [bundleMsg,setBundleMsg]=useState("");
   const [bundleBusy,setBundleBusy]=useState(false);
   const missing=useMemo(()=>missingClientNames(clients,calcs,statements),[clients,calcs,statements]);
-  const rows=useMemo(()=>clients.map(c=>({c,h:clientHistory(c,calcs,statements)})).sort((a,b)=>{
+  const rows=useMemo(()=>clients.map(c=>({c,h:clientHistory(c,calcs,statements,clients)})).sort((a,b)=>{
     const mx=(...xs:string[])=>xs.reduce((m,x)=>x>m?x:m,"");const la=mx(a.h.sts[0]?.updatedAt||"",a.h.ests[0]?.updatedAt||"",a.c.updatedAt),lb=mx(b.h.sts[0]?.updatedAt||"",b.h.ests[0]?.updatedAt||"",b.c.updatedAt);return lb.localeCompare(la)}),[clients,calcs,statements]);
   const shown=rows.filter(r=>!q.trim()||[r.c.name,r.c.phone,r.c.address].join(" ").toLowerCase().includes(q.trim().toLowerCase()));
   const cur=clients.find(c=>c.id===openId)||null;
@@ -41,7 +41,7 @@ export default function ClientsScreen({clients,calcs,statements,onSave,onDelete,
       onToEstimate={s=>onSurveyToEstimate(cur,s)}/>;
   }
   if(cur){
-    const h=clientHistory(cur,calcs,statements);
+    const h=clientHistory(cur,calcs,statements,clients);
     const e=draft&&draft.id===cur.id?draft:cur;
     const dirty=draft&&draft.id===cur.id&&JSON.stringify(draft)!==JSON.stringify(cur);
     const set=(p:Partial<Client>)=>setDraft({...e,...p});
