@@ -1,4 +1,5 @@
 import OpenAI,{toFile} from "openai";
+import {redact} from "@/lib/redact";
 import {aiGuard} from "@/lib/aiGuard";
 import {NextRequest,NextResponse} from "next/server";
 export const runtime="nodejs";
@@ -55,7 +56,7 @@ export async function POST(req:NextRequest){
     if(!b64)return NextResponse.json({error:"Порожня відповідь від моделі."},{status:502});
     return NextResponse.json({image:"data:image/png;base64,"+b64,model});
   }catch(e:any){
-    const msg=e?.error?.message||e?.message||String(e);console.error("render failed",e?.status,msg);
+    const msg=e?.error?.message||e?.message||String(e);console.error("render failed",e?.status,redact(msg));
     return NextResponse.json({error:msg},{status:e?.status&&e.status>=400&&e.status<600?e.status:500});
   }
 }

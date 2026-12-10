@@ -13,7 +13,7 @@ export async function POST(req:NextRequest){
     if(!stripeOn())return NextResponse.json({error:"Online payment is not available"},{status:400});
     const {token,full}=await req.json();
     if(!/^[0-9a-f-]{36}$/i.test(String(token||"")))return NextResponse.json({error:"bad token"},{status:400});
-    const {data:sq}=await supabaseAdmin.from("shared_quotes").select("user_id,data").eq("token",token).maybeSingle();
+    const {data:sq}=await supabaseAdmin.from("shared_quotes").select("user_id,data").eq("token",token).is("revoked_at",null).or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`).maybeSingle();
     const d:any=sq?.data||{};
     if(!sq||(d.kind!=="invoice"&&d.kind!=="client"))return NextResponse.json({error:"not found"},{status:404});
     let alloc:{sid:string;amount:number}[]=[];let name="";let client="";

@@ -1,4 +1,5 @@
 import OpenAI from "openai";
+import {redact} from "@/lib/redact";
 import {aiGuard} from "@/lib/aiGuard";
 import {NextRequest,NextResponse} from "next/server";
 import {applyBathroomMeasurements} from "@/lib/bathroomGeometry";
@@ -544,7 +545,7 @@ export async function POST(request:NextRequest){
 
     return NextResponse.json(verified);
   }catch(error){
-    console.error(error);
+    console.error(redact(error instanceof Error?error.message:error));
     const message=error instanceof Error?error.message:"Unknown server error";
     return NextResponse.json({error:message},{status:500});
   }

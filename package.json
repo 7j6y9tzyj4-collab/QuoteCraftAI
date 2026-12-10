@@ -6,7 +6,8 @@
     "verify": "node --experimental-strip-types --import ./scripts/ts-resolve.mjs scripts/verify-rates.ts",
     "dev": "next dev",
     "build": "next build",
-    "start": "next start"
+    "start": "next start",
+    "test:unit": "for t in tests/unit/*.test.mjs; do tsx \"$t\" || exit 1; done"
   },
   "dependencies": {
     "@react-three/drei": "^10.0.6",
@@ -31,6 +32,7 @@
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@types/three": "^0.170.0",
+    "tsx": "^4.23.15",
     "typescript": "^5.0.0"
   }
 }

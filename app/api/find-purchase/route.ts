@@ -1,4 +1,5 @@
 import OpenAI from "openai";
+import {redact} from "@/lib/redact";
 import {NextRequest,NextResponse} from "next/server";
 import {supabaseAdmin} from "@/lib/supabaseAdmin";
 import {aiGuard,userFromReq} from "@/lib/aiGuard";
@@ -87,7 +88,7 @@ export async function POST(req:NextRequest){
       confidence:m.confidence,why:m.why,exact:m.exact}});
     return NextResponse.json({product:{name:j.name||"",brand:j.brand||"",details:j.details||"",codes:j.codes||""},matches,total:list.length});
   }catch(e){
-    console.error(e);
+    console.error(redact(e instanceof Error?e.message:e));
     return NextResponse.json({error:e instanceof Error?e.message:"Unknown server error"},{status:500});
   }
 }

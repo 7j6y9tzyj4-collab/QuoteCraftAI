@@ -30,6 +30,9 @@ export async function POST(req:NextRequest){
     }
     const sub=b?.sub;const endpoint=String(sub?.endpoint||"");
     if(!/^https:\/\//.test(endpoint)||!sub?.keys?.p256dh||!sub?.keys?.auth)return NextResponse.json({error:"Bad subscription"},{status:400});
+    // захист від переприв'язки: підписку іншого акаунта можна перезаписати, лише маючи ті самі ключі пристрою (той самий браузер)
+    const {data:ex}=await supabaseAdmin.from("push_subs").select("user_id,sub").eq("endpoint",endpoint).maybeSingle();
+    if(ex&&(ex as any).user_id!==uid){const k=(ex as any).sub?.keys||{};if(k.p256dh!==sub.keys.p256dh||k.auth!==sub.keys.auth)return NextResponse.json({error:"Subscription belongs to another account"},{status:409})}
     const {error}=await supabaseAdmin.from("push_subs").upsert({endpoint,user_id:uid,sub,ua:String(req.headers.get("user-agent")||"").slice(0,200),created_at:new Date().toISOString()},{onConflict:"endpoint"});
     if(error)throw error;
     return NextResponse.json({ok:true});

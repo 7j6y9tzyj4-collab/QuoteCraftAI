@@ -24,7 +24,7 @@ const money=(n:number)=>new Intl.NumberFormat("en-US",{style:"currency",currency
 export async function generateMetadata({params}:{params:Promise<{token:string}>}){
   const {token}=await params;
   if(!/^[0-9a-f-]{36}$/i.test(token))return {title:"Estimate"};
-  const {data}=await supabaseAdmin.from("shared_quotes").select("data").eq("token",token).maybeSingle();
+  const {data}=await supabaseAdmin.from("shared_quotes").select("data").eq("token",token).is("revoked_at",null).or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`).maybeSingle();
   const d=(data?.data||{}) as any;
   const company=d.company||"Estimate";
   const what=d.kind==="room3d"?`3D layout — ${d.project||"Room"}`:d.kind==="signoff"?`Work completion — ${d.project||"Project"}`:d.kind==="invoice"?`Invoice — ${d.project||"Project"}`:d.kind==="bundle"?"Your estimates":d.kind==="client"?`Your projects${d.client?` — ${d.client}`:""}`:d.kind==="change"?`Change Order #${d.no}${d.title?` — ${d.title}`:""}`:(d.project?`Estimate — ${d.project}`:"Estimate");
@@ -37,7 +37,7 @@ export default async function SharedQuotePage({params,searchParams}:{params:Prom
   const {token}=await params;const sp=await searchParams;
     const ok=/^[0-9a-f-]{36}$/i.test(token);
   const {data,error}=ok
-    ?await supabaseAdmin.from("shared_quotes").select("data,status,accepted_at,accepted_name,user_id").eq("token",token).maybeSingle()
+    ?await supabaseAdmin.from("shared_quotes").select("data,status,accepted_at,accepted_name,user_id").eq("token",token).is("revoked_at",null).or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`).maybeSingle()
     :{data:null,error:null};
   if(error||!data){
     return <main className="shared"><div className="sharedCard" style={{textAlign:"center"}}><h1>Estimate not found</h1><p>This link is no longer valid.</p></div></main>;

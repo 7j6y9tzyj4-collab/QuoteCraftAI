@@ -1,4 +1,5 @@
 import {parseReceiptAI} from "@/lib/parseReceiptAI";
+import {redact} from "@/lib/redact";
 import {aiGuard} from "@/lib/aiGuard";
 import {NextRequest,NextResponse} from "next/server";
 
@@ -18,7 +19,7 @@ export async function POST(request:NextRequest){
     }
     return NextResponse.json(await parseReceiptAI(photo));
   }catch(error){
-    console.error(error);
+    console.error(redact(error instanceof Error?error.message:error));
     return NextResponse.json({error:error instanceof Error?error.message:"Unknown server error"},{status:500});
   }
 }

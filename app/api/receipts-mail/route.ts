@@ -87,9 +87,15 @@ export async function POST(req:NextRequest){
       return NextResponse.json({ok:true,skipped:"no amount"});
     }
     const payload={id:crypto.randomUUID(),date:rec.date,store:rec.store,items:rec.items,amount:rec.amount,receiptNo:rec.receiptNo||undefined,card:rec.card||undefined,codes:codes||undefined,full:full||undefined,photoPath:photoPath||undefined,job:rec.job||undefined,readConf:conf};
-    const status=a.dupOf?"skipped":a.sid&&(Number(conf)||0)>=0.6?"auto":"review";
+    // 🛡 сумнівний чек — лише на ручне підтвердження: схоже на prompt-injection, неймовірна сума, магазин не збігається з відправником
+    const rawText=`${subject}\n${html2text(html).slice(0,20000)}`;
+    const injection=/ignore (all |any )?(previous|prior|above) (instructions|rules)|system prompt|you are (now )?(an?|the) (ai|assistant)|set (the )?total to|assistant:|<\s*\/?\s*(system|instructions?)\s*>/i.test(rawText);
+    const amt=Math.abs(Number(rec.amount)||0);
+    const storeMismatch=!!store&&!!rec.store&&!new RegExp(store.split(/\W+/)[0]||"^$","i").test(String(rec.store));
+    const suspicious=injection||amt>25000||storeMismatch;
+    const status=a.dupOf?"skipped":a.sid&&(Number(conf)||0)>=0.6&&!suspicious?"auto":"review";
     if(dry)return NextResponse.json({ok:true,dry:true,status,assign:a,receipt:payload});
-    const {error}=await supabaseAdmin.from("mail_receipts").insert({user_id:userId,msg_id:msgId,store:rec.store,subject,payload,sid:a.sid,suggest:a.suggest,reason:a.reason,confidence:a.confidence,status});
+    const {error}=await supabaseAdmin.from("mail_receipts").insert({user_id:userId,msg_id:msgId,store:rec.store,subject,payload,sid:a.sid,suggest:a.suggest,reason:suspicious?`⚠️ перевір вручну: ${[injection&&"підозрілий текст у листі",amt>25000&&"дуже велика сума",storeMismatch&&"магазин не збігається з відправником"].filter(Boolean).join(", ")}`:a.reason,confidence:a.confidence,status});
     if(error)throw error;
     if(status!=="skipped"){
       let where="";

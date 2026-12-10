@@ -1,4 +1,5 @@
 import OpenAI from "openai";
+import {redact} from "@/lib/redact";
 import {aiGuard} from "@/lib/aiGuard";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -50,8 +51,8 @@ export async function POST(req: NextRequest) {
             }
             return NextResponse.json({ text: turns.map(x => x.t).join(" "), turns });
           }
-          console.warn("diarize failed", r.status, JSON.stringify(d)?.slice(0, 300));
-        } catch (e) { console.warn("diarize error", e); }
+          console.warn("diarize failed", r.status, redact(d).slice(0, 300));
+        } catch (e) { console.warn("diarize error", redact(e instanceof Error ? e.message : e)); }
       }
       const tr = await openai.audio.transcriptions.create({
         file,
@@ -74,7 +75,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ text: transcription.text || "" });
   } catch (error) {
-    console.error("transcribe error", error);
+    console.error("transcribe error", redact(error instanceof Error ? error.message : error));
     const message = error instanceof Error ? error.message : "Transcription failed.";
     return NextResponse.json({ error: message }, { status: 500 });
   }

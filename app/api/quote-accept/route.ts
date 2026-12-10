@@ -19,7 +19,7 @@ export async function POST(req:NextRequest){
       if(e.status!=="accepted"){const {error}=await supabaseAdmin.from("estimates").update({status:"accepted"}).eq("share_token",token);if(error)throw error}
       return NextResponse.json({accepted_at:new Date().toISOString()});
     }
-    const {data}=await supabaseAdmin.from("shared_quotes").select("status,accepted_at,data,user_id").eq("token",token).maybeSingle();
+    const {data}=await supabaseAdmin.from("shared_quotes").select("status,accepted_at,data,user_id").eq("token",token).is("revoked_at",null).or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`).maybeSingle();
     if(!data)return NextResponse.json({error:"Estimate not found"},{status:404});
     if(data.status==="accepted")return NextResponse.json({accepted_at:data.accepted_at});
     const accepted_at=new Date().toISOString();

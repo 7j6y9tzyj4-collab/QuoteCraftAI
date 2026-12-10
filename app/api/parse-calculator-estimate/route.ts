@@ -1,4 +1,5 @@
 import OpenAI from "openai";
+import {redact} from "@/lib/redact";
 import {aiGuard,isAdmin} from "@/lib/aiGuard";
 import {supabaseAdmin} from "@/lib/supabaseAdmin";
 import {calcDefaults} from "@/lib/calcPricing";
@@ -402,7 +403,7 @@ export async function POST(request:NextRequest){
     keepOnlyStatedPrices(verified,text);
     return NextResponse.json({...verified,lessonsUsed:rules.length,...(benchModel?{model}:{})});
   }catch(error){
-    console.error(error);
+    console.error(redact(error instanceof Error?error.message:error));
     const message=error instanceof Error?error.message:"Unknown server error";
     return NextResponse.json({error:message},{status:500});
   }

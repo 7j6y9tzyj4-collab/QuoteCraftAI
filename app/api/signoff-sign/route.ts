@@ -11,7 +11,7 @@ export async function POST(req:NextRequest){
     const name=String(b?.name||"").trim().slice(0,80);const sig=String(b?.sig||"");
     if(name.length<2)return NextResponse.json({error:"Please type your name."},{status:400});
     if(!/^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(sig)||sig.length>250000)return NextResponse.json({error:"Please sign in the box."},{status:400});
-    const {data}=await supabaseAdmin.from("shared_quotes").select("status,user_id,data").eq("token",token).maybeSingle();
+    const {data}=await supabaseAdmin.from("shared_quotes").select("status,user_id,data").eq("token",token).is("revoked_at",null).or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`).maybeSingle();
     const d=(data?.data||{}) as any;
     if(!data||d.kind!=="signoff")return NextResponse.json({error:"Link not found."},{status:404});
     if(data.status==="accepted")return NextResponse.json({ok:true,already:true});

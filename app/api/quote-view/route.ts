@@ -11,7 +11,7 @@ export async function POST(req:NextRequest){
     if(!/^[0-9a-f-]{36}$/i.test(String(token||"")))return NextResponse.json({ok:false},{status:400});
     const ua=req.headers.get("user-agent")||"";
     if(/facebookexternalhit|Twitterbot|Slackbot|WhatsApp|TelegramBot|Discordbot|LinkedInBot|Googlebot|bingbot|preview|crawler|spider|bot\b/i.test(ua))return NextResponse.json({ok:true,skipped:"bot"});
-    const {data}=await supabaseAdmin.from("shared_quotes").select("status,user_id,data").eq("token",token).maybeSingle();
+    const {data}=await supabaseAdmin.from("shared_quotes").select("status,user_id,data").eq("token",token).is("revoked_at",null).or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`).maybeSingle();
     if(!data||data.status!=="sent")return NextResponse.json({ok:true});
     if(req.cookies.get("qc_owner")?.value===data.user_id)return NextResponse.json({ok:true,skipped:"owner"});
     const jwt=(req.headers.get("authorization")||"").replace(/^Bearer\s+/i,"");

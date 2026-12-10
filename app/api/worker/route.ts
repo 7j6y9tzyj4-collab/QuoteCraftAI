@@ -30,6 +30,11 @@ export async function POST(req:NextRequest){
       // це телефон власника (відкрив перегляд «як бачить помічник») — не записуємо, інакше сповіщення помічника йдуть власнику
       const {data:own}=await supabaseAdmin.from("push_subs").select("endpoint").eq("user_id",link.user_id).eq("endpoint","expo:"+tok).limit(1);
       if((own||[]).length)return NextResponse.json({ok:true,ignored:"owner device"});
+      // той самий телефон уже прив'язаний до помічника іншого власника — не переприв'язуємо
+      const {data:other}=await supabaseAdmin.from("worker_links").select("token").eq("expo_token",tok).neq("user_id",link.user_id).limit(1);
+      if((other||[]).length)return NextResponse.json({error:"Device is linked to another account"},{status:409});
+      // один телефон — одне посилання цього власника: знімаємо токен з інших його посилань
+      await supabaseAdmin.from("worker_links").update({expo_token:null}).eq("expo_token",tok).eq("user_id",link.user_id).neq("token",link.token);
       await supabaseAdmin.from("worker_links").update({expo_token:tok}).eq("token",link.token);return NextResponse.json({ok:true})}
     // 📍 стан автоматичного обліку в застосунку помічника: злетів доступ «Завжди» → пуш власнику
     if(b?.action==="geo_status"){
