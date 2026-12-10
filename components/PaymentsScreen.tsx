@@ -306,6 +306,15 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
    const rc:Receipt={id:p.id||uid(),date:p.date||today(),store:p.store||"",items:p.items||"",amount:Number(p.amount)||0,photoPath:p.photoPath||undefined,receiptNo:p.receiptNo||undefined,card:p.card||undefined,codes:p.codes||undefined,full:p.full||undefined,paidBy:s.own?undefined:payerFor(p.card,undefined,cardList()),src:"mail",why:why??(row.reason||undefined),...(s.own?{category:guessOwnCategory(p.items||"")}:{})};
    return lst.map(x=>x.id===sid?{...x,receipts:[...x.receipts,rc].sort(byDate),updatedAt:new Date().toISOString()}:x);
  }
+ /** зберегти й дочекатися підтвердження з акаунта; повертає збережену копію з акаунта або null */
+ async function persistConfirmed(next:Statement[]):Promise<Statement[]|null>{
+   next=normalizeCrew(next).list;listRef.current=next;setList(next);try{localStorage.setItem(SK,JSON.stringify(next))}catch{}
+   if(!user||!cloudOk.current)return null;
+   if(!(await saveCloud(next)))return null;
+   const {data,error}=await supabase.from("user_statements").select("statements").eq("user_id",user.id).maybeSingle();
+   return !error&&Array.isArray(data?.statements)?data!.statements as Statement[]:null;
+ }
+ const mailIn=(cloud:Statement[],row:any)=>{const p=row.payload||{};return cloud.some(x=>findDuplicate({date:p.date,store:p.store,amount:Number(p.amount)||0,receiptNo:p.receiptNo},x.receipts||[]))};
  async function pullMail(){
    if(!user)return;
    const {data,error}=await supabase.from("mail_receipts").select("id,sid,suggest,reason,payload,status,store").eq("user_id",user.id).is("applied_at",null).in("status",["auto","review"]).order("created_at");
@@ -313,9 +322,12 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
    let next=listRef.current.slice();const done:string[]=[];const lost:any[]=[];
    for(const r of data.filter((x:any)=>x.status==="auto")){const n2=addMailReceipt(next,r,r.sid);if(n2){next=n2;done.push(r.id)}else lost.push(r)}
    if(done.length){
-     persist(next);
-     await supabase.from("mail_receipts").update({applied_at:new Date().toISOString(),status:"applied"}).in("id",done);
-     setMsg(`📧 З пошти: ${done.length} ${done.length===1?"чек":"чеки"} розставлено по проєктах — видно «📧 з пошти» біля чека.`);
+     // позначаємо «додано» лише ті чеки, які акаунт підтвердив після збереження (без інтернету — лишаються на наступний раз)
+     const cloud=await persistConfirmed(next);
+     const ok=cloud?done.filter(id=>mailIn(cloud,data.find((x:any)=>x.id===id))):[];
+     if(ok.length)await supabase.from("mail_receipts").update({applied_at:new Date().toISOString(),status:"applied"}).in("id",ok).is("applied_at",null);
+     if(ok.length)setMsg(`📧 З пошти: ${ok.length} ${ok.length===1?"чек":"чеки"} розставлено по проєктах — видно «📧 з пошти» біля чека.`);
+     if(ok.length<done.length)setMsg(`📧 ${done.length-ok.length} чек(и) з пошти ще не збережено в акаунт — нічого не втрачено, спробую ще раз.`);
    }
    setMailReview([...lost,...data.filter((x:any)=>x.status==="review")]);
    window.dispatchEvent(new Event("qc-inbox-applied"));
@@ -325,8 +337,9 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
    else{
      const n2=addMailReceipt(listRef.current.slice(),row,sid,sid===row.suggest&&row.reason?row.reason+" · підтвердив":"розставив вручну");
      if(!n2){setMsg("Проєкт не знайдено.");return}
-     persist(n2);
-     await supabase.from("mail_receipts").update({applied_at:new Date().toISOString(),status:"applied",sid}).eq("id",row.id);
+     const cloud=await persistConfirmed(n2);
+     if(!cloud||!mailIn(cloud,row)){setMsg("Чек ще не збережено в акаунт (немає зв'язку?) — спробуй ще раз.");return}
+     await supabase.from("mail_receipts").update({applied_at:new Date().toISOString(),status:"applied",sid}).eq("id",row.id).is("applied_at",null);
    }
    setMailReview(x=>x.filter(r=>r.id!==row.id));
    window.dispatchEvent(new Event("qc-inbox-applied"));

@@ -14,6 +14,8 @@ Now (lease + verify):
 7. `reopen_shift` now also refuses rows claimed in the last 15 min, so the server never deletes hours the owner's app is processing.
 Tests: `tests/unit/round4.test.mjs` (offline save, CAS failure, crash before finish + lease expiry, save overwritten by another device, verification read failure, receipt without own id) and `tests/sql/round4_inbox_push_links.sql` (claim/lease/finish/release, other account cannot claim/finish, expired lease re-claimable, reopen vs claimed row).
 
+* **Same pattern fixed for receipts from e-mail** (`mail_receipts`, not in the request): `persistConfirmed()` waits for the confirmed save, re-reads the account and marks only receipts that are really there (`.is("applied_at",null)` guard); otherwise they stay pending and are retried (duplicate detection prevents doubles).
+
 ## P1-2. No automatic rebinding of public links by name — `lib/clientLinkPick.ts`, `lib/clientPortalRules.ts`, `lib/clientPortal.ts`, `lib/clientLink.ts`
 * `pickPortalLink()` — with a clientId: only a link with the same clientId (otherwise a new link); without clientId: only an unpinned link with the same name, and it is **never stamped** with a clientId.
 * `belongs()` — a pinned link shows only records with its clientId; an unpinned link shows only **unpinned** records with the same name. A record pinned to a client is never visible through an old name-only link (covers "client deleted, new client with the same name").
