@@ -10,7 +10,7 @@ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"sf-"));const KEY=path.join(dir,"
 execFileSync("openssl",["req","-x509","-newkey","rsa:2048","-nodes","-keyout",KEY,"-out",CRT,"-days","1","-subj","/CN=test.example","-addext","subjectAltName=DNS:test.example"],{stdio:"ignore"});
 const sf=await import("../../lib/safeFetch.ts");
 const {assertPublicUrl,safeFetch,pinnedLookup,privateIp,requestOptions,_getOnceForTest}=sf;
-let n=0;const ok=m=>{n++;};
+let n=0;const ok=()=>{n++;};
 
 // 1) URL / address rejections
 const bad=["http://example.com/a.png","https://127.0.0.1/x","https://[::1]/x","https://localhost/x","https://169.254.169.254/latest/meta-data","https://user:pw@example.com/","https://example.com:8443/x","https://10.0.0.5/","https://printer.local/","https://a.localhost/","https://x.home.arpa/"];
