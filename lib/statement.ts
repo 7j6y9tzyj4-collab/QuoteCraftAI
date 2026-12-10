@@ -1,6 +1,6 @@
 // Розрахунок з клієнтом: робота + матеріали за чеками − оплати = залишок.
 export type StatementLine={id:string;description:string;amount:number};
-export type Receipt={id:string;date:string;store:string;items:string;amount:number;
+export type Receipt={id:string;/** id запису помічника (worker_inbox), з якого чек прийшов — ключ ідемпотентності */inbox?:string;date:string;store:string;items:string;amount:number;
   /** шлях у Supabase Storage (bucket receipts) */ photoPath?:string;
   /** запасний варіант без акаунта: маленька копія фото */ photoData?:string;
   /** номер чека (Receipt #, Order #) — для пошуку дублікатів */ receiptNo?:string;
@@ -23,7 +23,7 @@ export const recAmt=(r:Receipt)=>r.kind==="deposit"?0:(Number(r.amount)||0);
 /** депозити, що ще не повернулись */
 export const pendingDeposits=(s:Statement)=>(s.receipts||[]).filter(r=>r.kind==="deposit"&&!r.back);
 export type CrewMember={id:string;name:string;rate:number;/** це я — мої години рахуються, але не входять у витрати на помічників */self?:boolean};
-export type WorkEntry={id:string;date:string;workerId:string;hours:number;/** фіксована доплата в $ (не години): трак, бензин, премія — додається до зарплати помічника */amount?:number;note?:string;/** хто записав (помічник за посиланням); нема — записав власник */by?:string;at?:string};
+export type WorkEntry={id:string;/** id запису помічника (worker_inbox) */inbox?:string;date:string;workerId:string;hours:number;/** фіксована доплата в $ (не години): трак, бензин, премія — додається до зарплати помічника */amount?:number;note?:string;/** хто записав (помічник за посиланням); нема — записав власник */by?:string;at?:string};
 /** запис від помічника, доданий за останні 36 год */
 export const isFresh=(x:{by?:string;at?:string})=>!!x.by&&!!x.at&&Date.now()-new Date(x.at).getTime()<36*3600e3;
 export type Payout={id:string;date:string;workerId:string;amount:number;/** як виплатив: Zelle / Cash / Check / … */method?:string};
@@ -68,7 +68,7 @@ export type Statement={
   /** виплати помічникам */
   payouts?:Payout[];
   /** фото роботи (від мене або помічника за посиланням) */
-  photos?:{id:string;path:string;date:string;by?:string;note?:string;at?:string}[];
+  photos?:{id:string;/** id запису помічника (worker_inbox) */inbox?:string;path:string;date:string;by?:string;note?:string;at?:string}[];
   /** матеріали в рахунку: "receipts" — клієнт платить рівно за чеками (за замовчуванням);
    *  "estimate" — фіксовано за естімейтом (matPlan): більше — доплата клієнту, менше — різниця моя;
    *  "included" — ціна «під ключ»: матеріали вже в ціні роботи, клієнту не додаються, чеки — мої витрати */

@@ -1,3 +1,4 @@
+-- NOTE: written for migration 20261210180000 (round 4). After migration 20261210200000 the inbox functions take a claim id — see tests/sql/round5.sql.
 -- Round 4: lease-based inbox processing, reopen vs claimed rows, atomic push ownership, legacy link pinning.
 -- Runs inside BEGIN ... ROLLBACK (after migration 20261210180000). psql -v owner_user=<uuid> -v second_user=<uuid>
 begin;

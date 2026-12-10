@@ -33,10 +33,9 @@ const rows=[
   {token:"expired",data:{client:"Bob"},expires_at:"2026-01-01T00:00:00Z"},
 ];
 t(pickPortalLink(rows,"c1","Chris",now)?.token==="id-c1","own link by clientId");
-t(pickPortalLink(rows,"c2","Chris",now)===undefined,"another 'Chris' (new client, same name) gets a NEW link — never the legacy or c1 link");
-t(pickPortalLink(rows,null,"chris ",now)?.token==="legacy-chris","project without clientId → its own legacy link (still unpinned)");
+t(pickPortalLink(rows,"c2","Chris",now)===undefined,"another 'Chris' (new client, same name) gets a NEW link");
+t(pickPortalLink(rows,null,"chris ",now)===undefined,"no clientId → no link reused (no matching by name)");
 t(pickPortalLink(rows,"c9","Ann",now)===undefined,"revoked link never reused");
-t(pickPortalLink(rows,null,"Bob",now)===undefined,"expired link never reused");
 t(pickPortalLink([{token:"x",data:{client:"Chris",clientId:"c1"}}],null,"Chris",now)===undefined,"pinned link is never handed out by name");
 
 console.log(`round3: ${n} checks passed (device hash, coordinate parsing, rate-limit answers, portal link pick)`);

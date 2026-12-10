@@ -8,6 +8,12 @@ export function deviceHash(raw:unknown):string{
   return d?createHash("sha256").update(d,"utf8").digest("hex"):"";
 }
 
+/** результат атомарної прив'язки телефона: продовжуємо ЛИШЕ якщо база повернула саме наш хеш */
+export function bindOutcome(won:unknown,dev:string):"ok"|"mismatch"|"unavailable"{
+  if(typeof won!=="string"||!won)return "unavailable";   // NULL: посилання відкликане / не знайдене
+  return dev&&won===dev?"ok":"mismatch";
+}
+
 export type Fix={lat:number;lng:number;acc:number;fixAt:number|null};
 /** координати з події: лише реальні числа в межах; точність гірша за 1.5 км — вважаємо, що координат немає */
 export function parseFix(b:{lat?:unknown;lng?:unknown;acc?:unknown;fixAt?:unknown}|null|undefined):Fix|null{

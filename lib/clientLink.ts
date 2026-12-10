@@ -6,6 +6,8 @@ import {pickPortalLink,type PortalRow} from "./clientLinkPick";
 // 👤 Кабінет клієнта (/q/<token>, kind "client"): усі проєкти, рахунки й залишки клієнта на одній сторінці.
 export async function clientPortalLink(user:User,client:string,clientId?:string|null):Promise<string>{
   const name=String(client||"").trim();if(!name)throw new Error("Немає імені клієнта");
+  // кабінет показує лише записи конкретного клієнта (за id) — без прив'язки до клієнта посилання не створюємо
+  if(!clientId)throw new Error("Спершу вибери клієнта зі списку клієнтів (поле «Клієнт» у проєкті)");
   const {data:rows}=await supabase.from("shared_quotes").select("token,data,revoked_at,expires_at").eq("user_id",user.id).eq("data->>kind","client");
   const now=Date.now();
   const hit=pickPortalLink((rows||[]) as PortalRow[],clientId,name,now);

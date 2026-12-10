@@ -80,6 +80,8 @@ export default async function SharedQuotePage({params,searchParams}:{params:Prom
   }
   if((data.data as any)?.kind==="client"){
     const c=data.data as any;
+    // старе посилання без clientId — нічого не показуємо автоматично (за ім'ям не зіставляємо); власник прив'язує його вручну
+    if(!c.clientId)return <main className="shared"><div className="sharedCard" style={{textAlign:"center"}}><h1>Estimate not found</h1><p>This link is no longer valid.</p></div></main>;
     const who=await resolveClient(data.user_id,c.client,c.clientId);
     const list=(await clientProjects(data.user_id,c.client,c.clientId)).filter(x=>x.t.total>0.005||x.t.paid>0.005);
     const toks=await Promise.all(list.map(x=>invoiceTokenFor(data.user_id,x.s,c.company||"",c.contact||"")));

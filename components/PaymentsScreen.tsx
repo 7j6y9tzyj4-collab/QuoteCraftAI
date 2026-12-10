@@ -358,15 +358,17 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
    const rateOf=(t:string)=>Number((links||[]).find((l:any)=>l.token===t)?.rate)||0;
    // без втрат: забрати (на 10 хв) → додати → зберегти в акаунт → перевірити → лише тоді позначити доданими
    const r=await processInbox({
-     claim:async()=>{const {data,error}=await supabase.rpc("claim_inbox",{p_lease_sec:600});if(error)throw error;return ((data||[]) as InboxRow[]).sort((a,b)=>a.created_at.localeCompare(b.created_at))},
+     claim:async()=>{const {data,error}=await supabase.rpc("claim_inbox",{p_lease_sec:600});if(error)throw error;
+       const rows=((data||[]) as (InboxRow&{claim_id:string})[]).sort((a,b)=>a.created_at.localeCompare(b.created_at));
+       return {claimId:rows[0]?.claim_id??null,rows}},
      current:()=>listRef.current,
      save:async(next)=>{
        next=normalizeCrew(next).list;listRef.current=next;setList(next);try{localStorage.setItem(SK,JSON.stringify(next))}catch{}
        return saveCloud(next);
      },
      cloud:async()=>{const {data,error}=await supabase.from("user_statements").select("statements").eq("user_id",user.id).maybeSingle();if(error)return null;return Array.isArray(data?.statements)?data!.statements as Statement[]:null},
-     finish:async(ids)=>{const {error}=await supabase.rpc("finish_inbox",{p_ids:ids});return !error},
-     release:async(ids)=>{await supabase.rpc("release_inbox",{p_ids:ids})},
+     finish:async(claimId,ids)=>{const {data,error}=await supabase.rpc("finish_inbox",{p_claim:claimId,p_ids:ids});if(error)throw error;return (data||[]) as string[]},
+     release:async(claimId,ids)=>{await supabase.rpc("release_inbox",{p_claim:claimId,p_ids:ids})},
      helpers:{newId:uid,today,payer:(card,who)=>payerFor(card as string|undefined,who,cardList()),rateOf},
    }).catch(e=>({applied:[],returned:[],orphan:[],sum:{},error:e instanceof Error?e.message:"error"}) as InboxResult);
    if(r.applied.length)window.dispatchEvent(new Event("qc-inbox-applied"));
