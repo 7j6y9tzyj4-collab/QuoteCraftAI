@@ -2,7 +2,7 @@ import {NextRequest,NextResponse} from "next/server";
 import {supabaseAdmin} from "@/lib/supabaseAdmin";
 export const runtime="nodejs";
 
-// Кадр зі сканера QuoteCraft Scan → сховище (той самий бакет, що й фото огляду). По одному кадру на запит.
+// Кадр зі сканера QuoteMaister Scan → сховище (той самий бакет, що й фото огляду). По одному кадру на запит.
 export async function POST(req:NextRequest){
   try{
     const b=await req.json();

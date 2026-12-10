@@ -1,7 +1,7 @@
 // Google Apps Script, який власник вставляє у script.google.com (свій Google-акаунт).
-// Кожні 15 хв шукає нові листи-чеки від магазинів і надсилає їх у QuoteCraft. Нічого в пошті не змінює.
+// Кожні 15 хв шукає нові листи-чеки від магазинів і надсилає їх у QuoteMaister. Нічого в пошті не змінює.
 export function mailScript(key:string,origin:string){
-  return `// QuoteCraft — чеки з Gmail. Нічого в пошті не змінює, лише читає листи магазинів.
+  return `// QuoteMaister — чеки з Gmail. Нічого в пошті не змінює, лише читає листи магазинів.
 var QC_URL = '${origin}/api/receipts-mail';
 var QC_KEY = '${key}';
 var QUERY = 'from:(flooranddecor.com OR homedepot.com OR menards.com OR lowes.com) subject:(receipt OR ereceipt OR "e-receipt" OR order OR purchase OR transaction) newer_than:3d';

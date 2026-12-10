@@ -25,7 +25,7 @@ export async function POST(req:NextRequest){
     const b=await req.json();
     const link=await loadLink(String(b?.token||""));
     if(!link)return NextResponse.json({error:"Посилання не дійсне. Попроси нове."},{status:404});
-    // 🔔 токен сповіщень з iPhone помічника (застосунок QuoteCraft) — щоб йому приходило «Ти на об'єкті»
+    // 🔔 токен сповіщень з iPhone помічника (застосунок QuoteMaister) — щоб йому приходило «Ти на об'єкті»
     if(b?.action==="push_token"){const tok=String(b.expoToken||"");if(!/^Expo(nent)?PushToken\[[A-Za-z0-9_-]{10,80}\]$/.test(tok))return NextResponse.json({error:"Bad token"},{status:400});
       // це телефон власника (відкрив перегляд «як бачить помічник») — не записуємо, інакше сповіщення помічника йдуть власнику
       const {data:own}=await supabaseAdmin.from("push_subs").select("endpoint").eq("user_id",link.user_id).eq("endpoint","expo:"+tok).limit(1);
@@ -37,7 +37,7 @@ export async function POST(req:NextRequest){
       const {data:prev}=await supabaseAdmin.from("worker_links").select("geo_status").eq("token",link.token).maybeSingle();
       const was=(prev as any)?.geo_status||"";
       await supabaseAdmin.from("worker_links").update({geo_status:st,geo_status_at:new Date().toISOString()}).eq("token",link.token);
-      if(st==="no-permission"&&was!=="no-permission")await sendPush(link.user_id,{title:`👷 ${link.worker}`,body:"⚠️ У нього вимкнено доступ до місця «Завжди» — години самі не рахуватимуться. Попроси: Settings → QuoteCraft → Location → Always.",url:"/?screen=pay"});
+      if(st==="no-permission"&&was!=="no-permission")await sendPush(link.user_id,{title:`👷 ${link.worker}`,body:"⚠️ У нього вимкнено доступ до місця «Завжди» — години самі не рахуватимуться. Попроси: Settings → QuoteMaister → Location → Always.",url:"/?screen=pay"});
       else if(st==="on"&&was==="no-permission")await sendPush(link.user_id,{title:`👷 ${link.worker}`,body:"✅ Автоматичний облік годин знову працює.",url:"/?screen=pay"});
       return NextResponse.json({ok:true});
     }

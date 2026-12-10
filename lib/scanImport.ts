@@ -1,4 +1,4 @@
-// Імпорт LiDAR-скану (Apple RoomPlan через додаток QuoteCraft Scan) у кімнату огляду.
+// Імпорт LiDAR-скану (Apple RoomPlan через додаток QuoteMaister Scan) у кімнату огляду.
 // Сирі дані в метрах, система ARKit (y вгору, план — площина x/z). Ми: дюйми, стіни A(верх) B(право) C(низ) D(ліво), обхід за годинниковою.
 import {DOOR,WINDOW,FIXTURES,type ScanFrame,type Room,type Opening,type Fixture,type SurveyPhoto} from "./survey";
 

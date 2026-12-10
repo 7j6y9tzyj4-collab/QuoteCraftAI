@@ -37,6 +37,6 @@ export function syncMatFee(items:CalcItem[],pct:number,loc:number,includeFinish:
   }
   const item={id:crypto.randomUUID(),taskId:MAT_FEE_TASK,name,category:"Materials",unit:"each",quantity:1,difficulty:"standard",
     laborRate:rate,materialRate:0,finishRate:0,suppliesPct:0,suppliesFixed:0,minPrice:0,difficultyMultipliers:{basic:1,standard:1,difficult:1},lowMult:1,highMult:1,
-    notes:"Shopping, pick-up, delivery to the job site and returns of unused materials. The final amount is based on the actual store receipts.",source:"QuoteCraft"} as unknown as CalcItem;
+    notes:"Shopping, pick-up, delivery to the job site and returns of unused materials. The final amount is based on the actual store receipts.",source:"QuoteMaister"} as unknown as CalcItem;
   return [...items,item];
 }

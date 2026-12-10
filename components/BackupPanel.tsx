@@ -23,7 +23,7 @@ export default function BackupPanel({user}:{user:User|null}){
       const out={app:"QuoteCraft",version:1,user_id:user.id,email:user.email||"",exported_at:new Date().toISOString(),date:day,manual:true,counts,skipped,receipt_photos:photoPathsOf(tables),tables};
       const blob=new Blob([JSON.stringify(out,null,1)],{type:"application/json"});
       const url=URL.createObjectURL(blob);const a=document.createElement("a");
-      a.href=url;a.download=`QuoteCraft backup ${day}.json`;document.body.appendChild(a);a.click();a.remove();
+      a.href=url;a.download=`QuoteMaister backup ${day}.json`;document.body.appendChild(a);a.click();a.remove();
       setTimeout(()=>URL.revokeObjectURL(url),10000);
       const est=(counts.user_calc_estimates||0)+(counts.estimates||0);
       const st=(tables.user_statements?.[0]?.statements||[]).length;

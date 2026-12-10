@@ -1,4 +1,4 @@
-// Міст до застосунку QuoteCraft на iPhone (сайт відкрито у WebView застосунку).
+// Міст до застосунку QuoteMaister на iPhone (сайт відкрито у WebView застосунку).
 // У звичайному браузері всі функції повертають null / нічого не роблять.
 type NativeWin={ReactNativeWebView?:{postMessage(m:string):void};__QC_NATIVE_DOCSCAN?:boolean;__QC_NATIVE_OWNERGEO?:boolean};
 const nw=():NativeWin|null=>typeof window==="undefined"?null:(window as unknown as NativeWin);

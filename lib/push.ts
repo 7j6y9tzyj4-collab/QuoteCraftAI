@@ -1,7 +1,7 @@
 import webpush from "web-push";
 import {supabaseAdmin} from "./supabaseAdmin";
 
-// Push-сповіщення на телефон власника (Web Push; iPhone — коли QuoteCraft додано на головний екран).
+// Push-сповіщення на телефон власника (Web Push; iPhone — коли QuoteMaister додано на головний екран).
 // Ключі VAPID генеруються один раз і лежать у таблиці app_secrets (читає лише сервер).
 let cached:{publicKey:string;privateKey:string}|null=null;
 
@@ -31,7 +31,7 @@ export async function sendPush(userId:string,msg:PushMsg){
     if(!subs?.length)return 0;
     const url=msg.url||"/?screen=pay";
     let sent=0;
-    // застосунок QuoteCraft на iPhone (APNs через Expo): підписка виду {expo:"ExponentPushToken[…]"}
+    // застосунок QuoteMaister на iPhone (APNs через Expo): підписка виду {expo:"ExponentPushToken[…]"}
     const expo=subs.filter((s:any)=>s.sub?.expo);
     if(expo.length){
       try{

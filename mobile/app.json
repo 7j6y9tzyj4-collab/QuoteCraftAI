@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "QuoteCraft",
+    "name": "QuoteMaister",
     "slug": "quotecraft",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -11,9 +11,9 @@
       "supportsTablet": false,
       "bundleIdentifier": "com.kvhouserenovation.quotecraft",
       "infoPlist": {
-        "NSCameraUsageDescription": "QuoteCraft uses the camera to photograph receipts and job photos, and to scan rooms with LiDAR for measurements.",
-        "NSPhotoLibraryUsageDescription": "QuoteCraft lets you attach receipt and job photos from your library.",
-        "NSMicrophoneUsageDescription": "QuoteCraft records voice notes and client meetings when you ask it to.",
+        "NSCameraUsageDescription": "QuoteMaister uses the camera to photograph receipts and job photos, and to scan rooms with LiDAR for measurements.",
+        "NSPhotoLibraryUsageDescription": "QuoteMaister lets you attach receipt and job photos from your library.",
+        "NSMicrophoneUsageDescription": "QuoteMaister records voice notes and client meetings when you ask it to.",
         "ITSAppUsesNonExemptEncryption": false
       }
     },
@@ -31,8 +31,8 @@
       [
         "expo-location",
         {
-          "locationAlwaysAndWhenInUsePermission": "QuoteCraft records when you arrive at and leave a job site so your work hours are counted automatically. Your location is not tracked anywhere else.",
-          "locationWhenInUsePermission": "QuoteCraft uses your location to confirm you are at the job site when you start and finish work.",
+          "locationAlwaysAndWhenInUsePermission": "QuoteMaister records when you arrive at and leave a job site so your work hours are counted automatically. Your location is not tracked anywhere else.",
+          "locationWhenInUsePermission": "QuoteMaister uses your location to confirm you are at the job site when you start and finish work.",
           "isIosBackgroundLocationEnabled": true,
           "isAndroidBackgroundLocationEnabled": true
         }

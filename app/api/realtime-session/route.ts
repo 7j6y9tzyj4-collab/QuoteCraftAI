@@ -5,7 +5,7 @@ import {aiGuard,isAdmin,userFromReq} from "@/lib/aiGuard";
 export const runtime="nodejs";
 
 // Тимчасовий ключ для живого перекладача (/translate): браузер говорить з OpenAI Realtime напряму через WebRTC.
-// Основний ключ OpenAI лишається на сервері. Видаємо лише власнику акаунта (вхід у QuoteCraft).
+// Основний ключ OpenAI лишається на сервері. Видаємо лише власнику акаунта (вхід у QuoteMaister).
 const INSTRUCTIONS=[
   "You are a live voice interpreter between Ukrainian and English for a home-renovation contractor in Chicago and his customers.",
   "When you hear Ukrainian (or Russian), say the same thing in natural American English. When you hear English, say the same thing in natural Ukrainian.",
@@ -49,7 +49,7 @@ export async function POST(req:NextRequest){
   try{
     const jwt=(req.headers.get("authorization")||"").replace(/^Bearer\s+/i,"");
     const {data:u}=await supabaseAdmin.auth.getUser(jwt);
-    if(!u?.user)return NextResponse.json({error:"Увійди в QuoteCraft на цьому телефоні."},{status:401});
+    if(!u?.user)return NextResponse.json({error:"Увійди в QuoteMaister на цьому телефоні."},{status:401});
     if(!isAdmin(u.user.id)){const {data:set}=await supabaseAdmin.from("user_settings").select("allow_translator").eq("user_id",u.user.id).maybeSingle();
       if(!(set as any)?.allow_translator)return NextResponse.json({error:"Живий перекладач не ввімкнений для вашого акаунта."},{status:403})}
     const _ai=await aiGuard(req,"translator",0.3,u.user.id);if(!_ai.ok)return _ai.res;

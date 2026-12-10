@@ -17,9 +17,9 @@ export async function GET(){
 }
 export async function POST(req:NextRequest){
   try{
-    const uid=await owner(req);if(!uid)return NextResponse.json({error:"Увійди в QuoteCraft"},{status:401});
+    const uid=await owner(req);if(!uid)return NextResponse.json({error:"Увійди в QuoteMaister"},{status:401});
     const b=await req.json();
-    if(b?.test){const n=await sendPush(uid,{title:"🔔 QuoteCraft",body:"Сповіщення працюють. Так прийде, коли Андрій щось додасть.",url:"/",tag:"test"});return NextResponse.json({ok:n>0,sent:n})}
+    if(b?.test){const n=await sendPush(uid,{title:"🔔 QuoteMaister",body:"Сповіщення працюють. Так прийде, коли Андрій щось додасть.",url:"/",tag:"test"});return NextResponse.json({ok:n>0,sent:n})}
     // застосунок на iPhone: токен Expo замість веб-підписки
     if(b?.expoToken){
       const tok=String(b.expoToken);

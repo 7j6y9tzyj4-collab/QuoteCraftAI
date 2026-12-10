@@ -4,7 +4,7 @@ import {rateOk,ipOf} from "@/lib/rateLimit";
 import {sendPush} from "@/lib/push";
 export const runtime="nodejs";
 
-// Додаток QuoteCraft Scan вводить 6-значний код з вебу → отримує токен для /api/scan-import.
+// Додаток QuoteMaister Scan вводить 6-значний код з вебу → отримує токен для /api/scan-import.
 export async function POST(req:NextRequest){
   try{
     const b=await req.json();
@@ -17,7 +17,7 @@ export async function POST(req:NextRequest){
     const {data,error}=await supabaseAdmin.from("scan_inbox").select("token,user_id,created_at").eq("pin",pin).is("used_at",null).gte("created_at",since).order("created_at",{ascending:false}).limit(1);
     if(error)return NextResponse.json({error:error.message},{status:500});
     const row=data?.[0];
-    if(!row)return NextResponse.json({error:"Код не знайдено або прострочений. Натисни «Сканувати LiDAR» у QuoteCraft ще раз."},{status:404});
+    if(!row)return NextResponse.json({error:"Код не знайдено або прострочений. Натисни «Сканувати LiDAR» у QuoteMaister ще раз."},{status:404});
     // прив'язуємо iPhone: ключ пристрою, з яким додаток далі сам забирає заявки без коду
     const key=crypto.randomUUID().replace(/-/g,"")+crypto.randomUUID().replace(/-/g,"");
     const {error:e2}=await supabaseAdmin.from("scan_devices").insert({key,user_id:row.user_id,name:String(b.device||"iPhone").slice(0,80),last_seen:new Date().toISOString()});

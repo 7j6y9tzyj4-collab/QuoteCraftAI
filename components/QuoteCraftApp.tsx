@@ -1739,7 +1739,7 @@ export default function QuoteCraftApp(){
    return <div className="shell">
      <header>
        <div>
-         <strong>QuoteCraft AI</strong>
+         <strong>QuoteMaister</strong>
          <small>Password recovery</small>
        </div>
        <span className="mark">Q⚡</span>
@@ -1779,7 +1779,7 @@ export default function QuoteCraftApp(){
  return <div className="shell">
      <main>
        <section className="panel">
-         <h1>QuoteCraft AI</h1>
+         <h1>QuoteMaister</h1>
          <p className="muted">Завантаження акаунта…</p>
        </section>
      </main>
@@ -1790,7 +1790,7 @@ export default function QuoteCraftApp(){
    return <div className="shell"><AutoTranslate on={ui.lang==="en"}/>
      <header>
        <div>
-         <strong>QuoteCraft AI</strong>
+         <strong>QuoteMaister</strong>
          <small>Cloud estimates</small>
        </div>
        <span className="mark">Q⚡</span>
@@ -1878,7 +1878,7 @@ export default function QuoteCraftApp(){
  const ms=(k:string)=>!apple||moreSec===k;
  const APPLE_TABS:{k:string;label:string;to:typeof screen}[]=[{k:"home",label:"Головна",to:"home"},{k:"pay",label:"Проєкти",to:"pay"},{k:"saved",label:"Естімейти",to:"saved"},{k:"clients",label:"Клієнти",to:"clients"},{k:"more",label:"Ще",to:"prices"}];
  return <div className={`shell app${ui.text==="large"?" large":""}${biz?" biz":""}${apple?" apple":""}`}><AutoTranslate on={ui.lang==="en"} strip={biz||apple}/>{needSetup&&!ui.onboarded&&user&&<Onboarding user={user} ui={ui} saveUi={saveUi} onDone={()=>{setNeedSetup(false);setCompanyTick(t=>t+1)}} onTry={p=>{clearCalcFields();setCalcItems([]);setCalcPrompt(p);setScreen("calc");void generateCalc(undefined,p)}}/>}
-  <header><div><strong>{(biz||apple)&&companyName()!=="Your Company"?companyName():"QuoteCraft AI"}</strong><small>{biz?"Estimates · Jobs · Payments":"Real AI estimate parsing"}</small></div><div style={{display:"flex",gap:8,alignItems:"center"}}><HelpPanel screen={screen}/><UpdateButton/></div></header>
+  <header><div><strong>{(biz||apple)&&companyName()!=="Your Company"?companyName():"QuoteMaister"}</strong><small>{biz?"Estimates · Jobs · Payments":"Real AI estimate parsing"}</small></div><div style={{display:"flex",gap:8,alignItems:"center"}}><HelpPanel screen={screen}/><UpdateButton/></div></header>
   <main>
    {(screen==="home"||screen==="pay")&&user&&<OnSiteCard names={sid=>{const s=payStatements.find(x=>x.id===sid);return s?`${s.client||""}${s.project?` — ${s.project}`:""}`:""}}
      onLog={p=>{(window as unknown as {__qcPendingHours?:unknown}).__qcPendingHours=p;setPayOpenTab("crew");setPayOpenFlash(null);setPayOpenId(p.sid);setScreen("pay");setTimeout(()=>window.dispatchEvent(new Event("qc-log-hours")),300)}}/>}

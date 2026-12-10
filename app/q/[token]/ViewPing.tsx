@@ -1,7 +1,7 @@
 "use client";
 import {useEffect} from "react";
 
-// Позначає «клієнт переглянув». Не рахує, якщо відкрив сам власник (увійшов у QuoteCraft на цьому пристрої).
+// Позначає «клієнт переглянув». Не рахує, якщо відкрив сам власник (увійшов у QuoteMaister на цьому пристрої).
 export default function ViewPing({token}:{token:string}){
   useEffect(()=>{
     let jwt="";

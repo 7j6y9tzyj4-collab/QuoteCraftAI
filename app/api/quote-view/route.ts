@@ -4,7 +4,7 @@ import {sendPush} from "@/lib/push";
 
 export const runtime="nodejs";
 
-// «Клієнт переглянув» — лише якщо це не власник (вхід у QuoteCraft на цьому пристрої або позначка qc_owner) і не робот-превʼю.
+// «Клієнт переглянув» — лише якщо це не власник (вхід у QuoteMaister на цьому пристрої або позначка qc_owner) і не робот-превʼю.
 export async function POST(req:NextRequest){
   try{
     const {token}=await req.json();

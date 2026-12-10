@@ -49,19 +49,19 @@ export async function buildMonthZip(list:Statement[],ym:string,onProgress?:(t:st
   lines.push(["Разом",rows.length,total.toFixed(2)].map(csvCell).join(","));
   const label=monthLabel(ym);
   files[`Чеки ${label}.csv`]=strToU8("﻿"+lines.join("\n"));
-  files[`Місяць ${label} - QuoteCraft.xlsx`]=buildMonthXlsx(list,ym);
+  files[`Місяць ${label} - QuoteMaister.xlsx`]=buildMonthXlsx(list,ym);
   onProgress?.("Роблю PDF…");
   const fake:Statement={id:"month",client:`Чеки за ${label}`,project:"",labor:[],receipts:rows.map(x=>x.r),payments:[],notes:"",updatedAt:new Date().toISOString()};
   try{files[`Чеки ${label}.pdf`]=new Uint8Array(await (await buildReceiptsPdf(fake,photos)).arrayBuffer())}catch{/* без PDF */}
   const zip=zipSync(files,{level:0});
-  return {blob:new Blob([zip as BlobPart],{type:"application/zip"}),name:`Чеки ${label} - QuoteCraft.zip`,count:rows.length,total};
+  return {blob:new Blob([zip as BlobPart],{type:"application/zip"}),name:`Чеки ${label} - QuoteMaister.zip`,count:rows.length,total};
 }
 
 // 📊 Таблиця місяця (.xlsx): Підсумок · Чеки · Оплати · Помічники — для звірки з банком.
 const kindLabel=(r:Receipt)=>r.kind==="return"?"повернення":r.kind==="deposit"?(r.back?`депозит (повернули ${r.back})`:"депозит (чекає)"):"покупка";
 const payerLabel=(r:Receipt)=>r.paidBy==="biz"?"бізнес-картка":r.paidBy==="other"?"готівка/інше":r.paidBy?`${r.paidBy} (повернути)`:"";
 const isMeName=(n:string,self?:boolean)=>!!self||/^(я|me|vasyl|василь)$/i.test(String(n||"").trim());
-export function monthXlsxName(ym:string){return `Місяць ${monthLabel(ym)} - QuoteCraft.xlsx`}
+export function monthXlsxName(ym:string){return `Місяць ${monthLabel(ym)} - QuoteMaister.xlsx`}
 export function buildMonthXlsx(list:Statement[],ym:string):Uint8Array{
   const name=(s:Statement)=>s.own?"Мої витрати":[s.client||"Без імені",s.project].filter(Boolean).join(" — ");
   const inM=(d:string)=>normDate(d).startsWith(ym);

@@ -3,7 +3,7 @@ import {supabaseAdmin} from "@/lib/supabaseAdmin";
 export const runtime="nodejs";
 export const maxDuration=60;
 
-// 3D-скан кімнати (хмара точок з LiDAR, формат QCPC) від QuoteCraft Scan → сховище. Тіло — сирі байти, токен у заголовку X-Token.
+// 3D-скан кімнати (хмара точок з LiDAR, формат QCPC) від QuoteMaister Scan → сховище. Тіло — сирі байти, токен у заголовку X-Token.
 export async function POST(req:NextRequest){
   try{
     const token=String(req.headers.get("x-token")||"");

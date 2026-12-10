@@ -15,7 +15,7 @@ export function buildIcs(e:IcsEvent):string{
     const n=new Date(`${e.date}T12:00:00`);n.setDate(n.getDate()+1);
     when=[`DTSTART;VALUE=DATE:${d}`,`DTEND;VALUE=DATE:${n.getFullYear()}${pad(n.getMonth()+1)}${pad(n.getDate())}`];
   }
-  return ["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//QuoteCraft AI//Meeting//EN","CALSCALE:GREGORIAN","BEGIN:VEVENT",
+  return ["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//QuoteMaister//Meeting//EN","CALSCALE:GREGORIAN","BEGIN:VEVENT",
     `UID:${crypto.randomUUID()}@quotecraftai`,`DTSTAMP:${stamp}`,...when,`SUMMARY:${esc(e.title)}`,
     ...(e.note?[`DESCRIPTION:${esc(e.note)}`]:[]),...(e.location?[`LOCATION:${esc(e.location)}`]:[]),
     "BEGIN:VALARM","TRIGGER:-PT60M","ACTION:DISPLAY",`DESCRIPTION:${esc(e.title)}`,"END:VALARM",

@@ -45,7 +45,7 @@ export default function Translator(){
     setErr("");setState("starting");
     try{
       const {data:{session}}=await supabase.auth.getSession();
-      if(!session){setState("error");setErr("Спершу увійди в QuoteCraft на цьому телефоні (головна сторінка), потім повернись сюди.");return}
+      if(!session){setState("error");setErr("Спершу увійди в QuoteMaister на цьому телефоні (головна сторінка), потім повернись сюди.");return}
       const ms=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
       stream.current=ms;
       const r=await fetch("/api/realtime-session",{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${session.access_token}`},body:JSON.stringify({})});
@@ -82,7 +82,7 @@ export default function Translator(){
     {big!==null&&<div onClick={()=>setBig(null)} style={{position:"fixed",inset:0,zIndex:50,background:"#fff",color:"#101828",display:"grid",placeItems:"center",padding:24,fontSize:"min(9vw,56px)",fontWeight:800,lineHeight:1.2,textAlign:"center"}}>{big||"…"}<small style={{position:"absolute",bottom:24,fontSize:14,color:"#667085"}}>натисни, щоб закрити</small></div>}
     <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
       <div><b style={{fontSize:20}}>🎧 Перекладач</b><div style={{fontSize:13,opacity:.7}}>UA ⇄ EN · говори як звичайно</div></div>
-      <a href="/" style={{color:"#93c5fd",fontSize:14}}>QuoteCraft</a>
+      <a href="/" style={{color:"#93c5fd",fontSize:14}}>QuoteMaister</a>
     </div>
 
     <div style={{marginTop:14,padding:14,borderRadius:16,background:"#111a2e"}}>

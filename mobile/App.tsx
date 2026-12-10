@@ -10,10 +10,10 @@ import { docScanAvailable, scanDocument, scanRoom, scanSupported } from "./modul
 import { ownerOnSite, ownerSiteDone, stopOwnerGeofences, syncOwnerGeofences, type OwnerSite } from "./ownerGeo";
 import { onPushOpen, pushEnable, pushStatus, type PushState } from "./push";
 
-// сайт дізнається, що LiDAR-сканер вбудований у застосунок (iPhone з LiDAR), і не просить відкривати QuoteCraft Scan
+// сайт дізнається, що LiDAR-сканер вбудований у застосунок (iPhone з LiDAR), і не просить відкривати QuoteMaister Scan
 const NATIVE_FLAGS = `window.__QC_NATIVE_SCAN=${scanSupported() ? "true" : "false"};window.__QC_NATIVE_PUSH=true;window.__QC_NATIVE_DOCSCAN=${docScanAvailable() ? "true" : "false"};window.__QC_NATIVE_OWNERGEO=true;window.__QC_NATIVE_ONSITE=true;true;`;
 
-// QuoteCraft на телефоні: всі екрани — це сайт (оновлюється без App Store),
+// QuoteMaister на телефоні: всі екрани — це сайт (оновлюється без App Store),
 // а застосунок додає те, чого сайт не вміє: геозони об'єктів для помічника.
 type Mode = "owner" | "worker" | null;
 const MODE_KEY = "qc_mode";
@@ -96,7 +96,7 @@ export default function App() {
 
   if (!mode) return <SafeAreaView style={s.wrap}><StatusBar style="dark" />
     <View style={s.box}>
-      <Text style={s.h1}>QuoteCraft</Text>
+      <Text style={s.h1}>QuoteMaister</Text>
       <Pressable style={s.primary} onPress={asOwner}><Text style={s.primaryT}>Я власник — увійти</Text></Pressable>
       <Text style={s.or}>або</Text>
       <Text style={s.label}>Я помічник — посилання на мій кабінет:</Text>
@@ -146,7 +146,7 @@ export default function App() {
       onContentProcessDidTerminate={() => (web.current as unknown as { reload(): void } | null)?.reload()}
       onRenderProcessGone={() => (web.current as unknown as { reload(): void } | null)?.reload()}
       renderLoading={() => <View style={s.center}><ActivityIndicator /></View>} startInLoadingState />
-    <Pressable onLongPress={signOut} delayLongPress={1500} style={s.foot}><Text style={s.footT}>{mode === "worker" ? (geo === "on" ? "📍 Години рахуються автоматично" : "QuoteCraft") : "QuoteCraft"} · утримуй, щоб вийти з режиму</Text></Pressable>
+    <Pressable onLongPress={signOut} delayLongPress={1500} style={s.foot}><Text style={s.footT}>{mode === "worker" ? (geo === "on" ? "📍 Години рахуються автоматично" : "QuoteMaister") : "QuoteMaister"} · утримуй, щоб вийти з режиму</Text></Pressable>
   </SafeAreaView>;
 }
 

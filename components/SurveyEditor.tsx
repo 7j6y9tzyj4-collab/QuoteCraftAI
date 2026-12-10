@@ -137,7 +137,7 @@ export default function SurveyEditor({survey,user,clientId,clientName,tasks,onCh
     const known=(room.fixtures||[]).filter(f=>f.fromScan).map(f=>`${f.label||f.type} on wall ${f.wall}`);
     return `Room ${Math.round(L)}"×${Math.round(W)}", ceiling ${Math.round(H)}". `+lines.join(" ")+(views.length?" "+views.join(" ")+" For these photos do NOT guess the wall — use the given one.":"")+(known.length?` Already placed precisely by the LiDAR scan (do NOT return these again): ${known.join("; ")}. Return only items that are NOT in this list (e.g. plants, rugs, lamps, wall AC, curtains, radiators, lights, mirrors, towel bars).`:"");
   }
-  // 📡 LiDAR-скан з iPhone: веб створює токен → відкриває додаток QuoteCraft Scan → чекає payload у scan_inbox
+  // 📡 LiDAR-скан з iPhone: веб створює токен → відкриває додаток QuoteMaister Scan → чекає payload у scan_inbox
   const [scanWait,setScanWait]=useState<{rid:string;token:string;pin:string;native?:boolean}|null>(null);
   const [scanMsg,setScanMsg]=useState("");
   const [drawRoom,setDrawRoom]=useState("");
@@ -152,7 +152,7 @@ export default function SurveyEditor({survey,user,clientId,clientName,tasks,onCh
     const pin=String(Math.floor(100000+Math.random()*900000));
     const {error}=await supabase.from("scan_inbox").insert({token,pin,user_id:user.id,survey_id:sRef.current.id,room_id:rid});
     if(error){setScanMsg("Скан: "+error.message+(/scan_inbox/.test(error.message)?" (таблиця scan_inbox ще не створена)":""));return}
-    // у застосунку QuoteCraft на iPhone з LiDAR сканер вбудований: відкривається одразу, без другого застосунку і без коду
+    // у застосунку QuoteMaister на iPhone з LiDAR сканер вбудований: відкривається одразу, без другого застосунку і без коду
     const w=window as unknown as {ReactNativeWebView?:{postMessage(m:string):void};__QC_NATIVE_SCAN?:boolean};
     const native=!!(w.ReactNativeWebView&&w.__QC_NATIVE_SCAN);
     setScanWait({rid,token,pin,native});setScanMsg("");
@@ -407,14 +407,14 @@ export default function SurveyEditor({survey,user,clientId,clientName,tasks,onCh
         <div className="actions" style={{flexWrap:"wrap"}}>
           <button className="primary" disabled={busy} onClick={()=>{targetRoom.current=r.id;camRef.current?.click()}}>📷 Фото</button>
           <button className="secondary" disabled={busy} onClick={()=>{targetRoom.current=r.id;fileRef.current?.click()}}>🖼 З галереї</button>
-          <button className="secondary" disabled={busy||!!scanWait} onClick={()=>startScan(r.id)} title="Відкриває додаток QuoteCraft Scan на iPhone (LiDAR). Після сканування розміри, двері/вікна і сантехніка з'являться тут самі.">📡 Сканувати LiDAR</button>
+          <button className="secondary" disabled={busy||!!scanWait} onClick={()=>startScan(r.id)} title="Відкриває додаток QuoteMaister Scan на iPhone (LiDAR). Після сканування розміри, двері/вікна і сантехніка з'являться тут самі.">📡 Сканувати LiDAR</button>
           {scanMsg&&<span className="muted" style={{fontSize:12,alignSelf:"center",color:/Скан:|Увійди/.test(scanMsg)?"#b42318":undefined}}>{scanMsg}</span>}
           {scanWait?.rid===r.id&&<div style={{flexBasis:"100%",display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",fontSize:13,background:"#eef2ff",border:"1px solid #c7d2fe",borderRadius:12,padding:"8px 10px"}}>
             {scanWait.native?<div style={{flex:1,minWidth:200}}>
               <div>📡 Сканер відкривається… Обійди кімнату і натисни «Готово» — розміри з’являться тут самі.</div>
               <div className="muted" style={{fontSize:12}}>⏳ Чекаю скан…</div>
             </div>:<div style={{flex:1,minWidth:200}}>
-              <div>Відкрий на iPhone <b>QuoteCraft Scan</b> — він сам побачить цю кімнату. Скануй → «Відправити» → повернись сюди.</div>
+              <div>Відкрий на iPhone <b>QuoteMaister Scan</b> — він сам побачить цю кімнату. Скануй → «Відправити» → повернись сюди.</div>
               <div className="muted" style={{fontSize:12,marginTop:4}}>Перший раз (прив'язка iPhone) — введи там код: <b style={{fontSize:18,letterSpacing:3,color:"#1d4ed8"}}>{scanWait.pin.slice(0,3)} {scanWait.pin.slice(3)}</b></div>
               <div className="muted" style={{fontSize:12}}>⏳ Чекаю скан… заявка діє 20 хв.</div>
             </div>}

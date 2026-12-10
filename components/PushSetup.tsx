@@ -14,7 +14,7 @@ export async function registerSW(){
   if(typeof navigator==="undefined"||!("serviceWorker" in navigator))return null;
   try{return await navigator.serviceWorker.register("/sw.js")}catch{return null}
 }
-// застосунок QuoteCraft на iPhone: справжні сповіщення через сам застосунок (не Web Push)
+// застосунок QuoteMaister на iPhone: справжні сповіщення через сам застосунок (не Web Push)
 type NativeWin={ReactNativeWebView?:{postMessage(m:string):void};__QC_NATIVE_PUSH?:boolean};
 const nativePush=()=>{if(typeof window==="undefined")return null;const w=window as unknown as NativeWin;return w.ReactNativeWebView&&w.__QC_NATIVE_PUSH?w.ReactNativeWebView:null};
 async function authHeader(){const {data:{session}}=await supabase.auth.getSession();return session?{Authorization:`Bearer ${session.access_token}`}:null}
@@ -64,7 +64,7 @@ export default function PushSetup({user,compact}:{user:User|null;compact?:boolea
       await navigator.serviceWorker.ready;
       const {publicKey,error}=await (await fetch("/api/push")).json();if(!publicKey)throw new Error(error||"Немає ключа");
       const sub=(await reg.pushManager.getSubscription())||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64(publicKey)});
-      const h=await authHeader();if(!h)throw new Error("Увійди в QuoteCraft");
+      const h=await authHeader();if(!h)throw new Error("Увійди в QuoteMaister");
       const r=await fetch("/api/push",{method:"POST",headers:{"Content-Type":"application/json",...h},body:JSON.stringify({sub:sub.toJSON()})});
       if(!r.ok)throw new Error((await r.json()).error||"Помилка");
       setSt("on");setMsg("Готово ✓ Натисни «Тест», щоб перевірити.");
@@ -98,13 +98,13 @@ export default function PushSetup({user,compact}:{user:User|null;compact?:boolea
     </div>
     <p className="muted" style={{fontSize:14,margin:"6px 0 10px"}}>Прийде, коли Андрій запише години, додасть чек чи фото, і коли клієнт прийме естімейт.</p>
     {st==="need-home"&&<div style={{fontSize:14,lineHeight:1.5}}>
-      На iPhone сповіщення працюють тільки з іконки QuoteCraft на головному екрані:<br/>
+      На iPhone сповіщення працюють тільки з іконки QuoteMaister на головному екрані:<br/>
       1. Відкрий цю сторінку в <b>Safari</b> → кнопка <b>Поділитися</b> (квадрат зі стрілкою).<br/>
       2. <b>«На початковий екран»</b> → Додати.<br/>
-      3. Відкрий QuoteCraft з іконки → тут з'явиться кнопка «Увімкнути».
+      3. Відкрий QuoteMaister з іконки → тут з'явиться кнопка «Увімкнути».
     </div>}
     {st==="unsupported"&&<p style={{fontSize:14}}>Цей браузер не підтримує сповіщення.</p>}
-    {st==="denied"&&<p style={{fontSize:14}}>Сповіщення заборонені. iPhone: Параметри → Сповіщення → QuoteCraft → Дозволити.</p>}
+    {st==="denied"&&<p style={{fontSize:14}}>Сповіщення заборонені. iPhone: Параметри → Сповіщення → QuoteMaister → Дозволити.</p>}
     {st==="off"&&<button className="primary" disabled={busy} onClick={enable} style={{width:"100%"}}>{busy?"Вмикаю…":"🔔 Увімкнути на цьому телефоні"}</button>}
     {st==="on"&&<div className="actions"><span style={{color:"#067647",fontWeight:700}}>✓ Увімкнено</span><button className="secondary" disabled={busy} onClick={test}>Тест</button><button className="secondary" disabled={busy} onClick={disable}>Вимкнути</button></div>}
     {st==="on"&&<><small className="muted" style={{display:"block",marginTop:8}}>Щонеділі ввечері приходить підсумок тижня: що заробив, кому винен, хто винен тобі, що наступного тижня.</small>
