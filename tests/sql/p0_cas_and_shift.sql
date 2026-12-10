@@ -1,6 +1,6 @@
 -- Runs inside BEGIN ... ROLLBACK (no data is kept). Raises an exception on any failed assertion.
 do $$
-declare uid uuid := '239d3941-68b8-4f7d-b058-f1a87f861143'; sid text; r0 int; r1 int; res jsonb; item jsonb; ok boolean; sh uuid; n int;
+declare uid uuid := :'owner_user'; sid text; r0 int; r1 int; res jsonb; item jsonb; ok boolean; sh uuid; n int;
 begin
   -- statements: trigger bumps rev of the changed project only
   select e->>'id', coalesce((e->>'rev')::int,0) into sid, r0 from user_statements s, jsonb_array_elements(s.statements) e where s.user_id=uid limit 1;

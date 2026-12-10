@@ -29,16 +29,16 @@ function fakeDb(){
   return db;
 }
 const db=fakeDb();
-const base={id:"c1",name:"Chris",phone:"1",address:"A",updatedAt:"t0"};
+const base={id:"c1",name:"Test Client",phone:"1",address:"A",updatedAt:"t0"};
 db.rows.set("c1",{data:structuredClone(base),revision:0});
 const phone={...base,phone:"773-000"};        // телефон міняє номер
-const laptop={...base,address:"2662 River Rd"}; // ноутбук міняє адресу
+const laptop={...base,address:"123 Test St"}; // ноутбук міняє адресу
 db.setHook(async()=>{const r=await casSave(db,"user_clients","u",laptop,base);assert.equal(r.error,null)});
 const r=await casSave(db,"user_clients","u",phone,base);
 assert.equal(r.error,null);
 const saved=db.rows.get("c1");
 assert.equal(saved.data.phone,"773-000","phone edit lost");
-assert.equal(saved.data.address,"2662 River Rd","laptop edit lost");
+assert.equal(saved.data.address,"123 Test St","laptop edit lost");
 assert.equal(saved.revision,2);
 // stale writer without fresh read cannot overwrite: update with old revision touches nothing
 const stale=await db.from("x").update({data:{}}).eq("id","c1").eq("revision",0).select("revision");

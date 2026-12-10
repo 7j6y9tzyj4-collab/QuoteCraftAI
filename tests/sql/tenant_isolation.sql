@@ -1,7 +1,7 @@
 -- Tenant isolation: a second, unrelated account (B) must see and change nothing of account A.
 -- Runs inside BEGIN ... ROLLBACK. Raises on any leak.
 do $$
-declare a uuid := '239d3941-68b8-4f7d-b058-f1a87f861143'; b uuid := :'second_user'; -- any other real account id (FK to auth.users); run: psql -v second_user=<uuid>
+declare a uuid := :'owner_user'; b uuid := :'second_user'; -- any other real account id (FK to auth.users); run: psql -v second_user=<uuid>
   t text; n int; leaks text[] := '{}'; ok boolean;
 begin
   perform set_config('request.jwt.claims', json_build_object('sub',b,'role','authenticated')::text, true);
@@ -13,7 +13,7 @@ begin
     if n > 0 then leaks := leaks || (t||':read'); end if;
   end loop;
   -- server-only tables: nothing readable at all
-  foreach t in array array['app_secrets','push_subs','worker_gaps','worker_geo_events','rate_hits','scan_devices','geo_cache','feedback','calc_lessons'] loop
+  foreach t in array array['app_secrets','push_subs','worker_gaps','worker_geo_events','rate_hits','scan_devices','geo_cache','feedback','calc_lessons','stripe_events'] loop
     execute format('select count(*) from public.%I', t) into n;
     if n > 0 then leaks := leaks || (t||':read-all'); end if;
   end loop;
@@ -37,6 +37,8 @@ begin
   begin perform add_statement_payment(a,'x','{}'); leaks:=leaks||'rpc:add_statement_payment'; exception when insufficient_privilege then null; end;
   begin perform close_shift(gen_random_uuid(), now(), 1, null); leaks:=leaks||'rpc:close_shift'; exception when insufficient_privilege then null; end;
   begin perform set_receipt_payer(a,'x','y','z'); leaks:=leaks||'rpc:set_receipt_payer'; exception when insufficient_privilege then null; end;
+  begin perform record_stripe_payment(a,'x','[]','x','x'); leaks:=leaks||'rpc:record_stripe_payment'; exception when insufficient_privilege then null; end;
+  begin perform keep_quote_version(); leaks:=leaks||'rpc:keep_quote_version'; exception when insufficient_privilege then null; when others then null; end;
   reset role;
   if array_length(leaks,1) > 0 then raise exception 'TENANT LEAKS: %', leaks; end if;
   raise notice 'tenant isolation: all checks passed';
