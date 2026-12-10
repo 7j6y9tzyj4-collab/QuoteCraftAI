@@ -32,9 +32,9 @@ export async function run(BASE, log=console.log, SITE_SID=""){
     ok("/api/quote-view on revoked link: neutral no-op answer",r.status===200&&t.trim()==='{"ok":true}',t.slice(0,60)); }
 
   // ---- owner-only APIs without a valid session (cross-tenant entry points) ----
-  for(const [p,b] of [["/api/share-link",{action:"revoke",token:REV}],["/api/share-link",{action:"rotate",token:REV}],["/api/billing",{action:"checkout"}]]){
+  for(const [p,b] of [["/api/share-link",{action:"revoke",token:REV}],["/api/share-link",{action:"rotate",token:REV}],["/api/billing",{action:"checkout"}],["/api/push",{expoToken:"ExponentPushToken[auditTest0000001]"}]]){
     const r1=await post(p,b);const r2=await post(p,b,{Authorization:"Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIyMzlkMzk0MSJ9.forged"});
-    ok(`${p} ${b.action}: no session → 401, forged JWT → 401`,r1.status===401&&r2.status===401,`${r1.status}/${r2.status}`);
+    ok(`${p} ${b.action||"register"}: no session → 401, forged JWT → 401`,r1.status===401&&r2.status===401,`${r1.status}/${r2.status}`);
   }
 
   // ---- Stripe webhook: unsigned / forged signature ----
