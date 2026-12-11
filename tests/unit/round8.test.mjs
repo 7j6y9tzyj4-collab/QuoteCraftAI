@@ -6,6 +6,8 @@ import {createHash} from "node:crypto";
 process.env.NEXT_PUBLIC_SUPABASE_URL="https://uqzhhoknbfqzkqqmwmhc.supabase.co";
 process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY="sb_publishable_test";
 const R=await import("../../mobile/oauthRules.ts");
+{ const fs=await import("node:fs"); const a=fs.readFileSync(new URL("../../mobile/oauthRules.ts",import.meta.url),"utf8"), b=fs.readFileSync(new URL("../../lib/oauthRules.ts",import.meta.url),"utf8");
+  assert.equal(a,b,"mobile/oauthRules.ts and lib/oauthRules.ts must be identical"); }
 const W=await import("../../lib/nativeOAuth.ts");
 const N=await import("../../mobile/oauthCallback.ts");
 const {createPkceOAuthClient}=await import("../../lib/supabase.ts");

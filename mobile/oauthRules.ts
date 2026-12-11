@@ -1,5 +1,6 @@
-// Single source of the Sign in with Apple / Google bridge rules, used by BOTH the iOS shell (mobile/App.tsx)
-// and the web page (lib/nativeOAuth.ts) — so both sides accept exactly the same strings.
+// Sign in with Apple / Google bridge rules, used by BOTH the iOS shell (mobile/App.tsx) and the web page (lib/nativeOAuth.ts).
+// Two byte-identical copies: mobile/oauthRules.ts and lib/oauthRules.ts (Vercel does not upload mobile/, Metro does not
+// bundle lib/). tests/unit/round8.test.mjs fails if the copies differ — edit both together.
 // No URL class on purpose (Hermes' URL is partial): a strict hand parser instead.
 //  - parameter names must be plain [a-z_] (an encoded name like c%6Fde is ambiguous → rejected),
 //  - no duplicate, unknown, empty or valueless parameters, no fragment, no '+' or raw '=' inside values,

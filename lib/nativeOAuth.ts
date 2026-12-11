@@ -6,7 +6,7 @@
 // Any cancel (sign-out, timeout, navigation, unmount, new attempt) invalidates it — a late exchange never sets a session.
 // Provider `state` / Apple `nonce` are created and verified by Supabase Auth itself — not touched here.
 // Nothing from the flow (code, tokens, verifier, callback URL) is ever logged.
-import { NONCE_RE, OAUTH_RETURN, authorizeProvider, parseCallbackUrl, strictQuery } from "../mobile/oauthRules";
+import { NONCE_RE, OAUTH_RETURN, authorizeProvider, parseCallbackUrl, strictQuery } from "./oauthRules";
 
 export const OAUTH_CALLBACK = OAUTH_RETURN;
 export const OAUTH_ATTEMPT_TTL_MS = 10 * 60 * 1000;
