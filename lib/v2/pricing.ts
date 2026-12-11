@@ -1,14 +1,18 @@
 // QuoteMaister 2.0 — price calculation used by the preview calculator.
 //
-// DEMO STATUS: the formulas below follow docs/QM2-PRICING-ENGINE-SPEC.md, but every number in SAMPLE_BOOK is an
-// invented sample. There is NO regional data here: one sample region is used for every address, and the result says
-// so (region.resolved === false). Nothing in this file is a market price.
+// NO MARKET PRICES LIVE HERE. There is no regional price book, no state or ZIP coefficient and no "typical price":
+// MARKET_SOURCE is null, and without a verified source the regional and hybrid modes return `unavailable` — never a
+// number, never zero, never the company price under another name.
 //
-// Rules that hold for the real engine too:
+// DEMO STATUS of company mode: DEMO_COMPANY_LIST is a synthetic price list of an invented company, so the preview
+// has something to calculate with. It is not market data and not anyone's saved prices; in the application this is
+// the contractor's own price list. The calculator lets every value be overridden by hand; nothing is saved.
+//
+// Rules that hold for the real engine too (docs/QM2-PRICING-ENGINE-SPEC.md):
 //  - money is integer cents inside the engine; every component is rounded once (half up) and the total is the SUM of
 //    the rounded components, so the breakdown always adds up to the total exactly;
 //  - inputs are validated before any arithmetic; an invalid input returns errors, never a number;
-//  - a result carries the price-book version it was computed with; saved estimates keep their own numbers.
+//  - a result says which price list it was computed with; saved estimates keep their own numbers.
 import { L } from "./i18n";
 
 export const STATES: [string, string][] = [["AL","Alabama"],["AK","Alaska"],["AZ","Arizona"],["AR","Arkansas"],["CA","California"],["CO","Colorado"],["CT","Connecticut"],["DE","Delaware"],["FL","Florida"],["GA","Georgia"],["HI","Hawaii"],["ID","Idaho"],["IL","Illinois"],["IN","Indiana"],["IA","Iowa"],["KS","Kansas"],["KY","Kentucky"],["LA","Louisiana"],["ME","Maine"],["MD","Maryland"],["MA","Massachusetts"],["MI","Michigan"],["MN","Minnesota"],["MS","Mississippi"],["MO","Missouri"],["MT","Montana"],["NE","Nebraska"],["NV","Nevada"],["NH","New Hampshire"],["NJ","New Jersey"],["NM","New Mexico"],["NY","New York"],["NC","North Carolina"],["ND","North Dakota"],["OH","Ohio"],["OK","Oklahoma"],["OR","Oregon"],["PA","Pennsylvania"],["RI","Rhode Island"],["SC","South Carolina"],["SD","South Dakota"],["TN","Tennessee"],["TX","Texas"],["UT","Utah"],["VT","Vermont"],["VA","Virginia"],["WA","Washington"],["WV","West Virginia"],["WI","Wisconsin"],["WY","Wyoming"]];
@@ -17,18 +21,12 @@ export type Unit = "sqft" | "lnft" | "hour" | "unit" | "fixed";
 export const unitLabel: Record<Unit, string> = { sqft: L("Square Foot"), lnft: L("Linear Foot"), hour: L("Hour"), unit: L("Per Unit"), fixed: L("Fixed Price") };
 export const unitShort: Record<Unit, string> = { sqft: "sq ft", lnft: "ln ft", hour: "h", unit: "unit", fixed: "job" };
 
-// A work item norm: labor hours and direct costs per one unit of work.
+// One line of a company price list: the contractor's own labor time and direct costs per one unit of work.
 export type Category = { id: string; name: string; unit: Unit; laborHours: number; materialCost: number; equipmentCost: number; qty: number };
-export type PriceBook = {
-  id: string; version: string; effective: string; sample: boolean; source: string; dataType: string;
-  // regional assumptions of this book (one sample region in the demo)
-  region: { id: string; laborRate: number; materialIndex: number; overheadPct: number; marginPct: number; lowFactor: number; highFactor: number };
-  categories: Category[];
-};
-export const SAMPLE_BOOK: PriceBook = {
-  id: "demo-sample", version: "demo-2026.12.1", effective: "2026-12-10", sample: true,
-  source: L("Demo dataset (illustrative)"), dataType: L("Sample values — not market data"),
-  region: { id: "sample-region", laborRate: 60, materialIndex: 1, overheadPct: 10, marginPct: 15, lowFactor: 0.85, highFactor: 1.25 },
+export type CompanyPriceList = { id: string; version: string; demo: boolean; source: string; dataType: string; categories: Category[] };
+export const DEMO_COMPANY_LIST: CompanyPriceList = {
+  id: "demo-company", version: "demo-company-2026.12.2", demo: true,
+  source: L("Demo company price list (invented for this preview)"), dataType: L("Synthetic demo data — not market prices, not saved"),
   categories: [
     { id: "bath", name: L("Bathroom Remodeling"), unit: "fixed", laborHours: 130, materialCost: 5800, equipmentCost: 700, qty: 1 },
     { id: "kitchen", name: L("Kitchen Remodeling"), unit: "fixed", laborHours: 210, materialCost: 14000, equipmentCost: 1400, qty: 1 },
@@ -45,34 +43,41 @@ export const SAMPLE_BOOK: PriceBook = {
     { id: "other", name: L("Other (price list)"), unit: "unit", laborHours: 1.5, materialCost: 52, equipmentCost: 7.5, qty: 2 },
   ],
 };
-export const categories = SAMPLE_BOOK.categories;
+export const categories = DEMO_COMPANY_LIST.categories;
 
-// ---- Region ----
-// The address form reads city / state / ZIP for the estimate header. It does NOT pick prices: until a licensed
-// regional dataset is connected, every address resolves to the one sample region and `resolved` stays false.
+// ---- Address and market source ----
+// The address form reads city / state / ZIP for the estimate header. It does NOT pick prices.
 export function regionFromAddress(addr: string): { state?: string; zip?: string; city?: string } {
   const m = addr.match(/,\s*([^,]+),\s*([A-Z]{2})(?:\s+(\d{5}))?\s*$/) || addr.match(/([^,]+),\s*([A-Z]{2})(?:\s+(\d{5}))?\s*$/);
   if (!m || !STATES.some(s => s[0] === m[2])) return {};
   return { city: m[1]!.trim(), state: m[2], zip: m[3] };
 }
-export type PricingRegion = { id: string; resolved: boolean; by: "zip" | "none" };
-// Future: ZIP → pricing region through a licensed lookup table. Today: always the sample region, never a guess from
-// the state name or code.
-export function resolveRegion(input: { zip?: string; state?: string }): PricingRegion {
-  void input;
-  return { id: SAMPLE_BOOK.region.id, resolved: false, by: "none" };
-}
+// A market price source is something the owner has approved and licensed. It answers for one work item in one place
+// or says it has nothing (null). The engine never fills a gap itself.
+export type MarketPrice = { price: Breakdown; range: { low: number; high: number } | null };
+export type MarketSource = {
+  id: string; name: string; version: string; effective: string; verified: true;
+  price(item: Category, qty: number, place: { zip?: string; state?: string }): MarketPrice | null;
+};
+/** No market price source is connected. Changing this needs the owner's approval and a licence. */
+export const MARKET_SOURCE: MarketSource | null = null;
+export type Unavailable = "no-market-source" | "no-market-price";
 
 // ---- Company settings ----
 export type CompanySettings = { hourly: number; minCharge: number; laborAdj: number; markup: number; overhead: number; margin: number; travel: number };
 export const defaultCompany: CompanySettings = { hourly: 85, minCharge: 250, laborAdj: 0, markup: 15, overhead: 10, margin: 20, travel: 45 };
 export type PriceMode = "regional" | "company" | "hybrid";
 
-export type PriceError = { field: "qty" | keyof CompanySettings; code: "not-a-number" | "negative" | "zero" | "too-large" | "margin-too-high" | "below-minus-100" };
-export const LIMITS = { qty: 1_000_000, money: 1_000_000, pct: 500, marginMax: 80 };
-export function validatePricing(qty: number, co: CompanySettings): PriceError[] {
+export type ItemField = "laborHours" | "materialCost" | "equipmentCost";
+export type PriceError = { field: "qty" | ItemField | keyof CompanySettings; code: "not-a-number" | "negative" | "zero" | "too-large" | "margin-too-high" | "below-minus-100" };
+export const LIMITS = { qty: 1_000_000, money: 1_000_000, pct: 500, marginMax: 80, hoursPerUnit: 10_000 };
+export function validatePricing(qty: number, co: CompanySettings, item?: Pick<Category, ItemField>): PriceError[] {
   const e: PriceError[] = [];
   const fin = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
+  // the work item's own values can be typed by hand, so they are checked like any other input
+  if (item) for (const [k, max] of [["laborHours", LIMITS.hoursPerUnit], ["materialCost", LIMITS.money], ["equipmentCost", LIMITS.money]] as const) {
+    if (!fin(item[k])) e.push({ field: k, code: "not-a-number" }); else if (item[k] < 0) e.push({ field: k, code: "negative" }); else if (item[k] > max) e.push({ field: k, code: "too-large" });
+  }
   if (!fin(qty)) e.push({ field: "qty", code: "not-a-number" }); else if (qty < 0) e.push({ field: "qty", code: "negative" }); else if (qty === 0) e.push({ field: "qty", code: "zero" }); else if (qty > LIMITS.qty) e.push({ field: "qty", code: "too-large" });
   for (const k of ["hourly", "minCharge", "travel"] as const) {
     if (!fin(co[k])) e.push({ field: k, code: "not-a-number" }); else if (co[k] < 0) e.push({ field: k, code: "negative" }); else if (co[k] > LIMITS.money) e.push({ field: k, code: "too-large" });
@@ -95,12 +100,14 @@ export const fromCents = (c: number) => c / 100;
 // All amounts in integer cents. total === labor + materials + equipment + overhead + profit + travel + minimumAdj.
 export type Breakdown = { labor: number; materials: number; equipment: number; overhead: number; profit: number; travel: number; minimumAdj: number; total: number; directCost: number; laborHours: number };
 export type Quote = {
-  ok: true; mode: PriceMode; bookVersion: string; sample: boolean; region: PricingRegion;
-  price: Breakdown;                              // the price for this mode (for "hybrid": the company price)
-  range: { low: number; high: number } | null;   // regional spread; null for a company quote
+  ok: true; mode: PriceMode; listVersion: string; demo: boolean;
+  price: Breakdown;                              // "company" and "hybrid": the company price; "regional": the source's price
+  range: { low: number; high: number } | null;   // only when a market source supplied one
   compare: { regional: Breakdown; company: Breakdown; difference: number } | null;   // hybrid only
+  market: { id: string; name: string; version: string } | null;                      // the source a market figure came from
 };
-export type QuoteResult = Quote | { ok: false; errors: PriceError[] };
+// `unavailable`: the mode needs a market price and there is none. No amount is returned for the mode.
+export type QuoteResult = Quote | { ok: false; errors: PriceError[]; unavailable?: undefined } | { ok: false; unavailable: Unavailable; mode: PriceMode; errors: [] };
 
 function build(directLabor: number, directMat: number, directEq: number, hours: number, overheadPct: number, marginPct: number, travel: number, minCharge: number): Breakdown {
   const labor = toCents(directLabor), materials = toCents(directMat), equipment = toCents(directEq);
@@ -116,25 +123,42 @@ function build(directLabor: number, directMat: number, directEq: number, hours: 
   return { labor, materials, equipment, overhead, profit, travel: travelC, minimumAdj, total: before + minimumAdj, directCost, laborHours: Math.round(hours * 100) / 100 };
 }
 
-export function regionalPrice(c: Category, qty: number, book: PriceBook = SAMPLE_BOOK): Breakdown {
-  const r = book.region, hours = c.laborHours * qty;
-  return build(hours * r.laborRate, c.materialCost * qty * r.materialIndex, c.equipmentCost * qty, hours, r.overheadPct, r.marginPct, 0, 0);
-}
-export function companyPrice(c: Category, qty: number, co: CompanySettings, book: PriceBook = SAMPLE_BOOK): Breakdown {
+// The company price: the contractor's own values for the work item and the company settings. No market input.
+export function companyPrice(c: Category, qty: number, co: CompanySettings): Breakdown {
   const hours = c.laborHours * qty;
-  return build(hours * co.hourly * (1 + co.laborAdj / 100), c.materialCost * qty * book.region.materialIndex * (1 + co.markup / 100), c.equipmentCost * qty, hours, co.overhead, co.margin, co.travel, co.minCharge);
+  return build(hours * co.hourly * (1 + co.laborAdj / 100), c.materialCost * qty * (1 + co.markup / 100), c.equipmentCost * qty, hours, co.overhead, co.margin, co.travel, co.minCharge);
 }
 
-// Hybrid: NO blending formula is applied. Until the owner approves a business rule (see the spec, "Hybrid"),
-// hybrid mode returns the company price and puts the regional price next to it for comparison.
-export function quote(c: Category, qty: number, mode: PriceMode, co: CompanySettings, zip?: string, book: PriceBook = SAMPLE_BOOK): QuoteResult {
-  const errors = validatePricing(qty, co);
+const usableBreakdown = (b: Breakdown | undefined | null): b is Breakdown =>
+  !!b && [b.labor, b.materials, b.equipment, b.overhead, b.profit, b.travel, b.minimumAdj, b.total].every(v => Number.isInteger(v) && v >= 0) &&
+  b.total > 0 && b.labor + b.materials + b.equipment + b.overhead + b.profit + b.travel + b.minimumAdj === b.total;
+
+// A market figure exists only if a verified source returns a usable one. Anything else is "unavailable".
+function marketPrice(c: Category, qty: number, place: { zip?: string; state?: string }, source: MarketSource | null): MarketPrice | Unavailable {
+  if (!source || source.verified !== true) return "no-market-source";
+  let m: MarketPrice | null = null;
+  try { m = source.price(c, qty, place); } catch { m = null; }
+  if (!m || !usableBreakdown(m.price)) return "no-market-price";
+  const r = m.range && Number.isInteger(m.range.low) && Number.isInteger(m.range.high) && m.range.low > 0 && m.range.low <= m.price.total && m.price.total <= m.range.high ? m.range : null;
+  return { price: m.price, range: r };
+}
+
+// Modes:
+//  - company: the company price.
+//  - regional: the market source's price. Without one: unavailable.
+//  - hybrid: the company price with the market price beside it; NO blending formula (see the spec, "Hybrid").
+//    Without a market price: unavailable — the company price is not shown under the hybrid label.
+export function quote(c: Category, qty: number, mode: PriceMode, co: CompanySettings, opts: { zip?: string; state?: string; market?: MarketSource | null; list?: CompanyPriceList } = {}): QuoteResult {
+  const errors = validatePricing(qty, co, c);
   if (errors.length) return { ok: false, errors };
-  const region = resolveRegion({ zip });
-  const base = { ok: true as const, mode, bookVersion: book.version, sample: book.sample, region };
-  const reg = regionalPrice(c, qty, book);
-  if (mode === "regional") return { ...base, price: reg, range: { low: roundHalfUp(reg.total * book.region.lowFactor), high: roundHalfUp(reg.total * book.region.highFactor) }, compare: null };
-  const comp = companyPrice(c, qty, co, book);
-  if (mode === "company") return { ...base, price: comp, range: null, compare: null };
-  return { ...base, price: comp, range: null, compare: { regional: reg, company: comp, difference: comp.total - reg.total } };
+  const list = opts.list ?? DEMO_COMPANY_LIST;
+  const base = { ok: true as const, mode, listVersion: list.version, demo: list.demo };
+  if (mode === "company") return { ...base, price: companyPrice(c, qty, co), range: null, compare: null, market: null };
+  const source = opts.market === undefined ? MARKET_SOURCE : opts.market;
+  const m = marketPrice(c, qty, { zip: opts.zip, state: opts.state }, source);
+  if (typeof m === "string") return { ok: false, unavailable: m, mode, errors: [] };
+  const market = { id: source!.id, name: source!.name, version: source!.version };
+  if (mode === "regional") return { ...base, price: m.price, range: m.range, compare: null, market };
+  const comp = companyPrice(c, qty, co);
+  return { ...base, price: comp, range: null, compare: { regional: m.price, company: comp, difference: comp.total - m.price.total }, market };
 }

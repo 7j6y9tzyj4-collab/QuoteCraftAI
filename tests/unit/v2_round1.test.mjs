@@ -108,10 +108,10 @@ for (const f of ["app/v2/(owner)/estimates/new/page.tsx", "app/v2/worker/receipt
 const X = await import("../../lib/v2/pricing.ts");
 const sumParts = b => b.labor + b.materials + b.equipment + b.overhead + b.profit + b.travel + b.minimumAdj;
 const co = X.defaultCompany;
-for (const c of X.categories) for (const q of [c.qty, 1, 0.5, 7.33, 1234.567]) for (const mode of ["regional", "company", "hybrid"]) {
-  const r = X.quote(c, q, mode, co, "60302");
+for (const c of X.categories) for (const q of [c.qty, 1, 0.5, 7.33, 1234.567]) {
+  const r = X.quote(c, q, "company", co, { zip: "60302", state: "IL" });
   assert.ok(r.ok, "valid input prices"); const b = r.price;
-  assert.equal(sumParts(b), b.total, `parts add up to the total exactly: ${c.id} × ${q} ${mode}`);
+  assert.equal(sumParts(b), b.total, `parts add up to the total exactly: ${c.id} × ${q}`);
   assert.ok(Object.values(b).every(v => Number.isFinite(v)) && [b.labor, b.materials, b.equipment, b.overhead, b.profit, b.travel, b.minimumAdj, b.total].every(v => Number.isInteger(v) && v >= 0), "integer cents, never negative");
   n += 2;
 }
@@ -128,21 +128,63 @@ const tile = X.categories.find(c => c.id === "tile");
   t(small.minimumAdj > 0 && small.total === 25000, "minimum service charge lifts a small job to exactly the minimum");
   const adj = X.companyPrice(tile, 120, { ...co, laborAdj: 10 });
   t(adj.labor === 168300 && adj.materials === b.materials, "labor adjustment changes labor only");
-  const reg = X.regionalPrice(tile, 120);
-  t(reg.labor === 108000 && reg.travel === 0 && reg.minimumAdj === 0 && reg.materials === 50400, "regional price uses the book's labor rate, no company charges");
 }
+// ---------- 3a. QM2-001: no fabricated market prices ----------
 {
-  const r = X.quote(tile, 120, "regional", co), c = X.quote(tile, 120, "company", co), h = X.quote(tile, 120, "hybrid", co);
-  t(r.range && r.range.low < r.price.total && r.price.total < r.range.high && r.compare === null, "regional mode: range around the typical price");
-  t(c.range === null && c.compare === null, "company mode: a quote, no range");
-  t(h.price.total === c.price.total && h.compare.regional.total === r.price.total && h.compare.difference === c.price.total - r.price.total, "hybrid: company price with the regional price beside it");
-  t(h.price.total !== Math.round((r.price.total + c.price.total) / 2), "hybrid is NOT the average of the two prices");
-  t(r.bookVersion === X.SAMPLE_BOOK.version && r.sample === true && r.region.resolved === false, "result carries the price-book version and says the region is a sample");
+  const src = read("lib/v2/pricing.ts"), page = read("app/v2/(owner)/tools/pricing/page.tsx");
+  // nothing that could stand in for a market price ships with the engine
+  t(X.MARKET_SOURCE === null, "no market price source is connected");
+  for (const gone of ["SAMPLE_BOOK", "regionalPrice", "resolveRegion", "PriceBook"]) t(!(gone in X) && !new RegExp("\\b" + gone + "\\b").test(src) && !new RegExp("\\b" + gone + "\\b").test(page), "removed from the engine and the page: " + gone);
+  t(!/laborRate|materialIndex|lowFactor|highFactor|overheadPct:\s*\d|marginPct:\s*\d/.test(src), "no regional labor rate, material index, spread factor or built-in overhead / margin");
+  t(!("demoIndex" in X) && !/charCodeAt/.test(src) && !/STATES\.(find|map|some)\([^)]*\)\s*[*+]/.test(src), "no number is derived from a state name or code");
+  t(!("region" in X.DEMO_COMPANY_LIST) && X.DEMO_COMPANY_LIST.demo === true && /not market prices/.test(X.DEMO_COMPANY_LIST.dataType), "the only price list is the demo company list, and it says so");
+  // every category, quantity and place: regional and hybrid give NO amount without a source
+  for (const c of X.categories) for (const q of [c.qty, 1, 0.5, 1234.567]) for (const mode of ["regional", "hybrid"]) for (const place of [{}, { zip: "60302", state: "IL" }, { zip: "94105", state: "CA" }, { zip: "00000" }]) {
+    const r = X.quote(c, q, mode, co, place);
+    assert.ok(r.ok === false && r.unavailable === "no-market-source" && r.mode === mode && r.errors.length === 0, `unavailable: ${c.id} ${mode}`);
+    assert.ok(!("price" in r) && !("range" in r) && !("compare" in r) && !/\d{3,}/.test(JSON.stringify(r)), `no amount of any kind in an unavailable result: ${c.id} ${mode}`);
+    n += 2;
+  }
+  t(X.quote(tile, 120, "regional", co, { market: null }).unavailable === "no-market-source" && X.quote(tile, 120, "hybrid", co, { market: undefined }).unavailable === "no-market-source", "an explicit null / undefined source is still no source");
+  // a source that is not verified, throws, answers nothing, or answers zero / broken numbers never produces a price
+  const mk = (price, extra = {}) => ({ id: "t", name: "Test source", version: "t1", effective: "2026-01-01", verified: true, price: () => price, ...extra });
+  const good = { labor: 100000, materials: 50000, equipment: 0, overhead: 15000, profit: 35000, travel: 0, minimumAdj: 0, total: 200000, directCost: 150000, laborHours: 18 };
+  const badSources = {
+    "not verified": { ...mk({ price: good, range: null }), verified: false }, "verified is a string": { ...mk({ price: good, range: null }), verified: "yes" },
+    "throws": mk(null, { price: () => { throw new Error("down"); } }), "answers null": mk(null), "answers undefined": mk(undefined),
+    "zero total": mk({ price: { ...good, labor: 0, materials: 0, overhead: 0, profit: 0, total: 0 }, range: null }), "negative part": mk({ price: { ...good, profit: -1, total: 164999 }, range: null }),
+    "parts do not add up": mk({ price: { ...good, total: 999999 }, range: null }), "NaN total": mk({ price: { ...good, total: NaN }, range: null }), "fractional cents": mk({ price: { ...good, labor: 100000.5, total: 200000.5 }, range: null }),
+    "no price object": mk({ range: { low: 1, high: 2 } }),
+  };
+  for (const [name, source] of Object.entries(badSources)) for (const mode of ["regional", "hybrid"]) {
+    const r = X.quote(tile, 120, mode, co, { market: source });
+    t(r.ok === false && (r.unavailable === "no-market-source" || r.unavailable === "no-market-price") && !("price" in r), `no price from a source that is ${name} (${mode})`);
+  }
+  // the contract for a future verified source: its figure is passed through unchanged and labelled with its name
+  const src1 = mk({ price: good, range: { low: 170000, high: 250000 } });
+  const r1 = X.quote(tile, 120, "regional", co, { market: src1 }), h1 = X.quote(tile, 120, "hybrid", co, { market: src1 }), c1 = X.quote(tile, 120, "company", co, { market: src1 });
+  t(r1.ok && r1.price.total === 200000 && r1.range.low === 170000 && r1.market.name === "Test source" && r1.compare === null, "a verified source's price is passed through and named");
+  t(h1.ok && h1.price.total === c1.price.total && h1.compare.regional.total === 200000 && h1.compare.difference === c1.price.total - 200000 && h1.price.total !== Math.round((200000 + c1.price.total) / 2), "hybrid: company price with the source's price beside it, never an average");
+  t(c1.ok && c1.market === null && c1.range === null && c1.compare === null && JSON.stringify(c1.price) === JSON.stringify(X.companyPrice(tile, 120, co)), "company mode ignores the market source completely");
+  t(X.quote(tile, 120, "regional", co, { market: mk({ price: good, range: { low: 250000, high: 170000 } }) }).range === null, "an inconsistent range from a source is dropped, not shown");
+  // company mode is independent of the place
+  const places = [{}, { zip: "60302", state: "IL" }, { zip: "94105", state: "CA" }, { zip: "10001", state: "NY" }].map(pl => X.quote(tile, 120, "company", co, pl).price.total);
+  t(new Set(places).size === 1 && places[0] === 306120, "the company price does not depend on ZIP or state");
+  // manual overrides of the work item's own values
+  const ov = X.quote({ ...tile, laborHours: 0.2, materialCost: 5, equipmentCost: 0 }, 100, "company", { ...co, travel: 0, minCharge: 0 });
+  t(ov.ok && ov.price.labor === 170000 && ov.price.materials === 57500 && ov.price.equipment === 0 && ov.price.laborHours === 20 && sumParts(ov.price) === ov.price.total, "values typed by hand are used: 0.2 h × 100 × $85; $5 × 100 × 1.15");
+  const badItem = patch => { const r = X.quote({ ...tile, ...patch }, 120, "company", co); return r.ok ? [] : r.errors.map(e => e.field + ":" + e.code); };
+  t(badItem({ laborHours: NaN }).includes("laborHours:not-a-number") && badItem({ materialCost: -1 }).includes("materialCost:negative") && badItem({ equipmentCost: 1e7 }).includes("equipmentCost:too-large") && badItem({ laborHours: 0, materialCost: 0, equipmentCost: 0 }).length === 0, "hand-typed item values are validated");
+  t(X.quote({ ...tile, laborHours: NaN }, 120, "regional", co).errors?.length === 1, "invalid input is reported before availability");
+  t(c1.listVersion === X.DEMO_COMPANY_LIST.version && c1.demo === true, "a company quote names the price list and says it is demo data");
+  // the screen: explicit message, no fallback number, nothing to add to an estimate
+  t(/data-testid="no-market-source"/.test(page) && page.includes('t("No market price source connected")') && page.includes('t("Regional and hybrid prices are shown only from a verified, licensed source. Nothing is estimated in its place.")'), "the screen has an explicit 'no market price source' state");
+  t(/\{unavailable \? \(/.test(page) && page.indexOf("{unavailable ? (") < page.indexOf('className="qm2-fin"'), "the unavailable state is rendered instead of the price card");
+  t(/className="qm2-primary" disabled=\{!p\}/.test(page), "'Add to Estimate' is disabled when there is no price");
+  t(!/sample region|Typical Estimate|Regional \(sample\)/.test(page) && !/localStorage|fetch\s*\(/.test(page + src), "no 'typical' or 'sample regional' wording; nothing is stored or fetched");
+  t(page.includes('t("Price History")') && page.includes('t("Company Price List")') && page.includes('t("Reset to the price list values")'), "company price list, price history and manual editing keep their place");
 }
-// region: nothing is derived from the state; ZIP and state do not change a demo price
-t(!("demoIndex" in X) && !/charCodeAt/.test(read("lib/v2/pricing.ts")), "no index computed from the letters of a state name");
-const a1 = X.quote(tile, 120, "regional", co, "60302"), a2 = X.quote(tile, 120, "regional", co, "94105");
-t(a1.price.total === a2.price.total && X.resolveRegion({ zip: "94105", state: "CA" }).resolved === false, "every address resolves to the one sample region until real data is connected");
+// address parsing only fills the header fields
 t(X.regionFromAddress("1418 Maple Ave, Oak Park, IL 60302").zip === "60302" && X.regionFromAddress("nowhere").state === undefined, "address parsing still fills city / state / ZIP");
 // validation
 const bad = (q, patch = {}) => { const r = X.quote(tile, q, "company", { ...co, ...patch }); return r.ok ? [] : r.errors.map(e => e.field + ":" + e.code); };

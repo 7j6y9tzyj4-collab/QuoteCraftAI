@@ -103,7 +103,7 @@ company, hybrid shown side by side without averaging).
 
 Approved with conditions (inventory E21):
 
-- **No invented regional factors or prices.** The invented sample book now in the preview is removed. Until a
+- **No invented regional factors or prices.** The invented sample book has been removed from the preview (QM2-001). Until a
   licensed source is approved, the regional and hybrid modes say that no price source is connected, and the
   calculator works from the company's own prices.
 - **The contractor's own price list stays the base** (E19): edited by hand, raised by a percentage with rollback.

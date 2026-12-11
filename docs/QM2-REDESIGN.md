@@ -30,7 +30,7 @@ user text are never translated. The current app's other languages are not affect
 ## Demo functions NOT connected to real business logic
 - AI Estimate: fixed sample result; Refine with AI, voice input, Send, Save Draft show a toast only.
 - Document language: translates document labels only; translating work items needs the server AI (API change — to be agreed).
-- Regional Price Calculator: **an invented sample price book and one sample region for every address** — not market data, and no factor is derived from the state. Formulas follow `docs/QM2-PRICING-ENGINE-SPEC.md`. Hybrid mode shows the company price next to the sample regional price and applies no blending rule. Add to Estimate is a toast.
+- Regional Price Calculator: **no market price source is connected.** Regional and Hybrid show "No market price source connected" and give no amount; there is no regional price book and no factor derived from the state or ZIP. My Prices calculates from a synthetic demo company price list whose values can be typed over on the screen; nothing is saved. Formulas follow `docs/QM2-PRICING-ENGINE-SPEC.md`. With a future verified source, Hybrid shows the company price next to the source's price and applies no blending rule. Add to Estimate is a toast, and is disabled when there is no price.
 - Import Homewyse CSV: a real CSV parser (`lib/v2/csv.ts`) reads the chosen file in the browser, suggests a column mapping, validates rows and flags duplicates; nothing is uploaded or saved.
 - Worker Portal: shift timer is a visual counter; Finish work, Add Hours, receipts photo are local only. GPS, geofencing, device
   binding, offline sync, push, tokens and personal links are not touched.
