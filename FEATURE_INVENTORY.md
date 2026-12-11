@@ -1,13 +1,16 @@
 # Feature inventory: current application → QuoteMaister 2.0
 
-Every function of the current application (`main`, production commit `36838cd`) and where it stands in the `/v2`
-preview (branch `redesign-v2`). Compiled on 11 December 2026 from the code: `lib/helpDocs.ts` (the in-app help),
-component and API route headers, the helper and client link pages, and the screens under `app/v2`.
+Every function of the current application (`main`, production commit `36838cd`), where it stands in the `/v2`
+preview (branch `redesign-v2`), and the plan for it in 2.0. Compiled on 11 December 2026 from the code:
+`lib/helpDocs.ts` (the in-app help), component and API route headers, the helper and client link pages, and the
+screens under `app/v2`.
+
+**Owner's decision, 11 December 2026: all 97 functions are kept.** None is removed without the owner's separate
+permission. Every function that has no place in the preview yet gets one (table "Plan" in each section).
 
 **Read this first.** The preview is a design with invented data. **No function of the current application works
-in `/v2` with real data yet** — not estimates, not payments, not GPS, not links. The statuses below say how far the
-*design* covers each function, not that it has been carried over. Under the Full Feature Parity rule in `AGENTS.md`
-no current screen may be replaced until its rows here are `same` or carry the owner's recorded decision.
+in `/v2` with real data yet.** The status says how far the *design* covers a function, not that it has been carried
+over. Under the Full Feature Parity rule in `AGENTS.md` no current screen is replaced until its rows are proven.
 
 ## Statuses
 
@@ -16,9 +19,23 @@ no current screen may be replaced until its rows here are `same` or carry the ow
 | `screen` | the preview has a screen or control for it, with sample data; no real data or logic behind it |
 | `partial` | only part of the function is represented |
 | `entry` | only a menu row, or a button that shows a notice |
-| `absent` | nothing in the preview |
-| `changed` | present, but works differently by design — needs the owner's decision |
+| `absent` | nothing in the preview yet; its place in 2.0 is named in the plan table |
+| `changed` | present, but works differently by design — approved by the owner |
 | `server` | server-side or platform behaviour without its own screen; stays as it is |
+
+## Tests
+
+| Code | Meaning |
+|---|---|
+| U | unit test of the pure logic |
+| A | API / integration test against the isolated test environment |
+| I | tenant-isolation test with two independent accounts |
+| L | link regression: existing helper, client and sign-off links still open |
+| P | parity run: the new screen next to the current one on the same test data |
+| D | check on a real iPhone |
+| V | visual and accessibility check: both themes, four languages |
+
+A row is done only when its "Done when" holds **and** every listed test is recorded as passed.
 
 ## Summary
 
@@ -33,12 +50,11 @@ no current screen may be replaced until its rows here are `same` or carry the ow
 | Account, settings, platform | 0 | 0 | 6 | 5 | 2 | 5 | 18 |
 | **All** | **23** | **14** | **21** | **29** | **3** | **7** | **97** |
 
-In words: 23 functions have a screen in the preview, 14 are covered in part, 21 are only a menu row,
-29 have nothing yet, 3 are deliberately different, 7 are server-side and stay as they are.
-
 ## Estimates
 
-| ID | Function | Current application | v2 | Note |
+### Today
+
+| ID | Function | Current application (what 2.0 depends on) | v2 | Note |
 |---|---|---|---|---|
 | E01 | New estimate from a text description: AI splits the work into lines at the owner's own prices | Calculator; `api/parse-calculator-estimate` | `screen` | `/v2/estimates/new` — fixed sample result |
 | E02 | Voice dictation of the scope (Ukrainian, English or mixed), server transcription fallback | Calculator; `api/transcribe` | `screen` | Voice mode is drawn; no microphone or API call |
@@ -60,12 +76,41 @@ In words: 23 functions have a screen in the preview, 14 are covered in part, 21 
 | E18 | Translate client-facing text to English | `api/translate` | `partial` | Separate "Document language"; work items are not translated |
 | E19 | Own price list: edit rates, raise all by X % with rollback, find duplicates | Prices; `PriceEditor` | `entry` | Row "Templates & Price List" |
 | E20 | Price history per kind of work (what was charged in each estimate, yearly average) | `PriceHistory` | `absent` |  |
-| E21 | Regional price factor by ZIP / state | `RegionPrices` | `changed` | New Regional Price Calculator with a sample price book; no factor derived from the state (see pricing spec) |
+| E21 | Regional price factor by ZIP / state | `RegionPrices` | `changed` | Approved by the owner on 11 Dec 2026. The preview still uses an invented sample book — to be removed (see Decisions) |
 | E22 | Materials in the estimate: material rates, customer-supplied materials, material fee | `lib/materials*.ts`, `customerSupplied.ts`, `matFee.ts` | `partial` | Only an "Include materials" switch |
+
+### Plan
+
+| ID | Screen in 2.0 | Protected area | Done when | Tests |
+|---|---|---|---|---|
+| E01 | Estimates › New estimate (request → result) | — | the same description gives the same lines and totals as the current calculator on the test data | U A P |
+| E02 | New estimate › Voice mode | — | dictation in Ukrainian, English and mixed fills the scope; the fallback transcription works when the browser has no speech API | A D P |
+| E03 | Estimate result › "Refine with AI" box with Undo | — | each change kind (price, quantity, add, remove, option, discount, deposit, fixed labor) applies and can be undone | A P |
+| E04 | Estimate result › "Check estimate" button → suggestions with "+ Add" | — | suggestions appear and "+ Add" inserts the line | A P |
+| E05 | More › AI Assistant › "What the app remembers"; note under an AI edit | — | a habit edit is remembered, a one-off is not; rules can be edited, deleted, added and are applied to the next estimate | A P |
+| E06 | New estimate › Photo mode; More › Photo Measurements | — | sizes from a photo fill quantities as today | A P |
+| E07 | Estimate result › "Options & tiers" section; Client › Document: choose options or a tier | — | optional lines and three tiers can be set; the client's choice changes the total and is saved with the acceptance | A P L |
+| E08 | Estimate result (rows) | — | every field of a line can be edited by hand, including complexity; totals follow | U P |
+| E09 | Estimates (list with filters) | — | all saved estimates appear with the right status; open, duplicate, delete work | A P I |
+| E10 | Estimates › filter "Archive" | — | old AI estimates are listed and open read-only | A P |
+| E11 | Estimate result › Send (sheet with the message and the link) | — | the link opens for the client; the message text is generated; SMS / share work on a phone | A L D |
+| E12 | Estimates list badges; Home › Needs attention | — | a client view sets "Viewed"; the owner's own view does not | A L |
+| E13 | Client › Document › Approve | — | acceptance with a typed name is stored and the owner gets a push | A L D |
+| E14 | More › Company Profile › Payments (Zelle, minimum job price); Client › Document after approval: deposit instructions | Financial formulas | the client sees the deposit instructions after accepting; the minimum price is applied in the calculator | A P L |
+| E15 | Estimate › "Create project" (offered after acceptance) | Financial formulas | an accepted estimate becomes a project statement with the same labor and materials | A P |
+| E16 | Estimate › Versions | — | every version the client saw is listed and opens | A P |
+| E17 | Estimate result › Preview PDF › Download / Share | — | the PDF matches the current one line for line | U P |
+| E18 | Document language on the estimate; automatic translation of work content, documents and messages | — | work items, change orders, notes and the client message are translated as today; a helper sees the scope in his language | A P |
+| E19 | More › Templates & Price List (edit, raise by %, roll back, duplicates) | Financial formulas | own rates are edited by hand; raise-by-% can be rolled back; the calculator uses them | U A P |
+| E20 | More › Templates & Price List › item › History | — | past prices per kind of work and the yearly average are shown from saved estimates | U P |
+| E21 | More › Price Calculator | Financial formulas | regional mode works only from an approved, licensed source — no invented factor or price; company prices always work | U A |
+| E22 | New estimate › Materials (include, customer-supplied, fee); Price List › material rates | Financial formulas | totals with and without materials, customer-supplied items and the fee match the current calculator | U P |
 
 ## Payments and project money
 
-| ID | Function | Current application | v2 | Note |
+### Today
+
+| ID | Function | Current application (what 2.0 depends on) | v2 | Note |
 |---|---|---|---|---|
 | P01 | Project statement: labor + material receipts − client payments = balance | `PaymentsScreen` | `screen` | Project details card and rows |
 | P02 | Record a client payment (amount, date, method) | Payments | `screen` | "Add Payment or Expense" sheet, local only |
@@ -96,9 +141,44 @@ In words: 23 functions have a screen in the preview, 14 are covered in part, 21 
 | P27 | Nearest stores to the job address | `StoreLinks` | `absent` |  |
 | P28 | Earned by labor this month | `MonthEarnings` | `screen` | Finances |
 
+### Plan
+
+| ID | Screen in 2.0 | Protected area | Done when | Tests |
+|---|---|---|---|---|
+| P01 | Projects › Project (money card and rows) | Financial formulas | balance = labor + receipts − payments equals the current statement on the test data, to the cent | U A P I |
+| P02 | Project › Add Payment or Expense | Financial formulas | a payment is saved once (no duplicate on retry) and changes the balance | A P |
+| P03 | Home quick action "Receipt"; Project › Materials & Expenses › Add | — | a photo is read, can be corrected and is saved; a batch of several works | A D P |
+| P04 | More › Integrations & Sync › Receipts from e-mail | API keys and secrets | set-up steps are shown; mailed receipts arrive and wait for confirmation when unsure | A P |
+| P05 | Receipt › Move to project; batch assignment review | Financial formulas | a receipt moves with its photo; both balances change | A P |
+| P06 | Receipt row "Paid by"; More › Company Profile › Business cards | Financial formulas | card digits decide business / helper; a helper-paid receipt is added to what he is owed | U A P |
+| P07 | Project › Materials & Expenses › "Estimate → actual" card with the billing mode | Financial formulas | both billing modes give the same client total as today | U P |
+| P08 | Project money card (warning state); Project › Labor & Hours › Hours budget | Financial formulas | profit and the 75 % warning match the current card | U P |
+| P09 | Project › Change Orders (create, voice draft, send); Client › Document | Financial formulas | an approved change order adds its amount to labor once | A P L |
+| P10 | Client › Documents › Invoice; Project › Estimates & Invoices › Send invoice | Financial formulas | the invoice shows current figures; the PDF matches | A P L |
+| P11 | Client › Payments › Make a Payment; Project › Request payment | Stripe | test-mode payment is recorded once with the right amount | A L |
+| P12 | Project › Payments › Schedule; Client › Payments (stages) | Financial formulas | payments close stages in order exactly as today | U P |
+| P13 | Home › Needs attention; Finances › Unpaid | — | the same projects and sums as the current block; SMS opens with the text | A P D |
+| P14 | Project › Payments (top card); Finances › Unpaid | Financial formulas | the suggested amount equals the current one | U P |
+| P15 | Project › Tasks & Notes; Worker › Jobs (checkboxes) | — | items added by voice appear for the helper; his ticks reach the owner with a push | A P L |
+| P16 | Project › Tasks & Notes › "Send for sign-off"; Client › Documents › Sign-off | Personal links | the client signs with a finger; the signature, name and time are stored; old sign-off links open | A L D |
+| P17 | Project (when finished) › Ask for a review; More › Review Requests | — | the message is prepared with the review link; the date is remembered | A P D |
+| P18 | Project › Shopping List | — | voice input splits into items; the helper sees the same list | A P L |
+| P19 | Home quick action "Voice" | Financial formulas | a spoken hours / payment / receipt entry is shown for confirmation and saved to the right project | A P D |
+| P20 | More › Receipts & Expenses › My expenses | — | own expenses are saved and appear in the year report | A P |
+| P21 | More › Reports & Export › Receipts for a month | — | the ZIP has the same files as today | A P |
+| P22 | More › Reports & Export › Year report / CSV | Financial formulas | figures and the CSV equal the current report | U P |
+| P23 | More › Receipts & Expenses › Import from a store | — | a store export file becomes receipts by project; duplicates are skipped | U A P |
+| P24 | More › Receipts & Expenses › "Where did I buy this?" | — | a photo finds the receipt as today | A P |
+| P25 | Project › Tasks & Notes › Decisions; Client profile › Notes | — | question, last answer and date are kept per project | A P |
+| P26 | Project › Project Photos; Client › Photos | — | owner and helper photos appear; the client sees only shared ones | A I L |
+| P27 | Project › Route menu › Stores nearby; Worker › Job | — | opens the map search near the job address | D |
+| P28 | Finances (top card) | Financial formulas | the month figure equals the current card | U P |
+
 ## Team and helpers
 
-| ID | Function | Current application | v2 | Note |
+### Today
+
+| ID | Function | Current application (what 2.0 depends on) | v2 | Note |
 |---|---|---|---|---|
 | W01 | Personal link for a helper (create, switch off); helper never sees client prices | `WorkerLinks`; `/w/[token]` | `entry` | Row "Team & Workers"; links themselves are not touched |
 | W02 | Helper portal: own projects, scope and materials translated to Ukrainian | `WorkerPortal` | `screen` | `/v2/worker/jobs` |
@@ -119,9 +199,34 @@ In words: 23 functions have a screen in the preview, 14 are covered in part, 21 
 | W17 | Push to the owner when a helper adds hours, a receipt or a photo | `lib/push.ts` | `server` | Not shown in the preview |
 | W18 | Evening check of shifts left open; weekly summary push | `api/cron/shifts`, `api/cron/weekly` | `server` |  |
 
+### Plan
+
+| ID | Screen in 2.0 | Protected area | Done when | Tests |
+|---|---|---|---|---|
+| W01 | More › Team & Workers › helper › Link (create, switch off) | Personal links | existing helper links keep opening; a switched-off link stops; no client price reaches the helper page | A I L |
+| W02 | Worker › Jobs | Tenant isolation | the helper sees only assigned projects, with scope in his language | A I L |
+| W03 | Worker › Hours › Add Hours | Hours accounting | manual hours reach the owner's inbox once | A L |
+| W04 | Worker › Home (Start / Finish work) | Hours accounting | a shift opens and closes once even on repeated taps; hours are recorded in one transaction | A L D |
+| W05 | Worker › Home (GPS state); iPhone app | GPS | arrival / departure events behave exactly as today, including offline and replay cases | A D |
+| W06 | Worker › Receipts | — | photo → read → confirm / cancel; who paid is kept | A L D |
+| W07 | Worker › Home › Add photo; Worker › Job | — | photos reach the project | A L D |
+| W08 | Worker › Jobs › job › Shopping list | — | the helper adds by voice, ticks and clears; the owner gets a push | A L D |
+| W09 | Worker › Hours (owed, paid) | Financial formulas | sums equal what the owner's team screen shows for him, and nothing about others | A I |
+| W10 | Home › Needs attention › "New from helper" → review and apply | Hours accounting | each entry is applied exactly once, also after a lost connection or a closed app | A P |
+| W11 | Project › Labor & Hours; Finances › Team | Financial formulas | hours by day, rate, accrued / paid / owed equal the current panel | U P |
+| W12 | Finances › Team | Financial formulas | owed for labor and for receipts equals the current block | U P |
+| W13 | Finances › Team › Calendar; More › Schedule | — | the calendar shows the same hours, payouts and planned jobs | A P |
+| W14 | More › Schedule; Home › Today | — | planned jobs and free days as today | A P |
+| W15 | Home › "On site" card (iPhone app) | GPS | the owner's arrival / departure is shown and hours are added with one tap | A D |
+| W16 | More › Worker Portal (preview) | — | opens the helper view without sending a link | A |
+| W17 | no screen — More › Notifications lists the kinds | — | the same pushes arrive as today | A D |
+| W18 | no screen | — | the scheduled jobs keep running unchanged | A |
+
 ## Clients, site survey, tools
 
-| ID | Function | Current application | v2 | Note |
+### Today
+
+| ID | Function | Current application (what 2.0 depends on) | v2 | Note |
 |---|---|---|---|---|
 | C01 | Clients list; card with phone and address; full history (estimates, statements, paid, owed) | `ClientsScreen` | `screen` | `/v2/clients`, client profile |
 | C02 | Client field with suggestions; save a new client; clients matched by id, never by name | `ClientPicker`; `lib/clients.ts` | `screen` | Select in the request form (sample clients) |
@@ -135,17 +240,35 @@ In words: 23 functions have a screen in the preview, 14 are covered in part, 21 
 | C10 | Live translator Ukrainian ⇄ English | `/translate`; `api/realtime-session` | `entry` | Row "Translator" |
 | C11 | Website leads (free inspection requests) | `SiteLeads`; `api/site-lead` | `entry` | Row "Website Leads" |
 
+### Plan
+
+| ID | Screen in 2.0 | Protected area | Done when | Tests |
+|---|---|---|---|---|
+| C01 | Clients; Client profile | — | list, card and history equal the current screen | A P I |
+| C02 | Client field in every form (suggestions, "Save client") | Tenant isolation | two clients with the same name stay separate; nothing is matched by name | U A I |
+| C03 | Client portal (`/v2/client`) behind the existing link | Personal links | an existing client link opens the new portal with only that client's documents | A I L |
+| C04 | Client profile › Client Portal › Manage link (switch off, new link) | Personal links | the old link stops at once; the new one works | A L |
+| C05 | Project / Client › Site survey | — | rooms, sizes, photos and notes are saved and produce the work plan | A P D |
+| C06 | Site survey › Room plan editor | — | drawing, sizes and edits in words work as today | P D |
+| C07 | Site survey › 3D view; Client › Document › 3D | — | the model opens for the owner and on the client link | P L D |
+| C08 | Site survey › Scan with iPhone | API keys and secrets | pairing code, upload and the textured scan work as today | A D |
+| C09 | Home quick action "Meeting"; More › Meeting Recorder | — | a recording gives summary, scope, questions, tasks and a client message | A P D |
+| C10 | More › Translator | — | live two-way translation starts and stops as today | A D |
+| C11 | More › Website Leads | — | new requests appear and can be turned into a client | A P |
+
 ## Account, settings, platform
 
-| ID | Function | Current application | v2 | Note |
+### Today
+
+| ID | Function | Current application (what 2.0 depends on) | v2 | Note |
 |---|---|---|---|---|
 | S01 | Sign-in: e-mail + password, e-mail link, Google, Apple (web and iPhone app with PKCE); Face ID password | `QuoteCraftApp`; `lib/nativeOAuth.ts` | `absent` | The preview has no sign-in. Authorization is a protected area |
 | S02 | First-run set-up for a new contractor | `Onboarding` | `absent` |  |
 | S03 | Company profile: name, signature name, contacts, license, logo, business cards, review link | `CompanyProfile` | `entry` | Row "Company Profile" |
 | S04 | Subscription: state, trial, checkout, manage (Stripe), promo codes | `Subscription`; `api/billing` | `entry` | Row "Subscription & Billing" |
 | S05 | AI usage for the month; admin limits | `AiUsage`; `api/ai-usage` | `absent` |  |
-| S06 | Interface language: Ukrainian, with automatic English | `AutoTranslate`; `api/i18n` | `changed` | Four languages (en, uk, pl, es) from a dictionary in the code, separate per portal |
-| S07 | Look of the app (Apple / business style) | `ViewSettings` | `changed` | Light / Dark / System |
+| S06 | Interface language: Ukrainian, with automatic English | `AutoTranslate`; `api/i18n` | `changed` | Approved by the owner on 11 Dec 2026; automatic translation of work content, documents and messages is kept |
+| S07 | Look of the app (Apple / business style) | `ViewSettings` | `changed` | Approved by the owner on 11 Dec 2026: Light / Dark / System, native Apple style |
 | S08 | Push notifications on this phone (web push and iPhone app) | `PushSetup`; `api/push` | `entry` | Row and a switch; nothing is registered |
 | S09 | Backups: daily automatic copy; download everything as one file | `api/cron/backup`; `BackupPanel` | `entry` | Row "Backups" |
 | S10 | Help for every function, search, "Ask" (AI answers from the help) | `HelpPanel`; `api/help-ask` | `entry` | Row "Help & Support" |
@@ -158,21 +281,63 @@ In words: 23 functions have a screen in the preview, 14 are covered in part, 21 
 | S17 | Saving with conflict protection (revision compare-and-swap, three-way merge) | `lib/casCore.ts`, `merge3.ts`, `upsertMerged.ts` | `server` | Must be kept when real data is connected |
 | S18 | "Home screen" icon for a helper / client link opens that link | `api/manifest` | `server` |  |
 
-## Decisions the owner has to make
+### Plan
 
-The `changed` rows:
+| ID | Screen in 2.0 | Protected area | Done when | Tests |
+|---|---|---|---|---|
+| S01 | Sign-in screen in the 2.0 style (logic reused unchanged) | Authorization | e-mail + password, e-mail link, Google and Apple sign in on the web and in the iPhone app | A D |
+| S02 | First-run flow after sign-in | — | a new account reaches its first estimate without help | A D |
+| S03 | More › Company Profile | — | every field is saved and appears on documents | A P |
+| S04 | More › Subscription & Billing | Subscriptions | state, trial, checkout, manage and promo code work in test mode | A |
+| S05 | More › Subscription & Billing › AI usage; limits in Super Admin | Admin rights | the month's usage is shown; a limit stops further AI calls | A I |
+| S06 | More › Language (per portal) | — | all four languages are complete; work content, documents and messages are still translated automatically | U V |
+| S07 | More › Appearance | — | Light, Dark and System work on every screen | V D |
+| S08 | More › Notifications | Authorization | web push and iPhone push register for the signed-in account only | A D |
+| S09 | More › Backups | — | the daily copy runs; the download contains everything | A |
+| S10 | More › Help & Support (topics for the current screen, search, Ask) | — | every function has a help topic in four languages | A V |
+| S11 | More › Help & Support › Send feedback; list in Super Admin | Admin rights | feedback is stored and the admin is notified | A I |
+| S12 | Banner "New version" on Home; More › About | — | the banner appears after a release and reloads the app | A D |
+| S13 | More › Privacy Policy, Terms of Service | — | both pages open without sign-in | A |
+| S14 | Super Admin | Admin rights | admin tools work only for admin accounts | A I |
+| S15 | no screen | Tenant isolation | after another account signs in on the same phone, none of the previous account's data is shown or synced | A D |
+| S16 | no screen (iPhone app) | App Store / TestFlight | sign-in, push, geofences and the scanner work in a TestFlight build with the new screens | D |
+| S17 | no screen | — | two devices saving at once lose nothing | A |
+| S18 | no screen | — | "Add to Home Screen" on a link opens that link | D L |
 
-- **E21** Regional price factor by ZIP / state → New Regional Price Calculator with a sample price book; no factor derived from the state (see pricing spec)
-- **S06** Interface language: Ukrainian, with automatic English → Four languages (en, uk, pl, es) from a dictionary in the code, separate per portal
-- **S07** Look of the app (Apple / business style) → Light / Dark / System
+## Dependencies
 
-The `absent` rows: for each one, either design a place for it in 2.0 or record that it is dropped. Until then the
-current screen that holds it stays.
+The column "Current application" names the component, library or API route each function depends on. 2.0 reuses
+them; it does not reimplement calculations or server checks. Rows that touch a protected area (`SECURITY.md`) need
+the owner's explicit approval before any change in that area:
+
+- Financial formulas: 21 rows
+- Personal links: 4 rows
+- Tenant isolation: 3 rows
+- Hours accounting: 3 rows
+- Admin rights: 3 rows
+- API keys and secrets: 2 rows
+- GPS: 2 rows
+- Authorization: 2 rows
+- Stripe: 1 rows
+- Subscriptions: 1 rows
+- App Store / TestFlight: 1 rows
+
+## Decisions (owner, 11 December 2026)
+
+1. All functions are kept; the 29 that were absent have a named place in 2.0 (their `v2` status stays `absent`
+   until the screen is drawn).
+2. **S06** Four interface languages (English, Ukrainian, Polish, Spanish) — approved. Automatic translation of
+   work content, documents and messages (E18) is kept.
+3. **S07** Light / Dark / System — approved. The interface follows native Apple conventions as closely as possible.
+4. **E21** The new Regional Price Calculator — approved, with conditions: no invented regional factors or prices;
+   the contractor's own prices (E19), price history (E20) and manual editing (E08) are kept.
+   Consequence: the invented sample price book in the preview has to go. Until a licensed source is approved, the
+   regional mode shows that no source is connected and the calculator works from the company's own prices.
 
 ## How this file is kept
 
 - A pull request that adds or changes a `/v2` screen updates the affected rows in the same pull request.
-- A row becomes `same` only with proof: a test, or a recorded check on a real device (rule 3 of Full Feature Parity).
+- A row becomes `same` only with proof: the listed tests recorded as passed (rule 3 of Full Feature Parity).
 - New functions added to the current application get a row here in the same pull request.
 - Not verified in this pass: behaviour was read from code and help texts, not exercised on a device. A function
   missing from both the help and the component headers may be missing here; reviewers should report such gaps.

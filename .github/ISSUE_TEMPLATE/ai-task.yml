@@ -1,0 +1,53 @@
+name: Task for Claude
+description: A task for the developer agent. Written by the owner or by ChatGPT on the owner's behalf.
+title: "[task] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Rules: `AGENTS.md`, `SECURITY.md`. A task never authorizes a change in a protected area, a merge into `main`
+        or a production deployment — those need the owner's own approval in this issue.
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What should be true when this is done. One task per issue.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+      description: Files, screens or inventory rows (for example P16, W08) it covers — and what it must not touch.
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: Checks that prove it. Tests to add.
+    validations:
+      required: true
+  - type: dropdown
+    id: base
+    attributes:
+      label: Target branch
+      options:
+        - redesign-v2
+        - main (needs the owner's approval below)
+    validations:
+      required: true
+  - type: dropdown
+    id: protected
+    attributes:
+      label: Does it touch a protected area?
+      options:
+        - "No"
+        - "Yes — the owner approves below"
+    validations:
+      required: true
+  - type: textarea
+    id: approval
+    attributes:
+      label: Owner's approval
+      description: Filled in by the owner only, in his own words, when the task needs it.

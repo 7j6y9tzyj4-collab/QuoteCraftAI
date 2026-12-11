@@ -34,5 +34,6 @@ item.
 
 ## Never
 
-Merge, deploy to production, apply a migration to production, read production data, add a paid API or service,
-change a protected area without the owner's explicit approval in the task.
+Merge (except into `redesign-v2` on the owner's direct command naming the pull request — `AGENTS.md`, rule 1a), deploy
+to production, apply a migration to production, read production data, add a paid API or service, change a protected
+area without the owner's explicit approval in the task. Never merge into `main`.

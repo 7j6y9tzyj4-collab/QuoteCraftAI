@@ -8,7 +8,9 @@ with exploit details and do not include client data in a report.
 ## Protected areas
 
 A change in these paths needs the owner's explicit approval **before** it is written, is never part of an automatic
-fix round, and is never merged or deployed by an agent.
+fix round, and is never deployed by an agent. An agent does not merge it either; the single exception is
+`AGENTS.md` rule 1a (a merge into `redesign-v2` on the owner's direct command), and only when the owner has also
+approved that protected change directly, not through GitHub (rule 1b).
 
 | Area | Paths |
 |---|---|
