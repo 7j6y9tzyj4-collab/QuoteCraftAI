@@ -50,6 +50,7 @@ import ServicePicker from "@/components/ServicePicker";
 import {defaults} from "@/lib/defaults";
 import {supabase,createPkceOAuthClient,revokeSupabaseSession} from "@/lib/supabase";
 import {NativeOAuthController,jwtSessionId} from "@/lib/nativeOAuth";
+import {switchCacheOwner} from "@/lib/cacheOwner";
 import type {User} from "@supabase/supabase-js";
 import type {CalcTask,CalcItem,CalcDifficulty,CalcAIItem,CalcDraft,SavedCalc} from "@/lib/calcTypes";
 import {buildCalcPdf,buildShoppingPdf,pdfFileName} from "@/lib/calcPdf";
@@ -981,13 +982,25 @@ export default function QuoteCraftApp(){
  useEffect(()=>{
    let active=true;
 
+   // Інший акаунт на цьому ж пристрої: локальну копію попереднього акаунта прибираємо (lib/cacheOwner.ts) і перезавантажуємо
+   // сторінку ще ДО setUser — щоб чужі дані не показались і не пішли в синхронізацію під новим акаунтом.
+   const adopt=(u:{id:string}|null|undefined)=>{
+     if(!u)return true;
+     const r=switchCacheOwner(window.localStorage,u.id);
+     if(r==="switched"){window.location.reload();return false}
+     if(r==="partial"){void supabase.auth.signOut({scope:"local"});setMessage("Не вдалося перемкнути акаунт на цьому пристрої — пам'ять браузера заповнена.");return false}
+     return true;
+   };
+
    supabase.auth.getSession().then(({data})=>{
      if(!active)return;
+     if(!adopt(data.session?.user))return;
      setUser(data.session?.user??null);
      setAuthLoading(false);
    });
 
    const {data:{subscription}}=supabase.auth.onAuthStateChange((event,session)=>{
+     if(!adopt(session?.user))return;
      setUser(session?.user??null);
 
      if(event==="PASSWORD_RECOVERY"){

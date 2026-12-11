@@ -58,7 +58,7 @@ export default function Onboarding({user,ui,saveUi,onDone,onTry}:{user:User;ui:U
     <div style={{maxWidth:560,margin:"0 auto",padding:"max(20px,env(safe-area-inset-top)) 16px 40px"}}>
       {dots}
       {step===0&&<section className="panel">
-        <span className="eyebrow">QUOTECRAFT</span>
+        <span className="eyebrow">QUOTEMAISTER</span>
         <h1 style={{marginTop:6}}>{T("Вітаю! Налаштуймо програму за 2 хвилини","Welcome! Let's set you up in 2 minutes")}</h1>
         <p className="muted">{T("Естімейти голосом, посилання клієнту з кнопкою Accept, чеки й оплати по кожному проєкту.","Estimates by voice, a client link with an Accept button, receipts and payments for every job.")}</p>
         <h3>{T("Мова програми","App language")}</h3>
