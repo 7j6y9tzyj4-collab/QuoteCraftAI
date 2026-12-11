@@ -20,7 +20,9 @@ function list and `docs/QM2-CONNECTION-PLAN.md` for the connection architecture.
 
 ## Phase 1 — complete the design (next)
 
-Design work only, sample data only, branch `redesign-v2`.
+Design work only, sample data only, branch `redesign-v2`. All 97 existing functions get their 2.0 screen, with
+maximum reuse of the existing code: current components, libraries and API routes are wrapped in the new design
+rather than written again, and proven server logic is not rewritten without need.
 
 1. Native Apple pass over every existing screen (master spec, section 4).
 2. A designed place for each of the 29 functions that had none, and a full screen for each of the 21 that are only
@@ -74,9 +76,10 @@ Gate: the owner's explicit approval for each switch and for every production dep
 
 ## After 2.0 — separate phases, each with its own approval
 
-The lists below contain what is recorded in this repository and in the working notes. **Anything agreed only in a
-ChatGPT conversation and not written down here is missing** — ChatGPT or the owner should add it by an issue
-(`docs/AI-TASK-HANDOFF.md`) so it is not lost.
+The lists below contain what is recorded in this repository and the working notes, plus the future functions the
+owner listed on 11 December 2026. They are a backlog, not a commitment: none is designed, estimated or approved for
+building, and each starts only with its own approval. Anything agreed elsewhere and still missing should be added
+by an issue (`docs/AI-TASK-HANDOFF.md`).
 
 ### AI functions
 
@@ -96,6 +99,31 @@ Planned, not built:
 | Room-plan editor at a professional level: exact dimensions, rotate / zoom / move in 2D as in 3D | So users can edit plans themselves |
 | Per-plan AI usage limits and cost reporting | Builds on the existing usage counter (S05) |
 
+### Future functions (owner's list, 11 December 2026)
+
+"Builds on" names what already exists in the application (inventory row). "Needs" names what does not exist yet or
+is a protected area. Nothing here uses real client data in a demo.
+
+| Function | Builds on | Needs / open points |
+|---|---|---|
+| **QuoteMaister AI Intelligence** — the umbrella for the AI functions: one assistant across estimates, money, team and schedule | built-in assistant above; E03–E05, P19, S10 | scope definition; tenant-scoped reads; every write confirmed by the user; AI cost per plan |
+| **AI Room Designer Before / After** — a picture of the finished room from a photo of the room as it is | room render and 3D (C07), project photos (P26) | image model and its cost; a clear "illustration, not a promise" label for the client |
+| **3D Scan to AI Estimate** — a room scan becomes quantities and a draft estimate | LiDAR scan (C08), site survey (C05), AI estimate (E01), photo measurements (E06) | import of scans from other apps; accuracy check of quantities against a hand measurement |
+| **Material Quantity Calculator** — tile, grout, thinset, drywall, paint and the like from room sizes, with waste | room geometry and tiles (`lib/roomGeom.ts`, `lib/tiles.ts`), materials in the estimate (E22), shopping list (P18) | coverage rules per material, reviewed by the owner as a contractor |
+| **Store Price Comparison** — where a material is cheaper | the owner's own purchase history from receipts (P03, P04), store import (P23), "where did I buy this" (P24) | **only permitted sources**: the user's own receipts and store exports, and store data only under an API or licence that allows it; no scraping |
+| **AI Profit Forecast** — expected profit of a job before and during it | profit card and hours budget (P08), materials estimate → actual (P07), team hours (W11) | financial formulas are a protected area; a forecast is shown as an estimate, never as a result |
+| **AI Receptionist** — answers calls or messages from new clients and books a visit | website leads (C11), schedule (W14), meeting recorder (C09) | telephony / messaging provider (paid service — owner's approval); consent and call-recording rules by state; hand-over to a person |
+| **Smart Scheduling** — proposes who works where and when | jobs schedule (W14), hours calendar (W13), geofence data (W05, read-only) | GPS data is a protected area; suggestions only, the owner confirms |
+| **Digital Contracts and E-Signatures** | estimate acceptance by typed name (E13), sign-off with a finger (P16), change-order approval (P09) | contract templates reviewed by a lawyer; signature evidence (who, when, what version); state rules |
+| **Payment Reminders** — automatic reminders to clients | "awaiting payment" with a ready SMS (P13), payment schedule (P12), invoice link (P10) | sending channel (e-mail / SMS provider); the owner switches each reminder on; no message goes without his set-up |
+| **Mileage Tracking** — trips to jobs for taxes | owner and helper arrival / departure (W05, W15) | location in the iPhone app is a protected area; current tax rate entered by the user, not assumed |
+| **Tool and Material Inventory** | receipts (P03), own expenses (P20), shopping list (P18) | new data (items, location, who has it); new tables need an approved migration |
+| **Warranty Management** — what was installed, when, and until when it is covered | project statement (P01), sign-off date (P16), project photos (P26), receipts (P03) | reminder rules; what the client sees in his portal |
+| **QuickBooks Integration** | year report and CSV for QuickBooks (P22), statements, receipts, payments | Intuit developer account and app review; OAuth tokens stored as secrets (protected); mapping of accounts |
+| **Apple Watch** — start / finish work, hours, a quick note | helper portal actions (W03, W04), iPhone app (S16) | a native watch app; App Store release (protected) |
+| **Siri and Shortcuts** — "start work", "add a receipt", "how much does this client owe" | voice log (P19), helper actions (W04), iPhone app (S16) | native intents in the iPhone app; nothing spoken aloud that exposes client sums on a lock screen without set-up |
+| **Offline Mode** — the app works without a connection and syncs later | offline GPS events (W05), conflict-safe saving (S17), helper inbox (W10) | which screens work offline; conflict rules shown to the user; storage on the device |
+
 ### Commercial model
 
 Recorded today:
@@ -106,8 +134,21 @@ Recorded today:
 - Sign-up and set-up have to be simple for contractors who are not technical.
 - Reliability before growth: self-signup, App Store and wider billing open after the app is proven reliable.
 
-To decide (owner): the plans and prices; what each plan includes (helpers, AI usage, storage); annual billing;
-what happens to data when a subscription ends; refund and cancellation rules; taxes; the legal entity that sells.
+**Preliminary proposal — not approved prices.** Recorded on 11 December 2026 at the owner's request as a starting
+point for discussion:
+
+| Plan | Per month | Per year |
+|---|---:|---:|
+| Starter | $19.99 | $199.99 |
+| Professional | $39.99 | $399.99 |
+| Business | $69.99 | $699.99 |
+
+Final prices, limits and what each plan contains are agreed separately. Nothing in the application charges these
+amounts; changing what Stripe charges is a protected area.
+
+To decide (owner): the final plans and prices; what each plan includes (helpers, AI usage, storage, which of the
+future functions); annual billing; what happens to data when a subscription ends; refund and cancellation rules;
+taxes; the legal entity that sells.
 
 Separate phase: **Stripe Connect** so each contractor takes client payments into his own account
 (`docs/stripe-connect-design.md`) — split of subscription and job payments, separate webhooks, optional platform fee.
@@ -148,6 +189,6 @@ A licensed market price source for the Regional Price Calculator, chosen by the 
 
 1. Hybrid pricing rule; whole-dollar rounding; per-trade labor rates.
 2. Test environment: sign-in methods, whether it needs its own TestFlight build, who gets test accounts.
-3. Plans and prices of the subscription.
+3. Final plans, prices and limits of the subscription (the three-plan table above is only a proposal).
 4. When the repository becomes private.
 5. Items of the AI, commercial and Super Admin plans agreed elsewhere and not yet written in this file.

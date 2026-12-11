@@ -62,6 +62,10 @@ Receipts, More. Client — Overview, Documents, Document, Payments, Photos.
    the price history and manual editing are kept.
 5. Changes to `main`, production, the working database, authorization, RLS, Stripe, GPS and the other protected
    areas still need a separate approval each time.
+6. Approvals of protected changes through GitHub comments are not sufficient until the owner and the AI agents
+   have separate GitHub accounts.
+7. The next stage is completing the design of all 97 functions with maximum reuse of the existing code; proven
+   server logic is not rewritten without need.
 
 ## 4. Design system
 
@@ -126,12 +130,15 @@ The full plan is `docs/QM2-CONNECTION-PLAN.md`. In short:
 
 - Tasks arrive as GitHub issues (`docs/AI-TASK-HANDOFF.md`) or from the owner directly.
 - Claude develops on a branch and opens a pull request against `redesign-v2`. Codex reviews every push. ChatGPT
-  reviews architecture and release readiness. The owner decides and merges (`AGENTS.md`, hard rule 1).
+  reviews architecture and release readiness. The owner decides and merges. Claude merges only into
+  `redesign-v2`, only on the owner's direct command naming the pull request, after CI and Codex are clean
+  (`AGENTS.md`, hard rules 1, 1a). No automatic merge.
 - At most three automatic fix rounds per task; then the owner decides.
 - Before every push: `npm run typecheck`, `npm run lint`, `npm run test:unit`, `npm run build`, results reported
   exactly; a check that was not run is reported as not run.
 - A pull request that proposes replacing a current screen carries the parity checklist for that screen.
-- Nobody but the owner merges, deploys, applies a migration to production, reads production data, or adds a paid
+- Apart from that one case, nobody but the owner merges; nobody but the owner deploys, applies a migration to
+  production, reads production data, or adds a paid
   service.
 
 ## 9. Definition of done for 2.0
