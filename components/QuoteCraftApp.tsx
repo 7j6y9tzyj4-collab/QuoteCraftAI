@@ -1341,12 +1341,40 @@ export default function QuoteCraftApp(){
  };
 
  // Вхід через Apple / Google (Supabase OAuth). У застосунку iPhone (WebView) Google блокує вбудований вхід — там кнопку не показуємо, поки не буде входу через Safari.
- const inNativeApp=typeof window!=="undefined"&&!!(window as unknown as {ReactNativeWebView?:unknown}).ReactNativeWebView;
+ // У застосунку iPhone вхід відкривається в системному вікні (Safari) — нова збірка ставить __QC_NATIVE_OAUTH; старі збірки кнопок не показують.
+ type NativeOAuthWin={ReactNativeWebView?:{postMessage(m:string):void};__QC_NATIVE_OAUTH?:boolean};
+ const nativeWin=typeof window!=="undefined"?(window as unknown as NativeOAuthWin):undefined;
+ const inNativeApp=!!nativeWin?.ReactNativeWebView;
+ const oauthAvailable=!inNativeApp||!!nativeWin?.__QC_NATIVE_OAUTH;
  const oauthSignIn=async(provider:"google"|"apple")=>{
    setAuthLoading(true);
+   if(inNativeApp){
+     const {data,error}=await supabase.auth.signInWithOAuth({provider,options:{redirectTo:"quotecraft://auth-callback",skipBrowserRedirect:true}});
+     if(error||!data?.url){setAuthLoading(false);setMessage(error?.message||"Не вдалося почати вхід.");return}
+     nativeWin!.ReactNativeWebView!.postMessage("qc:oauth:"+data.url);
+     return;
+   }
    const {error}=await supabase.auth.signInWithOAuth({provider,options:{redirectTo:window.location.origin}});
    if(error){setAuthLoading(false);setMessage(error.message)}
  };
+ // результат входу з системного вікна (лише застосунок): токени у фрагменті адреси quotecraft://auth-callback#...
+ useEffect(()=>{
+   if(!inNativeApp)return;
+   const on=async(ev:Event)=>{
+     const d=(ev as CustomEvent<{url?:string;type?:string}>).detail||{};
+     const u=String(d.url||"");
+     if(!u){setAuthLoading(false);if(d.type&&d.type!=="cancel"&&d.type!=="dismiss")setMessage("Вхід не завершено. Спробуй ще раз.");return}
+     const frag=new URLSearchParams(u.includes("#")?u.split("#")[1]:(u.split("?")[1]||""));
+     const err=frag.get("error_description")||frag.get("error");
+     const at=frag.get("access_token"),rt=frag.get("refresh_token");
+     if(err||!at||!rt){setAuthLoading(false);setMessage(err||"Вхід не завершено. Спробуй ще раз.");return}
+     const {error}=await supabase.auth.setSession({access_token:at,refresh_token:rt});
+     setAuthLoading(false);
+     if(error)setMessage(error.message);
+   };
+   window.addEventListener("qc-oauth",on);
+   return()=>window.removeEventListener("qc-oauth",on);
+ },[inNativeApp]);
 
  const resetPassword=async()=>{
    if(!email.trim()){
@@ -1856,7 +1884,7 @@ export default function QuoteCraftApp(){
          >
            ✉️ Увійти без пароля — посилання на пошту
          </button>
-         {!inNativeApp&&<button
+         {oauthAvailable&&<button
            className="secondary full"
            onClick={()=>oauthSignIn("apple")}
            disabled={authLoading}
@@ -1864,7 +1892,7 @@ export default function QuoteCraftApp(){
          >
             Увійти через Apple
          </button>}
-         {!inNativeApp&&<button
+         {oauthAvailable&&<button
            className="secondary full"
            onClick={()=>oauthSignIn("google")}
            disabled={authLoading}
