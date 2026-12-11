@@ -95,3 +95,19 @@ jobs:
       - run: npm ci
       - name: Typecheck (iOS wrapper)
         run: npx tsc --noEmit -p .
+
+  # Secret scan of the whole history on every run (pinned gitleaks release, checksum verified, no token needed).
+  # Replaces GitHub's free secret scanning, which is not available for a private repository on this plan.
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Install gitleaks 8.28.0 (checksum verified)
+        run: |
+          curl -sSfL -o /tmp/gitleaks.tgz https://github.com/gitleaks/gitleaks/releases/download/v8.28.0/gitleaks_8.28.0_linux_x64.tar.gz
+          echo "a65b5253807a68ac0cafa4414031fd740aeb55f54fb7e55f386acb52e6a840eb  /tmp/gitleaks.tgz" | sha256sum -c -
+          tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
+      - name: Scan the full git history
+        run: /tmp/gitleaks git --redact --no-banner --log-opts="--all" .
