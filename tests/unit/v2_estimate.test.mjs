@@ -78,7 +78,7 @@ for (const [text, want] of [["1", 1], ["1.", 1], ["1.5", 1.5], ["1,5", 1.5], [".
 t(N.draftShows("1.", 1) && N.draftShows("1.50", 1.5) && !N.draftShows("1.", 1.5) && !N.draftShows("", 0), "a draft that already shows the value is not rewritten");
 const numField = read("components/v2/NumField.tsx");
 t(/setText\(e\.target\.value\)/.test(numField) && /if \(n !== null && n >= min\) onValue\(n\)/.test(numField) && /onBlur/.test(numField), "NumField keeps the typed text and tidies it on blur");
-t((editor.match(/<NumField /g) || []).length === 4 && !/value=\{l\.(quantity|laborRate|materialRate)\} onChange/.test(editor) && !/value=\{tiers\.mult\[i\]\}[^>]*onChange/.test(editor), "quantity, rates and the option multiplier use NumField");
+t((editor.match(/<NumField /g) || []).length === 5 && !/value=\{l\.(quantity|laborRate|materialRate)\} onChange/.test(editor) && !/value=\{tiers\.mult\[i\]\}[^>]*onChange/.test(editor), "quantity, rates and the option multiplier use NumField");
 // 2. the PDF preview of three options lists each option's own lines and prices
 t(/calc\.options \? calc\.options\.map\(\(o, i\) => \(\s*<table key=\{i\}>/.test(editor) && editor.includes("o.items.filter(shown).map(l =>") && editor.includes("usd(o.deposit)"), "PDF preview: one table per option, built from that option's items");
 {
@@ -108,6 +108,16 @@ t(/const \[openedId, setOpenedId\] = useState<string \| null>\(\(\) => sp\.get\(
   t(JSON.stringify(D.demoEstimateLines(false)) === JSON.stringify(D.demoEstimateLines(true).map(D.laborOnly)), "generated lines and suggestions use the same labor-only rule");
   t(/includeMaterials \? s : \{ \.\.\.s, item: laborOnly\(s\.item\) \}/.test(editor) && /includeMaterials=\{openedId \? true : withMat\}/.test(form), "the editor receives the materials setting and applies it to the suggestion shown and added");
   t(/setItems\(xs => \[\.\.\.xs, \{ \.\.\.s\.item,/.test(editor), "the line added is the suggestion as shown");
+}
+
+// ---- Codex round 3 (PR #14) ----
+// 6. every charged component of a line can be edited: quantity, labor rate, material rate and the finish allowance
+{
+  t(/value=\{l\.finishRate \|\| 0\} onValue=\{n => upd\(l\.id, \{ finishRate: n, finishOwn: true \}\)\}/.test(editor), "the finish allowance has its own field and marks the line as edited by hand");
+  const tile = lines.find(l => (l.finishRate || 0) > 0), zeroed = { ...tile, laborRate: 0, materialRate: 0, finishRate: 0, suppliesPct: 0 };
+  t(E.computeCalcLine({ ...tile, laborRate: 0, materialRate: 0 }, 1, true).lineTotal > 0 && E.computeCalcLine(zeroed, 1, true).lineTotal === 0, "with the finish rate set to zero too, nothing is left charged on the line");
+  const supplied = E.computeCalcLine({ ...tile, finishRate: 0 }, 1, true), full = E.computeCalcLine(tile, 1, true);
+  t(supplied.finish === 0 && supplied.labor === full.labor && supplied.materials === full.materials && supplied.lineTotal < full.lineTotal, "client-supplied tile: removing the allowance changes only the finish part");
 }
 
 console.log(`v2 estimate block: ${n} checks passed (engine reuse, options and tiers, deposit, check, versions, archive, rules)`);

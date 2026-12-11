@@ -109,6 +109,7 @@ export default function EstimateEditor({ meta, initial, includeMaterials, docLan
               <label>{t("Quantity")} ({UNIT_SHORT[l.unit]})<NumField value={l.quantity} onValue={n => upd(l.id, { quantity: n })} /></label>
               <label>{t("Labor rate")}, $<NumField value={l.laborRate} onValue={n => upd(l.id, { laborRate: n, laborOwn: true })} /></label>
               <label>{t("Material rate")}, $<NumField value={l.materialRate} onValue={n => upd(l.id, { materialRate: n })} /></label>
+              <label>{t("Finish materials")}, $<NumField value={l.finishRate || 0} onValue={n => upd(l.id, { finishRate: n, finishOwn: true })} /></label>
             </div>
             <div className="qm2-eline-foot">
               <label className="qm2-eline-sel">{t("Complexity")}
