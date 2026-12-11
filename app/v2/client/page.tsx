@@ -4,7 +4,7 @@ import { Phone, MessageCircle, Mail, CreditCard, ChevronRight, Image as ImageIco
 import PortalHeader from "@/components/v2/client/Header";
 import { Avatar, Badge, Row, sms, tel } from "@/components/v2/ui";
 import { useShell } from "@/components/v2/Shell";
-import { useClientData } from "@/components/v2/client/ClientShell";
+import { useApprovals, useClientData } from "@/components/v2/client/ClientShell";
 import { money } from "@/lib/v2/format";
 import { projectStatus } from "@/lib/v2/labels";
 
@@ -13,7 +13,8 @@ export default function ClientOverview() {
   const { project: p, docs, company: co, greetingName } = useClientData();
   const st = projectStatus[p.status];
   const pct = p.progress && p.progress.total > 0 ? Math.round((p.progress.done / p.progress.total) * 100) : null;
-  const waiting = docs.filter(d => d.state === "awaiting");
+  const { approved } = useApprovals();
+  const waiting = docs.filter(d => d.state === "awaiting" && !approved[d.id]);
   return (
     <div className="qm2-page">
       <PortalHeader />

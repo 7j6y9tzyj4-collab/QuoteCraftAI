@@ -5,6 +5,7 @@
 // The lines are synthetic prices of an invented company — not market prices and not anyone's saved prices.
 import type { CalcItem } from "../calcTypes";
 import type { Unit } from "../types";
+import type { SourceEstimate } from "./dto";
 
 const base = { category: "Flooring", difficulty: "standard" as const, suppliesPct: 0, suppliesFixed: 0, minPrice: 0, difficultyMultipliers: { basic: 0.9, standard: 1, difficult: 1.25 }, lowMult: 0.85, highMult: 1.25, notes: "" };
 const line = (id: string, name: string, unit: Unit, quantity: number, laborRate: number, materialRate: number, extra: Partial<CalcItem> = {}): CalcItem =>
@@ -61,3 +62,32 @@ export const demoArchive: { id: string; clientId: string; title: string; total: 
 
 /** Deposit instructions and the minimum job price are company settings (sample values of the invented company). */
 export const demoDepositSettings = { zelleTo: "office@example.com", zelleName: "Lakeview Home Renovation", minimumJob: 250, defaultPct: 25 };
+
+/** Estimates sent to clients with a choice to make (sample). Read on the server by lib/v2/portalData.ts only. */
+const bath = { ...base, category: "Bathroom" };
+const bl = (id: string, name: string, unit: Unit, quantity: number, laborRate: number, materialRate: number, extra: Partial<CalcItem> = {}): CalcItem =>
+  ({ ...bath, id, taskId: "demo-" + id, name, unit, quantity, laborRate, materialRate, ...extra });
+export const portalEstimates: SourceEstimate[] = [
+  {
+    docId: "d2", tenantId: "t-lakeview", clientId: "c-reyes", depositPct: 25, locationMultiplier: 1, includeFinish: true,
+    tiers: { enabled: true, names: ["Good", "Better", "Best"], mult: [1, 1.4, 2] },
+    payTo: { method: "Zelle", name: demoDepositSettings.zelleName, to: demoDepositSettings.zelleTo },
+    internalNote: "Keep margin above 30% on this one; Sofia compares with another bid.",
+    items: [
+      bl("k1", "Demolition & haul-away", "each", 1, 1150, 0),
+      bl("k2", "Plumbing rough-in", "each", 1, 1900, 420),
+      bl("k3", "Waterproofing & shower pan", "each", 1, 1250, 310),
+      bl("k4", "Wall & floor tile", "sqft", 165, 11, 0.6, { finishRate: 6.5, suppliesPct: 0.03, difficulty: "difficult" }),
+      bl("k5", "Vanity, toilet & fixtures install", "each", 1, 980, 0, { finishRate: 1450 }),
+      bl("k6", "Frameless glass door (allowance)", "each", 1, 150, 0, { finishRate: 1350, tiers: [1, 2] }),
+      bl("k7", "Heated floor mat with thermostat", "sqft", 38, 6, 12, { optional: true }),
+      bl("k8", "Recessed shampoo niche", "each", 1, 420, 65, { optional: true }),
+    ],
+  },
+  // another client of the same company — must never appear in the first client's portal
+  {
+    docId: "d2", tenantId: "t-lakeview", clientId: "c-chen", depositPct: 30, locationMultiplier: 1, includeFinish: true, tiers: null,
+    payTo: { method: "Zelle", name: demoDepositSettings.zelleName, to: demoDepositSettings.zelleTo },
+    items: [bl("c1", "Chen shower rebuild — private scope", "each", 1, 7300, 2100)],
+  },
+];

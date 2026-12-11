@@ -453,4 +453,8 @@ export const DICT: Record<string, [string, string, string]> = {
   "What the client saw before": ["Що клієнт бачив раніше", "Co klient widział wcześniej", "Lo que el cliente vio antes"],
   "When you correct an estimate and it is your habit, the app keeps it as a rule and uses it in new estimates. One-off changes are not remembered.": ["Коли ти правиш кошторис і це твоя звичка, програма зберігає це як правило й застосовує в нових кошторисах. Разові зміни не запам'ятовуються.", "Gdy poprawiasz kosztorys i jest to Twój zwyczaj, aplikacja zapisuje to jako regułę i stosuje w nowych kosztorysach. Jednorazowe zmiany nie są zapamiętywane.", "Cuando corriges un presupuesto y es tu costumbre, la app lo guarda como regla y lo usa en los nuevos presupuestos. Los cambios puntuales no se recuerdan."],
   "Your habits applied to new estimates": ["Твої звички в нових кошторисах", "Twoje zwyczaje w nowych kosztorysach", "Tus costumbres aplicadas a los nuevos presupuestos"],
+  "Choose an option": ["Виберіть варіант", "Wybierz wariant", "Elige una opción"],
+  "Choose an option below to see what it includes.": ["Виберіть варіант нижче, щоб побачити, що в нього входить.", "Wybierz wariant poniżej, aby zobaczyć, co obejmuje.", "Elige una opción abajo para ver lo que incluye."],
+  "How to pay the deposit": ["Як сплатити завдаток", "Jak wpłacić zaliczkę", "Cómo pagar el anticipo"],
+  "Optional items": ["Додаткові опції", "Pozycje opcjonalne", "Conceptos opcionales"],
 };

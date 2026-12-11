@@ -93,5 +93,44 @@ four modules are pure (no Supabase, network, environment or storage) and import 
 Demo only: lines, suggestions, rules, versions and archived estimates are sample data of an invented company; Refine
 with AI, Send, Save Draft, Create Project and opening an archived estimate show a notice; nothing is saved.
 
-Not drawn yet: the client choosing options or a tier and seeing the deposit instructions on the document page. That
-needs new fields in `lib/v2/dto.ts` / `lib/v2/portalData.ts` (tenant isolation — a protected area).
+## Client side of an estimate (inventory E07, E14)
+
+On the client document page an estimate can carry a choice: Good / Better / Best, optional items, the final price and
+the deposit, and after approval the payment details meant for the client.
+
+- **Server.** `toClientEstimateChoice(ctx, estimate)` in `lib/v2/portalData.ts` first checks that the estimate belongs
+  to the session's company **and** client (`canClientSeeEstimate`), then builds the DTO with the application's own
+  functions (`tierSummary`, `computeCalcTotals`, `computeCalcLine`, `inTier`), imported unchanged — the same figures
+  the current application stores for its client link (`buildQuoteSnapshot`): each option's lines, total and deposit,
+  and one price for **every** optional item the contractor offered. The work is linear in the number of lines; there
+  is no table of combinations and no limit on optional items. With real data the source will be the stored snapshot
+  itself.
+- **DTO** (`lib/v2/dto.ts`): options `{ name, lines, addOns, total, deposit }`; lines `{ name, amount }`; add-ons
+  `{ id, name, amount }`; `range { low, high }` of the options' base prices; `depositPct`; `payTo`. No quantities,
+  rates, complexity, material multipliers, costs, margin, profit, wages or private notes; add-on ids are the client's
+  own, not internal line ids.
+- **Price of the choice.** `priceOfChoice()` in `lib/v2/dto.ts` is the current application's rule for optional items,
+  unchanged (`quoteWithOptions` in `lib/sharedQuote.ts`, `app/q/[token]/OptionsAccept.tsx`): base total plus the
+  chosen optional items, to the cent; deposit = the estimate's percentage of that total. The unit test compares it
+  with the application's own function on every combination of the sample estimates and on 300 random choices of 42
+  optional items. In the application the server prices the choice again on acceptance.
+- **New in 2.0, confirmed by the owner (11 December 2026).** The current application offers optional items only on
+  estimates without Good / Better / Best. Here they are also offered on top of a chosen option, by the same rule and
+  at the same price in every option. An optional item limited to some options is offered only in those.
+- **No duplicate work.** An optional item is not offered on top of an option that already includes the same work
+  (`workKey()` in `lib/v2/portalData.ts`: the name without case, spacing or punctuation), and the same work listed
+  twice is offered once, at the first listing's price. The rule only decides what is offered; it changes no price.
+  An id the server did not offer for that option adds nothing (`priceOfChoice` ignores it).
+- **Temporary copy of the rule.** `priceOfChoice` copies three lines of `quoteWithOptions`; the owner approved this as
+  temporary, guarded by the comparison test. Moving the rule into one shared module is in `ROADMAP.md`, "Technical
+  debt".
+- **Page** (`app/v2/client/doc/page.tsx`): no formula of its own. No option is pre-selected; approval is possible
+  only after a choice; after approval the choice is locked and the deposit instructions appear.
+- **Documents list.** Before approval an estimate with options shows the range of the options' base prices; after
+  approval it shows the approved amount with the chosen optional items (`lib/v2/clientDocs.ts`). In the preview the
+  approval lives in memory for the visit only.
+- **Tests:** `tests/unit/v2_client_estimate.test.mjs` (fields, nothing internal, amounts equal the application's,
+  access by company / client / role, another client's estimate under the same document id); the static export check
+  verifies that the built client pages contain none of the internal fields.
+
+Demo only: the choice and the approval stay on the screen; nothing is saved or sent; online payment is not touched.
