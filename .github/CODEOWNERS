@@ -1,0 +1,28 @@
+# The owner is the code owner of everything. With "Require review from Code Owners" enabled on main, a pull request
+# that touches these paths needs the owner's review. Protected areas are listed explicitly (see SECURITY.md).
+*                                   @7j6y9tzyj4-collab
+
+/.github/                           @7j6y9tzyj4-collab
+/AGENTS.md                          @7j6y9tzyj4-collab
+/CLAUDE.md                          @7j6y9tzyj4-collab
+/SECURITY.md                        @7j6y9tzyj4-collab
+/supabase/                          @7j6y9tzyj4-collab
+/tests/sql/                         @7j6y9tzyj4-collab
+/lib/supabase.ts                    @7j6y9tzyj4-collab
+/lib/supabaseAdmin.ts               @7j6y9tzyj4-collab
+/lib/nativeOAuth.ts                 @7j6y9tzyj4-collab
+/lib/oauthRules.ts                  @7j6y9tzyj4-collab
+/lib/cacheOwner.ts                  @7j6y9tzyj4-collab
+/lib/safeFetch.ts                   @7j6y9tzyj4-collab
+/lib/stripe.ts                      @7j6y9tzyj4-collab
+/lib/billing.ts                     @7j6y9tzyj4-collab
+/lib/backupTables.ts                @7j6y9tzyj4-collab
+/app/api/                           @7j6y9tzyj4-collab
+/app/q/                             @7j6y9tzyj4-collab
+/app/w/                             @7j6y9tzyj4-collab
+/app/e/                             @7j6y9tzyj4-collab
+/mobile/                            @7j6y9tzyj4-collab
+/components/PaymentsScreen.tsx      @7j6y9tzyj4-collab
+/components/Subscription.tsx        @7j6y9tzyj4-collab
+/.vercelignore                      @7j6y9tzyj4-collab
+/next.config.ts                     @7j6y9tzyj4-collab
