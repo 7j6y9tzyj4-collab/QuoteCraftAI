@@ -100,15 +100,30 @@ the deposit, and after approval the payment details meant for the client.
 
 - **Server.** `toClientEstimateChoice(ctx, estimate)` in `lib/v2/portalData.ts` first checks that the estimate belongs
   to the session's company **and** client (`canClientSeeEstimate`), then builds the DTO with the application's own
-  functions (`tierSummary`, `computeCalcLine`), imported unchanged: each option's own lines and prices, and the final
-  price and deposit for every allowed choice (option × set of optional items; at most four optional items are offered).
-- **DTO** (`lib/v2/dto.ts`): option names; lines `{ name, amount }`; add-ons `{ id, name, amount }`; `totals` by
-  `choiceKey(option, addOnIds)`; `depositPct`; `payTo`. No quantities, rates, complexity, material multipliers, costs,
-  margin, profit, wages or private notes; add-on ids are the client's own, not internal line ids.
-- **Page** (`app/v2/client/doc/page.tsx`): looks amounts up, does no arithmetic. No option is pre-selected; approval
-  is possible only after a choice; after approval the choice is locked and the deposit instructions appear.
-- **Tests:** `tests/unit/v2_client_estimate.test.mjs` (fields, nothing internal, amounts equal the engine's, access by
-  company / client / role, another client's estimate under the same document id); the static export check verifies
-  that the built client pages contain none of the internal fields.
+  functions (`tierSummary`, `computeCalcTotals`, `computeCalcLine`, `inTier`), imported unchanged — the same figures
+  the current application stores for its client link (`buildQuoteSnapshot`): each option's lines, total and deposit,
+  and one price for **every** optional item the contractor offered. The work is linear in the number of lines; there
+  is no table of combinations and no limit on optional items. With real data the source will be the stored snapshot
+  itself.
+- **DTO** (`lib/v2/dto.ts`): options `{ name, lines, addOns, total, deposit }`; lines `{ name, amount }`; add-ons
+  `{ id, name, amount }`; `range { low, high }` of the options' base prices; `depositPct`; `payTo`. No quantities,
+  rates, complexity, material multipliers, costs, margin, profit, wages or private notes; add-on ids are the client's
+  own, not internal line ids.
+- **Price of the choice.** `priceOfChoice()` in `lib/v2/dto.ts` is the current application's rule for optional items,
+  unchanged (`quoteWithOptions` in `lib/sharedQuote.ts`, `app/q/[token]/OptionsAccept.tsx`): base total plus the
+  chosen optional items, to the cent; deposit = the estimate's percentage of that total. The unit test compares it
+  with the application's own function on every combination of the sample estimates and on 300 random choices of 42
+  optional items. In the application the server prices the choice again on acceptance.
+- **New in 2.0 — needs the owner's confirmation.** The current application offers optional items only on estimates
+  without Good / Better / Best. Here they are also offered on top of a chosen option, by the same rule and at the
+  same price in every option. An optional item limited to some options is offered only in those.
+- **Page** (`app/v2/client/doc/page.tsx`): no formula of its own. No option is pre-selected; approval is possible
+  only after a choice; after approval the choice is locked and the deposit instructions appear.
+- **Documents list.** Before approval an estimate with options shows the range of the options' base prices; after
+  approval it shows the approved amount with the chosen optional items (`lib/v2/clientDocs.ts`). In the preview the
+  approval lives in memory for the visit only.
+- **Tests:** `tests/unit/v2_client_estimate.test.mjs` (fields, nothing internal, amounts equal the application's,
+  access by company / client / role, another client's estimate under the same document id); the static export check
+  verifies that the built client pages contain none of the internal fields.
 
 Demo only: the choice and the approval stay on the screen; nothing is saved or sent; online payment is not touched.

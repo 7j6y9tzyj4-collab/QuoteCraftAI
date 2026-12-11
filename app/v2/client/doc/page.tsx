@@ -4,10 +4,10 @@ import { useSearchParams } from "next/navigation";
 import { Check, Download, CreditCard, Landmark } from "lucide-react";
 import { BackBar, Badge, DemoNote, fmtDate } from "@/components/v2/ui";
 import { useShell } from "@/components/v2/Shell";
-import { useClientData } from "@/components/v2/client/ClientShell";
+import { useApprovals, useClientData } from "@/components/v2/client/ClientShell";
 import { money } from "@/lib/v2/format";
 import { docKind, docState } from "@/lib/v2/labels";
-import { choiceKey } from "@/lib/v2/dto";
+import { priceOfChoice } from "@/lib/v2/dto";
 
 // Public document page (estimate / invoice / change order) in the 2.0 style: view, approve with a typed signature, pay.
 function Doc() {
@@ -15,20 +15,23 @@ function Doc() {
   const id = useSearchParams().get("id") || "";
   const { docs, company } = useClientData();
   const d = docs.find(x => x.id === id);
-  const [name, setName] = useState("");
+  const { approved, approve } = useApprovals();
+  const prev = approved[id];                                       // approved earlier during this visit
+  const [name, setName] = useState(prev?.name || "");
   const [agree, setAgree] = useState(false);
-  const [done, setDone] = useState(false);
-  const [option, setOption] = useState<number | null>(null);      // Good / Better / Best: nothing is chosen for the client
-  const [addOns, setAddOns] = useState<string[]>([]);
+  const done = !!prev;
+  const [option, setOption] = useState<number | null>(prev?.price ? prev.price.option : null);   // nothing is chosen for the client
+  const [addOns, setAddOns] = useState<string[]>(prev?.price ? prev.price.addOnIds : []);
   if (!d) return <div className="qm2-page"><BackBar href="/v2/client/documents" label={t("Documents")} /><div className="qm2-empty">{t("This link is not valid.")}</div></div>;
-  // An estimate with a choice: every amount below is looked up in what the server sent (d.choice.totals); this page
-  // does not calculate. Without options there is a single option, chosen by definition.
+  // An estimate with a choice: option prices and optional-item prices come from the server; the price of the client's
+  // choice is priceOfChoice() — the application's own rule for optional items. This page has no formula of its own.
+  // Without options there is a single option, chosen by definition.
   const ch = d.choice;
   const many = !!ch && ch.options.length > 1;
   const picked = ch ? (many ? option : 0) : null;
   const opt = ch && picked !== null ? ch.options[picked]! : null;
-  const chosenAddOns = opt ? addOns.filter(id => opt.addOns.some(a => a.id === id)) : [];
-  const sum = ch && picked !== null ? ch.totals[choiceKey(picked, chosenAddOns)] : undefined;
+  const sum = ch && picked !== null ? priceOfChoice(ch, picked, addOns) : null;
+  const chosenAddOns = sum ? sum.addOnIds : [];
   const lines = opt ? opt.lines : ch ? [] : d.lines;
   const open = (d.kind === "change" || d.kind === "estimate") && (d.state === "awaiting" || d.state === "open");
   const canApprove = open && !done;
@@ -60,7 +63,7 @@ function Doc() {
           <div className="qm2-caption">{t("Choose an option")}</div>
           <div className="qm2-list" role="radiogroup" aria-label={t("Choose an option")}>
             {ch.options.map((o, i) => {
-              const tt = ch.totals[choiceKey(i, addOns.filter(id => o.addOns.some(a => a.id === id)))];
+              const tt = priceOfChoice(ch, i, addOns);
               return (
                 <button key={i} type="button" role="radio" aria-checked={option === i} disabled={done} className="qm2-row noicon qm2-radio" onClick={() => setOption(i)}>
                   <span className="qm2-radio-dot" aria-hidden />
@@ -97,7 +100,7 @@ function Doc() {
             </label>
           </div>
           <div className="qm2-space" />
-          <button className="qm2-primary" disabled={!agree || name.trim().length < 3 || !choiceReady} onClick={() => { setDone(true); toast(t("Demo — nothing was sent")); }}><Check size={20} />{t("Approve and Sign")}</button>
+          <button className="qm2-primary" disabled={!agree || name.trim().length < 3 || !choiceReady} onClick={() => { approve(d.id, { name: name.trim(), optionName: opt && many ? opt.name : "", price: sum }); toast(t("Demo — nothing was sent")); }}><Check size={20} />{t("Approve and Sign")}</button>
         </>
       )}
       {done && <p className="qm2-sub" style={{ marginTop: 12 }}>{t("Signed by")} {name.trim()}{opt && many ? ` · ${opt.name}` : ""}</p>}

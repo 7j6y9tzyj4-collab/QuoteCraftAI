@@ -14,6 +14,7 @@ const P = await import("../../lib/v2/portalData.ts");
 const S = await import("../../lib/v2/demoEstimate.ts");
 const T = await import("../../lib/tiers.ts");
 const E = await import("../../lib/calcEngine.ts");
+const Q = await import("../../lib/sharedQuote.ts");            // the current application's own client-quote functions (test only)
 const r2 = x => Math.round(x * 100) / 100;
 
 const ctx = P.DEMO_CLIENT_CTX;                                   // tenant t-lakeview, client c-reyes
@@ -29,14 +30,14 @@ for (const o of ch.options) {
   for (const l of o.lines) t(keys(l) === [...D.CLIENT_LINE_FIELDS].sort().join() && typeof l.name === "string" && Number.isFinite(l.amount), "line: name and amount only");
   for (const a of o.addOns) t(keys(a) === [...D.CLIENT_ADDON_FIELDS].sort().join() && /^a\d+$/.test(a.id), "add-on: id, name and amount only; the id is not an internal line id");
 }
-for (const [k, v] of Object.entries(ch.totals)) t(keys(v) === [...D.CLIENT_TOTAL_FIELDS].sort().join() && /^\d\|(a\d+(,a\d+)*)?$/.test(k), "total entry: total and deposit only — " + k);
+t(keys(ch.range) === [...D.CLIENT_RANGE_FIELDS].sort().join() && !("totals" in ch), "range: low and high only; there is no table of combinations");
 t(keys(ch.payTo) === [...D.CLIENT_PAYTO_FIELDS].sort().join(), "payment details: method, name and where to send only");
 t(data.docs.filter(d => d.choice).length === 1 && data.docs.filter(d => d.kind !== "estimate").every(d => d.choice === null), "only the estimate that has a choice carries one");
 
 // ---------- 2. nothing internal anywhere in what the client receives ----------
 const payload = JSON.stringify(data);
 const FORBIDDEN_KEYS = ["laborRate", "materialRate", "finishRate", "suppliesPct", "suppliesFixed", "difficulty", "difficultyMultipliers", "minPrice", "lowMult", "highMult", "mult", "tiers", "quantity", "unit", "taskId", "category", "notes", "note", "internalNote", "optional", "laborOwn", "finishOwn", "locationMultiplier", "includeFinish", "cost", "costs", "margin", "profit", "wage", "wages", "hourly", "rate", "expenses", "hours", "tenantId", "clientId", "workerIds"];
-const allKeys = new Set(); JSON.parse(payload, (k, v) => { if (k && !/^\d+$/.test(k) && !/^\d\|/.test(k)) allKeys.add(k); return v; });
+const allKeys = new Set(); JSON.parse(payload, (k, v) => { if (k && !/^\d+$/.test(k)) allKeys.add(k); return v; });
 for (const k of FORBIDDEN_KEYS) t(!allKeys.has(k), "client payload has no field named " + k);
 t(!payload.includes(mine.internalNote) && !/margin above/i.test(payload), "the contractor's private note is not in the payload");
 {
@@ -54,39 +55,67 @@ t(!payload.includes("Chen") && !payload.includes(String(E.computeCalcLine(theirs
 // ---------- 3. the amounts are the app's own functions' results ----------
 const opts = { loc: mine.locationMultiplier, includeFinish: mine.includeFinish, depositPct: mine.depositPct };
 const optional = mine.items.filter(l => l.optional), idOf = new Map(optional.map((l, k) => [l.id, "a" + (k + 1)]));
+const subsets = xs => xs.reduce((acc, x) => [...acc, ...acc.map(s2 => [...s2, x])], [[]]);
 t(ch.options.length === 3 && ch.options.map(o => o.name).join() === mine.tiers.names.join() && ch.depositPct === mine.depositPct, "three options with the contractor's names; deposit percentage");
-t(Object.keys(ch.totals).length === 3 * 2 ** optional.length, "a price for every option × every set of optional items");
+// the application's own snapshot of the same estimate, as its client page receives it
+const snapOf = (items, tiers, depositPct) => { const tot = E.computeCalcTotals(items, 1, true); return Q.buildQuoteSnapshot({ client: "", project: "", items, locationMultiplier: 1, includeFinish: true, totals: tot, discount: 0, discountLabel: "", grandTotal: tot.lineTotal, notes: "", depositPct, tiers: tiers || undefined }); };
+const snap = snapOf(mine.items, mine.tiers, mine.depositPct);
 for (const i of [0, 1, 2]) {
-  const own = T.tierSummary(mine.items, mine.tiers, i, opts);
-  t(JSON.stringify(ch.options[i].lines) === JSON.stringify(own.items.filter(l => !l.optional).map(l => ({ name: l.name, amount: r2(E.computeCalcLine(l, 1, true).lineTotal) }))), `option ${i}: lines and prices are the option's own, from the engine`);
-  t(Math.abs(ch.options[i].lines.reduce((a, l) => a + l.amount, 0) - ch.totals[D.choiceKey(i, [])].total) < 0.02, `option ${i}: listed lines add up to its total`);
-  for (const mask of [0, 1, 2, 3]) {
-    const chosen = optional.filter((_, k) => mask & (1 << k)).map(l => l.id);
-    const want = T.tierSummary(mine.items.map(l => (chosen.includes(l.id) ? { ...l, optional: false } : l)), mine.tiers, i, opts);
-    const got = ch.totals[D.choiceKey(i, chosen.map(id => idOf.get(id)))];
-    t(got.total === want.total && got.deposit === want.deposit && got.deposit === r2(got.total * mine.depositPct / 100), `option ${i}, add-ons ${chosen.join("+") || "none"}: total and deposit equal tierSummary`);
+  const own = T.tierSummary(mine.items, mine.tiers, i, opts), o = ch.options[i];
+  t(o.total === own.total && o.deposit === own.deposit, `option ${i}: base price and deposit are tierSummary's`);
+  t(o.total === snap.tiers[i].totals.total && o.deposit === snap.tiers[i].totals.deposit && Q.acceptedAmounts({ ...snap, chosenTier: i }).total === o.total, `option ${i}: equal to what the current app shows and records for this option`);
+  t(JSON.stringify(o.lines) === JSON.stringify(snap.tiers[i].lines.map(l => ({ name: l.name, amount: l.total }))), `option ${i}: lines and prices equal the current app's lines for this option`);
+  t(Math.abs(o.lines.reduce((a, l) => a + l.amount, 0) - o.total) < 0.02, `option ${i}: listed lines add up to its price`);
+  t(JSON.stringify(o.addOns) === JSON.stringify(optional.filter(l => T.inTier(l, i)).map(l => ({ id: idOf.get(l.id), name: l.name, amount: r2(E.computeCalcLine(l, 1, true).lineTotal) }))) && JSON.stringify(o.addOns.map(a => a.amount)) === JSON.stringify(snap.optional.map(l => l.total)), `option ${i}: every optional item is offered at the price the current app stores for it`);
+  t(D.priceOfChoice(ch, i, []).total === o.total && D.priceOfChoice(ch, i, []).deposit === o.deposit, `option ${i} with no extras: exactly the option's price and deposit`);
+  for (const chosen of subsets(o.addOns.map(a => a.id))) {
+    const p = D.priceOfChoice(ch, i, chosen), add = o.addOns.filter(a => chosen.includes(a.id)).reduce((a, x) => a + x.amount, 0);
+    t(p.total === r2(o.total + add) && p.deposit === r2(p.total * ch.depositPct / 100) && p.option === i && p.addOnIds.join() === o.addOns.filter(a => chosen.includes(a.id)).map(a => a.id).join(), `option ${i} + ${chosen.join("+") || "no extras"}: base price plus the chosen optional items; deposit is the percentage of that`);
   }
-  const withAll = ch.totals[D.choiceKey(i, ["a1", "a2"])].total, none = ch.totals[D.choiceKey(i, [])].total;
-  t(Math.abs(withAll - none - ch.options[i].addOns.reduce((a, x) => a + x.amount, 0)) < 0.02, `option ${i}: the add-on prices shown explain the difference in the total`);
 }
 t(!ch.options[0].lines.some(l => /glass door/i.test(l.name)) && ch.options[1].lines.some(l => /glass door/i.test(l.name)) && ch.options[2].lines.some(l => /glass door/i.test(l.name)), "a line limited to Better and Best is not listed under Good");
-t(ch.totals[D.choiceKey(0, [])].total < ch.totals[D.choiceKey(1, [])].total && ch.totals[D.choiceKey(1, [])].total < ch.totals[D.choiceKey(2, [])].total, "Good < Better < Best");
-t(doc.amount === ch.totals[D.choiceKey(0, [])].total && JSON.stringify(doc.lines) === JSON.stringify(ch.options[0].lines), "the document's headline amount and lines are those of the first option");
-t(D.choiceKey(1, ["a2", "a1"]) === D.choiceKey(1, ["a1", "a2"]) && D.choiceKey(1, ["a1", "a1"]) === D.choiceKey(1, ["a1"]) && D.choiceKey(0, []) === "0|", "choice keys do not depend on order or repeats");
-// an estimate without options: one unnamed option, tier limits ignored
+t(ch.options[0].total < ch.options[1].total && ch.options[1].total < ch.options[2].total, "Good < Better < Best");
+t(ch.range.low === ch.options[0].total && ch.range.high === ch.options[2].total && doc.amount === ch.range.low && JSON.stringify(doc.lines) === JSON.stringify(ch.options[0].lines), "range is the lowest and highest base price; the document's fallback amount is the lowest");
+// priceOfChoice is the current application's rule for optional items — compared with its own function
 {
-  const plain = { ...mine, tiers: null }, c = P.toClientEstimateChoice(ctx, plain);
-  const want = T.tierSummary(mine.items.map(l => ({ ...l, tiers: undefined })), { enabled: false, names: ["", "", ""], mult: [1, 1, 1] }, 0, opts);
-  t(c.options.length === 1 && c.options[0].name === "" && c.totals[D.choiceKey(0, [])].total === want.total && c.options[0].lines.length === mine.items.filter(l => !l.optional).length, "no options: a single option with every non-optional line");
-  t(Object.keys(c.totals).length === 2 ** optional.length, "no options: one price per set of optional items");
+  for (const [label, items, pct] of [["sample estimate without options", mine.items, 25], ["kitchen floor sample", S.demoEstimateLines(true), 30], ["labor only", S.demoEstimateLines(false), 10], ["no deposit", mine.items, 0]]) {
+    const src = { ...mine, items, tiers: null, depositPct: pct }, c = P.toClientEstimateChoice(ctx, src), q = snapOf(items, null, pct);
+    t(c.options.length === 1 && c.options[0].name === "" && c.options[0].total === q.totals.total && c.options[0].deposit === q.totals.deposit && c.range.low === c.range.high, `${label}: one unnamed option with the app's total and deposit`);
+    t(JSON.stringify(c.options[0].addOns.map(a => a.amount)) === JSON.stringify(q.optional.map(l => l.total)) && JSON.stringify(c.options[0].lines.map(l => l.amount)) === JSON.stringify(q.lines.map(l => l.total)), `${label}: line and optional-item prices equal the app's snapshot`);
+    const idx = c.options[0].addOns.map((_, k) => k);
+    for (const chosen of subsets(idx)) { const want = Q.quoteWithOptions(q, chosen), got = D.priceOfChoice(c, 0, chosen.map(k => "a" + (k + 1))); assert.ok(got.total === want.total && got.deposit === want.deposit, `${label}: priceOfChoice equals quoteWithOptions for ${chosen.join()}`); n++; }
+  }
 }
-// more optional items than can be offered: only the first MAX_ADDONS are selectable, and nothing is priced for the rest
+// any number of optional items: all offered, one price each, no table of combinations
 {
-  const many = { ...mine, tiers: null, items: [...mine.items, ...[1, 2, 3, 4].map(k => ({ ...mine.items[6], id: "x" + k, name: "Extra " + k }))] };
-  const c = P.toClientEstimateChoice(ctx, many);
-  t(c.options[0].addOns.length === D.MAX_ADDONS && Object.keys(c.totals).length === 2 ** D.MAX_ADDONS, "at most MAX_ADDONS optional items are offered");
+  const extra = Array.from({ length: 40 }, (_, k) => ({ ...mine.items[6], id: "x" + k, name: "Extra " + (k + 1), quantity: 10 + k, materialRate: 3.33 + k / 7 }));
+  for (const tiers of [null, mine.tiers]) {
+    const src = { ...mine, tiers, items: [...mine.items, ...extra] }, c = P.toClientEstimateChoice(ctx, src);
+    t(c.options.every(o => o.addOns.length === 42) && new Set(c.options[0].addOns.map(a => a.id)).size === 42, `${tiers ? "three options" : "no options"}: all 42 optional items are offered`);
+    t(JSON.stringify(c).length < 42 * c.options.length * 80 + 4000, "the payload grows with the number of optional items, not with the number of combinations");
+    if (!tiers) {
+      const q = snapOf(src.items, null, src.depositPct); let seed = 7;
+      for (let r = 0; r < 300; r++) { const chosen = []; for (let k = 0; k < 42; k++) { seed = (seed * 1103515245 + 12345) % 2147483648; if (seed % 3 === 0) chosen.push(k); } const want = Q.quoteWithOptions(q, chosen), got = D.priceOfChoice(c, 0, chosen.map(k => "a" + (k + 1))); assert.ok(got.total === want.total && got.deposit === want.deposit, "42 optional items, random choice " + r); n++; }
+      const all = D.priceOfChoice(c, 0, c.options[0].addOns.map(a => a.id)), wantAll = Q.quoteWithOptions(q, [...Array(42).keys()]);
+      t(all.total === wantAll.total && all.deposit === wantAll.deposit, "42 optional items, all chosen: equal to the app's function");
+    }
+  }
 }
-t(P.toClientEstimateChoice(ctx, { ...mine, payTo: null }).payTo === null && P.toClientEstimateChoice(ctx, { ...mine, depositPct: 0 }).totals["0|"].deposit === 0, "no payment details / no deposit when the contractor set none");
+// defensive behaviour of priceOfChoice
+// an optional item limited to some options is offered only there
+{
+  const lim = { ...mine, items: mine.items.map(l => (l.id === "k8" ? { ...l, tiers: [2] } : l)) }, c = P.toClientEstimateChoice(ctx, lim);
+  t(c.options[0].addOns.length === 1 && c.options[1].addOns.length === 1 && c.options[2].addOns.length === 2 && c.options[2].addOns[1].id === "a2", "an optional item limited to Best is offered only under Best, with the same id");
+  t(D.priceOfChoice(c, 0, ["a2"]).total === c.options[0].total && D.priceOfChoice(c, 2, ["a2"]).total > c.options[2].total, "choosing it under another option changes nothing");
+}
+// an estimate with no optional items keeps the deposit the app stores with it
+{
+  const none = { ...mine, tiers: null, depositPct: 33, items: mine.items.filter(l => !l.optional) }, c = P.toClientEstimateChoice(ctx, none), q = snapOf(none.items, null, 33);
+  t(c.options[0].addOns.length === 0 && D.priceOfChoice(c, 0, []).total === q.totals.total && D.priceOfChoice(c, 0, []).deposit === q.totals.deposit, "no optional items: total and deposit are the app's stored ones");
+}
+t(D.priceOfChoice(ch, 3, []) === null && D.priceOfChoice(ch, -1, []) === null && D.priceOfChoice(ch, 1.5, []) === null && D.priceOfChoice(ch, NaN, []) === null, "an option that does not exist has no price");
+t(D.priceOfChoice(ch, 1, ["a1", "a1", "zz", "k7"]).total === D.priceOfChoice(ch, 1, ["a1"]).total && D.priceOfChoice(ch, 1, ["a2", "a1"]).total === D.priceOfChoice(ch, 1, ["a1", "a2"]).total, "repeated, unknown or internal ids do not count; order does not matter");
+t(P.toClientEstimateChoice(ctx, { ...mine, payTo: null }).payTo === null && P.toClientEstimateChoice(ctx, { ...mine, depositPct: 0 }).options.every(o => o.deposit === 0), "no payment details / no deposit when the contractor set none");
 
 // ---------- 4. access: company, client, role ----------
 const other = (patch) => P.toClientEstimateChoice({ ...ctx, ...patch }, mine);
@@ -104,7 +133,7 @@ t(P.getClientPortalData(P.DEMO_WORKER_CTX) === null && !JSON.stringify(P.getWork
 // ---------- 5. where the code runs ----------
 const dto = read("lib/v2/dto.ts"), pd = read("lib/v2/portalData.ts"), page = read("app/v2/client/doc/page.tsx");
 t(!/from\s+"\.\.\/(tiers|calcEngine)"/.test(dto.replace(/import type [^;]+;/g, "")) && /import type \{ CalcItem \} from "\.\.\/calcTypes"/.test(dto), "dto.ts uses the engine's types only; no calculation code is pulled into pages that import it");
-t(/import \{ tierSummary, type Tiers \} from "\.\.\/tiers"/.test(pd) && /import \{ computeCalcLine \} from "\.\.\/calcEngine"/.test(pd), "the server builder uses the app's own functions");
+t(/import \{ inTier, tierSummary, type Tiers \} from "\.\.\/tiers"/.test(pd) && /import \{ computeCalcLine, computeCalcTotals \} from "\.\.\/calcEngine"/.test(pd), "the server builder uses the app's own functions");
 const walk = d => fs.readdirSync(path.join(root, d), { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]);
 for (const f of [...walk("app/v2/client"), ...walk("components/v2/client"), ...walk("app/v2/worker"), ...walk("components/v2/worker")].filter(f => /\.tsx?$/.test(f))) {
   const s = read(f), layout = /app\/v2\/(client|worker)\/layout\.tsx$/.test(f);
@@ -112,9 +141,24 @@ for (const f of [...walk("app/v2/client"), ...walk("components/v2/client"), ...w
   if (!layout) t(!/portalData/.test(s), "portal client code does not import the server builder: " + f);
 }
 const code = page.replace(/\/\/.*$/gm, "");
-t(!/Math\.|\.reduce\(|toFixed/.test(code) && !/(amount|total|deposit)\s*[*/+-]\s*[\w(]/.test(code.replace(/"[^"]*"/g, '""')), "the client page does no arithmetic: amounts are looked up");
-t(/ch\.totals\[choiceKey\(picked, chosenAddOns\)\]/.test(page) && /disabled=\{!agree \|\| name\.trim\(\)\.length < 3 \|\| !choiceReady\}/.test(page), "the price shown is the server's entry for the choice; approval needs a choice");
-t(/useState<number \| null>\(null\)/.test(page), "no option is pre-selected for the client");
-t(!/localStorage|sessionStorage|\bfetch\s*\(/.test(page), "the client page stores and sends nothing");
+t(!/Math\.|\.reduce\(|toFixed/.test(code) && !/(amount|total|deposit)\s*[*/+-]\s*[\w(]/.test(code.replace(/"[^"]*"/g, '""')), "the client page has no formula of its own");
+t(/const sum = ch && picked !== null \? priceOfChoice\(ch, picked, addOns\) : null/.test(page) && /disabled=\{!agree \|\| name\.trim\(\)\.length < 3 \|\| !choiceReady\}/.test(page), "the price shown is priceOfChoice for the choice; approval needs a choice");
+t(/useState<number \| null>\(prev\?\.price \? prev\.price\.option : null\)/.test(page), "no option is pre-selected for the client");
+// the Documents list: range before the choice, the approved amount after
+{
+  const C = await import("../../lib/v2/clientDocs.ts");
+  const shell = read("components/v2/client/ClientShell.tsx"), list = read("app/v2/client/documents/page.tsx");
+  t(/docAmountLabel\(d, approved\[d\.id\], money\)/.test(list) && /approve\(d\.id, \{ name: name\.trim\(\), optionName: opt && many \? opt\.name : "", price: sum \}\)/.test(page), "the list shows docAmountLabel, and approval records the chosen price for this visit");
+  t(!/localStorage|sessionStorage|indexedDB|\bfetch\s*\(/.test(shell + read("lib/v2/clientDocs.ts")) && /useState<Record<string, Approval>>\(\{\}\)/.test(shell), "the approval of this visit is kept in memory only");
+  const fmt = (x, c) => "$" + (c ? x.toFixed(2) : Math.round(x));
+  t(C.docAmountLabel(doc, undefined, fmt) === `$${ch.range.low.toFixed(2)} – $${ch.range.high.toFixed(2)}`, "before approval: range of the options' base prices, to the cent");
+  const pr = D.priceOfChoice(ch, 1, ["a1"]);
+  t(C.docAmountLabel(doc, { name: "x", optionName: "Better", price: pr }, fmt) === "$" + pr.total.toFixed(2) && pr.total !== ch.options[1].total, "after approval: the approved amount, with the chosen optional items");
+  const plainDoc = data.docs.find(d => d.id === "d4");
+  t(C.docAmountLabel(plainDoc, undefined, fmt) === "$" + plainDoc.amount && C.docAmountLabel(data.docs.find(d => d.id === "d5"), { name: "x", optionName: "", price: null }, fmt) === "$480", "documents without a choice keep their amount, approved or not");
+  const single = { ...doc, choice: P.toClientEstimateChoice(ctx, { ...mine, tiers: null }) };
+  t(C.docAmountLabel(single, undefined, fmt) === "$" + Math.round(single.amount), "an estimate without options shows one amount, not a range");
+  t(!/\s[*/+]\s|Math\.|reduce\(/.test(read("lib/v2/clientDocs.ts").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "")), "the label helper calculates nothing");
+}
 
 console.log(`v2 client estimate: ${n} checks passed (allow-listed fields, nothing internal, engine amounts, company / client / role access)`);

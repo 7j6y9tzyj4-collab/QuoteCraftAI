@@ -5,9 +5,9 @@
 import { DEMO_TENANT, projects, today } from "./demo";
 import { ME, activeShift, portal, portalDocs, portalPhotos, shifts, workerActivity, workerById, workerReceipts, workerTasks, workerTotals } from "./demo2";
 import { portalEstimates } from "./demoEstimate";
-import { MAX_ADDONS, canClientSeeEstimate, choiceKey, toClientProject, toWorkerProject, type AccessCtx, type ClientDocDTO, type ClientEstimateChoiceDTO, type ClientPortalData, type SourceEstimate, type WorkerPortalData, type WorkerProjectDTO } from "./dto";
-import { computeCalcLine } from "../calcEngine";
-import { tierSummary, type Tiers } from "../tiers";
+import { canClientSeeEstimate, toClientProject, toWorkerProject, type AccessCtx, type ClientDocDTO, type ClientEstimateChoiceDTO, type ClientPortalData, type SourceEstimate, type WorkerPortalData, type WorkerProjectDTO } from "./dto";
+import { computeCalcLine, computeCalcTotals } from "../calcEngine";
+import { inTier, tierSummary, type Tiers } from "../tiers";
 import type { CalcItem } from "../calcTypes";
 
 // Demo sessions. In the real app these come from the verified worker link / client link, never from the page.
@@ -49,37 +49,41 @@ function docLines(d: (typeof portalDocs)[number]): ClientDocDTO["lines"] {
 
 // ---- Client estimate with a choice ----
 // Built on the server from the contractor's estimate by the application's own functions (lib/tiers.ts,
-// lib/calcEngine.ts), imported unchanged. The result holds names and final amounts only.
+// lib/calcEngine.ts), imported unchanged, into the same figures the current application stores for its client link
+// (lib/sharedQuote.ts `buildQuoteSnapshot`): each option's lines and total, every optional item's price, the deposit.
+// tests/unit/v2_client_estimate.test.mjs compares the result with that function. The work is linear: one summary per
+// option and one price per line — whatever the number of optional items. With real data the source will be the
+// stored snapshot itself, mapped field by field.
 const toCents2 = (n: number) => Math.round(n * 100) / 100;          // amounts leave as dollars with cents
-const subsets = <T,>(xs: T[]): T[][] => xs.reduce<T[][]>((acc, x) => [...acc, ...acc.map(s => [...s, x])], [[]]);
 export function toClientEstimateChoice(ctx: AccessCtx, src: SourceEstimate): ClientEstimateChoiceDTO | null {
   // 1. access: the estimate must belong to this company AND to this client; otherwise nothing at all
   if (!canClientSeeEstimate(ctx, src)) return null;
-  const withOptions = !!src.tiers?.enabled;
-  const tiers: Tiers = withOptions ? src.tiers! : { enabled: false, names: ["", "", ""], mult: [1, 1, 1] };
-  const items: CalcItem[] = withOptions ? src.items : src.items.map(l => ({ ...l, tiers: undefined }));
-  const opts = { loc: src.locationMultiplier, includeFinish: src.includeFinish, depositPct: src.depositPct };
-  const offered = items.filter(l => l.optional).slice(0, MAX_ADDONS);
-  const addOnId = new Map(offered.map((l, k) => [l.id, "a" + (k + 1)]));      // ids of the client's own, not internal line ids
-  const amount = (l: CalcItem) => toCents2(computeCalcLine(l, src.locationMultiplier, src.includeFinish).lineTotal);
-  const options: ClientEstimateChoiceDTO["options"] = [];
-  const totals: ClientEstimateChoiceDTO["totals"] = {};
-  for (const i of withOptions ? [0, 1, 2] : [0]) {
-    // 2. what the option contains: the option's own (scaled) lines, priced by the engine
-    const own = tierSummary(items, tiers, i, opts).items;
-    options.push({
-      name: withOptions ? tiers.names[i] : "",
-      lines: own.filter(l => !l.optional).map(l => ({ name: l.name, amount: amount(l) })),
-      addOns: own.filter(l => addOnId.has(l.id)).map(l => ({ id: addOnId.get(l.id)!, name: l.name, amount: amount(l) })),
+  const loc = src.locationMultiplier, fin = src.includeFinish;
+  const amount = (l: CalcItem) => toCents2(computeCalcLine(l, loc, fin).lineTotal);
+  const line = (l: CalcItem) => ({ name: l.name, amount: amount(l) });
+  // 2. every optional item the contractor offered, with one price each and an id of the client's own (not the internal
+  //    line id). The price is the item's own line total, as in the current application's client link.
+  const optional = src.items.filter(l => l.optional);
+  const addOns = optional.map((l, k) => ({ id: "a" + (k + 1), name: l.name, amount: amount(l) }));
+  let options: ClientEstimateChoiceDTO["options"];
+  if (src.tiers?.enabled) {
+    // 3a. Good / Better / Best: the option as the engine sees it — its own (scaled) lines, its total and its deposit.
+    //     An optional item limited to some options is offered only in those.
+    const tiers: Tiers = src.tiers;
+    options = [0, 1, 2].map(i => {
+      const s = tierSummary(src.items, tiers, i, { loc, includeFinish: fin, depositPct: src.depositPct });
+      return { name: tiers.names[i]!, lines: s.items.filter(l => !l.optional).map(line), addOns: addOns.filter((_, k) => inTier(optional[k]!, i)), total: s.total, deposit: s.deposit };
     });
-    // 3. final price and deposit for every allowed choice: a chosen optional line becomes a normal line and the
-    //    whole estimate is summed again by tierSummary — no arithmetic of the preview's own
-    for (const chosen of subsets(offered.map(l => l.id))) {
-      const s = tierSummary(items.map(l => (chosen.includes(l.id) ? { ...l, optional: false } : l)), tiers, i, opts);
-      totals[choiceKey(i, chosen.map(id => addOnId.get(id)!))] = { total: s.total, deposit: s.deposit };
-    }
+  } else {
+    // 3b. no options: the whole estimate, summed by the engine; the deposit is the estimate's percentage of the total
+    const tot = computeCalcTotals(src.items, loc, fin);
+    options = [{ name: "", lines: src.items.filter(l => !l.optional).map(line), addOns, total: toCents2(tot.lineTotal), deposit: toCents2(tot.lineTotal * src.depositPct / 100) }];
   }
-  return { options, totals, depositPct: src.depositPct, payTo: src.payTo ? { method: src.payTo.method, name: src.payTo.name, to: src.payTo.to } : null };
+  const totals = options.map(o => o.total);
+  return {
+    options, range: { low: Math.min(...totals), high: Math.max(...totals) }, depositPct: src.depositPct,
+    payTo: src.payTo ? { method: src.payTo.method, name: src.payTo.name, to: src.payTo.to } : null,
+  };
 }
 
 export function getClientPortalData(ctx: AccessCtx): ClientPortalData | null {
@@ -96,8 +100,7 @@ export function getClientPortalData(ctx: AccessCtx): ClientPortalData | null {
       // company's estimate with the same document id is never attached
       const src = d.kind === "estimate" ? portalEstimates.find(e => e.docId === d.id && canClientSeeEstimate(ctx, e)) : undefined;
       const choice = src ? toClientEstimateChoice(ctx, src) : null;
-      const first = choice ? choice.totals[choiceKey(0, [])] : undefined;
-      return { id: d.id, kind: d.kind, title: d.title, date: d.date, amount: choice && first ? first.total : d.amount, state: d.state, lines: choice ? choice.options[0]!.lines : docLines(d), choice };
+      return { id: d.id, kind: d.kind, title: d.title, date: d.date, amount: choice ? choice.range.low : d.amount, state: d.state, lines: choice ? choice.options[0]!.lines : docLines(d), choice };
     }),
     photos: portalPhotos.map(p => ({ stage: p.stage, label: p.label, count: p.count, hue: p.hue })),
   };

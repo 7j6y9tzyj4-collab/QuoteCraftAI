@@ -81,31 +81,46 @@ export type SourceEstimate = {
 export const canClientSeeEstimate = (ctx: AccessCtx, e: Pick<SourceEstimate, "tenantId" | "clientId">) =>
   ctx.role === "client" && !!ctx.tenantId && e.tenantId === ctx.tenantId && !!ctx.clientId && e.clientId === ctx.clientId;
 
-// What the client gets: names and final amounts. Every amount is computed on the server by the application's own
-// estimate functions; the page only looks amounts up, it never calculates.
-//  - options: one entry per Good / Better / Best option (a single unnamed entry when the estimate has no options);
-//  - lines: the work in that option with its price; addOns: optional items the client may add, with their price;
-//  - totals: final price and deposit for every allowed choice, by choiceKey(option, chosen add-on ids).
+// What the client gets: names and final amounts, computed on the server by the application's own estimate functions.
+//  - options: one entry per Good / Better / Best option (a single unnamed entry when the estimate has no options),
+//    each with its own work lines, its base price and deposit, and EVERY optional item the contractor offered,
+//    priced for that option;
+//  - range: the lowest and the highest base price among the options (for lists, before the client has chosen).
 // No rates, quantities, complexity, material multipliers, costs, margin, profit, wages or private notes.
 export type ClientEstimateLineDTO = { name: string; amount: number };
 export type ClientEstimateAddOnDTO = { id: string; name: string; amount: number };
-export type ClientEstimateOptionDTO = { name: string; lines: ClientEstimateLineDTO[]; addOns: ClientEstimateAddOnDTO[] };
+export type ClientEstimateOptionDTO = { name: string; lines: ClientEstimateLineDTO[]; addOns: ClientEstimateAddOnDTO[]; total: number; deposit: number };
 export type ClientEstimateChoiceDTO = {
   options: ClientEstimateOptionDTO[];
-  totals: Record<string, { total: number; deposit: number }>;
+  range: { low: number; high: number };
   depositPct: number;
   payTo: { method: string; name: string; to: string } | null;
 };
-export const CLIENT_CHOICE_FIELDS = ["options", "totals", "depositPct", "payTo"] as const;
-export const CLIENT_OPTION_FIELDS = ["name", "lines", "addOns"] as const;
+export const CLIENT_CHOICE_FIELDS = ["options", "range", "depositPct", "payTo"] as const;
+export const CLIENT_OPTION_FIELDS = ["name", "lines", "addOns", "total", "deposit"] as const;
 export const CLIENT_LINE_FIELDS = ["name", "amount"] as const;
 export const CLIENT_ADDON_FIELDS = ["id", "name", "amount"] as const;
-export const CLIENT_TOTAL_FIELDS = ["total", "deposit"] as const;
+export const CLIENT_RANGE_FIELDS = ["low", "high"] as const;
 export const CLIENT_PAYTO_FIELDS = ["method", "name", "to"] as const;
-/** At most this many optional items are offered for selection (every combination is priced on the server). */
-export const MAX_ADDONS = 4;
-/** Key of one choice in `totals`: the option index and the chosen add-on ids, order-independent. */
-export const choiceKey = (option: number, addOnIds: readonly string[]) => `${option}|${[...new Set(addOnIds)].sort().join(",")}`;
+
+// The price of what the client has chosen. This is the current application's rule for optional items, unchanged
+// (lib/sharedQuote.ts `quoteWithOptions`, app/q/[token]/OptionsAccept.tsx): the base total plus the chosen optional
+// items, to the cent, and the deposit as the estimate's percentage of that total. It needs one price per optional item,
+// so any number of optional items can be offered.
+// NEW in 2.0, to be confirmed by the owner: the same rule is applied on top of a chosen Good / Better / Best option.
+// The current application does not offer optional items together with options. tests/unit/v2_client_estimate.test.mjs compares it with the
+// application's own function on every combination of the sample estimates; on acceptance the server prices the choice
+// again and that amount is the one recorded.
+const toCent = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
+export type ClientChoicePrice = { option: number; addOnIds: string[]; total: number; deposit: number };
+export function priceOfChoice(choice: ClientEstimateChoiceDTO, option: number, addOnIds: readonly string[]): ClientChoicePrice | null {
+  const opt = Number.isInteger(option) ? choice.options[option] : undefined;
+  if (!opt) return null;
+  const chosen = opt.addOns.filter(a => addOnIds.includes(a.id));          // unknown or repeated ids do not count
+  const total = toCent(opt.total + chosen.reduce((a, x) => a + x.amount, 0));
+  // an estimate without optional items keeps the deposit stored with it; otherwise it is the percentage of the total
+  return { option, addOnIds: chosen.map(a => a.id), total, deposit: opt.addOns.length === 0 ? opt.deposit : toCent(total * choice.depositPct / 100) };
+}
 
 export const CLIENT_DOC_FIELDS = ["id", "kind", "title", "date", "amount", "state", "lines", "choice"] as const;
 export type ClientDocDTO = { id: string; kind: DocKind; title: string; date: string; amount: number; state: DocState; lines: ClientEstimateLineDTO[]; choice: ClientEstimateChoiceDTO | null };

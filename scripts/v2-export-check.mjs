@@ -34,7 +34,7 @@ const CLIENT_NEVER = [...OWNER_ONLY, "Kitchen Floor Tile", "1418 Maple Ave", "Sh
 for (const r of ["v2/worker", "v2/worker/jobs", "v2/worker/hours", "v2/worker/receipts", "v2/worker/more"]) { const b = pageBundle(r); for (const s of WORKER_NEVER) ok(!b.includes(s), `worker page /${r} contains owner data: ${s}`); ok(b.includes("Kitchen Floor Tile"), `/${r} has the worker's own job`); }
 for (const r of ["v2/client", "v2/client/documents", "v2/client/doc", "v2/client/payments", "v2/client/photos"]) { const b = pageBundle(r); for (const s of CLIENT_NEVER) ok(!b.includes(s), `client page /${r} contains data of others: ${s}`); ok(b.includes("Master Bathroom Remodel"), `/${r} has the client's own project`); }
 // the client's own estimate with a choice does reach the client document page: option names, lines and final amounts
-{ const b = pageBundle("v2/client/doc"); for (const must of ["Better", "Wall & floor tile", "Recessed shampoo niche", "\"depositPct\":25", "\"totals\""]) ok(b.includes(must) || b.includes(must.replace(/"/g, '\\"')), "client document page has its estimate choice: " + must); }
+{ const b = pageBundle("v2/client/doc"); for (const must of ["Better", "Wall & floor tile", "Recessed shampoo niche", "\"depositPct\":25", "\"range\""]) ok(b.includes(must) || b.includes(must.replace(/"/g, '\\"')), "client document page has its estimate choice: " + must); }
 for (const r of ["v2", "v2/projects", "v2/estimates", "v2/clients", "v2/finances", "v2/more", "v2/tools/pricing", "v2/estimates/new"]) ok(fs.existsSync(path.join(out, r, "index.html")), "owner page exists: /" + r);
 ok(pageBundle("v2").includes("Lakeview Home Renovation") || pageBundle("v2/more").includes("Lakeview Home Renovation"), "the demo company is the fictional one");
 
