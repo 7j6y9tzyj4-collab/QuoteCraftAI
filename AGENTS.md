@@ -1,7 +1,8 @@
 # AGENTS.md — rules for AI agents working on QuoteMaister
 
 Project documents: `QUOTEMAISTER_V2_MASTER_SPEC.md` (what 2.0 is and how work is accepted), `FEATURE_INVENTORY.md`
-(every function of the current application and its status in `/v2`), `ROADMAP.md` (order of work).
+(every function of the current application and its status in `/v2`), `ROADMAP.md` (order of work). Connection plan:
+`docs/QM2-CONNECTION-PLAN.md`. Tasks through issues: `docs/AI-TASK-HANDOFF.md`.
 
 QuoteMaister (repository name: QuoteCraftAI) is a Next.js + Supabase app used in production by a real renovation
 business, with an Expo iOS shell in `mobile/`. Real client and financial data live in the production database.

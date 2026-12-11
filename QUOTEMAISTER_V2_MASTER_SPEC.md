@@ -5,8 +5,8 @@ and ChatGPT read this file together with `AGENTS.md` (rules), `SECURITY.md` (pro
 `FEATURE_INVENTORY.md` (what exists today) and `ROADMAP.md` (order of work). When this file and a task disagree,
 stop and ask the owner.
 
-Status: **draft for the owner's approval**, 11 December 2026. Nothing in it is approved until the owner says so in
-the pull request.
+Status: first version merged into `redesign-v2` on 11 December 2026 at the owner's instruction. Section 3a records
+the owner's decisions of that day. Later changes go through a pull request like any other.
 
 ## 1. Product
 
@@ -50,7 +50,25 @@ Receipts, More. Client — Overview, Documents, Document, Payments, Photos.
 7. **Nothing invented is shown as real.** Sample prices are labelled as samples; no market price source is connected
    without the owner's approval and a licence (`docs/QM2-PRICING-ENGINE-SPEC.md`, `docs/QM2-PRICE-SOURCES-UK.md`).
 
+## 3a. Owner's decisions (11 December 2026)
+
+1. **All 97 functions of the current application are kept.** None is removed without the owner's separate
+   permission. Each of the 29 functions that had no place in the preview gets one (`FEATURE_INVENTORY.md`, "Plan").
+2. **Languages:** English, Ukrainian, Polish, Spanish — approved. Automatic translation of work content, documents
+   and messages is kept.
+3. **Appearance:** Light / Dark / System — approved. The interface is as close to native Apple conventions as
+   possible.
+4. **Regional Price Calculator:** approved. No invented regional factors or prices. The contractor's own prices,
+   the price history and manual editing are kept.
+5. Changes to `main`, production, the working database, authorization, RLS, Stripe, GPS and the other protected
+   areas still need a separate approval each time.
+
 ## 4. Design system
+
+**Direction: native Apple.** The interface should feel like a system app on iPhone, iPad and Mac: system font and
+Dynamic Type sizes, grouped lists as in Settings, large titles, bottom tab bar with at most five tabs, sheets for
+short tasks, standard gestures and wording, SF-style line icons, no custom controls where a system pattern exists.
+One primary action per screen; nothing important hidden deep in menus.
 
 Defined in `app/v2/v2.css`, scoped under `.qm2`. Accent blue; light and dark themes plus "System"; cards with
 16–20 px radii; system font; Lucide icons; touch targets at least 44 × 44; text contrast at least 4.5 : 1 in both
@@ -67,33 +85,49 @@ by the interface. A document has its own language, chosen separately.
 
 Not localized yet (needs server work and a separate approval): PDF documents, AI estimate output, push text.
 
-The current application has Ukrainian with automatic English. Replacing that with the four-language dictionary is a
-`changed` item awaiting the owner's decision (inventory S06).
+Approved (inventory S06). What must not be lost from the current application: **automatic translation of content** —
+work items and notes to the client's language, the scope for a helper in his language, change orders, the
+accompanying message to a client (`api/translate`, `api/client-message`, the helper portal's scope translation).
+Interface language and content translation are separate things: the first comes from the dictionary, the second
+stays an automatic server function.
 
 ## 6. Pricing
 
 The Regional Price Calculator follows `docs/QM2-PRICING-ENGINE-SPEC.md`: versioned price book, regions resolved from
 the address, company settings (hourly rate, minimum, markups, overhead, margin, trip fee), three modes (regional,
-company, hybrid shown side by side without averaging). Today it runs on an invented sample book.
+company, hybrid shown side by side without averaging).
+
+Approved with conditions (inventory E21):
+
+- **No invented regional factors or prices.** The invented sample book now in the preview is removed. Until a
+  licensed source is approved, the regional and hybrid modes say that no price source is connected, and the
+  calculator works from the company's own prices.
+- **The contractor's own price list stays the base** (E19): edited by hand, raised by a percentage with rollback.
+- **Price history stays** (E20): what was charged for each kind of work in past estimates.
+- Every calculated line can be edited by hand (E08).
 
 Open decisions: the hybrid rule; the first real price source and its licence; whole-dollar rounding; per-trade labor
 rates.
 
-## 7. Connecting real data (not started; each step needs the owner's approval)
+## 7. Connecting the existing server logic (not started; each step needs the owner's approval)
 
-1. Read-only first: a `/v2` screen reads through a server function that verifies the session or link, queries under
-   RLS, and maps rows to a DTO. No writes.
-2. Then writes, one area at a time, reusing the current application's server routes and their protections
-   (revision compare-and-swap, idempotency, rate limits). No new formulas.
-3. Each area ships behind a switch, with the old screen still reachable, and is tested with two independent
-   accounts for tenant isolation.
-4. Authorization, GPS, Stripe and SQL are not changed as a side effect of a screen. If a screen needs such a change,
-   it is a separate task with its own approval.
+The full plan is `docs/QM2-CONNECTION-PLAN.md`. In short:
+
+1. Three environments: the public demo (static, invented data, no server), a new isolated test environment
+   (separate Supabase and Vercel projects, synthetic seed data, Stripe test mode), and production. Real client data
+   never reaches the first two.
+2. One data interface with two sources — demo and Supabase — so screens do not change when the source changes.
+3. Read-only first, then actions one area at a time through the existing API routes and their protections. No new
+   formulas, no new authorization logic.
+4. Production comes last, for the owner's account first, behind a switch, with the old screens still reachable.
+5. Authorization, GPS, Stripe and SQL are not changed as a side effect of a screen.
 
 ## 8. How work is accepted
 
+- Tasks arrive as GitHub issues (`docs/AI-TASK-HANDOFF.md`) or from the owner directly.
 - Claude develops on a branch and opens a pull request against `redesign-v2`. Codex reviews every push. ChatGPT
-  reviews architecture and release readiness. The owner decides and merges.
+  reviews architecture and release readiness. The owner decides and merges; Claude merges only when the owner says
+  so for named pull requests, and never into `main`.
 - At most three automatic fix rounds per task; then the owner decides.
 - Before every push: `npm run typecheck`, `npm run lint`, `npm run test:unit`, `npm run build`, results reported
   exactly; a check that was not run is reported as not run.
@@ -110,7 +144,8 @@ rates.
 - Independent audit by ChatGPT has no open P0 or P1.
 - The owner approves the switch-over and can roll it back.
 
-## 10. Out of scope for 2.0
+## 10. After 2.0
 
-Stripe Connect for contractors' own client payments (`docs/stripe-connect-design.md`) — a separate commercial
-phase. A licensed market price database — after the owner chooses a source.
+Planned in `ROADMAP.md`, each as its own phase with its own approval: the built-in assistant and other AI
+functions, the commercial model (plans, self-signup, Stripe Connect — `docs/stripe-connect-design.md`), Super
+Admin, the App Store release, a licensed market price source.
