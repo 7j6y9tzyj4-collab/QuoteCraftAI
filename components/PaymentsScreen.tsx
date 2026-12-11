@@ -121,7 +121,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
  const [withPhotos,setWithPhotos]=useState(true);
  const [statusFilter,setStatusFilter]=useState<"all"|"active"|"planned"|"done">("all");
  const schedJobs=useScheduleJobs(user);
- // «Заплановано»: старт у Графіку робіт ще попереду (Mubeena з понеділка) — окремий колір і вкладка
+ // «Заплановано»: старт у Графіку робіт ще попереду (Olivia з понеділка) — окремий колір і вкладка
  const startOf=(s:Statement)=>upcomingStart(s,schedJobs,listRef.current);
  const stOf=(s:Statement)=>statementStatus(s,startOf(s));
  const ORDER:Record<StatusKey,number>={active:0,waiting:1,planned:2,done:3};
@@ -941,7 +941,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
        <div className="actions" style={{marginTop:6}}><button className="primary" onClick={()=>resolvePending(p,true)}>＋ Створити розрахунок</button><button className="secondary" onClick={()=>resolvePending(p,false)}>Вже є / не треба</button></div>
      </div>)}
      <p className="muted" style={{marginTop:6}}>Робота + чеки на матеріали − оплати клієнта = залишок. PDF для клієнта однією кнопкою.</p>
-     <p className="muted" style={{marginTop:4,fontSize:13}}>{dragOn?"Відпусти — прочитаю всі чеки":"📦 Пакет чеків: PDF з Нотаток, назва файлу = ім'я клієнта («Uzma.pdf») — сам знайду проєкт. Можна перетягнути файли сюди."}</p>
+     <p className="muted" style={{marginTop:4,fontSize:13}}>{dragOn?"Відпусти — прочитаю всі чеки":"📦 Пакет чеків: PDF з Нотаток, назва файлу = ім'я клієнта («Emma.pdf») — сам знайду проєкт. Можна перетягнути файли сюди."}</p>
      {!apple&&<>
      {toolsBlock}
      </>}

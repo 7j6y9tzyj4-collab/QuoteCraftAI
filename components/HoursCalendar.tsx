@@ -195,7 +195,7 @@ export default function HoursCalendar({list,onPatch,onClose}:{list:Statement[];o
     {setup&&<div style={{marginTop:8,padding:10,background:"#f8fafc",borderRadius:12,display:"grid",gap:8}}>
       <small className="muted">Google Calendar (з комп'ютера) → ⚙ Налаштування → потрібний календар → «Secret address in iCal format» → скопіюй посилання й встав сюди. Воно лишається лише в цьому браузері. Повторювані події не показуються.</small>
       <input placeholder="https://calendar.google.com/calendar/ical/…/basic.ics" value={icsDraft} onChange={e=>setIcsDraft(e.target.value)}/>
-      <input placeholder="Показувати лише події зі словами (через кому), напр. ремонт, bathroom, Mubeena — або залиш порожнім" value={icsFilter} onChange={e=>setIcsFilter(e.target.value)}/>
+      <input placeholder="Показувати лише події зі словами (через кому), напр. ремонт, bathroom, Olivia — або залиш порожнім" value={icsFilter} onChange={e=>setIcsFilter(e.target.value)}/>
       <div style={{display:"flex",gap:8}}><button className="primary" onClick={connect}>Зберегти</button>{icsUrl&&<button className="secondary" onClick={()=>{setIcsDraft("");lsSet(LS_URL,"");lsSet(LS_FILTER,"");setIcsUrl("");setIcsFilter("");setSetup(false)}}>Відключити</button>}</div>
     </div>}
 

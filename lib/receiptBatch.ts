@@ -56,7 +56,7 @@ export function findManualMatch(d:DupCheck,existing:Receipt[]):Receipt|null{
   return null;
 }
 
-// «Uzma.pdf», «Uzma receipts 10-10.pdf» → розрахунок з клієнтом Uzma. Кілька однаково схожих або жодного → null.
+// «Emma.pdf», «Emma receipts 10-10.pdf» → розрахунок з клієнтом Emma. Кілька однаково схожих або жодного → null.
 const words=(s:string)=>String(s||"").toLowerCase().replace(/\.[a-z0-9]{2,5}$/i,"").split(/[^a-zа-яіїєґ0-9']+/i).filter(w=>w.length>=2);
 const STOP=new Set(["scanned","document","documents","scan","receipt","receipts","pdf","img","image","photo","копія","чеки","чек"]);
 export function matchStatementByName(fileName:string,list:Statement[]):Statement|null{
@@ -75,5 +75,5 @@ export function matchStatementByName(fileName:string,list:Statement[]):Statement
   return tie?null:best;
 }
 
-// назва файлу без розширення — для нового проєкту («Uzma.pdf» → «Uzma»)
+// назва файлу без розширення — для нового проєкту («Emma.pdf» → «Emma»)
 export const baseName=(fileName:string)=>String(fileName||"").replace(/\.[a-z0-9]{2,5}$/i,"").replace(/[_]+/g," ").trim();

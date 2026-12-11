@@ -25,6 +25,12 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # Personal data of real people must not enter the repository. The names deny-list lives only in the
+      # PRIVACY_DENYLIST secret; without it the name check is skipped and the pattern checks still run.
+      - name: Personal-data check
+        run: node scripts/privacy-check.mjs --self-test && node scripts/privacy-check.mjs
+        env:
+          PRIVACY_DENYLIST: ${{ secrets.PRIVACY_DENYLIST }}
       - name: Typecheck
         run: npm run typecheck
       - name: Lint
