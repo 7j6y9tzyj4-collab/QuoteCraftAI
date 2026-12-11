@@ -115,8 +115,12 @@ for (const st of samples) t(JSON.stringify(M.scheduleStatus(st, realToday)) === 
   // the amount comes from the text on screen: an emptied or invalid field cannot save (Codex review, PR #16)
   for (const [txt, want] of [["", null], ["  ", null], ["0", null], ["0.00", null], ["abc", null], ["1.2.3", null], ["-5", null], ["6200", 6200], ["6,200.5".replace(",", ""), 6200.5], ["12,5", 12.5], ["0.004", null], ["0.005", 0.01], ["42.799", 42.8]])
     t(M.paymentDraft(txt) === want, `payment field "${txt}" → ${want}`);
+  // the date must be a real date: a cleared field cannot save (Codex review, PR #16, round 2)
+  for (const [txt, want] of [["", null], ["   ", null], ["2026-02-31", null], ["2026-13-01", null], ["abc", null], ["2026-12-05", "2026-12-05"], ["12/05/2026", "2026-12-05"], ["2028-02-29", "2028-02-29"], ["2027-02-29", null]])
+    t(M.paymentDate(txt) === want, `payment date "${txt}" → ${want}`);
   const ui = read("components/v2/owner/ProjectMoney.tsx");
-  t(/const amount = paymentDraft\(amountText\)/.test(ui) && /disabled=\{amount === null\}/.test(ui) && !/setAmount\(/.test(ui), "the payment form reads the amount from the visible text and is disabled without a valid amount");
+  t(/const day = paymentDate\(date\)/.test(ui) && /disabled=\{amount === null \|\| !day\}/.test(ui) && /if \(amount === null \|\| !day\) return;/.test(ui) && /date: day, amount, method/.test(ui), "the payment form needs a real date: Save disabled and the handler guarded; the saved date is the checked one");
+  t(/const amount = paymentDraft\(amountText\)/.test(ui) && /disabled=\{amount === null \|\| !day\}/.test(ui) && !/setAmount\(/.test(ui), "the payment form reads the amount from the visible text and is disabled without a valid amount");
   t(/if \(dup && !dupOk\) \{ setDupOk\(true\); return; \}/.test(ui), "the screen asks for a second tap before saving a possible duplicate");
 }
 

@@ -146,6 +146,15 @@ export function paymentDraft(text: string): number | null {
   return c > 0 ? c : null;
 }
 
+/** The payment date the field's text stands for (YYYY-MM-DD), or null when it is empty or not a real date (a cleared
+ *  field, 2026-02-31) — then the form cannot be saved. */
+export function paymentDate(text: string): string | null {
+  const iso = normDate(text);
+  if (!iso) return null;
+  const d = new Date(iso + "T12:00:00Z");
+  return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === iso ? iso : null;
+}
+
 /** New in 2.0: the same amount on the same day is treated as a possible duplicate and needs a second confirmation. */
 export function findDuplicatePayment(st: Statement, p: { date: string; amount: number }) {
   const d = normDate(p.date), a = r2(p.amount);
