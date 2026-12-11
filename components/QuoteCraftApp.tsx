@@ -1340,11 +1340,11 @@ export default function QuoteCraftApp(){
    setMessage("Готово! Відкрий пошту і натисни посилання в листі від QuoteMaister (перевір і Спам) — увійдеш без пароля.");
  };
 
- // Вхід через Google (Supabase OAuth). У застосунку iPhone (WebView) Google блокує вбудований вхід — там кнопку не показуємо, поки не буде входу через Safari.
+ // Вхід через Apple / Google (Supabase OAuth). У застосунку iPhone (WebView) Google блокує вбудований вхід — там кнопку не показуємо, поки не буде входу через Safari.
  const inNativeApp=typeof window!=="undefined"&&!!(window as unknown as {ReactNativeWebView?:unknown}).ReactNativeWebView;
- const googleSignIn=async()=>{
+ const oauthSignIn=async(provider:"google"|"apple")=>{
    setAuthLoading(true);
-   const {error}=await supabase.auth.signInWithOAuth({provider:"google",options:{redirectTo:window.location.origin}});
+   const {error}=await supabase.auth.signInWithOAuth({provider,options:{redirectTo:window.location.origin}});
    if(error){setAuthLoading(false);setMessage(error.message)}
  };
 
@@ -1858,7 +1858,15 @@ export default function QuoteCraftApp(){
          </button>
          {!inNativeApp&&<button
            className="secondary full"
-           onClick={googleSignIn}
+           onClick={()=>oauthSignIn("apple")}
+           disabled={authLoading}
+           style={{marginBottom:10}}
+         >
+            Увійти через Apple
+         </button>}
+         {!inNativeApp&&<button
+           className="secondary full"
+           onClick={()=>oauthSignIn("google")}
            disabled={authLoading}
            style={{marginBottom:10}}
          >
