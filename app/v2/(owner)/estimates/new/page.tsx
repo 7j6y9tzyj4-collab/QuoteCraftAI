@@ -1,10 +1,11 @@
 "use client";
-import { Suspense, useMemo, useState, useEffect } from "react";
+import { Suspense, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Mic, Camera, Type, Sparkles, Paperclip, Plus, WandSparkles, Eye, Send, Save, Trash2, PencilLine, Calculator } from "lucide-react";
+import { Mic, Camera, Type, Sparkles, Paperclip, Plus, WandSparkles, Eye, Send, Save, Trash2, PencilLine, Calculator, X } from "lucide-react";
 import Link from "next/link";
 import { BackBar, DemoNote, Segmented, Sheet } from "@/components/v2/ui";
 import { useShell } from "@/components/v2/Shell";
+import { usePhotoUrls } from "@/components/v2/usePhotoUrls";
 import { clients, clientById, demoEstimateItems, money, type DemoItem } from "@/lib/v2/demo";
 import { LANGS, translate, type Lang } from "@/lib/v2/i18n";
 
@@ -20,10 +21,9 @@ function NewEstimateInner() {
   const [scope, setScope] = useState("Kitchen floor, about 280 sq ft. Remove old vinyl, repair a soft spot in the subfloor, install uncoupling membrane and 12×24 porcelain tile, grout and seal.");
   const [withMat, setWithMat] = useState(true);
   const [docLang, setDocLang] = useState<Lang>("en");      // language of the finished document — independent of the input / interface language
-  const [photos, setPhotos] = useState<string[]>([]);
+  const { photos, add: addPhotos, remove: removePhoto } = usePhotoUrls(12);   // previews stay valid when more photos are added
   const [items, setItems] = useState<DemoItem[]>(() => demoEstimateItems(true));
   const [pdf, setPdf] = useState(false);
-  useEffect(() => () => photos.forEach(u => URL.revokeObjectURL(u)), [photos]);
 
   const totals = useMemo(() => {
     const line = (i: DemoItem) => Math.round(i.qty * i.price * 100) / 100;
@@ -46,7 +46,7 @@ function NewEstimateInner() {
 
   if (step === "working") return (
     <div className="qm2-page"><BackBar label={t("Cancel")} href="/v2/estimates" />
-      <div className="qm2-empty" style={{ paddingTop: 80 }}><Sparkles size={36} color="var(--accent)" /><p style={{ fontSize: 17, color: "var(--text)" }}>{t("Building your estimate…")}</p></div>
+      <div className="qm2-empty" style={{ paddingTop: 80 }}><Sparkles size={36} color="var(--accent-text)" /><p style={{ fontSize: 17, color: "var(--text)" }}>{t("Building your estimate…")}</p></div>
     </div>
   );
 
@@ -69,7 +69,7 @@ function NewEstimateInner() {
         {items.map(i => (
           <div className="qm2-item" key={i.id}>
             <input className="name" value={i.name} onChange={e => upd(i.id, { name: e.target.value })} aria-label={t("Item name")} />
-            <button className="qm2-icon-btn" style={{ width: 36, height: 36, color: "var(--red)" }} aria-label={t("Remove")} onClick={() => setItems(xs => xs.filter(x => x.id !== i.id))}><Trash2 size={18} /></button>
+            <button className="qm2-icon-btn" style={{ color: "var(--red-text)" }} aria-label={t("Remove")} onClick={() => setItems(xs => xs.filter(x => x.id !== i.id))}><Trash2 size={18} /></button>
             <span className="nums">
               <input inputMode="decimal" value={i.qty} onChange={e => upd(i.id, { qty: num(e.target.value) })} aria-label={t("Quantity")} /> {i.unit} ×
               <input inputMode="decimal" value={i.price} onChange={e => upd(i.id, { price: num(e.target.value) })} aria-label={t("Unit price")} />
@@ -91,7 +91,7 @@ function NewEstimateInner() {
 
       <Sheet open={pdf} onClose={() => setPdf(false)} title={t("Preview PDF")}>
         <div className="qm2-pdf" lang={docLang}>
-          <strong style={{ fontSize: 16 }}>K&V House Renovation</strong>
+          <strong style={{ fontSize: 16 }}>Lakeview Home Renovation</strong>
           <div style={{ color: "#666" }}>{d("Estimate")} · {clientById(clientId)?.name} · {address}</div>
           <table><tbody>
             {items.map(i => <tr key={i.id}><td>{i.name}</td><td>{money(totals.line(i), true)}</td></tr>)}
@@ -109,7 +109,7 @@ function NewEstimateInner() {
     <div className="qm2-page">
       <BackBar href="/v2/estimates" label={t("Estimates")} right={<button className="qm2-ghost" onClick={() => toast(t("Draft saved"))}><Save size={18} />{t("Save Draft")}</button>} />
       <h1 className="qm2-large">{t("New Estimate")}</h1>
-      <div className="qm2-sub" style={{ display: "flex", alignItems: "center", gap: 6 }}><Sparkles size={16} color="var(--accent)" />{t("AI Estimate Assistant")}</div>
+      <div className="qm2-sub" style={{ display: "flex", alignItems: "center", gap: 6 }}><Sparkles size={16} color="var(--accent-text)" />{t("AI Estimate Assistant")}</div>
       <div className="qm2-space" />
       <Segmented label={t("Input")} value={mode} onChange={setMode} options={[{ value: "voice", label: t("Voice") }, { value: "photos", label: t("Photos") }, { value: "text", label: t("Text") }]} />
       <div className="qm2-space" />
@@ -133,10 +133,15 @@ function NewEstimateInner() {
         <div className="qm2-field">
           <span className="qm2-flabel">{t("Photos and attachments")}</span>
           <div className="qm2-thumbs">
-            {photos.map((u, i) => <img key={u} src={u} alt={`${i + 1}`} />)}
+            {photos.map((ph, i) => (
+              <span className="qm2-thumb" key={ph.id}>
+                <img src={ph.url} alt={t("Photo {n}", { n: i + 1 })} />
+                <button type="button" aria-label={`${t("Remove")}: ${t("Photo {n}", { n: i + 1 })}`} onClick={() => removePhoto(ph.id)}><X size={14} /></button>
+              </span>
+            ))}
             <label className="qm2-add" aria-label={t("Add photos")}>
               {mode === "photos" ? <Camera size={22} /> : <Paperclip size={22} />}
-              <input type="file" accept="image/*" multiple hidden onChange={e => { const fs = Array.from(e.target.files || []).slice(0, 8); setPhotos(ps => [...ps, ...fs.map(f => URL.createObjectURL(f))]); e.target.value = ""; }} />
+              <input type="file" accept="image/*" multiple hidden onChange={e => { addPhotos(e.target.files); e.target.value = ""; }} />
             </label>
           </div>
         </div>

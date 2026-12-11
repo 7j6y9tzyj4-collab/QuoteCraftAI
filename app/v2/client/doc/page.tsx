@@ -4,22 +4,21 @@ import { useSearchParams } from "next/navigation";
 import { Check, Download, CreditCard } from "lucide-react";
 import { BackBar, Badge, DemoNote, fmtDate } from "@/components/v2/ui";
 import { useShell } from "@/components/v2/Shell";
-import { money } from "@/lib/v2/demo";
-import { docKind, docState, portal, portalDocs } from "@/lib/v2/demo2";
+import { useClientData } from "@/components/v2/client/ClientShell";
+import { money } from "@/lib/v2/format";
+import { docKind, docState } from "@/lib/v2/labels";
 
 // Public document page (estimate / invoice / change order) in the 2.0 style: view, approve with a typed signature, pay.
 function Doc() {
   const { toast, t, locale } = useShell();
   const id = useSearchParams().get("id") || "";
-  const d = portalDocs.find(x => x.id === id);
+  const { docs, company } = useClientData();
+  const d = docs.find(x => x.id === id);
   const [name, setName] = useState("");
   const [agree, setAgree] = useState(false);
   const [done, setDone] = useState(false);
   if (!d) return <div className="qm2-page"><BackBar href="/v2/client/documents" label={t("Documents")} /><div className="qm2-empty">{t("This link is not valid.")}</div></div>;
-  const lines = d.kind === "change"
-    ? [["Move outlet to vanity wall", 320], ["Niche LED light, wiring", 160]] as [string, number][]
-    : d.kind === "invoice" || d.kind === "receipt" ? [[d.title, d.amount]] as [string, number][]
-    : [["Demolition & haul-away", Math.round(d.amount * 0.08)], ["Plumbing rough-in", Math.round(d.amount * 0.17)], ["Waterproofing & tile", Math.round(d.amount * 0.45)], ["Fixtures, glass, finish", d.amount - Math.round(d.amount * 0.08) - Math.round(d.amount * 0.17) - Math.round(d.amount * 0.45)]] as [string, number][];
+  const lines = d.lines;
   const canApprove = (d.kind === "change" || d.kind === "estimate") && (d.state === "awaiting" || d.state === "open") && !done;
   const st = done ? docState.approved : docState[d.state];
   return (
@@ -27,13 +26,13 @@ function Doc() {
       <BackBar href="/v2/client/documents" label={t("Documents")} right={<button className="qm2-icon-btn" aria-label={t("Download PDF")} onClick={() => toast(t("Demo — PDF is not generated here"))}><Download size={22} /></button>} />
       <div className="qm2-card qm2-pad">
         <div className="qm2-row-flex" style={{ justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap" }}>
-          <div className="qm2-row-flex"><span className="qm2-logo" aria-hidden>K&V</span><span><b style={{ display: "block" }}>{portal.company.name}</b><span className="qm2-sub">{t(docKind[d.kind])}</span></span></div>
+          <div className="qm2-row-flex"><span className="qm2-logo" aria-hidden>{company.mark}</span><span><b style={{ display: "block" }}>{company.name}</b><span className="qm2-sub">{t(docKind[d.kind])}</span></span></div>
           <Badge tone={st.tone}>{t(st.label)}</Badge>
         </div>
         <h1 style={{ fontSize: 20, margin: "14px 0 2px", letterSpacing: "-0.01em" }}>{d.title}</h1>
         <div className="qm2-sub">{fmtDate(d.date, locale, { month: "long", day: "numeric", year: "numeric" })}</div>
         <table className="qm2-lines"><tbody>
-          {lines.map(([n, a]) => <tr key={n}><td>{n}</td><td>{money(a)}</td></tr>)}
+          {lines.map(l => <tr key={l.name}><td>{l.name}</td><td>{money(l.amount)}</td></tr>)}
           <tr><td><b>{t("Total")}</b></td><td><b>{money(d.amount)}</b></td></tr>
         </tbody></table>
       </div>

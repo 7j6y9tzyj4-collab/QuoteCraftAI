@@ -10,8 +10,14 @@
   --fin-text: #F9FAFB;
   --fin-sub: rgba(249, 250, 251, 0.62);
   --text: #1D1D1F;
-  --text-2: #6E6E73;
-  --text-3: #8E8E93;
+  --text-2: #636366;
+  --text-3: #6B6B70;      /* small text (tab labels, footers): 4.5:1 on the page background */
+  --icon-3: #8E8E93;      /* decorative icons only (chevrons) */
+  --accent-text: #0066CC; /* blue as TEXT: 4.5:1 on white, page background and blue tint */
+  --accent-fill: #0071E3; /* blue as a BUTTON background under white text: 4.5:1 */
+  --green-text: #1B7A34;
+  --orange-text: #9A5700;
+  --red-text: #C5221F;
   --sep: rgba(60, 60, 67, 0.14);
   --green: #34C759;
   --orange: #FF9500;
@@ -33,7 +39,13 @@
   --fin: #111827;
   --text: #F5F5F7;
   --text-2: #A1A1A6;
-  --text-3: #8E8E93;
+  --text-3: #98989D;
+  --icon-3: #8E8E93;
+  --accent-text: #409CFF;
+  --accent-fill: #0A6FE0;
+  --green-text: #30D158;
+  --orange-text: #FF9F0A;
+  --red-text: #FF6961;
   --sep: rgba(84, 84, 88, 0.55);
   --tint-blue: rgba(10, 132, 255, 0.20);
   --tint-green: rgba(48, 209, 88, 0.20);
@@ -50,7 +62,13 @@
     --card-2: #2C2C2E;
     --text: #F5F5F7;
     --text-2: #A1A1A6;
-    --text-3: #8E8E93;
+    --text-3: #98989D;
+    --icon-3: #8E8E93;
+    --accent-text: #409CFF;
+    --accent-fill: #0A6FE0;
+    --green-text: #30D158;
+    --orange-text: #FF9F0A;
+    --red-text: #FF6961;
     --sep: rgba(84, 84, 88, 0.55);
     --tint-blue: rgba(10, 132, 255, 0.20);
     --tint-green: rgba(48, 209, 88, 0.20);
@@ -106,22 +124,22 @@
 @media (prefers-reduced-motion: reduce) { .qm2-page, .qm2-sheet, .qm2-toast { animation: none !important; } }
 
 /* demo ribbon */
-.qm2-demo { white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--orange);
+.qm2-demo { white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--orange-text);
   background: var(--tint-orange); border-radius: 999px; padding: 3px 9px; }
 
 /* top bar */
 .qm2-top { display: flex; align-items: center; justify-content: space-between; min-height: 52px; gap: 8px; }
 .qm2-brand { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; display: flex; align-items: center; gap: 10px; }
 .qm2-top-actions { display: flex; gap: 4px; align-items: center; }
-.qm2-icon-btn { width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; color: var(--accent); position: relative; }
+.qm2-icon-btn { width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; color: var(--accent-text); position: relative; }
 .qm2-icon-btn:active { background: var(--tint-blue); }
 .qm2-dot { position: absolute; top: 10px; right: 10px; width: 8px; height: 8px; border-radius: 99px; background: var(--red); border: 2px solid var(--bg); }
-.qm2-back { display: inline-flex; align-items: center; gap: 2px; min-height: 44px; color: var(--accent); font-size: 17px; margin-left: -8px; padding-right: 8px; }
+.qm2-back { display: inline-flex; align-items: center; gap: 2px; min-height: 44px; color: var(--accent-text); font-size: 17px; margin-left: -8px; padding-right: 8px; }
 
 .qm2-large { font-size: 34px; font-weight: 700; letter-spacing: -0.025em; margin: 4px 0 2px; line-height: 1.1; }
 .qm2-sub { color: var(--text-2); font-size: 15px; }
 .qm2-h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; margin: 28px 0 10px; display: flex; align-items: center; justify-content: space-between; }
-.qm2-h2 a, .qm2-h2 button { font-size: 15px; font-weight: 500; color: var(--accent); min-height: 44px; display: inline-flex; align-items: center; }
+.qm2-h2 a, .qm2-h2 button { font-size: 15px; font-weight: 500; color: var(--accent-text); min-height: 44px; display: inline-flex; align-items: center; }
 .qm2-caption { font-size: 13px; color: var(--text-2); text-transform: uppercase; letter-spacing: 0.02em; margin: 24px 4px 8px; }
 
 /* cards */
@@ -137,18 +155,18 @@
 .qm2-fin-link { display: flex; align-items: center; justify-content: space-between; margin-top: 16px; min-height: 44px; color: #fff; font-weight: 600; font-size: 15px;
   background: rgba(255,255,255,0.10); border-radius: 12px; padding: 0 14px; }
 
-.qm2-primary { width: 100%; min-height: 54px; border-radius: 16px; background: var(--accent); color: #fff !important; font-weight: 600; font-size: 17px;
+.qm2-primary { width: 100%; min-height: 54px; border-radius: 16px; background: var(--accent-fill); color: #fff !important; font-weight: 600; font-size: 17px;
   display: flex; align-items: center; justify-content: center; gap: 8px; transition: transform 0.12s ease, background 0.12s ease; }
 .qm2-primary:active { transform: scale(0.985); background: var(--accent-press); }
 .qm2-primary[disabled] { opacity: 0.45; }
-.qm2-secondary { min-height: 44px; border-radius: 12px; background: var(--tint-blue); color: var(--accent); font-weight: 600; font-size: 15px;
+.qm2-secondary { min-height: 44px; border-radius: 12px; background: var(--tint-blue); color: var(--accent-text); font-weight: 600; font-size: 15px;
   display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 14px; }
-.qm2-ghost { min-height: 44px; color: var(--accent); font-weight: 500; display: inline-flex; align-items: center; gap: 6px; padding: 0 6px; }
+.qm2-ghost { min-height: 44px; color: var(--accent-text); font-weight: 500; display: inline-flex; align-items: center; gap: 6px; padding: 0 6px; }
 
 .qm2-quick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 12px; }
 .qm2-quick button, .qm2-quick a { background: var(--card); border-radius: 16px; box-shadow: var(--shadow); min-height: 76px; display: flex; flex-direction: column;
   align-items: center; justify-content: center; gap: 6px; font-size: 13px; font-weight: 500; color: var(--text); }
-.qm2-quick svg { color: var(--accent); }
+.qm2-quick svg { color: var(--accent-text); }
 
 /* list rows */
 .qm2-list { background: var(--card); border-radius: var(--r); box-shadow: var(--shadow); overflow: hidden; }
@@ -161,39 +179,37 @@
 .qm2-row-title { font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .qm2-row-sub { font-size: 14px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .qm2-row-end { color: var(--text-2); font-size: 15px; display: flex; align-items: center; gap: 4px; flex: none; font-variant-numeric: tabular-nums; }
-.qm2-chev { color: var(--text-3); flex: none; }
+.qm2-chev { color: var(--icon-3); flex: none; }
 
 /* schedule */
 .qm2-job { padding: 14px 16px; }
 .qm2-job + .qm2-job { border-top: 1px solid var(--sep); }
 .qm2-job-head { display: flex; gap: 12px; align-items: flex-start; }
-.qm2-time { font-size: 15px; font-weight: 600; color: var(--accent); min-width: 64px; font-variant-numeric: tabular-nums; padding-top: 1px; }
+.qm2-time { font-size: 15px; font-weight: 600; color: var(--accent-text); min-width: 64px; font-variant-numeric: tabular-nums; padding-top: 1px; }
 .qm2-job-actions { display: flex; gap: 8px; margin-top: 10px; padding-left: 76px; flex-wrap: wrap; }
-.qm2-job-actions a { min-height: 36px; padding: 0 12px; border-radius: 999px; background: var(--tint-blue); color: var(--accent); font-size: 14px; font-weight: 600;
+.qm2-job-actions a { min-height: 44px; padding: 0 12px; border-radius: 999px; background: var(--tint-blue); color: var(--accent-text); font-size: 14px; font-weight: 600;
   display: inline-flex; align-items: center; gap: 6px; position: relative; }
 .qm2-job-actions a::after { content: ""; position: absolute; inset: -4px 0; } /* 44pt hit area */
 
 /* chips / badges */
 .qm2-badge { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
-.qm2-badge.blue { background: var(--tint-blue); color: var(--accent); }
-.qm2-badge.green { background: var(--tint-green); color: #1F9D47; }
-.qm2[data-theme="dark"] .qm2-badge.green { color: var(--green); }
-.qm2-badge.orange { background: var(--tint-orange); color: #C26B00; }
-.qm2[data-theme="dark"] .qm2-badge.orange { color: var(--orange); }
-.qm2-badge.red { background: var(--tint-red); color: var(--red); }
+.qm2-badge.blue { background: var(--tint-blue); color: var(--accent-text); }
+.qm2-badge.green { background: var(--tint-green); color: var(--green-text); }
+.qm2-badge.orange { background: var(--tint-orange); color: var(--orange-text); }
+.qm2-badge.red { background: var(--tint-red); color: var(--red-text); }
 .qm2-badge.gray { background: var(--card-2); color: var(--text-2); }
 
 /* segmented */
 .qm2-seg { display: flex; background: var(--card-2); border-radius: 10px; padding: 2px; gap: 2px; }
 .qm2[data-theme="light"] .qm2-seg, .qm2[data-theme="system"] .qm2-seg { background: rgba(118, 118, 128, 0.12); }
-.qm2-seg button { flex: 1; min-height: 34px; border-radius: 8px; font-size: 14px; font-weight: 500; color: var(--text); position: relative; }
+.qm2-seg button { flex: 1; min-height: 36px; border-radius: 8px; font-size: 14px; font-weight: 500; color: var(--text); position: relative; }
 .qm2-seg button::after { content: ""; position: absolute; inset: -5px 0; }
 .qm2-seg button[aria-pressed="true"] { background: var(--card); box-shadow: 0 1px 3px rgba(0,0,0,0.12); font-weight: 600; }
 .qm2[data-theme="dark"] .qm2-seg button[aria-pressed="true"] { background: #636366; }
 
 /* search */
-.qm2-search { display: flex; align-items: center; gap: 8px; background: rgba(118, 118, 128, 0.12); border-radius: 12px; min-height: 40px; padding: 0 10px; color: var(--text-3); flex: 1; }
-.qm2-search input { border: 0; background: transparent; outline: none; flex: 1; min-height: 40px; font-size: 17px; }
+.qm2-search { display: flex; align-items: center; gap: 8px; background: rgba(118, 118, 128, 0.12); border-radius: 12px; min-height: 44px; padding: 0 10px; color: var(--text-2); flex: 1; }
+.qm2-search input { border: 0; background: transparent; outline: none; flex: 1; min-height: 44px; font-size: 17px; }
 .qm2-toolbar { display: flex; gap: 8px; align-items: center; margin: 10px 0 14px; }
 
 /* stats */
@@ -222,13 +238,13 @@
 /* action buttons row (Call / Message / …) */
 .qm2-actions4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 14px 0; }
 .qm2-actions4 a, .qm2-actions4 button { background: var(--card); border-radius: 14px; box-shadow: var(--shadow); min-height: 64px; display: flex; flex-direction: column;
-  align-items: center; justify-content: center; gap: 4px; font-size: 12px; font-weight: 500; color: var(--accent); }
+  align-items: center; justify-content: center; gap: 4px; font-size: 12px; font-weight: 500; color: var(--accent-text); }
 
 /* forms */
-.qm2-field { display: block; padding: 12px 16px; }
+.qm2-field { display: block; padding: 8px 16px; }
 .qm2-field + .qm2-field { border-top: 1px solid var(--sep); }
 .qm2-field label, .qm2-flabel { display: block; font-size: 13px; color: var(--text-2); margin-bottom: 4px; }
-.qm2-field input:not([type=checkbox]), .qm2-field select, .qm2-field textarea { width: 100%; border: 0; background: transparent; outline: none; font-size: 17px; min-height: 28px; padding: 0; }
+.qm2-field input:not([type=checkbox]), .qm2-field select, .qm2-field textarea { width: 100%; border: 0; background: transparent; outline: none; font-size: 17px; min-height: 44px; padding: 0; }
 .qm2-field textarea { resize: vertical; min-height: 96px; line-height: 1.4; }
 .qm2-switch { appearance: none; width: 51px; height: 31px; border-radius: 99px; background: rgba(120,120,128,0.32); position: relative; transition: background 0.2s; flex: none; cursor: pointer; }
 .qm2-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 99px; background: #fff; box-shadow: 0 2px 4px rgba(0,0,0,0.2); transition: transform 0.2s; }
@@ -236,15 +252,15 @@
 .qm2-switch:checked::after { transform: translateX(20px); }
 .qm2-thumbs { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
 .qm2-thumbs img, .qm2-thumbs .qm2-add { width: 64px; height: 64px; border-radius: 12px; object-fit: cover; }
-.qm2-add { border: 1.5px dashed var(--sep); display: inline-flex; align-items: center; justify-content: center; color: var(--accent); }
+.qm2-add { border: 1.5px dashed var(--sep); display: inline-flex; align-items: center; justify-content: center; color: var(--accent-text); }
 
 /* estimate items */
 .qm2-item { display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; padding: 12px 16px; }
 .qm2-item + .qm2-item { border-top: 1px solid var(--sep); }
-.qm2-item input { border: 0; background: transparent; outline: none; font-size: 16px; padding: 0; min-height: 28px; }
+.qm2-item input { border: 0; background: transparent; outline: none; font-size: 16px; padding: 0; min-height: 44px; }
 .qm2-item .name { font-weight: 500; width: 100%; }
 .qm2-item .nums { display: flex; gap: 8px; align-items: center; color: var(--text-2); font-size: 14px; }
-.qm2-item .nums input { width: 64px; background: var(--card-2); border-radius: 8px; padding: 4px 8px; text-align: right; font-variant-numeric: tabular-nums; min-height: 32px; }
+.qm2-item .nums input { width: 64px; background: var(--card-2); border-radius: 8px; padding: 4px 8px; text-align: right; font-variant-numeric: tabular-nums; min-height: 44px; }
 .qm2-item .tot { font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; align-self: center; }
 
 /* chart */
@@ -260,8 +276,8 @@
 /* tab bar (phone) */
 .qm2-tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: var(--bar); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px);
   border-top: 0.5px solid var(--sep); padding: 0 max(8px, env(safe-area-inset-left)) env(safe-area-inset-bottom) max(8px, env(safe-area-inset-right)); display: flex; }
-.qm2-tab { flex: 1; min-height: 50px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 10px; font-weight: 500; color: var(--text-3); }
-.qm2-tab[aria-current="page"] { color: var(--accent); }
+.qm2-tab { flex: 1; min-height: 50px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 11px; font-weight: 500; color: var(--text-3); }
+.qm2-tab[aria-current="page"] { color: var(--accent-text); }
 
 /* sidebar (iPad / Mac) */
 .qm2-side { display: none; }
@@ -271,8 +287,8 @@
   .qm2-side { display: flex; flex-direction: column; width: 248px; flex: none; padding: calc(20px + env(safe-area-inset-top)) 12px 20px; border-right: 0.5px solid var(--sep); background: var(--bar); }
   .qm2-side .qm2-brand { padding: 0 10px 16px; }
   .qm2-side a { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 12px; border-radius: 10px; font-size: 15px; font-weight: 500; color: var(--text); }
-  .qm2-side a[aria-current="page"] { background: var(--tint-blue); color: var(--accent); }
-  .qm2-side a svg { color: var(--accent); }
+  .qm2-side a[aria-current="page"] { background: var(--tint-blue); color: var(--accent-text); }
+  .qm2-side a svg { color: var(--accent-text); }
   .qm2-page { padding-top: 20px; }
   .qm2-twocol { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 }
@@ -299,7 +315,7 @@
 .qm2-row:has(.qm2-avatar) + .qm2-row::before { left: 68px; }
 
 /* ---- part 2: portals, i18n-safe labels, calculator ---- */
-.qm2-tab span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px; }
+.qm2-tab span { max-width: 100%; padding: 0 2px; }
 .qm2-tab { min-width: 0; }
 .qm2-quick button, .qm2-quick a { min-width: 0; padding: 8px 4px; text-align: center; }
 .qm2-quick span, .qm2-actions4 span { display: block; max-width: 100%; line-height: 1.15; overflow-wrap: anywhere; hyphens: auto; }
@@ -324,7 +340,7 @@
 .qm2-pill { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 600; border-radius: 999px; padding: 4px 10px; background: rgba(255,255,255,0.12); color: #fff; }
 .qm2-pill.on { background: rgba(52,199,89,0.25); color: #6EE08A; }
 .qm2-task { display: flex; gap: 8px; align-items: flex-start; font-size: 15px; padding: 4px 0; }
-.qm2-task svg { flex: none; margin-top: 2px; color: var(--text-3); }
+.qm2-task svg { flex: none; margin-top: 2px; color: var(--icon-3); }
 .qm2-logo { width: 40px; height: 40px; border-radius: 10px; background: var(--fin); color: #fff; font-weight: 700; font-size: 13px; display: inline-flex; align-items: center; justify-content: center; flex: none; letter-spacing: -0.02em; }
 .qm2-hero { height: 150px; background: linear-gradient(135deg, hsl(211 60% 62%), hsl(190 55% 48%)); display: flex; align-items: center; justify-content: center; color: rgba(255,255,255,0.85); }
 .qm2-photos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
@@ -343,7 +359,6 @@
 .qm2-toolbar { min-width: 0; }
 @media (max-width: 360px) {
   .qm2-seg button { font-size: 12px; letter-spacing: -0.02em; padding: 0 2px; }
-  .qm2-tab { font-size: 9px; letter-spacing: -0.02em; }
   .qm2-stat { padding: 10px 8px; }
   .qm2-stat b { font-size: 15px !important; }
   .qm2-large { font-size: 30px; }
@@ -352,7 +367,33 @@
 @media (max-width: 360px) { .qm2-tabbar { padding-left: 2px; padding-right: 2px; } .qm2-tab span { padding: 0; } }
 .qm2-cap::first-letter { text-transform: uppercase; }
 .qm2 button.qm2-fin-link { width: 100%; background: rgba(255,255,255,0.10); padding: 0 14px; color: #fff; }
-@media (max-width: 340px) { .qm2-tab { font-size: 8.5px; letter-spacing: -0.035em; } }
 .qm2-tab span { padding: 0; }
 .qm2-tab { letter-spacing: -0.01em; }
 .qm2-tabbar { padding-left: max(4px, env(safe-area-inset-left)); padding-right: max(4px, env(safe-area-inset-right)); }
+
+/* ---- accessibility pass (review round 1) ---- */
+/* Tab labels: never smaller than 11px and never cut off — a long word wraps onto a second line (hyphenated where the language allows). */
+.qm2-tab { min-height: 56px; padding: 4px 0; }
+.qm2-tab span { display: block; white-space: normal; overflow: visible; text-overflow: clip; text-align: center; line-height: 1.12; overflow-wrap: anywhere; hyphens: auto; -webkit-hyphens: auto; }
+/* Visible keyboard focus on form controls (their own outline is off because the row is the visual field). */
+.qm2-field:focus-within, .qm2-search:focus-within { box-shadow: inset 0 0 0 2px var(--accent-text); border-radius: 10px; }
+.qm2-item input:focus-visible, .qm2-numbox:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; border-radius: 8px; }
+.qm2 :focus-visible { outline-color: var(--accent-text); }
+.qm2-switch:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 3px; }
+/* 44 x 44 touch areas for small controls: the visible size stays, the hit area grows. */
+.qm2-switch::before { content: ""; position: absolute; inset: -7px 0; }
+.qm2-thumb { position: relative; display: inline-flex; }
+.qm2-thumb button { position: absolute; top: -6px; right: -6px; width: 24px; height: 24px; border-radius: 99px; background: rgba(0,0,0,0.72); color: #fff; display: inline-flex; align-items: center; justify-content: center; }
+.qm2-thumb button::before { content: ""; position: absolute; inset: -10px; }
+.qm2-numbox { width: 84px; text-align: right; background: var(--card-2); border-radius: 8px; padding: 6px 8px; min-height: 44px; }
+.qm2-field .qm2-numbox { width: 84px !important; min-height: 44px; padding: 6px 8px !important; background: var(--card-2) !important; }
+.qm2-err { color: var(--red-text); font-size: 14px; margin: 6px 0 0; }
+.qm2-errlist { margin: 8px 0 0; padding-left: 18px; color: var(--red-text); font-size: 14px; line-height: 1.5; }
+[aria-invalid="true"] { box-shadow: 0 0 0 2px var(--red-text); border-radius: 8px; }
+/* Sheet: the page behind does not scroll while a sheet is open */
+.qm2-sheet:focus { outline: none; }
+.qm2-job-head { min-height: 44px; }
+.qm2-h2 a, .qm2-h2 button { min-width: 44px; justify-content: flex-end; }
+/* The site-wide rule `body.kb-open nav{display:none}` (hides the phone tab bar while the keyboard is open) must not
+   remove the iPad / Mac sidebar while someone types in a field. On phones the tab bar still hides, as in the app. */
+@media (min-width: 900px) { body.kb-open .qm2 nav.qm2-side { display: flex; } }

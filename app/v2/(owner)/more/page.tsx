@@ -18,8 +18,8 @@ export default function More() {
       <div className="qm2-space" />
       <div className="qm2-list">
         <button className="qm2-row" style={{ minHeight: 72 }} onClick={open(t("Company Profile"))}>
-          <Avatar name="Vasyl Koiat" />
-          <span className="qm2-row-main"><span className="qm2-row-title" style={{ display: "block", fontWeight: 600 }}>Vasyl Koiat</span><span className="qm2-row-sub" style={{ display: "block" }}>K&V House Renovation · {t("Owner")}</span></span>
+          <Avatar name="Alex Morgan" />
+          <span className="qm2-row-main"><span className="qm2-row-title" style={{ display: "block", fontWeight: 600 }}>Alex Morgan</span><span className="qm2-row-sub" style={{ display: "block" }}>Lakeview Home Renovation · {t("Owner")}</span></span>
           <ChevronRight size={18} className="qm2-chev" />
         </button>
       </div>
@@ -79,12 +79,13 @@ export default function More() {
           </div>
 
           <div className="qm2-space" />
-          <div className="qm2-list"><Row onClick={() => toast(t("Sign out is turned off in the demo"))} icon={<LogOut size={18} />} iconBg="#FF3B30" title={<span style={{ color: "var(--red)" }}>{t("Sign Out")}</span>} chevron={false} /></div>
+          <div className="qm2-list"><Row onClick={() => toast(t("Sign out is turned off in the demo"))} icon={<LogOut size={18} />} iconBg="#FF3B30" title={<span style={{ color: "var(--red-text)" }}>{t("Sign Out")}</span>} chevron={false} /></div>
         </div>
       </div>
       <p className="qm2-sub" style={{ textAlign: "center", marginTop: 16 }}>QuoteMaister 2.0 · {t("Preview with sample data")}</p>
 
-      <Sheet open={sheet === "lang"} onClose={() => setSheet("")} title={t("Language")}><LanguageList /></Sheet>
+      <Sheet open={sheet === "lang"} onClose={() => setSheet("")} title={t("Language")}><LanguageList />
+        <p className="qm2-sub" style={{ margin: "8px 4px 0", fontSize: 13 }}>{t("Documents (PDF), AI answers and push notifications are not translated yet — they stay in the language they were created in.")}</p></Sheet>
       <Sheet open={sheet === "look"} onClose={() => setSheet("")} title={t("Appearance")}><AppearanceCard /></Sheet>
     </div>
   );

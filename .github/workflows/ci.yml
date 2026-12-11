@@ -51,6 +51,7 @@ jobs:
           cd demo-site && npm run build
           test -f out/v2/index.html && test -f out/v2/worker/index.html && test -f out/v2/client/index.html
           ! grep -rIl -i "supabase" out
+          cd .. && node scripts/v2-export-check.mjs
         env:
           NEXT_TELEMETRY_DISABLED: "1"
   sql:

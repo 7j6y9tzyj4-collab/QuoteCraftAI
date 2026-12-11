@@ -1,0 +1,203 @@
+// tsx tests/unit/v2_round1.test.mjs — QuoteMaister 2.0 preview, review round 1:
+// portal data isolation (DTOs + access checks), photo URL lifecycle, pricing engine, CSV import, colour contrast.
+import assert from "node:assert/strict";
+import fs from "node:fs"; import path from "node:path";
+let n = 0; const t = (c, m) => { assert.ok(c, m); n++; };
+const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
+const walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]);
+const read = f => fs.readFileSync(path.join(root, f), "utf8");
+
+// ---------- 1. Worker / Client portals receive DTOs only ----------
+const D = await import("../../lib/v2/dto.ts");
+const P = await import("../../lib/v2/portalData.ts");
+const demo = await import("../../lib/v2/demo.ts");
+const keys = o => Object.keys(o).sort().join();
+const W = P.getWorkerPortalData(P.DEMO_WORKER_CTX), C = P.getClientPortalData(P.DEMO_CLIENT_CTX);
+t(W && W.jobs.length > 0 && C && C.project, "portal payloads are built");
+for (const j of W.jobs) t(keys(j) === [...D.WORKER_PROJECT_FIELDS].sort().join(), "worker project has exactly the allow-listed fields: " + j.id);
+t(keys(C.project) === [...D.CLIENT_PROJECT_FIELDS].sort().join(), "client project has exactly the allow-listed fields");
+for (const x of C.project.payments) t(keys(x) === [...D.CLIENT_PAYMENT_FIELDS].sort().join(), "client payment has exactly the allow-listed fields");
+const FORBIDDEN_WORKER = /"(contract|contractTotal|payments|expenses|balance|paidToDate|profit|margin|rate|clientId|workerIds|tenantId|email)"\s*:/;
+t(!FORBIDDEN_WORKER.test(JSON.stringify(W)), "worker payload has no contract / payments / expenses / profit / rate / client ids");
+const wj = JSON.stringify(W);
+for (const p of demo.projects) {
+  t(!wj.includes(`"${p.contract}"`) && !new RegExp(`[:,\\[]${p.contract}[,}\\]]`).test(wj), "no contract amount in the worker payload: " + p.id);
+  for (const pay of p.payments) t(!wj.includes(pay.note) || pay.note === "", "no payment note in the worker payload: " + pay.id);
+  for (const e of p.expenses) t(!new RegExp(`[:,\\[]${String(e.amount).replace(".", "\\.")}[,}\\]]`).test(wj), "no expense amount in the worker payload: " + e.id);
+}
+for (const c of demo.clients) t(!wj.includes(c.phone) && !wj.includes(c.email) && !wj.includes(c.notes || "\u0000"), "no client contact or notes in the worker payload: " + c.id);
+t(!/"(expenses|hours|workerIds|tenantId|clientId|rate|profit|margin|cost|note|notes)"\s*:/.test(JSON.stringify(C)), "client payload has no costs / hours / wages / internal ids / notes");
+const cj = JSON.stringify(C), mine = demo.projects.find(p => p.id === C.project.id);
+for (const p of demo.projects.filter(p => p.clientId !== mine.clientId)) t(!cj.includes(p.title) && !cj.includes(p.address), "client payload has nothing from another client's project: " + p.id);
+for (const e of mine.expenses) t(!cj.includes(e.vendor) || cj.split(e.vendor).length === 1, "client payload has no expense vendor");
+t(C.project.contractTotal === mine.contract && C.project.paidToDate === demo.received(mine) && C.project.balance === demo.balance(mine), "client totals match the source project");
+// only assigned, same-tenant projects
+t(W.jobs.every(j => demo.projects.find(p => p.id === j.id).workerIds.includes(P.DEMO_WORKER_CTX.workerId)), "worker sees only assigned projects");
+t(!W.jobs.some(j => j.id === "p-shower"), "a project the worker is not assigned to is absent");
+
+// access checks (pure functions — the same checks move to the server with real data)
+const src = { ...demo.projects[0] };
+const wctx = { role: "worker", tenantId: src.tenantId, workerId: src.workerIds[0] }, cctx = { role: "client", tenantId: src.tenantId, clientId: src.clientId };
+t(D.toWorkerProject(wctx, src) !== null && D.toClientProject(cctx, src) !== null, "the right worker and client get the project");
+t(D.toWorkerProject({ ...wctx, tenantId: "t-other" }, src) === null, "another tenant's worker is refused");
+t(D.toWorkerProject({ ...wctx, workerId: "w-nobody" }, src) === null, "an unassigned worker is refused");
+t(D.toWorkerProject({ ...wctx, workerId: "" }, src) === null && D.toWorkerProject({ ...wctx, tenantId: "" }, { ...src, tenantId: "" }) === null, "empty ids never match");
+t(D.toWorkerProject(cctx, src) === null && D.toClientProject(wctx, src) === null, "roles cannot be swapped");
+t(D.toClientProject({ ...cctx, clientId: "c-other" }, src) === null && D.toClientProject({ ...cctx, tenantId: "t-other" }, src) === null, "another client / tenant is refused");
+t(P.getWorkerPortalData(P.DEMO_CLIENT_CTX) === null && P.getClientPortalData(P.DEMO_WORKER_CTX) === null, "a portal refuses the wrong kind of session");
+t(P.getWorkerPortalData({ role: "worker", tenantId: "t-other", workerId: P.DEMO_WORKER_CTX.workerId }).jobs.length === 0, "wrong tenant → no jobs");
+t(P.getClientPortalData({ role: "client", tenantId: demo.DEMO_TENANT, clientId: "c-brooks" }) === null, "a client cannot open another client's portal project");
+const extra = D.toWorkerProject(wctx, { ...src, secret: "x", contract: 999999 });
+t(!("secret" in extra) && !("contract" in extra), "unknown source fields never pass through the mapper");
+
+// Worker / Client code never imports the owner data modules; only the two server layouts import portalData
+const portalFiles = [...walk(path.join(root, "app/v2/worker")), ...walk(path.join(root, "app/v2/client")), ...walk(path.join(root, "components/v2/worker")), ...walk(path.join(root, "components/v2/client"))].filter(f => /\.tsx?$/.test(f));
+for (const f of portalFiles) {
+  const s = fs.readFileSync(f, "utf8"), rel = path.relative(root, f);
+  t(!/lib\/v2\/demo2?["']/.test(s), "no owner demo data import in " + rel);
+  const isLayout = /app\/v2\/(worker|client)\/layout\.tsx$/.test(rel);
+  t(isLayout ? !/^["']use client["']/.test(s.trim()) && /portalData/.test(s) : !/portalData/.test(s), (isLayout ? "server layout builds the DTO: " : "client code does not import the builder: ") + rel);
+}
+for (const f of ["components/v2/Shell.tsx", "components/v2/ui.tsx", "components/v2/usePhotoUrls.ts", "lib/v2/labels.ts", "lib/v2/format.ts", "lib/v2/dto.ts", "lib/v2/i18n.ts"]) t(!/from\s+["'][^"']*\/demo2?["']/.test(read(f)), "shared module does not pull in owner data: " + f);
+// public demo: a fully fictional company
+const allV2 = ["app/v2", "components/v2", "lib/v2", "demo-site"].flatMap(d => walk(path.join(root, d))).filter(f => /\.(tsx?|css|md|mjs|json)$/.test(f) && !/node_modules|\/out\/|\/\.next\//.test(f));
+for (const f of allV2) t(!/K&V|Koiat|Vasyl|kvhouse/i.test(fs.readFileSync(f, "utf8")), "no real company or owner name in " + path.relative(root, f));
+const d2 = await import("../../lib/v2/demo2.ts");
+t(/^\+1\d{3}55501\d\d$/.test(d2.portal.company.phone) && /@example\.com$/.test(d2.portal.company.email), "demo company uses a 555-01xx number and example.com");
+for (const c of demo.clients) t(/^\+1\d{3}55501\d\d$/.test(c.phone) && /@example\.com$/.test(c.email), "demo client contacts are fictional: " + c.id);
+
+// ---------- 2. Photo object URLs ----------
+const { PhotoUrlStore } = await import("../../lib/v2/photoUrls.ts");
+const mk = () => { const live = new Set(), revoked = []; let i = 0; return { live, revoked, api: { create: () => { const u = "blob:" + ++i; live.add(u); return u; }, revoke: u => { revoked.push(u); live.delete(u); } } }; };
+{
+  const h = mk(), s = new PhotoUrlStore(h.api, 5), f = name => ({ name });
+  t(s.add([f("a"), f("b")]) === 2 && s.size === 2 && h.live.size === 2, "first group added");
+  const first = s.list().map(x => x.url);
+  t(s.add([f("c")]) === 1 && h.revoked.length === 0, "adding a second group revokes nothing");
+  t(first.every(u => h.live.has(u)) && s.list().slice(0, 2).map(x => x.url).join() === first.join(), "earlier previews stay valid and keep their order");
+  const id = s.list()[1].id, url = s.list()[1].url;
+  t(s.remove(id) && h.revoked.join() === url && s.size === 2 && !h.live.has(url), "removing one photo revokes exactly its URL");
+  t(s.remove(id) === false && s.remove("nope") === false && h.revoked.length === 1, "removing twice / unknown id does nothing");
+  t(s.add([f("d"), f("e"), f("f"), f("g")]) === 3 && s.size === 5, "the limit is respected");
+  t(new Set(s.list().map(x => x.id)).size === 5, "ids are unique after remove + add");
+  s.clear();
+  t(s.size === 0 && h.live.size === 0 && h.revoked.length === 6 && new Set(h.revoked).size === 6, "clear revokes every URL exactly once");
+  t(s.add([f("h")]) === 1 && h.live.size === 1, "the store works again after clear");
+  s.dispose();
+  t(h.live.size === 0 && s.add([f("late")]) === 0 && h.live.size === 0, "after the screen closes nothing leaks and late files are ignored");
+  s.dispose(); t(new Set(h.revoked).size === h.revoked.length, "no URL is revoked twice");
+}
+for (const f of ["app/v2/(owner)/estimates/new/page.tsx", "app/v2/worker/receipts/page.tsx"]) t(!/createObjectURL|revokeObjectURL/.test(read(f)) && /usePhotoUrls/.test(read(f)), "page uses the shared photo store: " + f);
+
+// ---------- 3. Pricing engine ----------
+const X = await import("../../lib/v2/pricing.ts");
+const sumParts = b => b.labor + b.materials + b.equipment + b.overhead + b.profit + b.travel + b.minimumAdj;
+const co = X.defaultCompany;
+for (const c of X.categories) for (const q of [c.qty, 1, 0.5, 7.33, 1234.567]) for (const mode of ["regional", "company", "hybrid"]) {
+  const r = X.quote(c, q, mode, co, "60302");
+  assert.ok(r.ok, "valid input prices"); const b = r.price;
+  assert.equal(sumParts(b), b.total, `parts add up to the total exactly: ${c.id} × ${q} ${mode}`);
+  assert.ok(Object.values(b).every(v => Number.isFinite(v)) && [b.labor, b.materials, b.equipment, b.overhead, b.profit, b.travel, b.minimumAdj, b.total].every(v => Number.isInteger(v) && v >= 0), "integer cents, never negative");
+  n += 2;
+}
+const tile = X.categories.find(c => c.id === "tile");
+{
+  const b = X.companyPrice(tile, 120, co);
+  // 120 sq ft × 0.15 h = 18 h × $85 = $1530; materials 120 × 4.2 × 1.15 = $579.60; equipment $84
+  t(b.labor === 153000 && b.materials === 57960 && b.equipment === 8400 && b.directCost === 219360 && b.laborHours === 18, "labor norm × hourly rate; markup on materials only");
+  t(b.overhead === 21936, "overhead is a share of direct cost");
+  const cost = b.directCost + b.overhead;                                    // 241296
+  t(b.profit === Math.round(cost / 0.8) - cost && Math.abs(b.profit / (cost + b.profit) - 0.2) < 1e-4, "margin is a share of the price, not a markup on cost");
+  t(b.travel === 4500 && b.minimumAdj === 0 && b.total === cost + b.profit + 4500, "travel is added after margin");
+  const small = X.companyPrice(X.categories.find(c => c.id === "handy"), 0.5, co);
+  t(small.minimumAdj > 0 && small.total === 25000, "minimum service charge lifts a small job to exactly the minimum");
+  const adj = X.companyPrice(tile, 120, { ...co, laborAdj: 10 });
+  t(adj.labor === 168300 && adj.materials === b.materials, "labor adjustment changes labor only");
+  const reg = X.regionalPrice(tile, 120);
+  t(reg.labor === 108000 && reg.travel === 0 && reg.minimumAdj === 0 && reg.materials === 50400, "regional price uses the book's labor rate, no company charges");
+}
+{
+  const r = X.quote(tile, 120, "regional", co), c = X.quote(tile, 120, "company", co), h = X.quote(tile, 120, "hybrid", co);
+  t(r.range && r.range.low < r.price.total && r.price.total < r.range.high && r.compare === null, "regional mode: range around the typical price");
+  t(c.range === null && c.compare === null, "company mode: a quote, no range");
+  t(h.price.total === c.price.total && h.compare.regional.total === r.price.total && h.compare.difference === c.price.total - r.price.total, "hybrid: company price with the regional price beside it");
+  t(h.price.total !== Math.round((r.price.total + c.price.total) / 2), "hybrid is NOT the average of the two prices");
+  t(r.bookVersion === X.SAMPLE_BOOK.version && r.sample === true && r.region.resolved === false, "result carries the price-book version and says the region is a sample");
+}
+// region: nothing is derived from the state; ZIP and state do not change a demo price
+t(!("demoIndex" in X) && !/charCodeAt/.test(read("lib/v2/pricing.ts")), "no index computed from the letters of a state name");
+const a1 = X.quote(tile, 120, "regional", co, "60302"), a2 = X.quote(tile, 120, "regional", co, "94105");
+t(a1.price.total === a2.price.total && X.resolveRegion({ zip: "94105", state: "CA" }).resolved === false, "every address resolves to the one sample region until real data is connected");
+t(X.regionFromAddress("1418 Maple Ave, Oak Park, IL 60302").zip === "60302" && X.regionFromAddress("nowhere").state === undefined, "address parsing still fills city / state / ZIP");
+// validation
+const bad = (q, patch = {}) => { const r = X.quote(tile, q, "company", { ...co, ...patch }); return r.ok ? [] : r.errors.map(e => e.field + ":" + e.code); };
+t(bad(NaN).includes("qty:not-a-number") && bad(0).includes("qty:zero") && bad(-1).includes("qty:negative") && bad(Infinity).includes("qty:not-a-number") && bad(2e6).includes("qty:too-large"), "quantity is validated");
+t(bad(1, { margin: 100 }).includes("margin:margin-too-high") && bad(1, { margin: 81 }).includes("margin:margin-too-high") && bad(1, { margin: -1 }).includes("margin:negative") && bad(1, { margin: 80 }).length === 0, "margin is limited (no division by zero)");
+t(bad(1, { hourly: -5 }).includes("hourly:negative") && bad(1, { markup: NaN }).includes("markup:not-a-number") && bad(1, { laborAdj: -100 }).includes("laborAdj:below-minus-100") && bad(1, { overhead: 501 }).includes("overhead:too-large") && bad(1, { travel: 1e7 }).includes("travel:too-large"), "company settings are validated");
+t(bad(NaN, { margin: 100, hourly: -1 }).length === 3, "all problems are reported together");
+t(X.toCents(1.005) === 101 && X.toCents(2.675) === 268 && X.toCents(0.1 + 0.2) === 30 && X.toCents(19.999) === 2000, "money rounds half up to the cent");
+t(JSON.stringify(X.companyPrice(tile, 120, co)) === JSON.stringify(X.companyPrice(tile, 120, co)), "same input → same result");
+
+// ---------- 4. CSV ----------
+const V = await import("../../lib/v2/csv.ts");
+{
+  const p = V.parseCsv('﻿Item,Unit,Qty,Unit Price,Total\r\n"Tile, porcelain 12x24",sq ft,120,$9.00,"$1,080.00"\r\n"Niche ""LED"" light",each,1,160,160\r\n"Two\nlines",job,1,50,50\r\n');
+  t(p.header.join("|") === "Item|Unit|Qty|Unit Price|Total" && p.rows.length === 3 && p.issues.length === 0, "BOM, CRLF and quoted fields");
+  t(p.rows[0][0] === "Tile, porcelain 12x24" && p.rows[1][0] === 'Niche "LED" light' && p.rows[2][0] === "Two\nlines", "comma, escaped quotes and a line break inside quotes");
+  const m = V.suggestMapping(p.header);
+  t(m.name === 0 && m.unit === 1 && m.quantity === 2 && m.unitPrice === 3 && m.total === 4, "columns are suggested from the header");
+  const pre = V.mapRows(p, m);
+  t(pre.valid === 3 && pre.problems.length === 0 && pre.rows[0].total === 1080 && pre.rows[0].unitPrice === 9 && pre.rows[0].row === 2, "rows are mapped and amounts parsed");
+}
+t(V.parseCsv("a;b;c\n1;2;3\n").delimiter === ";" && V.parseCsv("a\tb\n1\t2\n").delimiter === "\t" && V.parseCsv('"a;b",c\n1,2\n').delimiter === ",", "delimiter is detected outside quotes");
+t(V.parseCsv("a,b\r1,2\r3,4").rows.length === 2 && V.parseCsv("a,b\n1,2").rows.length === 1 && V.parseCsv("a,b\n\n1,2\n\n\n").rows.length === 1, "CR line ends, no final newline, blank lines");
+t(V.parseCsv('a,b\n"open,2\n3,4').issues.some(i => i.code === "unterminated-quote"), "an unclosed quote is reported");
+t(V.parseCsv("a,b,c\n1,2\n1,2,3,4\n").issues.filter(i => i.code === "column-count").map(i => i.row).join() === "2,3", "rows with a different column count are reported with their row number");
+t(V.parseCsv("").issues.some(i => i.code === "empty") && V.parseCsv("﻿ \n").issues.some(i => i.code === "empty") && V.parseCsv(",,\n1,2,3").issues.some(i => i.code === "no-header"), "empty file / no header");
+t(V.parseCsv("a,b\n1,�\n").issues.some(i => i.code === "not-utf8"), "wrong encoding is reported");
+{
+  const big = V.parseCsv("a\n" + "x\n".repeat(30), { ...V.CSV_LIMITS, rows: 10 });
+  t(big.truncated && big.issues.some(i => i.code === "too-many-rows") && big.rows.length <= 11, "row limit");
+  t(V.parseCsv("a\n" + "y".repeat(50), { ...V.CSV_LIMITS, cell: 10 }).rows[0][0].length === 10, "cell length limit");
+  t(V.parseCsv(Array.from({ length: 70 }, (_, i) => "c" + i).join(",") + "\n1\n", V.CSV_LIMITS).header.length === 60, "column limit");
+}
+t(V.parseAmount("$1,234.50") === 1234.5 && V.parseAmount("1 234,50") === 1234.5 && V.parseAmount("1.234,50") === 1234.5 && V.parseAmount("(120)") === -120 && V.parseAmount("12abc") === null && V.parseAmount("") === null && V.parseAmount("=1+1") === null, "amount parsing");
+{
+  const p = V.parseCsv("Item,Unit,Qty,Unit Price,Total\nPaint,sq ft,abc,3,30\n,each,1,1,1\nPaint,sq ft,10,3,30\n paint ,SQ FT,5,3,15\nTrim,ln ft,10,2,25\nDemo,job,-1,5,5\n");
+  const pre = V.mapRows(p, V.suggestMapping(p.header));
+  t(pre.problems.some(x => x.row === 2 && x.field === "quantity" && x.code === "not-a-number") && pre.problems.some(x => x.row === 3 && x.field === "name" && x.code === "required") && pre.problems.some(x => x.row === 7 && x.code === "negative"), "bad rows are listed with row and field");
+  t(pre.problems.some(x => x.row === 6 && x.code === "total-mismatch"), "quantity × unit price ≠ total is flagged");
+  t(pre.duplicates.map(d => `${d.row}>${d.firstRow}`).join() === "4>2,5>2", "duplicates are found ignoring case and spaces");
+  t(pre.valid === 3 && pre.rows.length === 6, "valid row count");
+  t(V.mapRows(p, {}).valid === 0, "without a name column nothing is importable");
+}
+t(V.escapeCsvCell("=HYPERLINK(\"http://x\")") === "\"'=HYPERLINK(\"\"http://x\"\")\"" && V.escapeCsvCell("+1") === "'+1" && V.escapeCsvCell("-2+3") === "'-2+3" && V.escapeCsvCell("@SUM(A1)") === "'@SUM(A1)" && V.escapeCsvCell("\tcmd") === "\"'\tcmd\"", "formula injection is neutralised on export");
+t(V.escapeCsvCell(-5) === "-5" && V.escapeCsvCell("a,b") === '"a,b"' && V.escapeCsvCell('say "hi"') === '"say ""hi"""' && V.escapeCsvCell(null) === "" && V.escapeCsvCell("plain") === "plain", "numbers and plain text are left alone; delimiters are quoted");
+{
+  const round = V.parseCsv(V.toCsv([["Item", "Total"], ["=1+1", 5], ['a "b", c', 2]]));
+  t(round.rows[0][0] === "'=1+1" && round.rows[1][0] === 'a "b", c' && round.issues.length === 0, "export → import round trip");
+}
+const file = (name, text, size = text.length) => ({ name, size, text: async () => text });
+t((await V.readCsvFile(file("a.csv", "x,y\n1,2"))).ok === true && (await V.readCsvFile(file("a.xlsx", "x"))).code === "not-csv" && (await V.readCsvFile(file("a.csv", "", 0))).code === "empty-file" && (await V.readCsvFile(file("a.csv", "x", 9e6))).code === "too-large" && (await V.readCsvFile(null)).code === "read-failed", "file checks");
+t((await V.readCsvFile({ name: "a.csv", size: 5, text: async () => { throw new Error("disk"); } })).code === "read-failed" && (await V.readCsvFile(file("a.csv", "  \n", 3))).code === "empty-file", "a read error is caught, not thrown");
+t(!/\bfetch\s*\(|XMLHttpRequest|localStorage|indexedDB/.test(read("lib/v2/csv.ts")), "the CSV module neither uploads nor stores");
+
+// ---------- 5. Colour contrast (WCAG AA, 4.5:1 for normal text) ----------
+const css = read("app/v2/v2.css");
+const block = (re) => Object.fromEntries([...(css.match(re)?.[1] || "").matchAll(/--([a-z0-9-]+):\s*(#[0-9A-Fa-f]{6})\b/g)].map(m => [m[1], m[2]]));
+const light = block(/\.qm2\s*\{([^}]*)\}/), dark = { ...light, ...block(/\.qm2\[data-theme="dark"\]\s*\{([^}]*)\}/) };
+const lum = h => { const c = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+const mix = (fg, bg, alpha) => "#" + [1, 3, 5].map(i => Math.round(parseInt(fg.slice(i, i + 2), 16) * alpha + parseInt(bg.slice(i, i + 2), 16) * (1 - alpha)).toString(16).padStart(2, "0")).join("");
+for (const [name, T, tints] of [["light", light, { blue: ["#007AFF", 0.10], green: ["#34C759", 0.14], orange: ["#FF9500", 0.14], red: ["#FF3B30", 0.12] }], ["dark", dark, { blue: ["#0A84FF", 0.20], green: ["#30D158", 0.20], orange: ["#FF9F0A", 0.20], red: ["#FF453A", 0.20] }]]) {
+  for (const bg of ["bg", "card", "card-2"]) for (const fg of ["text", "text-2", "text-3", "accent-text"]) t(ratio(T[fg], T[bg]) >= 4.5, `${name}: --${fg} on --${bg} = ${ratio(T[fg], T[bg]).toFixed(2)} (needs 4.5)`);
+  t(ratio("#FFFFFF", T["accent-fill"]) >= 4.5, `${name}: white on the primary button = ${ratio("#FFFFFF", T["accent-fill"]).toFixed(2)}`);
+  for (const [tone, [base, a]] of Object.entries(tints)) { const bg = mix(base, T.card, a), fg = tone === "blue" ? T["accent-text"] : T[tone + "-text"]; t(ratio(fg, bg) >= 4.5, `${name}: ${tone} badge text on its tint = ${ratio(fg, bg).toFixed(2)}`); }
+}
+t(!/font-size:\s*(?:[0-9]|10)(?:\.\d+)?px/.test(css.replace(/\/\*[\s\S]*?\*\//g, "")), "no text smaller than 11px in the preview stylesheet");
+t(/\.qm2-tab span \{[^}]*white-space: normal/.test(css) && !/\.qm2-tab span \{[^}]*text-overflow: ellipsis/.test(css), "tab labels wrap instead of being cut off");
+const ui = read("components/v2/ui.tsx");
+t(/e\.key === "Escape"/.test(ui) && /e\.key !== "Tab"/.test(ui) && /opener\.focus\(\)/.test(ui) && /aria-modal="true"/.test(ui) && /aria-labelledby/.test(ui), "Sheet: Escape, focus trap, focus restoration, labelled dialog");
+t(/prev === null\) el\.removeAttribute\("lang"\); else el\.setAttribute\("lang", prev\)/.test(read("components/v2/Shell.tsx")), "document language is restored when the portal unmounts");
+
+console.log(`v2 round 1: ${n} checks passed (DTO isolation + access, photo URLs, pricing engine, CSV import, contrast & a11y hooks)`);

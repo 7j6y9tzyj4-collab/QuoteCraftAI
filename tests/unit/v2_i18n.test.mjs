@@ -24,6 +24,25 @@ t(translate("en", "New Estimate") === "New Estimate" && translate("pl", "Not in 
 t(translate("es", "{a} of {b} tasks", { a: 3, b: 9 }) === "3 de 9 tareas", "variables are filled in");
 t(money(1234.5, true) === "$1,234.50" && money(9400) === "$9,400", "money is always USD in en-US format");
 
+// plural forms: Ukrainian and Polish have one / few / many
+const { plural, pluralCategory } = await import("../../lib/v2/i18n.ts");
+const ROWS = { en: { one: "{n} row", other: "{n} rows" }, uk: { one: "{n} рядок", few: "{n} рядки", many: "{n} рядків", other: "{n} рядка" }, pl: { one: "{n} wiersz", few: "{n} wiersze", many: "{n} wierszy", other: "{n} wiersza" }, es: { one: "{n} fila", other: "{n} filas" } };
+t(plural("en", 1, ROWS) === "1 row" && plural("en", 2, ROWS) === "2 rows" && plural("en", 0, ROWS) === "0 rows", "English plural");
+t(plural("uk", 1, ROWS) === "1 рядок" && plural("uk", 3, ROWS) === "3 рядки" && plural("uk", 5, ROWS) === "5 рядків" && plural("uk", 11, ROWS) === "11 рядків" && plural("uk", 21, ROWS) === "21 рядок" && plural("uk", 22, ROWS) === "22 рядки", "Ukrainian one / few / many");
+t(plural("pl", 1, ROWS) === "1 wiersz" && plural("pl", 2, ROWS) === "2 wiersze" && plural("pl", 5, ROWS) === "5 wierszy" && plural("pl", 12, ROWS) === "12 wierszy" && plural("pl", 22, ROWS) === "22 wiersze", "Polish one / few / many");
+t(plural("es", 1, ROWS) === "1 fila" && plural("es", 7, ROWS) === "7 filas" && pluralCategory("uk", 1.5) === "other" && plural("uk", 1.5, ROWS) === "1.5 рядка", "Spanish plural; fractions use `other`");
+t(plural("uk", 4, { en: { other: "{n} x" }, uk: { other: "{n} y" }, pl: { other: "" }, es: { other: "" } }) === "4 y", "a missing category falls back to `other`");
+// count-dependent interface text must not be glued from a number and a noun: every {n}/{a}/{b} string is count-neutral by wording
+for (const k of KEYS.filter(k => /\{(n|a|b)\}/.test(k))) t(["{a} of {b} tasks", "{n} new notifications", "Photo {n}"].includes(k), "new counted string needs plural(): " + k);
+
+// stable ids: every string has exactly one permanent id
+const { load, makeId } = await import("../../scripts/v2-i18n-ids.mjs");
+const IDS = load(), byText = new Map(Object.entries(IDS).map(([id, text]) => [text, id]));
+t(new Set(Object.values(IDS)).size === Object.keys(IDS).length, "one id per string");
+const noId = KEYS.filter(k => !byText.has(k));
+t(noId.length === 0, "strings without a stable id (run: node scripts/v2-i18n-ids.mjs --write): " + JSON.stringify(noId.slice(0, 10)));
+t(Object.keys(IDS).every(id => /^[a-z0-9_]+\.[0-9a-f]{6}$/.test(id)) && makeId("New Estimate") === byText.get("New Estimate"), "id format is stable");
+
 // isolation: the preview must not reach Supabase, the app's API routes or the network
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
 const walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]);

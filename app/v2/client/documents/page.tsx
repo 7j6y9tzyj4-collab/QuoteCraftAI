@@ -3,21 +3,23 @@ import { FileText, FileCheck2, ReceiptText, FileSignature, BadgeCheck } from "lu
 import PortalHeader from "@/components/v2/client/Header";
 import { Badge, Row, fmtDate } from "@/components/v2/ui";
 import { useShell } from "@/components/v2/Shell";
-import { money } from "@/lib/v2/demo";
-import { docKind, docState, portalDocs, type DocKind } from "@/lib/v2/demo2";
+import { useClientData } from "@/components/v2/client/ClientShell";
+import { money } from "@/lib/v2/format";
+import { docKind, docState, type DocKind } from "@/lib/v2/labels";
 
 const ICON: Record<DocKind, { I: typeof FileText; bg: string }> = {
   estimate: { I: FileText, bg: "#007AFF" }, approved: { I: FileCheck2, bg: "#34C759" }, invoice: { I: ReceiptText, bg: "#5856D6" }, change: { I: FileSignature, bg: "#FF9500" }, receipt: { I: BadgeCheck, bg: "#30B0C7" },
 };
 export default function ClientDocuments() {
   const { t, locale } = useShell();
+  const { docs: all } = useClientData();
   const kinds: DocKind[] = ["change", "estimate", "approved", "invoice", "receipt"];
   return (
     <div className="qm2-page">
       <PortalHeader />
       <h1 className="qm2-large">{t("Documents")}</h1>
       {kinds.map(k => {
-        const docs = portalDocs.filter(d => d.kind === k);
+        const docs = all.filter(d => d.kind === k);
         if (!docs.length) return null;
         const { I, bg } = ICON[k];
         return (

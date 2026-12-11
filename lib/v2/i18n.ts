@@ -21,3 +21,18 @@ export function translate(lang: Lang, s: string, vars?: Record<string, string | 
   if (vars) for (const k of Object.keys(vars)) out = out.split(`{${k}}`).join(String(vars[k]));
   return out;
 }
+
+// Plural forms. Count-dependent text must go through here, never through string concatenation:
+// Ukrainian and Polish have one / few / many forms ("1 фото", "2 рядки", "5 рядків").
+// forms: { one, few?, many?, other } per language; a missing category falls back to `other`.
+export type PluralForms = { one?: string; two?: string; few?: string; many?: string; other: string };
+const RULES: Partial<Record<Lang, Intl.PluralRules>> = {};
+export function pluralCategory(lang: Lang, n: number): Intl.LDMLPluralRule {
+  const rules = (RULES[lang] ??= new Intl.PluralRules(LANGS.find(l => l.code === lang)!.locale));
+  return rules.select(n);
+}
+export function plural(lang: Lang, n: number, forms: Record<Lang, PluralForms>): string {
+  const f = forms[lang] || forms.en, cat = pluralCategory(lang, n);
+  const text = (f as Record<string, string | undefined>)[cat] ?? f.other;
+  return text.split("{n}").join(String(n));
+}

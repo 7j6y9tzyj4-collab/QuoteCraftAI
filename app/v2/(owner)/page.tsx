@@ -24,7 +24,7 @@ export default function Home() {
         </div>
       </div>
       <div className="qm2-sub qm2-cap">{fmtDate(today.date, locale, { weekday: "long", month: "long", day: "numeric" })}</div>
-      <h1 className="qm2-large">{greeting}, Vasyl</h1>
+      <h1 className="qm2-large">{greeting}, Alex</h1>
 
       <div className="qm2-space" />
       <section className="qm2-fin" aria-label={t("Received this month")}>

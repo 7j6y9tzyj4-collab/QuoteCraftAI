@@ -30,8 +30,8 @@ user text are never translated. The current app's other languages are not affect
 ## Demo functions NOT connected to real business logic
 - AI Estimate: fixed sample result; Refine with AI, voice input, Send, Save Draft show a toast only.
 - Document language: translates document labels only; translating work items needs the server AI (API change — to be agreed).
-- Regional Price Calculator: **illustrative numbers and a placeholder state index**, not market data. Add to Estimate is a toast.
-- Import Homewyse CSV: reads the chosen file in the browser and previews rows; nothing is uploaded, mapped or saved.
+- Regional Price Calculator: **an invented sample price book and one sample region for every address** — not market data, and no factor is derived from the state. Formulas follow `docs/QM2-PRICING-ENGINE-SPEC.md`. Hybrid mode shows the company price next to the sample regional price and applies no blending rule. Add to Estimate is a toast.
+- Import Homewyse CSV: a real CSV parser (`lib/v2/csv.ts`) reads the chosen file in the browser, suggests a column mapping, validates rows and flags duplicates; nothing is uploaded or saved.
 - Worker Portal: shift timer is a visual counter; Finish work, Add Hours, receipts photo are local only. GPS, geofencing, device
   binding, offline sync, push, tokens and personal links are not touched.
 - Client Portal: Make a Payment, Approve and Sign, Download PDF show a toast; Stripe, tokens and client links are not touched.
@@ -46,3 +46,35 @@ as a separate Vercel project (see `demo-site/README.md`). Creating that project 
 "Gross profit" = received minus recorded job expenses; the card says overhead and taxes are not included. Project card:
 "Estimated project profit — contract minus recorded expenses". No "net profit" label anywhere. Progress bars appear only where a
 task list exists (done / total); no invented percentages.
+
+## Review round 1 (after commit ac360ca)
+
+**Data isolation.** The Worker and Client portals no longer import the demo data. Their layouts are Server Components
+that call `getWorkerPortalData(ctx)` / `getClientPortalData(ctx)` (`lib/v2/portalData.ts`); those run an access check
+(`tenantId` + assignment for a worker, `tenantId` + ownership for a client) and build DTOs field by field
+(`lib/v2/dto.ts`: `WorkerProjectDTO`, `ClientProjectDTO`). The browser receives only the DTO, through a context
+(`useWorkerData`, `useClientData`). A field that is not in the DTO is not in the HTML or JavaScript of the page.
+`scripts/v2-export-check.mjs` verifies this on the built static export; `tests/unit/v2_round1.test.mjs` verifies the
+mappers and the import rules.
+
+With real data the same two steps stay on the server: the context comes from the verified session or portal link, the
+SQL query filters by tenant and assignment under RLS, and rows still pass through the mappers.
+
+**Demo company.** The public demo uses an invented company (Lakeview Home Renovation), invented people, 555-01xx phone
+numbers and example.com addresses.
+
+**Photos.** `lib/v2/photoUrls.ts` + `components/v2/usePhotoUrls.ts`: adding photos never revokes earlier previews;
+a URL is revoked once, on remove / clear / leaving the screen.
+
+**Accessibility.** Text colours meet WCAG AA 4.5:1 in both themes (checked by a unit test on the CSS tokens); blue as
+text and blue as a button background are separate tokens. Small controls have 44 × 44 hit areas. Tab labels are 11px
+and wrap instead of being cut off. Sheets trap focus, close on Escape and return focus to the opener. Form fields show
+a visible focus ring. **Not verified here:** VoiceOver on a real iPhone and iOS Dynamic Type — these need a device.
+
+**i18n.** `<html lang>` is restored when a portal unmounts. Every string has a permanent id
+(`lib/v2/i18n-ids.json`, `scripts/v2-i18n-ids.mjs`) so wording can change later without breaking translations; today
+the English text is still the lookup key. `plural()` (Intl.PluralRules) is available for counted text; the current
+counted strings are worded count-neutrally ("Rows: 12"). Each portal keeps its own language. User data (names,
+addresses, notes, document lines) is never machine-translated.
+**Not localized yet (needs API work and a separate approval):** PDF documents, AI estimate output, push notification
+text. The language screens say so.

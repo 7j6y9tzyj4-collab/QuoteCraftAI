@@ -3,12 +3,12 @@ import { CreditCard, DollarSign } from "lucide-react";
 import PortalHeader from "@/components/v2/client/Header";
 import { DemoNote, Row, fmtDate } from "@/components/v2/ui";
 import { useShell } from "@/components/v2/Shell";
-import { balance, money, projectById, received } from "@/lib/v2/demo";
-import { portal } from "@/lib/v2/demo2";
+import { useClientData } from "@/components/v2/client/ClientShell";
+import { money } from "@/lib/v2/format";
 
 export default function ClientPayments() {
   const { toast, t, locale } = useShell();
-  const p = projectById(portal.projectId)!;
+  const { project: p } = useClientData();
   return (
     <div className="qm2-page">
       <PortalHeader />
@@ -16,10 +16,10 @@ export default function ClientPayments() {
       <div className="qm2-space" />
       <section className="qm2-fin" aria-label={t("Payments")}>
         <div className="qm2-fin-label">{t("Remaining Balance")}</div>
-        <div className="qm2-fin-big">{money(balance(p))}</div>
+        <div className="qm2-fin-big">{money(p.balance)}</div>
         <div className="qm2-fin-grid">
-          <div><span className="qm2-fin-label">{t("Contract Total")}</span><b>{money(p.contract)}</b></div>
-          <div><span className="qm2-fin-label">{t("Paid to Date")}</span><b>{money(received(p))}</b></div>
+          <div><span className="qm2-fin-label">{t("Contract Total")}</span><b>{money(p.contractTotal)}</b></div>
+          <div><span className="qm2-fin-label">{t("Paid to Date")}</span><b>{money(p.paidToDate)}</b></div>
         </div>
       </section>
       <div className="qm2-space" />
