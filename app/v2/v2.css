@@ -423,3 +423,5 @@
 .qm2-radio[aria-checked="true"] .qm2-radio-dot { border-color: var(--accent-text); }
 .qm2-radio[aria-checked="true"] .qm2-radio-dot::after { content: ""; position: absolute; inset: 4px; border-radius: 99px; background: var(--accent-text); }
 .qm2-radio:disabled { opacity: 0.6; }
+/* segmented control whose labels are phrases: labels wrap onto two lines instead of being cut */
+.qm2-seg.wrap button { white-space: normal; text-overflow: clip; line-height: 1.2; min-height: 44px; padding: 4px 6px; overflow-wrap: anywhere; hyphens: auto; }

@@ -55,9 +55,9 @@ export function Badge({ tone, children }: { tone: "blue" | "green" | "orange" | 
   return <span className={"qm2-badge " + tone}>{children}</span>;
 }
 
-export function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; label: string }) {
+export function Segmented<T extends string>({ value, options, onChange, label, wrap }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; label: string; wrap?: boolean }) {
   return (
-    <div className="qm2-seg" role="group" aria-label={label}>
+    <div className={"qm2-seg" + (wrap ? " wrap" : "")} role="group" aria-label={label}>
       {options.map(o => <button key={o.value} aria-pressed={o.value === value} onClick={() => onChange(o.value)}>{o.label}</button>)}
     </div>
   );

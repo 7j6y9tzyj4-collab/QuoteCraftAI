@@ -134,3 +134,26 @@ the deposit, and after approval the payment details meant for the client.
   verifies that the built client pages contain none of the internal fields.
 
 Demo only: the choice and the approval stay on the screen; nothing is saved or sent; online payment is not touched.
+
+## Project money, first part (inventory P06, P07, P12, P14)
+
+Owner approval, 11 December 2026: the preview reuses `lib/statement.ts` and `lib/receiptBatch.ts` unchanged
+(`lib/changeOrder.ts` is their only transitive dependency, a type). The isolation test holds all three to the same
+rules as the estimate files: no Supabase, network, environment, storage or globals, and imports only from each other.
+
+- **Data.** `lib/v2/projectMoney.ts` turns a sample project into the application's `Statement` (labor = the
+  contract, materials receipts, payments, schedule, "collect now" request, crew) and reads every figure back from
+  `statementTotals`, `dueNowOf`, `payerFor` and `crewSummary`. The sample contract is a turnkey price, so materials
+  start as "included" and the project card shows the same contract, received and remaining amounts as before.
+- **Access.** `getProjectMoney()` answers only an owner of the same company; a helper, a client, another company or
+  an empty company id gets `null`. The helper and client portals do not import the module.
+- **Payments sheet (P12, P14).** "Collect now" card; the schedule with paid / partly paid / overdue stages and the
+  next payment; schedule total against the contract; payments received; recording a payment in memory. The same
+  amount on the same day is a possible duplicate and needs a second tap.
+- **Materials sheet (P06, P07).** Estimate vs receipts with the percentage used; how materials are billed (by
+  receipts / by estimate / included), each mode explained with the application's own totals; each receipt shows who
+  paid; helper-paid receipts are listed under "To reimburse"; a receipt paid with an unknown card asks who paid.
+- **Copies.** `scheduleStatus` and the materials figures are copied from two screen components (see `ROADMAP.md`,
+  "Technical debt"); the unit test compares them with the originals.
+- **Tests:** `tests/unit/v2_project_money.test.mjs`.
+

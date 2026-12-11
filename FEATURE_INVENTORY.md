@@ -16,7 +16,7 @@ over. Under the Full Feature Parity rule in `AGENTS.md` no current screen is rep
 
 | Status | Meaning |
 |---|---|
-| `screen` | the preview has a screen or control for it, with sample data; no real data or logic behind it |
+| `screen` | the preview has a screen or control for it, with sample data; no real data or logic behind it. **Every `screen` row still needs the real integration** (Phase 3–4 of `ROADMAP.md`); notes marked *Demo — needs real integration* say what is missing |
 | `partial` | only part of the function is represented |
 | `entry` | only a menu row, or a button that shows a notice |
 | `absent` | nothing in the preview yet; its place in 2.0 is named in the plan table |
@@ -44,11 +44,11 @@ A row is done only when its "Done when" holds **and** every listed test is recor
 | Area | screen | partial | entry | absent | changed | server | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Estimates | 13 | 4 | 4 | 0 | 1 | 0 | 22 |
-| Payments and project money | 6 | 5 | 5 | 12 | 0 | 0 | 28 |
+| Payments and project money | 10 | 5 | 5 | 8 | 0 | 0 | 28 |
 | Team and helpers | 7 | 5 | 1 | 3 | 0 | 2 | 18 |
 | Clients, site survey, tools | 3 | 0 | 7 | 1 | 0 | 0 | 11 |
 | Account, settings, platform | 0 | 0 | 6 | 5 | 2 | 5 | 18 |
-| **All** | **29** | **14** | **23** | **21** | **3** | **7** | **97** |
+| **All** | **33** | **14** | **23** | **17** | **3** | **7** | **97** |
 
 ## Estimates
 
@@ -117,15 +117,15 @@ A row is done only when its "Done when" holds **and** every listed test is recor
 | P03 | Add a receipt from a photo (AI reads store, date, total); batch of several receipts | `api/parse-receipt`; `ReceiptBatch` | `partial` | Owner: quick action toast. Worker portal has the screen |
 | P04 | Receipts from Gmail automatically (one-time script set-up) | `MailReceiptsSetup`; `api/receipts-mail` | `absent` |  |
 | P05 | Move a receipt to another project; AI assigns a batch across a client's projects | `api/receipt-assign` | `absent` |  |
-| P06 | Who paid for a receipt: business card or helper (to reimburse), read from the last 4 digits | Payments; company profile cards | `absent` |  |
-| P07 | Materials: estimate → actual; bill the client by receipts or by the estimate | `MaterialsCompare` | `absent` |  |
+| P06 | Who paid for a receipt: business card or helper (to reimburse), read from the last 4 digits | Payments; company profile cards | `screen` | Project › Materials & Expenses: each receipt shows "Business card ··4417", "{helper} — to reimburse" or "Ask who paid" by the application's `payerFor`; the helper's receipts appear under "To reimburse" (`crewSummary`). *Demo — needs real integration:* sample cards, the Company Profile card list and saving the answer |
+| P07 | Materials: estimate → actual; bill the client by receipts or by the estimate | `MaterialsCompare` | `screen` | Project › Materials & Expenses: estimate vs receipts, billing mode (by receipts / by estimate / included), client total by `statementTotals`. *Demo — needs real integration:* the materials amount comes from the sample, not from the linked estimate; changes live in memory |
 | P08 | Profit per project with a warning when helpers take over 75 % of the labor; hours budget | `ProfitCard`; `HoursBudget` | `partial` | "Estimated project profit" card; no warning, no hours budget |
 | P09 | Change orders: create (also by voice), send a link, client approves, amount is added to labor | `ChangeOrders`; `api/change-draft` | `partial` | Client side has the approval screen; owner side is a row in More |
 | P10 | Invoice for the client as a link and PDF, always with current figures | `/q` `InvoiceView`; `lib/statementPdf.ts` | `screen` | Client Documents and document page |
 | P11 | Online payment by card or bank (Stripe), full or part; the webhook records the payment | `api/pay`; `api/stripe-webhook` | `partial` | "Make a Payment" shows a toast |
-| P12 | Payment schedule by stages; payments close stages in order | `PaymentSchedule` | `absent` |  |
+| P12 | Payment schedule by stages; payments close stages in order | `PaymentSchedule` | `screen` | Project › Payments: stages, next payment, overdue, schedule vs contract; payments close stages in order (copy of `scheduleStatus`, compared with the original by test). *Demo — needs real integration:* editing stages and the templates; the client's Payments view |
 | P13 | "Awaiting payment" on Home with a ready SMS | `PaymentsDue` | `screen` | Unpaid balances and a reminder row |
-| P14 | "How much to collect now" | Payments | `absent` |  |
+| P14 | "How much to collect now" | Payments | `screen` | Project › Payments top card and the Payments row: "Collect now" by `dueNowOf`; recording a payment warns about a possible duplicate (same amount, same day). *Demo — needs real integration:* the "Request payment" action and Finances › Unpaid |
 | P15 | Punch list by voice; helper ticks items | Payments; worker link | `partial` | "Tasks & Notes" row; worker task checkboxes |
 | P16 | Job sign-off: the client signs with a finger on a link | `SignoffBox`; `/e/[token]`; `api/signoff-sign` | `absent` |  |
 | P17 | Ask for a Google review (ready SMS, remembers the date) | `ReviewAsk` | `entry` | Row "Review Requests" |

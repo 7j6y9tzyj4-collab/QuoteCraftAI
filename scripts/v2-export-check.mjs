@@ -27,7 +27,7 @@ function pageBundle(route) {
   return [html, ...rsc, ...new Set(scripts)].filter(f => fs.existsSync(f)).map(text).join("\n");
 }
 // owner-only facts from lib/v2/demo.ts that must never reach the Worker / Client pages
-const OWNER_ONLY = ["Deposit 25%", "Progress payment", "Helper hours", "Floor & Decor", "Lowe's", "Prefers text. Dog in the yard", "Sofia approves finishes", "daniel.brooks@example.com", "grace.chen@example.com", "mturner@example.com", "+13125550101", "+16305550103", "Basement Bathroom", "Kids Bathroom — Option B\",\"total\""];
+const OWNER_ONLY = ["HD-0612-4471", "FD-118270", "Thinset, cement board, screws", "Tile complete", "\"matPlan\"", "\"paidBy\"", "Deposit 25%", "Progress payment", "Helper hours", "Floor & Decor", "Lowe's", "Prefers text. Dog in the yard", "Sofia approves finishes", "daniel.brooks@example.com", "grace.chen@example.com", "mturner@example.com", "+13125550101", "+16305550103", "Basement Bathroom", "Kids Bathroom — Option B\",\"total\""];
 const WORKER_NEVER = [...OWNER_ONLY, "24800", "\"contract\"", "reyes.family@example.com", "+17085550102", "Paid in full"];
 const CLIENT_NEVER = [...OWNER_ONLY, "Kitchen Floor Tile", "1418 Maple Ave", "Shower Rebuild", "Mudroom Built-in Bench", "\"expenses\"", "\"rate\":", "Mark Nowak", "Luis Ortega", // the contractor's build-up of an estimate and another client's estimate (lib/v2/demoEstimate.ts)
   "laborRate", "materialRate", "finishRate", "suppliesPct", "difficultyMultipliers", "locationMultiplier", "internalNote", "Keep margin above 30%", "Chen shower rebuild", "\"mult\""];

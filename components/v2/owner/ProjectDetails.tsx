@@ -3,7 +3,9 @@ import { useState } from "react";
 import { Phone, MessageCircle, Navigation, Share, FileText, DollarSign, Package, HardHat, CalendarDays, Image as ImageIcon, ListTodo, FolderOpen, Plus, Receipt } from "lucide-react";
 import { BackBar, Badge, DemoNote, Row, Sheet, fmtDate, maps, sms, tel } from "@/components/v2/ui";
 import { useShell } from "@/components/v2/Shell";
-import { balance, clientById, estimates, estimateStatus, money, projectById, projectStatus, received, spent } from "@/lib/v2/demo";
+import { clientById, estimates, estimateStatus, money, projectById, projectStatus, spent, today } from "@/lib/v2/demo";
+import { DEMO_OWNER_CTX, getProjectMoney, moneySummary } from "@/lib/v2/projectMoney";
+import { MaterialsMoney, PaymentsMoney } from "@/components/v2/owner/ProjectMoney";
 import { shifts, workerById, workerTasks } from "@/lib/v2/demo2";
 
 type Sec = "" | "docs" | "payments" | "expenses" | "labor" | "schedule" | "photos" | "tasks" | "files" | "add";
@@ -12,9 +14,11 @@ export default function ProjectDetails({ id }: { id: string }) {
   const { toast, t, locale } = useShell();
   const [sec, setSec] = useState<Sec>("");
   const p = projectById(id);
-  if (!p) return <div className="qm2-page"><BackBar href="/v2/projects" label={t("Projects")} /><div className="qm2-empty">{t("Nothing here yet.")}</div></div>;
+  // the project as the current application stores it; amounts come from its own functions (lib/statement.ts)
+  const [stm, setStm] = useState(() => getProjectMoney(DEMO_OWNER_CTX, id));
+  if (!p || !stm) return <div className="qm2-page"><BackBar href="/v2/projects" label={t("Projects")} /><div className="qm2-empty">{t("Nothing here yet.")}</div></div>;
   const c = clientById(p.clientId)!, st = projectStatus[p.status];
-  const rec = received(p), exp = spent(p), profit = Math.round((p.contract - exp) * 100) / 100;
+  const m = moneySummary(stm, today.date), exp = spent(p), profit = Math.round((m.t.total - exp) * 100) / 100;
   const myShifts = shifts.filter(s => s.projectId === p.id);
   const share = async () => {
     try { if (navigator.share) { await navigator.share({ title: p.title, text: `${p.title} — ${c.name}` }); return; } } catch { return; }
@@ -36,10 +40,10 @@ export default function ProjectDetails({ id }: { id: string }) {
         <div className="qm2-fin-big">{money(profit)}</div>
         <div className="qm2-fin-label" style={{ marginTop: 2 }}>{t("Contract minus recorded expenses")}</div>
         <div className="qm2-fin-grid">
-          <div><span className="qm2-fin-label">{t("Contract")}</span><b>{money(p.contract)}</b></div>
+          <div><span className="qm2-fin-label">{t("Contract")}</span><b>{money(m.t.total)}</b></div>
           <div><span className="qm2-fin-label">{t("Expenses")}</span><b>{money(exp)}</b></div>
-          <div><span className="qm2-fin-label">{t("Received")}</span><b>{money(rec)}</b></div>
-          <div><span className="qm2-fin-label">{t("Remaining payment")}</span><b>{money(balance(p))}</b></div>
+          <div><span className="qm2-fin-label">{t("Received")}</span><b>{money(m.t.paid)}</b></div>
+          <div><span className="qm2-fin-label">{t("Remaining payment")}</span><b>{money(m.t.balance)}</b></div>
         </div>
       </section>
 
@@ -55,7 +59,7 @@ export default function ProjectDetails({ id }: { id: string }) {
           <div className="qm2-caption">{t("Money")}</div>
           <div className="qm2-list">
             <Row onClick={() => setSec("docs")} icon={<FileText size={18} />} title={t("Estimates & Invoices")} end={p.estimates} />
-            <Row onClick={() => setSec("payments")} icon={<DollarSign size={18} />} iconBg="#34C759" title={t("Payments")} end={p.payments.length} />
+            <Row onClick={() => setSec("payments")} icon={<DollarSign size={18} />} iconBg="#34C759" title={t("Payments")} sub={m.due.now > 0 ? t("Collect now") + " " + money(m.due.now) : undefined} end={stm.payments.length} />
             <Row onClick={() => setSec("expenses")} icon={<Package size={18} />} iconBg="#FF9500" title={t("Materials & Expenses")} end={money(exp)} />
             <Row onClick={() => setSec("labor")} icon={<HardHat size={18} />} iconBg="#5856D6" title={t("Labor & Hours")} end={`${p.hours} h`} />
           </div>
@@ -77,15 +81,13 @@ export default function ProjectDetails({ id }: { id: string }) {
       <Sheet open={sec !== ""} onClose={() => setSec("")} title={sec ? titles[sec] : ""}>
         {sec === "add" && (
           <div className="qm2-list">
-            <Row onClick={() => { setSec(""); toast(t("Opens payment entry")); }} icon={<DollarSign size={18} />} iconBg="#34C759" title={t("Payment received")} sub="Zelle · Check · Card · Cash" />
+            <Row onClick={() => setSec("payments")} icon={<DollarSign size={18} />} iconBg="#34C759" title={t("Payment received")} sub="Zelle · Check · Card · Cash" />
             <Row onClick={() => { setSec(""); toast(t("Opens the receipt scanner")); }} icon={<Receipt size={18} />} iconBg="#FF9500" title={t("Expense or receipt")} />
             <Row onClick={() => { setSec(""); toast(t("Opens hours entry")); }} icon={<HardHat size={18} />} iconBg="#5856D6" title={t("Labor hours")} />
           </div>
         )}
-        {sec === "payments" && <div className="qm2-list">{p.payments.length === 0 ? <div className="qm2-empty">{t("Nothing here yet.")}</div> : p.payments.map(x => (
-          <Row key={x.id} icon={<DollarSign size={18} />} iconBg="#34C759" title={money(x.amount)} sub={`${fmtDate(x.date, locale)} · ${x.method} · ${x.note}`} chevron={false} />))}</div>}
-        {sec === "expenses" && <div className="qm2-list">{p.expenses.length === 0 ? <div className="qm2-empty">{t("Nothing here yet.")}</div> : p.expenses.map(x => (
-          <Row key={x.id} icon={<Package size={18} />} iconBg="#FF9500" title={x.vendor} sub={`${fmtDate(x.date, locale)} · ${t(x.category)}`} end={money(x.amount, true)} chevron={false} />))}</div>}
+        {sec === "payments" && <PaymentsMoney st={stm} today={today.date} onChange={setStm} />}
+        {sec === "expenses" && <MaterialsMoney st={stm} other={p.expenses.filter(x => x.category !== "Materials")} onChange={setStm} />}
         {sec === "labor" && <div className="qm2-list">{myShifts.length === 0 ? <div className="qm2-empty">{t("Nothing here yet.")}</div> : myShifts.map(s => (
           <Row key={s.id} icon={<HardHat size={18} />} iconBg="#5856D6" title={workerById(s.workerId)?.name} sub={`${fmtDate(s.date, locale)} · ${s.start} – ${s.end}`} end={`${s.hours} h`} chevron={false} />))}</div>}
         {sec === "docs" && <div className="qm2-list">{estimates.filter(e => e.clientId === p.clientId).map(e => (
