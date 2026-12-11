@@ -170,6 +170,20 @@ const V = await import("../../lib/v2/csv.ts");
   t(pre.valid === 3 && pre.problems.length === 0 && pre.rows[0].total === 1080 && pre.rows[0].unitPrice === 9 && pre.rows[0].row === 2, "rows are mapped and amounts parsed");
 }
 t(V.parseCsv("a;b;c\n1;2;3\n").delimiter === ";" && V.parseCsv("a\tb\n1\t2\n").delimiter === "\t" && V.parseCsv('"a;b",c\n1,2\n').delimiter === ",", "delimiter is detected outside quotes");
+// Blank lines before the header must not decide the delimiter (Codex, PR #2: "\nItem;Qty;Unit Price\nTile;2;10\n" became one column).
+for (const [name, text, d] of [
+  ["LF + semicolon", "\nItem;Qty;Unit Price\nTile;2;10\n", ";"], ["CRLF + semicolon", "\r\nItem;Qty;Unit Price\r\nTile;2;10\r\n", ";"],
+  ["several blank lines + semicolon", "\n\r\n\nItem;Qty;Unit Price\nTile;2;10\n", ";"], ["spaces-only line + semicolon", "   \nItem;Qty;Unit Price\nTile;2;10\n", ";"],
+  ["BOM + blank line + semicolon", "\uFEFF\nItem;Qty;Unit Price\nTile;2;10\n", ";"], ["blank line + TAB", "\nItem\tQty\tUnit Price\nTile\t2\t10\n", "\t"],
+  ["blank line + comma", "\nItem,Qty,Unit Price\nTile,2,10\n", ","], ["blank line + quoted header with a semicolon inside", '\n"Item;name",Qty,Unit Price\nTile,2,10\n', ","],
+]) {
+  const p2 = V.parseCsv(text);
+  t(p2.delimiter === d && p2.header.length === 3 && p2.rows.length === 1 && p2.rows[0].join("|") === "Tile|2|10", `leading blank line: ${name}`);
+  if (p2.header[0] !== "Item") continue;                       // the quoted-header case checks detection only
+  const m2 = V.mapRows(p2, V.suggestMapping(p2.header));
+  t(m2.rows.length === 1 && m2.rows[0].quantity === 2 && m2.rows[0].unitPrice === 10 && m2.problems.length === 0, `leading blank line: ${name} — the row maps with its quantity`);
+}
+t(V.detectDelimiter("") === "," && V.detectDelimiter("\n\n") === "," && V.detectDelimiter("  ") === ",", "delimiter detection on empty or blank-only text falls back to a comma");
 t(V.parseCsv("a,b\r1,2\r3,4").rows.length === 2 && V.parseCsv("a,b\n1,2").rows.length === 1 && V.parseCsv("a,b\n\n1,2\n\n\n").rows.length === 1, "CR line ends, no final newline, blank lines");
 t(V.parseCsv('a,b\n"open,2\n3,4').issues.some(i => i.code === "unterminated-quote"), "an unclosed quote is reported");
 t(V.parseCsv("a,b,c\n1,2\n1,2,3,4\n").issues.filter(i => i.code === "column-count").map(i => i.row).join() === "2,3", "rows with a different column count are reported with their row number");
