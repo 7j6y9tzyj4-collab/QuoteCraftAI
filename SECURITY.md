@@ -12,12 +12,20 @@ fix round, and is never merged or deployed by an agent.
 
 | Area | Paths |
 |---|---|
-| Database schema, RLS, SQL functions | `supabase/**` |
-| Authentication, sessions, OAuth / PKCE | `lib/supabase.ts`, `lib/nativeOAuth.ts`, `lib/oauthRules.ts`, `lib/cacheOwner.ts`, `mobile/oauth*`, `mobile/App.tsx` |
-| GPS and time tracking | `app/api/worker-geo/**`, `app/api/worker/**`, `mobile/geo*` |
-| Payments, Stripe, billing | `app/api/billing/**`, `app/api/stripe/**`, `app/q/**`, `components/Subscription.tsx` |
-| Financial records and calculations | `components/PaymentsScreen.tsx`, `components/CrewOwed.tsx`, `lib/clients.ts`, `lib/clientLink*.ts`, `lib/clientPortal.ts` |
+| Production and `main` | the `main` branch, Vercel production, any production configuration |
+| Database: SQL, RLS, Supabase | `supabase/**`, `lib/supabase.ts`, `lib/supabaseAdmin.ts`, `tests/sql/**` |
+| Authentication: OAuth, PKCE, sessions | `lib/nativeOAuth.ts`, `lib/oauthRules.ts`, `lib/cacheOwner.ts`, `mobile/oauth*`, `mobile/App.tsx`, the sign-in code in `components/QuoteCraftApp.tsx` |
+| GPS, geofencing, working hours | `app/api/worker-geo/**`, `app/api/worker/**`, `app/api/owner-geo/**`, `mobile/geo.ts`, `mobile/ownerGeo.ts`, `components/HoursCalendar.tsx`, `components/WorkerInbox.tsx` |
+| Stripe, subscriptions, payments | `app/api/billing/**`, `app/api/stripe-webhook/**`, `app/api/pay/**`, `lib/stripe.ts`, `lib/billing.ts`, `components/Subscription.tsx` |
+| Financial formulas and records | `components/PaymentsScreen.tsx`, `components/CrewOwed.tsx`, `components/PaymentsDue.tsx`, `lib/clients.ts`, estimate and price calculation in `lib/` |
+| Company (tenant) data isolation | every query filter by user / tenant, RLS policies, `lib/v2/dto.ts`, `lib/v2/portalData.ts` |
+| Super Admin and administrative rights | `lib/supabaseAdmin.ts`, `components/FeedbackAdmin.tsx`, any service-role use, any role or permission check |
+| Personal links of clients and workers | `app/q/**`, `app/w/**`, `app/e/**`, `app/api/share-link/**`, `app/api/quote-*/**`, `app/api/signoff-sign/**`, `lib/clientLink*.ts`, `lib/clientPortal.ts` |
+| API keys and secrets | environment variables, GitHub Secrets, Vercel / Supabase / Stripe / Apple settings — never in the repository |
+| Backups | `app/api/cron/backup/**`, `lib/backupTables.ts`, `components/BackupPanel.tsx`, backup storage buckets |
 | Outbound requests | `lib/safeFetch.ts`, `app/api/receipts-mail/**` |
+| Production deployment | Vercel projects and domains, `.vercelignore`, `next.config.*` |
+| App Store and TestFlight release | `mobile/app.json`, `mobile/eas.json`, the iOS workflow in `.github/workflows/` |
 | Automation and its rules | `.github/**`, `AGENTS.md`, `CLAUDE.md`, `SECURITY.md` |
 
 ## Invariants

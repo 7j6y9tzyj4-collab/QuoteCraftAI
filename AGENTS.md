@@ -27,8 +27,10 @@ business, with an Expo iOS shell in `mobile/`. Real client and financial data li
 
 - Report only problems that are real for this codebase and this diff: a wrong result, a crash, data loss, a security
   or privacy hole, a broken existing route. Give the file, the line and a concrete failing scenario.
-- Treat as P0: anything that can expose one tenant's, worker's or client's data to another; a change to SQL / RLS /
-  OAuth / GPS / Stripe / financial logic that the pull request does not declare; a secret in the diff.
+- Treat as P0: anything that can expose one tenant's, worker's or client's data to another; a change in a protected
+  area of `SECURITY.md` (SQL / RLS, authentication, GPS and hours, Stripe and payments, financial formulas, admin
+  rights, personal links, backups, deployment and release files) that the pull request does not declare; a secret in
+  the diff.
 - For the `/v2` preview (`app/v2`, `components/v2`, `lib/v2`): it must stay sample-data only — no Supabase import, no
   `/api/` call, no real company or person. Worker and Client portal code must not import `lib/v2/demo*`; they receive
   DTOs from `lib/v2/portalData.ts`.
