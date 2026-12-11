@@ -66,11 +66,21 @@ for (const f of files) {
 for (const mod of REUSED) {
   const file = path.join(root, mod + ".ts"), src = fs.readFileSync(file, "utf8");
   assert.ok(!/supabase|createClient|process\.env|\bfetch\s*\(|XMLHttpRequest|WebSocket|localStorage|sessionStorage|indexedDB|document\.|window\./i.test(src), "allowed calculation module is pure: " + mod);
+  // no way to load anything else at run time, read the environment or reach a global
+  assert.ok(!/\brequire\s*\(|\bprocess\b|globalThis|\beval\s*\(|new\s+Function|navigator\.|cookie/i.test(src), "allowed calculation module has no dynamic import, environment or global access: " + mod);
+  // `import("./x").Type` is allowed only as a type reference to another allowed module; a run-time import() is not
+  for (const m of src.matchAll(/(\bawait\s+)?\bimport\s*\(\s*([^)]*)\)(\.[A-Za-z_]\w*)?/g)) {
+    const lit = /^"([^"]+)"$/.exec(m[2].trim());
+    const target = lit ? (lit[1].startsWith("@/") ? lit[1].slice(2) : path.relative(root, path.resolve(path.dirname(file), lit[1])).split(path.sep).join("/")) : "";
+    assert.ok(!m[1] && !!m[3] && REUSED.includes(target), `${mod}: import(...) is only a type reference to an allowed module (found ${m[0]})`);
+  }
+  // every import statement is accounted for below (static `from "..."` only; side-effect imports are not allowed)
+  assert.ok((src.match(/^\s*import\b/gm) || []).length === (src.match(/from\s+"[^"]+"/g) || []).length && !/^\s*import\s+["']/m.test(src), "allowed calculation module has only plain static imports: " + mod);
   for (const m of src.matchAll(/from\s+"([^"]+)"/g)) {
     const target = m[1].startsWith("@/") ? m[1].slice(2) : path.relative(root, path.resolve(path.dirname(file), m[1])).split(path.sep).join("/");
     assert.ok(REUSED.includes(target), `${mod} imports only other allowed calculation modules (found ${target})`);
   }
-  n += 2;
+  n += 4;
 }
 n += files.length;
 console.log(`v2 i18n: ${n} checks passed (${KEYS.length} strings × uk/pl/es, placeholders, USD, ${files.length} preview files isolated from Supabase/API)`);
