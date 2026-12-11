@@ -25,6 +25,12 @@ const corpus=[
   [`quotecraft://auth-callback/?code=${CODE}`,false,"trailing slash"],
   ["quotecraft://auth-callback#access_token=a&refresh_token=b",false,"implicit tokens in fragment"],
   [`${CB}#access_token=a`,false,"code + fragment"],
+  [`${CB}#`,true,"Google's bare trailing # (empty fragment) is tolerated"],
+  [`${CB}##`,false,"two trailing #"],
+  [`${CB}#x`,false,"non-empty fragment"],
+  [`${CB}#code=other`,false,"second code hidden in the fragment"],
+  ["quotecraft://auth-callback#",false,"empty fragment without a code"],
+  ["quotecraft://auth-callback?error=access_denied#",true,"provider error with empty fragment"],
   [`${CB}&access_token=a`,false,"unknown param"],
   [`${CB}&code=${CODE}`,false,"duplicate code"],
   [`${CB}&c%6Fde=${CODE}`,false,"encoded duplicate name (c%6Fde)"],
@@ -99,6 +105,8 @@ t(g.finish(nA,"success",CB,owner)===null,"result after cancel dropped");
 g=new N.NativeOAuthGate(TR); g.begin(msg(nA),owner);
 t(g.finish(nA,"success","quotecraft://auth-callback#access_token=a",owner)?.type==="rejected","token-in-fragment callback reported as rejected, URL not passed");
 g=new N.NativeOAuthGate(TR); g.begin(msg(nA),owner);
+t(g.finish(nA,"success",CB+"#",owner)?.type==="success","shell passes a callback that ends with Google's bare #");
+g=new N.NativeOAuthGate(TR); g.begin(msg(nA),owner);
 t(g.finish(nA,"cancel",undefined,owner)?.type==="cancel","user cancel passed as cancel, no URL");
 
 // ---- 4/5. page controller: parallel start, cancel during start / exchange, timeout, logout, replay ----
@@ -142,6 +150,7 @@ t(await h.ctl.onCallback({nonce:"c".repeat(32),url:CB,type:"success"})==="ignore
 t(await h.ctl.onCallback(null)==="ignored","empty event ignored");
 t(await h.ctl.onCallback({nonce:h.nonce(),url:CB,type:"success"})==="signed-in","matching callback signs in");
 t(h.sessions.length===1,"session set once");
+{ const h2=harness(); await h2.ctl.start("google"); t(await h2.ctl.onCallback({nonce:h2.nonce(),url:CB+"#",type:"success"})==="signed-in"&&h2.sessions.length===1,"callback ending with Google's bare # signs in"); }
 t(await h.ctl.onCallback({nonce:h.posted[0].slice(9,41),url:CB,type:"success"})==="ignored","replay after success ignored");
 t(h.timers.length===0,"timer cleared after success");
 

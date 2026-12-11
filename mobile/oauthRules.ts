@@ -59,10 +59,14 @@ export function authorizeProvider(url: string): "apple" | "google" | null {
 
 export type ParsedCallback = { kind: "code"; code: string } | { kind: "error"; message: string };
 
-// Exactly quotecraft://auth-callback?code=<code>, or a provider error; anything else → null.
+// Exactly quotecraft://auth-callback?code=<code> (optionally with one empty trailing "#"), or a provider error; anything else → null.
 export function parseCallbackUrl(url: string): ParsedCallback | null {
   const prefix = OAUTH_RETURN + "?";
-  if (typeof url !== "string" || !url.startsWith(prefix) || url.length > 4000 || url.includes("#")) return null;
+  if (typeof url !== "string" || url.length > 4000) return null;
+  // Google ends its redirect with a bare "#"; the browser carries that empty fragment over to our callback.
+  // An empty fragment holds no data, so exactly one trailing "#" is dropped; any other "#" is still rejected.
+  if (url.endsWith("#")) url = url.slice(0, -1);
+  if (!url.startsWith(prefix) || url.includes("#")) return null;
   const q = strictQuery(url.slice(prefix.length), CALLBACK_KEYS);
   if (!q) return null;
   if (ERROR_KEYS.some(k => q.has(k))) {
