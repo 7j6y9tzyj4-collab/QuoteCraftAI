@@ -103,7 +103,9 @@
 .qm2 :where(textarea) { min-height: 0; }
 
 .qm2 a { color: inherit; text-decoration: none; }
-.qm2 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+/* :where() keeps this reset at the weight of one class, so a later single-class rule (.qm2-primary, .qm2-ghost, …)
+   styles a <button> the same way it styles an <a>. As `.qm2 button` it outranked them and blanked their background. */
+.qm2 :where(button) { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 .qm2 input, .qm2 textarea, .qm2 select { font: inherit; color: var(--text); }
 .qm2 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
 

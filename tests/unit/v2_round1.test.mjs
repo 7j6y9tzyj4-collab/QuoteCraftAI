@@ -254,6 +254,9 @@ for (const [name, T, tints] of [["light", light, { blue: ["#007AFF", 0.10], gree
 }
 t(!/font-size:\s*(?:[0-9]|10)(?:\.\d+)?px/.test(css.replace(/\/\*[\s\S]*?\*\//g, "")), "no text smaller than 11px in the preview stylesheet");
 t(/\.qm2-tab span \{[^}]*white-space: normal/.test(css) && !/\.qm2-tab span \{[^}]*text-overflow: ellipsis/.test(css), "tab labels wrap instead of being cut off");
+// The button reset must not outrank single-class rules: as `.qm2 button` it removed the background of `.qm2-primary`
+// (white text on the page background) and the padding of list rows.
+t(/\.qm2 :where\(button\) \{[^}]*background: none/.test(css) && !/(^|\n)\.qm2 button \{/.test(css), "button reset has class-level weight, so .qm2-primary keeps its background");
 const ui = read("components/v2/ui.tsx");
 t(/e\.key === "Escape"/.test(ui) && /e\.key !== "Tab"/.test(ui) && /opener\.focus\(\)/.test(ui) && /aria-modal="true"/.test(ui) && /aria-labelledby/.test(ui), "Sheet: Escape, focus trap, focus restoration, labelled dialog");
 t(/prev === null\) el\.removeAttribute\("lang"\); else el\.setAttribute\("lang", prev\)/.test(read("components/v2/Shell.tsx")), "document language is restored when the portal unmounts");
