@@ -1337,7 +1337,15 @@ export default function QuoteCraftApp(){
      setMessage(/rate|seconds/i.test(error.message)?"Лист уже надіслано — зачекай хвилину і перевір пошту (і Спам).":error.message);
      return;
    }
-   setMessage("Готово! Відкрий пошту і натисни посилання в листі від Supabase — увійдеш без пароля.");
+   setMessage("Готово! Відкрий пошту і натисни посилання в листі від QuoteMaister (перевір і Спам) — увійдеш без пароля.");
+ };
+
+ // Вхід через Google (Supabase OAuth). У застосунку iPhone (WebView) Google блокує вбудований вхід — там кнопку не показуємо, поки не буде входу через Safari.
+ const inNativeApp=typeof window!=="undefined"&&!!(window as unknown as {ReactNativeWebView?:unknown}).ReactNativeWebView;
+ const googleSignIn=async()=>{
+   setAuthLoading(true);
+   const {error}=await supabase.auth.signInWithOAuth({provider:"google",options:{redirectTo:window.location.origin}});
+   if(error){setAuthLoading(false);setMessage(error.message)}
  };
 
  const resetPassword=async()=>{
@@ -1848,6 +1856,14 @@ export default function QuoteCraftApp(){
          >
            ✉️ Увійти без пароля — посилання на пошту
          </button>
+         {!inNativeApp&&<button
+           className="secondary full"
+           onClick={googleSignIn}
+           disabled={authLoading}
+           style={{marginBottom:10}}
+         >
+           <span style={{fontWeight:700,color:"#4285F4"}}>G</span> Увійти через Google
+         </button>}
 
          <div className="actions">
            <button
