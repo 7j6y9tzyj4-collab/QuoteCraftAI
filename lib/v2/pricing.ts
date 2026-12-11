@@ -86,7 +86,10 @@ export function validatePricing(qty: number, co: CompanySettings): PriceError[] 
 }
 
 // ---- Money ----
-export const toCents = (dollars: number) => Math.round((dollars + Number.EPSILON) * 100);   // half up, once per component
+// Half-up rounding that survives binary floating point: 19.125 * 100 is 1912.4999999999998 in a double, so the value
+// is first snapped to 12 significant digits (far finer than a cent for any amount the validator allows), then rounded.
+export const roundHalfUp = (x: number) => Math.round(Number(x.toPrecision(12)));
+export const toCents = (dollars: number) => roundHalfUp(dollars * 100);   // once per component
 export const fromCents = (c: number) => c / 100;
 
 // All amounts in integer cents. total === labor + materials + equipment + overhead + profit + travel + minimumAdj.
@@ -102,10 +105,10 @@ export type QuoteResult = Quote | { ok: false; errors: PriceError[] };
 function build(directLabor: number, directMat: number, directEq: number, hours: number, overheadPct: number, marginPct: number, travel: number, minCharge: number): Breakdown {
   const labor = toCents(directLabor), materials = toCents(directMat), equipment = toCents(directEq);
   const directCost = labor + materials + equipment;
-  const overhead = Math.round(directCost * overheadPct / 100);
+  const overhead = roundHalfUp(directCost * overheadPct / 100);
   const cost = directCost + overhead;
   // margin is a share of the PRICE (not a markup on cost): price = cost / (1 - margin)
-  const priced = Math.round(cost / (1 - marginPct / 100));
+  const priced = roundHalfUp(cost / (1 - marginPct / 100));
   const profit = priced - cost;
   const travelC = toCents(travel);
   const before = priced + travelC;
@@ -130,7 +133,7 @@ export function quote(c: Category, qty: number, mode: PriceMode, co: CompanySett
   const region = resolveRegion({ zip });
   const base = { ok: true as const, mode, bookVersion: book.version, sample: book.sample, region };
   const reg = regionalPrice(c, qty, book);
-  if (mode === "regional") return { ...base, price: reg, range: { low: Math.round(reg.total * book.region.lowFactor), high: Math.round(reg.total * book.region.highFactor) }, compare: null };
+  if (mode === "regional") return { ...base, price: reg, range: { low: roundHalfUp(reg.total * book.region.lowFactor), high: roundHalfUp(reg.total * book.region.highFactor) }, compare: null };
   const comp = companyPrice(c, qty, co, book);
   if (mode === "company") return { ...base, price: comp, range: null, compare: null };
   return { ...base, price: comp, range: null, compare: { regional: reg, company: comp, difference: comp.total - reg.total } };

@@ -13,7 +13,8 @@ export const DEMO_CLIENT_CTX: AccessCtx = { role: "client", tenantId: DEMO_TENAN
 export function getWorkerPortalData(ctx: AccessCtx): WorkerPortalData | null {
   if (ctx.role !== "worker") return null;
   const me = workerById(ctx.workerId);
-  if (!me) return null;
+  // the worker must exist AND belong to the tenant of the session; otherwise nothing at all is returned
+  if (!me || !ctx.tenantId || me.tenantId !== ctx.tenantId) return null;
   const jobs = projects
     .filter(p => p.status !== "completed")
     .map(p => toWorkerProject(ctx, p, { todayTime: today.jobs.find(j => j.projectId === p.id)?.time ?? null, tasks: workerTasks[p.id] }))
@@ -21,7 +22,8 @@ export function getWorkerPortalData(ctx: AccessCtx): WorkerPortalData | null {
   // titles only for projects this worker is assigned to (completed ones included, for the hours history)
   const title = (id: string) => { const p = projects.find(x => x.id === id); return p && toWorkerProject(ctx, p) ? p.title : ""; };
   const tot = workerTotals(ctx.workerId);
-  const act = jobs.find(j => j.id === activeShift.projectId);
+  // every collection below is scoped to this worker: shifts, receipts, activity and the running shift
+  const act = activeShift.workerId === ctx.workerId ? jobs.find(j => j.id === activeShift.projectId) : undefined;
   return {
     company: { name: portal.company.name, phone: portal.company.phone, contactFirstName: portal.company.person.split(" ")[0] || "" },
     me: { id: me.id, name: me.name, role: me.role },
@@ -29,8 +31,8 @@ export function getWorkerPortalData(ctx: AccessCtx): WorkerPortalData | null {
     activeShift: act ? { projectId: act.id, projectTitle: act.title, address: act.address, city: act.city, startedAt: activeShift.startedAt, startedMinutesAgo: activeShift.startedMinutesAgo, gps: activeShift.gps } : null,
     jobs,
     shifts: shifts.filter(s => s.workerId === ctx.workerId).map(s => ({ id: s.id, date: s.date, start: s.start, end: s.end, hours: s.hours, gps: s.gps, status: s.status, projectTitle: title(s.projectId) })),
-    receipts: workerReceipts.map(r => ({ id: r.id, date: r.date, vendor: r.vendor, amount: r.amount, status: r.status, projectTitle: title(r.projectId) })),
-    activity: workerActivity.map(a => ({ id: a.id, date: a.date, text: a.text, detail: a.detail, status: a.status })),
+    receipts: workerReceipts.filter(r => r.workerId === ctx.workerId).map(r => ({ id: r.id, date: r.date, vendor: r.vendor, amount: r.amount, status: r.status, projectTitle: title(r.projectId) })),
+    activity: workerActivity.filter(a => a.workerId === ctx.workerId).map(a => ({ id: a.id, date: a.date, text: a.text, detail: a.detail, status: a.status })),
   };
 }
 

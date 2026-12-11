@@ -33,7 +33,7 @@ t(plural("pl", 1, ROWS) === "1 wiersz" && plural("pl", 2, ROWS) === "2 wiersze" 
 t(plural("es", 1, ROWS) === "1 fila" && plural("es", 7, ROWS) === "7 filas" && pluralCategory("uk", 1.5) === "other" && plural("uk", 1.5, ROWS) === "1.5 рядка", "Spanish plural; fractions use `other`");
 t(plural("uk", 4, { en: { other: "{n} x" }, uk: { other: "{n} y" }, pl: { other: "" }, es: { other: "" } }) === "4 y", "a missing category falls back to `other`");
 // count-dependent interface text must not be glued from a number and a noun: every {n}/{a}/{b} string is count-neutral by wording
-for (const k of KEYS.filter(k => /\{(n|a|b)\}/.test(k))) t(["{a} of {b} tasks", "{n} new notifications", "Photo {n}"].includes(k), "new counted string needs plural(): " + k);
+for (const k of KEYS.filter(k => /\{(n|a|b)\}/.test(k))) t(["{a} of {b} tasks", "{n} new notifications", "Photo {n}", "Row {n}"].includes(k), "new counted string needs plural(): " + k);
 
 // stable ids: every string has exactly one permanent id
 const { load, makeId } = await import("../../scripts/v2-i18n-ids.mjs");

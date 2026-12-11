@@ -2,16 +2,17 @@
 // (The price calculator lives in ./pricing.ts.)
 import { L } from "./i18n";
 import { sum } from "./format";
+import { DEMO_TENANT } from "./demo";
 import type { DocKind, DocState, GpsState, ReceiptStatus, ShiftStatus } from "./labels";
 export { docKind, docState, gpsLabel, receiptLabel, shiftLabel } from "./labels";
 export type { DocKind, GpsState, ReceiptStatus, ShiftStatus } from "./labels";
 
 // ---------- Team / Worker Portal ----------
-export type DemoWorker = { id: string; name: string; role: string; rate: number; phone: string };
+export type DemoWorker = { id: string; tenantId: string; name: string; role: string; rate: number; phone: string };
 export type DemoShift = { id: string; workerId: string; projectId: string; date: string; start: string; end: string; hours: number; gps: GpsState; status: ShiftStatus };
 export const workers: DemoWorker[] = [
-  { id: "w-mark", name: "Mark Nowak", role: L("Helper"), rate: 30, phone: "+13125550111" },
-  { id: "w-luis", name: "Luis Ortega", role: L("Tile setter"), rate: 34, phone: "+13125550112" },
+  { id: "w-mark", tenantId: DEMO_TENANT, name: "Mark Nowak", role: L("Helper"), rate: 30, phone: "+13125550111" },
+  { id: "w-luis", tenantId: DEMO_TENANT, name: "Luis Ortega", role: L("Tile setter"), rate: 34, phone: "+13125550112" },
 ];
 export const shifts: DemoShift[] = [
   { id: "s1", workerId: "w-mark", projectId: "p-master", date: "2026-12-01", start: "8:02 AM", end: "4:35 PM", hours: 8.5, gps: "verified", status: "paid" },
@@ -37,17 +38,17 @@ export function workerTotals(workerId: string) {
 }
 // The worker using the demo Worker Portal
 export const ME = "w-mark";
-export const activeShift = { projectId: "p-kitchen", startedAt: "7:58 AM", startedMinutesAgo: 312, gps: "verified" as GpsState };
-export const workerReceipts: { id: string; date: string; vendor: string; amount: number; projectId: string; status: ReceiptStatus }[] = [
-  { id: "wr1", date: "2026-12-09", vendor: "Home Depot", amount: 64.18, projectId: "p-master", status: "processing" },
-  { id: "wr2", date: "2026-12-07", vendor: "Menards", amount: 23.4, projectId: "p-kitchen", status: "accepted" },
-  { id: "wr3", date: "2026-12-03", vendor: "Home Depot", amount: 112.75, projectId: "p-master", status: "accepted" },
-  { id: "wr4", date: "2026-12-01", vendor: "Ace Hardware", amount: 18.9, projectId: "p-master", status: "review" },
+export const activeShift = { workerId: "w-mark", projectId: "p-kitchen", startedAt: "7:58 AM", startedMinutesAgo: 312, gps: "verified" as GpsState };
+export const workerReceipts: { id: string; workerId: string; date: string; vendor: string; amount: number; projectId: string; status: ReceiptStatus }[] = [
+  { id: "wr1", workerId: "w-mark", date: "2026-12-09", vendor: "Home Depot", amount: 64.18, projectId: "p-master", status: "processing" },
+  { id: "wr2", workerId: "w-mark", date: "2026-12-07", vendor: "Menards", amount: 23.4, projectId: "p-kitchen", status: "accepted" },
+  { id: "wr3", workerId: "w-mark", date: "2026-12-03", vendor: "Home Depot", amount: 112.75, projectId: "p-master", status: "accepted" },
+  { id: "wr4", workerId: "w-mark", date: "2026-12-01", vendor: "Ace Hardware", amount: 18.9, projectId: "p-master", status: "review" },
 ];
 export const workerActivity = [
-  { id: "wa1", date: "2026-12-09", text: L("Hours sent"), detail: "9.5 h · Master Bathroom Remodel", status: "pending" as ShiftStatus },
-  { id: "wa2", date: "2026-12-09", text: L("Receipt sent"), detail: "Home Depot · $64.18", status: "pending" as ShiftStatus },
-  { id: "wa3", date: "2026-12-08", text: L("Hours sent"), detail: "10.5 h · Kitchen Floor Tile", status: "approved" as ShiftStatus },
+  { id: "wa1", workerId: "w-mark", date: "2026-12-09", text: L("Hours sent"), detail: "9.5 h · Master Bathroom Remodel", status: "pending" as ShiftStatus },
+  { id: "wa2", workerId: "w-mark", date: "2026-12-09", text: L("Receipt sent"), detail: "Home Depot · $64.18", status: "pending" as ShiftStatus },
+  { id: "wa3", workerId: "w-mark", date: "2026-12-08", text: L("Hours sent"), detail: "10.5 h · Kitchen Floor Tile", status: "approved" as ShiftStatus },
 ];
 export const workerTasks: Record<string, string[]> = {
   "p-kitchen": ["Set tile — east side", "Cut around floor vents", "Clean up, haul boxes"],

@@ -35,6 +35,22 @@ t(C.project.contractTotal === mine.contract && C.project.paidToDate === demo.rec
 t(W.jobs.every(j => demo.projects.find(p => p.id === j.id).workerIds.includes(P.DEMO_WORKER_CTX.workerId)), "worker sees only assigned projects");
 t(!W.jobs.some(j => j.id === "p-shower"), "a project the worker is not assigned to is absent");
 
+// Codex finding (PR #2): the access check covers the WHOLE worker payload, not only jobs
+t(P.getWorkerPortalData({ role: "worker", tenantId: "t-other", workerId: P.DEMO_WORKER_CTX.workerId }) === null, "an existing worker id under another tenant gets nothing at all");
+t(P.getWorkerPortalData({ role: "worker", tenantId: "", workerId: P.DEMO_WORKER_CTX.workerId }) === null && P.getWorkerPortalData({ role: "worker", tenantId: demo.DEMO_TENANT, workerId: "w-nobody" }) === null, "empty tenant / unknown worker get nothing");
+{
+  const luis = P.getWorkerPortalData({ role: "worker", tenantId: demo.DEMO_TENANT, workerId: "w-luis" }), d2x = await import("../../lib/v2/demo2.ts");
+  t(luis && luis.me.id === "w-luis", "another worker of the same tenant gets his own payload");
+  t(luis.receipts.length === 0 && luis.activity.length === 0 && luis.activeShift === null, "he does not get Mark's receipts, activity or running shift");
+  const mine = d2x.shifts.filter(x => x.workerId === "w-luis");
+  t(luis.shifts.length === mine.length && luis.shifts.map(x => x.id).join() === mine.map(x => x.id).join(), "only his own shifts");
+  const lj = JSON.stringify(luis);
+  for (const r of d2x.workerReceipts) t(!lj.includes(r.vendor + '"') || luis.receipts.some(x => x.id === r.id), "no receipt of another worker: " + r.id);
+  for (const a of d2x.workerActivity) t(!lj.includes(a.detail), "no activity of another worker: " + a.id);
+  t(W.receipts.length === d2x.workerReceipts.filter(r => r.workerId === W.me.id).length && W.activity.length > 0 && W.activeShift !== null, "the owner of those records still gets them");
+  t(d2x.workerReceipts.every(r => r.workerId) && d2x.workerActivity.every(a => a.workerId) && !!d2x.activeShift.workerId && d2x.workers.every(w => w.tenantId), "every worker record carries its owner");
+}
+
 // access checks (pure functions — the same checks move to the server with real data)
 const src = { ...demo.projects[0] };
 const wctx = { role: "worker", tenantId: src.tenantId, workerId: src.workerIds[0] }, cctx = { role: "client", tenantId: src.tenantId, clientId: src.clientId };
@@ -45,7 +61,6 @@ t(D.toWorkerProject({ ...wctx, workerId: "" }, src) === null && D.toWorkerProjec
 t(D.toWorkerProject(cctx, src) === null && D.toClientProject(wctx, src) === null, "roles cannot be swapped");
 t(D.toClientProject({ ...cctx, clientId: "c-other" }, src) === null && D.toClientProject({ ...cctx, tenantId: "t-other" }, src) === null, "another client / tenant is refused");
 t(P.getWorkerPortalData(P.DEMO_CLIENT_CTX) === null && P.getClientPortalData(P.DEMO_WORKER_CTX) === null, "a portal refuses the wrong kind of session");
-t(P.getWorkerPortalData({ role: "worker", tenantId: "t-other", workerId: P.DEMO_WORKER_CTX.workerId }).jobs.length === 0, "wrong tenant → no jobs");
 t(P.getClientPortalData({ role: "client", tenantId: demo.DEMO_TENANT, clientId: "c-brooks" }) === null, "a client cannot open another client's portal project");
 const extra = D.toWorkerProject(wctx, { ...src, secret: "x", contract: 999999 });
 t(!("secret" in extra) && !("contract" in extra), "unknown source fields never pass through the mapper");
@@ -137,6 +152,11 @@ t(bad(1, { hourly: -5 }).includes("hourly:negative") && bad(1, { markup: NaN }).
 t(bad(NaN, { margin: 100, hourly: -1 }).length === 3, "all problems are reported together");
 t(X.toCents(1.005) === 101 && X.toCents(2.675) === 268 && X.toCents(0.1 + 0.2) === 30 && X.toCents(19.999) === 2000, "money rounds half up to the cent");
 t(JSON.stringify(X.companyPrice(tile, 120, co)) === JSON.stringify(X.companyPrice(tile, 120, co)), "same input → same result");
+// Codex finding (PR #2): half-cent values must round up even when the double is a hair below .5
+t(X.toCents(19.125) === 1913 && X.toCents(10.075) === 1008 && X.toCents(1.005) === 101 && X.toCents(0.145) === 15 && X.toCents(1234567.895) === 123456790, "half cents round up at any magnitude");
+t(X.companyPrice(tile, 1.5, { ...co, minCharge: 0 }).labor === 1913, "0.15 h × 1.5 × $85 = $19.125 → 1913 cents");
+for (let k = 0; k < 4000; k++) { const c = (k * 7919) % 5_000_000; assert.equal(X.toCents((c * 10 + 5) / 1000), c + 1, "half-up for " + c); assert.equal(X.toCents((c * 10 + 4) / 1000), c, "down for " + c); n += 2; }
+t(X.toCents(0) === 0 && X.toCents(0.004) === 0 && X.toCents(0.005) === 1 && X.roundHalfUp(2.5) === 3 && X.roundHalfUp(2.4999999) === 2, "edges");
 
 // ---------- 4. CSV ----------
 const V = await import("../../lib/v2/csv.ts");
@@ -162,13 +182,33 @@ t(V.parseCsv("a,b\n1,�\n").issues.some(i => i.code === "not-utf8"), "wrong enc
   t(V.parseCsv(Array.from({ length: 70 }, (_, i) => "c" + i).join(",") + "\n1\n", V.CSV_LIMITS).header.length === 60, "column limit");
 }
 t(V.parseAmount("$1,234.50") === 1234.5 && V.parseAmount("1 234,50") === 1234.5 && V.parseAmount("1.234,50") === 1234.5 && V.parseAmount("(120)") === -120 && V.parseAmount("12abc") === null && V.parseAmount("") === null && V.parseAmount("=1+1") === null, "amount parsing");
+// Codex finding (PR #2): a decimal comma with three decimals must not become thousands
+{
+  const num = (raw, f) => { const r = V.parseNumber(raw, f); return r.ok ? r.value : r.code; };
+  t(num("0,125", "unknown") === 0.125 && num("0,125", "comma") === 0.125 && num("12,5", "unknown") === 12.5 && num("3.75", "unknown") === 3.75, "unambiguous decimals");
+  t(num("1,125", "unknown") === "ambiguous-number" && num("1,125", "comma") === 1.125 && num("1,125", "dot") === 1125, "1,125 is decided by the file's convention, never guessed");
+  t(num("1.125", "comma") === 1125 && num("1.125", "dot") === 1.125 && num("1,234,567", "unknown") === 1234567 && num("1.234.567,89", "unknown") === 1234567.89 && num("1,234.56", "unknown") === 1234.56, "grouping");
+  t(num("1,234.56", "comma") === "not-a-number" && num("12,5", "dot") === "not-a-number" && num("1,23,4", "unknown") === "not-a-number" && num("1..2", "unknown") === "not-a-number" && num(",", "unknown") === "not-a-number" && num("", "dot") === "empty", "values that contradict the convention are rejected");
+  t(V.detectNumberFormat(["0,125", "10", "1,125"], ";") === "comma" && V.detectNumberFormat(["9.00", "1,080.00"]) === "dot" && V.detectNumberFormat(["1,125", "10"]) === "unknown" && V.detectNumberFormat(["10", "5"], ";") === "comma" && V.detectNumberFormat(["0,5", "0.5"]) === "unknown", "convention is detected only from unambiguous values");
+  const semi = V.parseCsv("Item;Qty;Unit Price\nTile;0,125;10\nGrout;1,125;8\n"), ps = V.mapRows(semi, V.suggestMapping(semi.header));
+  t(ps.numberFormat === "comma" && ps.rows[0].quantity === 0.125 && ps.rows[1].quantity === 1.125 && ps.valid === 2, "semicolon file with decimal commas: 0,125 stays 0.125");
+  const amb = V.parseCsv('Item,Qty\nTile,"1,125"\nGrout,3\n'), pa = V.mapRows(amb, V.suggestMapping(amb.header));
+  t(pa.problems.some(x => x.row === 2 && x.code === "ambiguous-number") && pa.valid === 1 && pa.rows[0].quantity === null, "an undecidable value is a problem row, not an import");
+  t(V.mapRows(amb, V.suggestMapping(amb.header), "dot").rows[0].quantity === 1125 && V.mapRows(amb, V.suggestMapping(amb.header), "comma").rows[0].quantity === 1.125, "the user's choice of number format decides it");
+}
+// Codex finding (PR #2): a total mismatch makes the row a problem row
+{
+  const mm = V.parseCsv("Item,Qty,Unit Price,Total\nTrim,10,2,25\nPaint,10,3,30\nCaulk,3,0.335,1.01\n"), pm = V.mapRows(mm, V.suggestMapping(mm.header));
+  t(pm.problems.length === 1 && pm.problems[0].row === 2 && pm.problems[0].code === "total-mismatch" && pm.valid === 2 && pm.rows.length - pm.valid === 1, "10 × 2 ≠ 25 → not ready to import; a 1-cent rounding difference is tolerated");
+}
+t(/preview\.problems\.slice\(0, 8\)\.map/.test(read("app/v2/(owner)/tools/pricing/page.tsx")) && /ROW_PROBLEM\[x\.code\]/.test(read("app/v2/(owner)/tools/pricing/page.tsx")), "the import sheet lists the problems it counts");
 {
   const p = V.parseCsv("Item,Unit,Qty,Unit Price,Total\nPaint,sq ft,abc,3,30\n,each,1,1,1\nPaint,sq ft,10,3,30\n paint ,SQ FT,5,3,15\nTrim,ln ft,10,2,25\nDemo,job,-1,5,5\n");
   const pre = V.mapRows(p, V.suggestMapping(p.header));
   t(pre.problems.some(x => x.row === 2 && x.field === "quantity" && x.code === "not-a-number") && pre.problems.some(x => x.row === 3 && x.field === "name" && x.code === "required") && pre.problems.some(x => x.row === 7 && x.code === "negative"), "bad rows are listed with row and field");
   t(pre.problems.some(x => x.row === 6 && x.code === "total-mismatch"), "quantity × unit price ≠ total is flagged");
   t(pre.duplicates.map(d => `${d.row}>${d.firstRow}`).join() === "4>2,5>2", "duplicates are found ignoring case and spaces");
-  t(pre.valid === 3 && pre.rows.length === 6, "valid row count");
+  t(pre.valid === 2 && pre.rows.length === 6, "valid row count (the total-mismatch row is not valid)");
   t(V.mapRows(p, {}).valid === 0, "without a name column nothing is importable");
 }
 t(V.escapeCsvCell("=HYPERLINK(\"http://x\")") === "\"'=HYPERLINK(\"\"http://x\"\")\"" && V.escapeCsvCell("+1") === "'+1" && V.escapeCsvCell("-2+3") === "'-2+3" && V.escapeCsvCell("@SUM(A1)") === "'@SUM(A1)" && V.escapeCsvCell("\tcmd") === "\"'\tcmd\"", "formula injection is neutralised on export");
@@ -180,6 +220,24 @@ t(V.escapeCsvCell(-5) === "-5" && V.escapeCsvCell("a,b") === '"a,b"' && V.escape
 const file = (name, text, size = text.length) => ({ name, size, text: async () => text });
 t((await V.readCsvFile(file("a.csv", "x,y\n1,2"))).ok === true && (await V.readCsvFile(file("a.xlsx", "x"))).code === "not-csv" && (await V.readCsvFile(file("a.csv", "", 0))).code === "empty-file" && (await V.readCsvFile(file("a.csv", "x", 9e6))).code === "too-large" && (await V.readCsvFile(null)).code === "read-failed", "file checks");
 t((await V.readCsvFile({ name: "a.csv", size: 5, text: async () => { throw new Error("disk"); } })).code === "read-failed" && (await V.readCsvFile(file("a.csv", "  \n", 3))).code === "empty-file", "a read error is caught, not thrown");
+// Codex finding (PR #2, round 2): a row the parser had to cut, pad or could not read cleanly is never "ready"
+{
+  const lim = { ...V.CSV_LIMITS, cell: 10 };
+  const cut = V.parseCsv("Item,Qty\nShort,1\n" + "x".repeat(40) + ",2\nAlso short,3\n", lim), pc = V.mapRows(cut, V.suggestMapping(cut.header));
+  t(cut.issues.some(i => i.code === "cell-too-long" && i.row === 3) && cut.rows[1][0].length === 10, "the parser reports the cut cell with its row number");
+  t(pc.problems.some(x => x.row === 3 && x.code === "cell-too-long" && x.field === "row") && pc.valid === 2 && pc.rows.length - pc.valid === 1, "the cut row is a problem row, the others stay ready");
+  const cols = V.parseCsv("Item,Qty,Total\nA,1,1\nB,2\nC,3,3,9\n"), pcol = V.mapRows(cols, V.suggestMapping(cols.header));
+  t(pcol.valid === 1 && pcol.problems.filter(x => x.code === "column-count").map(x => x.row).join() === "3,4", "rows with a wrong column count are problem rows");
+  const sq = V.parseCsv('Item,Qty\nGood,1\nBa"d,2\n"Quoted" tail,3\n'), psq = V.mapRows(sq, V.suggestMapping(sq.header));
+  t(psq.valid === 1 && psq.problems.filter(x => x.code === "stray-quote").map(x => x.row).join() === "3,4", "rows with a stray quote are problem rows");
+  const blank = V.parseCsv("Item,Qty\n\nA,1\n\n" + "y".repeat(40) + ",2\n", lim), pb = V.mapRows(blank, V.suggestMapping(blank.header));
+  t(blank.issues.find(i => i.code === "cell-too-long").row === 3 && pb.problems[0].row === 3 && pb.rows[1].row === 3, "issue and preview row numbers agree when the file has blank lines");
+  t(V.mapRows(cut, V.suggestMapping(cut.header)).problems.filter(x => x.row === 3 && x.code === "cell-too-long").length === 1, "one problem per row and kind");
+  const page = read("app/v2/(owner)/tools/pricing/page.tsx");
+  t(/const ISSUE_TEXT: Record<CsvIssue\["code"\], string>/.test(page) && !/ISSUE_TEXT\[[^\]]+\]!/.test(page) && !/\.filter\(c => ISSUE_TEXT\[c\]\)/.test(page), "every parser issue has a message; none is filtered out");
+  for (const code of ["unterminated-quote", "stray-quote", "column-count", "cell-too-long", "too-many-rows", "too-many-columns", "empty", "not-utf8", "no-header"]) t(page.includes(`"${code}": L(`) || page.includes(`${code}: L(`), "message for parser issue " + code);
+  for (const code of ["required", "not-a-number", "ambiguous-number", "negative", "total-mismatch", "cell-too-long", "column-count", "stray-quote"]) t(new RegExp(`(?:"${code}"|\\b${code}): L\\(`).test(page.slice(page.indexOf("const ROW_PROBLEM"))), "message for row problem " + code);
+}
 t(!/\bfetch\s*\(|XMLHttpRequest|localStorage|indexedDB/.test(read("lib/v2/csv.ts")), "the CSV module neither uploads nor stores");
 
 // ---------- 5. Colour contrast (WCAG AA, 4.5:1 for normal text) ----------
