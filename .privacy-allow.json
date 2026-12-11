@@ -6,6 +6,7 @@
   "phones": [],
   "samplePaths": [
     "^tests/unit/redact_merge\\.test\\.mjs$",
-    "^tests/unit/cas_concurrency\\.test\\.mjs$"
+    "^tests/unit/cas_concurrency\\.test\\.mjs$",
+    "^scripts/privacy-check\\.mjs$"
   ]
 }
