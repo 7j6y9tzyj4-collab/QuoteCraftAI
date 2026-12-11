@@ -16,7 +16,16 @@ function list and `docs/QM2-CONNECTION-PLAN.md` for the connection architecture.
 - **Plan agreed (11 December 2026)**: master specification, feature inventory and this roadmap merged; the owner's
   decisions recorded (all 97 functions kept; four languages; Light / Dark / System; native Apple style; the regional
   calculator without invented prices).
-- **Defects fixed**: buttons lost their styles (merged); CSV delimiter with a blank first line (PR #10, open).
+- **Defects fixed**: buttons lost their styles (PR #8); CSV delimiter with a blank first line (PR #10).
+- **QM2-001** (Issue #12, PR #13): the Regional Price Calculator shows no invented market prices.
+- **Estimate block, owner side** (PR #14): check, remembered rules, options and tiers, archive, deposit, versions,
+  create project; the four calculation files `lib/calcEngine.ts`, `lib/tiers.ts`, `lib/calcTypes.ts`, `lib/types.ts`
+  reused without changing their formulas (owner approval, 11 December 2026).
+- **Estimate, client side** (PR #15): the client chooses Good / Better / Best and any of the optional items together
+  (confirmed by the owner, 11 December 2026); an optional item is never offered on top of an option that already
+  includes the same work; the documents list shows the range of base prices before approval and the approved amount
+  after; deposit and Zelle details after approval. Server-side amounts only, isolation tests between companies and
+  clients.
 
 ## Phase 1 — complete the design (next)
 
@@ -25,8 +34,7 @@ maximum reuse of the existing code: current components, libraries and API routes
 rather than written again, and proven server logic is not rewritten without need.
 
 1. Native Apple pass over every existing screen (master spec, section 4).
-2. (Estimate block done on the owner's side: check, remembered rules, options and tiers, archive, deposit,
-   versions, create project; and on the client's side: choice of option and optional items, final price, deposit.)
+2. (Estimate block done, PR #14 and #15; E15 and E20 are still menu rows.)
    A designed place for each of the 29 functions that had none, and a full screen for each of the 21 that are only
    a menu row (`FEATURE_INVENTORY.md`, "Plan" tables). Suggested order: estimate (E04, E05, E07, E10, E14–E16, E20)
    → project money (P04–P07, P12, P14, P16, P19, P23–P25, P27) → team (W08, W13, W15) → links and account (C04,
@@ -187,6 +195,16 @@ App Store and TestFlight releases are a protected area: the owner approves each 
 
 A licensed market price source for the Regional Price Calculator, chosen by the owner
 (`docs/QM2-PRICE-SOURCES-UK.md`). Until then: company prices only.
+
+## Technical debt
+
+1. **One module for the price of the client's choice.** The rule "option total + chosen optional items; deposit as a
+   percentage of that sum" exists twice: `quoteWithOptions` in `lib/sharedQuote.ts` (current application) and
+   `priceOfChoice` in `lib/v2/dto.ts` (2.0). The owner approved the three-line copy as temporary on 11 December 2026,
+   guarded by `tests/unit/v2_client_estimate.test.mjs`, which compares the two on every combination of the sample and
+   on 300 random choices. To do before Phase 3 (connection): move the rule into one independent module without
+   database, network or profile-cache access, used by both applications; the formula itself does not change. This
+   touches the financial formulas of the current application, so it needs the owner's approval first.
 
 ## Open questions
 

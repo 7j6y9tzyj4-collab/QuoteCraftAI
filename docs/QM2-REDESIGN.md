@@ -114,9 +114,16 @@ the deposit, and after approval the payment details meant for the client.
   chosen optional items, to the cent; deposit = the estimate's percentage of that total. The unit test compares it
   with the application's own function on every combination of the sample estimates and on 300 random choices of 42
   optional items. In the application the server prices the choice again on acceptance.
-- **New in 2.0 — needs the owner's confirmation.** The current application offers optional items only on estimates
-  without Good / Better / Best. Here they are also offered on top of a chosen option, by the same rule and at the
-  same price in every option. An optional item limited to some options is offered only in those.
+- **New in 2.0, confirmed by the owner (11 December 2026).** The current application offers optional items only on
+  estimates without Good / Better / Best. Here they are also offered on top of a chosen option, by the same rule and
+  at the same price in every option. An optional item limited to some options is offered only in those.
+- **No duplicate work.** An optional item is not offered on top of an option that already includes the same work
+  (`workKey()` in `lib/v2/portalData.ts`: the name without case, spacing or punctuation), and the same work listed
+  twice is offered once, at the first listing's price. The rule only decides what is offered; it changes no price.
+  An id the server did not offer for that option adds nothing (`priceOfChoice` ignores it).
+- **Temporary copy of the rule.** `priceOfChoice` copies three lines of `quoteWithOptions`; the owner approved this as
+  temporary, guarded by the comparison test. Moving the rule into one shared module is in `ROADMAP.md`, "Technical
+  debt".
 - **Page** (`app/v2/client/doc/page.tsx`): no formula of its own. No option is pre-selected; approval is possible
   only after a choice; after approval the choice is locked and the deposit instructions appear.
 - **Documents list.** Before approval an estimate with options shows the range of the options' base prices; after

@@ -161,4 +161,46 @@ t(/useState<number \| null>\(prev\?\.price \? prev\.price\.option : null\)/.test
   t(!/\s[*/+]\s|Math\.|reduce\(/.test(read("lib/v2/clientDocs.ts").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "")), "the label helper calculates nothing");
 }
 
+// ---------- 9. an optional item never duplicates a work the chosen option already includes ----------
+{
+  const clone = (items, tiers = mine.tiers) => ({ ...mine, items, tiers });
+  const opt = (id, name, extra = {}) => ({ ...mine.items.find(l => l.optional), id, taskId: "t-" + id, name, ...extra });
+  const baseName = mine.items.find(l => !l.optional && !l.tiers).name;              // in every option
+  const limited = mine.items.find(l => !l.optional && l.tiers);                     // base line only in some options
+  const names = o => o.addOns.map(a => a.name);
+  t(P.workKey("  Wall &  FLOOR tile! ") === P.workKey("wall & floor tile") && P.workKey("Wall tile") !== P.workKey("Floor tile"), "work identity ignores case, spacing and punctuation only");
+  // a. same work as a base line in every option -> offered in none
+  let c = P.toClientEstimateChoice(ctx, clone([...mine.items, opt("x1", "  " + baseName.toUpperCase() + "!! ")]));
+  for (const o of c.options) t(!names(o).some(n => P.workKey(n) === P.workKey(baseName)), "an optional copy of an included work is not offered: " + o.name);
+  // b. same work as a base line that only some options include -> offered only where the option lacks it
+  c = P.toClientEstimateChoice(ctx, clone([...mine.items, opt("x2", limited.name)]));
+  c.options.forEach((o, i) => t(names(o).includes(limited.name) === !limited.tiers.includes(i), "a work included in an option is offered as an extra only in the options without it: " + o.name));
+  // c. the same optional work listed twice -> offered once per option, at the first listing's price
+  const twice = [...mine.items, opt("y1", "Towel warmer", { laborRate: 100 }), opt("y2", "towel  WARMER", { laborRate: 300 })];
+  c = P.toClientEstimateChoice(ctx, clone(twice));
+  for (const o of c.options) {
+    const tw = o.addOns.filter(a => P.workKey(a.name) === "towel warmer");
+    t(tw.length === 1 && tw[0].amount === r2(E.computeCalcLine(twice.at(-2), mine.locationMultiplier, mine.includeFinish).lineTotal), "the same optional work is offered once, at its own price: " + o.name);
+  }
+  // d. if the first listing is limited to some options, the second listing is offered in the others
+  const split = [...mine.items, opt("z1", "Grab bar", { tiers: [2] }), opt("z2", "grab bar")];
+  c = P.toClientEstimateChoice(ctx, clone(split));
+  const zIds = c.options.map(o => o.addOns.filter(a => P.workKey(a.name) === "grab bar").map(a => a.id));
+  t(zIds.every(ids => ids.length === 1) && zIds[2][0] !== zIds[0][0] && zIds[0][0] === zIds[1][0], "a work limited to one option and listed again for the others is still offered once in every option");
+  // e. without Good / Better / Best: the same rule
+  c = P.toClientEstimateChoice(ctx, clone([...mine.items.map(l => ({ ...l, tiers: undefined })), opt("w1", baseName.toLowerCase())], null));
+  t(c.options.length === 1 && !names(c.options[0]).some(n => P.workKey(n) === P.workKey(baseName)), "without options, an optional copy of an included work is not offered either");
+  // f. a hidden duplicate cannot be added by id; offered extras keep their prices
+  c = P.toClientEstimateChoice(ctx, clone([...mine.items, opt("x1", baseName)]));
+  const allIds = c.options.flatMap(o => o.addOns.map(a => a.id));
+  const hid = "a" + (mine.items.filter(l => l.optional).length + 1);
+  t(!allIds.includes(hid), "the duplicate has no id in any option");
+  for (let i = 0; i < c.options.length; i++) {
+    const p0 = D.priceOfChoice(c, i, []), p1 = D.priceOfChoice(c, i, [hid]);
+    t(p1.total === p0.total && p1.addOnIds.length === 0, "choosing the hidden duplicate's id adds nothing: " + c.options[i].name);
+  }
+  const ref = P.toClientEstimateChoice(ctx, mine);
+  c.options.forEach((o, i) => t(JSON.stringify(o.addOns) === JSON.stringify(ref.options[i].addOns) && o.total === ref.options[i].total, "the other extras, their prices and the option totals are unchanged: " + o.name));
+}
+
 console.log(`v2 client estimate: ${n} checks passed (allow-listed fields, nothing internal, engine amounts, company / client / role access)`);

@@ -55,6 +55,11 @@ function docLines(d: (typeof portalDocs)[number]): ClientDocDTO["lines"] {
 // option and one price per line — whatever the number of optional items. With real data the source will be the
 // stored snapshot itself, mapped field by field.
 const toCents2 = (n: number) => Math.round(n * 100) / 100;          // amounts leave as dollars with cents
+/** The identity of a work for the "no duplicate optional item" rule: its name without case, spacing or punctuation. */
+export function workKey(name: string): string {
+  return name.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
 export function toClientEstimateChoice(ctx: AccessCtx, src: SourceEstimate): ClientEstimateChoiceDTO | null {
   // 1. access: the estimate must belong to this company AND to this client; otherwise nothing at all
   if (!canClientSeeEstimate(ctx, src)) return null;
@@ -65,6 +70,20 @@ export function toClientEstimateChoice(ctx: AccessCtx, src: SourceEstimate): Cli
   //    line id). The price is the item's own line total, as in the current application's client link.
   const optional = src.items.filter(l => l.optional);
   const addOns = optional.map((l, k) => ({ id: "a" + (k + 1), name: l.name, amount: amount(l) }));
+  // 2b. an optional item is never offered on top of an option that already includes the same work (same name, ignoring
+  //     case, spacing and punctuation), and the same work is offered once even if the contractor listed it twice.
+  //     Prices are untouched: an item is either offered at its own price or not offered at all.
+  const offeredIn = (base: CalcItem[], inOption: (k: number) => boolean) => {
+    const seen = new Set(base.map(b => workKey(b.name)).filter(Boolean));
+    return addOns.filter((_, k) => {
+      if (!inOption(k)) return false;
+      const key = workKey(optional[k]!.name);
+      if (!key) return true;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  };
   let options: ClientEstimateChoiceDTO["options"];
   if (src.tiers?.enabled) {
     // 3a. Good / Better / Best: the option as the engine sees it — its own (scaled) lines, its total and its deposit.
@@ -72,12 +91,14 @@ export function toClientEstimateChoice(ctx: AccessCtx, src: SourceEstimate): Cli
     const tiers: Tiers = src.tiers;
     options = [0, 1, 2].map(i => {
       const s = tierSummary(src.items, tiers, i, { loc, includeFinish: fin, depositPct: src.depositPct });
-      return { name: tiers.names[i]!, lines: s.items.filter(l => !l.optional).map(line), addOns: addOns.filter((_, k) => inTier(optional[k]!, i)), total: s.total, deposit: s.deposit };
+      const base = s.items.filter(l => !l.optional);
+      return { name: tiers.names[i]!, lines: base.map(line), addOns: offeredIn(base, k => inTier(optional[k]!, i)), total: s.total, deposit: s.deposit };
     });
   } else {
     // 3b. no options: the whole estimate, summed by the engine; the deposit is the estimate's percentage of the total
     const tot = computeCalcTotals(src.items, loc, fin);
-    options = [{ name: "", lines: src.items.filter(l => !l.optional).map(line), addOns, total: toCents2(tot.lineTotal), deposit: toCents2(tot.lineTotal * src.depositPct / 100) }];
+    const base = src.items.filter(l => !l.optional);
+    options = [{ name: "", lines: base.map(line), addOns: offeredIn(base, () => true), total: toCents2(tot.lineTotal), deposit: toCents2(tot.lineTotal * src.depositPct / 100) }];
   }
   const totals = options.map(o => o.total);
   return {
