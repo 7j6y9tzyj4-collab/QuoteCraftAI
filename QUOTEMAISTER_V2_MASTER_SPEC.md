@@ -126,8 +126,7 @@ The full plan is `docs/QM2-CONNECTION-PLAN.md`. In short:
 
 - Tasks arrive as GitHub issues (`docs/AI-TASK-HANDOFF.md`) or from the owner directly.
 - Claude develops on a branch and opens a pull request against `redesign-v2`. Codex reviews every push. ChatGPT
-  reviews architecture and release readiness. The owner decides and merges; Claude merges only when the owner says
-  so for named pull requests, and never into `main`.
+  reviews architecture and release readiness. The owner decides and merges (`AGENTS.md`, hard rule 1).
 - At most three automatic fix rounds per task; then the owner decides.
 - Before every push: `npm run typecheck`, `npm run lint`, `npm run test:unit`, `npm run build`, results reported
   exactly; a check that was not run is reported as not run.
