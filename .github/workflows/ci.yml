@@ -35,6 +35,24 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: placeholder
           OPENAI_API_KEY: placeholder
           NEXT_TELEMETRY_DISABLED: "1"
+      - name: Build without mobile/ and demo-site/ (as on Vercel, see .vercelignore)
+        run: |
+          mv mobile ../_mobile && mv demo-site ../_demo
+          npm run build
+          mv ../_mobile mobile && mv ../_demo demo-site
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://placeholder.supabase.co
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: placeholder
+          SUPABASE_SERVICE_ROLE_KEY: placeholder
+          OPENAI_API_KEY: placeholder
+          NEXT_TELEMETRY_DISABLED: "1"
+      - name: Isolated demo export (no env vars) contains no Supabase reference
+        run: |
+          cd demo-site && npm run build
+          test -f out/v2/index.html && test -f out/v2/worker/index.html && test -f out/v2/client/index.html
+          ! grep -rIl -i "supabase" out
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
   sql:
     # every migration on an empty PostgreSQL 16 (Supabase stand-ins) + all SQL regression tests; never touches production
     runs-on: ubuntu-latest

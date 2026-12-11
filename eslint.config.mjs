@@ -4,7 +4,7 @@ import hooks from "eslint-plugin-react-hooks";
 import nextPlugin from "@next/eslint-plugin-next";
 
 export default tseslint.config(
-  {ignores:["**/node_modules/**",".next/**","out/**","public/**","mobile/ios/**","mobile/android/**","ios/**","_to_delete/**","**/*.min.*","next-env.d.ts"]},
+  {ignores:["**/node_modules/**",".next/**","out/**","public/**","mobile/ios/**","mobile/android/**","ios/**","_to_delete/**","demo-site/app/v2/**","demo-site/.next/**","demo-site/out/**","**/*.min.*","next-env.d.ts"]},
   ...tseslint.configs.recommended,
   {
     plugins:{"react-hooks":hooks,"@next/next":nextPlugin},

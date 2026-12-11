@@ -1,0 +1,9 @@
+{
+  "name": "quotemaister-demo-site",
+  "private": true,
+  "description": "Isolated static export of the QuoteMaister 2.0 preview (/v2). No env vars, no API routes, no Supabase, sample data only.",
+  "scripts": {
+    "sync": "node sync.mjs",
+    "build": "node sync.mjs && next build"
+  }
+}

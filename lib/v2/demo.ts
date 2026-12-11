@@ -1,4 +1,5 @@
 import type { Route } from "next";
+import { L } from "./i18n";
 // QuoteMaister 2.0 demo — fictional sample data only. Never imports Supabase; nothing here touches production.
 // People, addresses and phone numbers are invented (555-01xx numbers are reserved for fiction).
 
@@ -77,9 +78,9 @@ export const today = {
     { id: "j2", time: "2:30 PM", projectId: "p-master", what: "Niche framing walkthrough with clients" },
   ],
   attention: [
-    { id: "a1", kind: "helper", title: "New from helper", sub: "Mark · 9.5 h · Master Bathroom", href: "/v2/projects/p-master" as Route },
-    { id: "a2", kind: "estimate", title: "Estimates awaiting reply", sub: "2 sent · Basement Bathroom, Laundry Backsplash", href: "/v2/estimates" as Route },
-    { id: "a3", kind: "payment", title: "Payment reminder", sub: "Kitchen Floor Tile · progress payment due", href: "/v2/projects/p-kitchen" as Route },
+    { id: "a1", kind: "helper", title: L("New from helper"), sub: "Mark · 9.5 h · Master Bathroom Remodel", href: "/v2/projects/p-master" as Route },
+    { id: "a2", kind: "estimate", title: L("Estimates awaiting reply"), sub: "Basement Bathroom · Laundry Room Backsplash", href: "/v2/estimates" as Route },
+    { id: "a3", kind: "payment", title: L("Payment reminders"), sub: "Kitchen Floor Tile", href: "/v2/projects/p-kitchen" as Route },
   ],
 };
 
@@ -110,10 +111,10 @@ export function homeFinance() {
 }
 
 export const estimateStatus: Record<DemoEstimate["status"], { label: string; tone: "gray" | "blue" | "orange" | "green" }> = {
-  draft: { label: "Draft", tone: "gray" }, sent: { label: "Sent", tone: "blue" }, viewed: { label: "Viewed", tone: "orange" }, accepted: { label: "Accepted", tone: "green" },
+  draft: { label: L("Draft"), tone: "gray" }, sent: { label: L("Sent"), tone: "blue" }, viewed: { label: L("Viewed"), tone: "orange" }, accepted: { label: L("Accepted"), tone: "green" },
 };
 export const projectStatus: Record<Status, { label: string; tone: "blue" | "orange" | "green" }> = {
-  active: { label: "Active", tone: "blue" }, upcoming: { label: "Upcoming", tone: "orange" }, completed: { label: "Completed", tone: "green" },
+  active: { label: L("Active"), tone: "blue" }, upcoming: { label: L("Upcoming"), tone: "orange" }, completed: { label: L("Completed"), tone: "green" },
 };
 
 // Finances by period (demo data aggregated by week buckets / months)
@@ -128,17 +129,16 @@ export function finance(period: Period) {
   let bars: { label: string; rec: number; exp: number }[];
   if (period === "week") {
     const days = ["2026-12-04", "2026-12-05", "2026-12-06", "2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10"];
-    const names = ["Fri", "Sat", "Sun", "Mon", "Tue", "Wed", "Thu"];
-    bars = days.map((d, i) => ({ label: names[i]!, rec: sum(pays.filter(p => p.date === d).map(p => p.amount)), exp: sum(exps.filter(e => e.date === d).map(e => e.amount)) }));
+    bars = days.map(d => ({ label: d, rec: sum(pays.filter(p => p.date === d).map(p => p.amount)), exp: sum(exps.filter(e => e.date === d).map(e => e.amount)) }));
   } else if (period === "month") {
     const weeks = [["01", "07"], ["08", "14"], ["15", "21"], ["22", "31"]];
-    bars = weeks.map(([a, b], i) => {
+    bars = weeks.map(([a, b]) => {
       const r = (d: string) => monthOf(d) === THIS_MONTH && d.slice(8) >= a! && d.slice(8) <= b!;
-      return { label: `W${i + 1}`, rec: sum(pays.filter(p => r(p.date)).map(p => p.amount)), exp: sum(exps.filter(e => r(e.date)).map(e => e.amount)) };
+      return { label: `${Number(a)}–${Number(b)}`, rec: sum(pays.filter(p => r(p.date)).map(p => p.amount)), exp: sum(exps.filter(e => r(e.date)).map(e => e.amount)) };
     });
   } else {
     const months = ["09", "10", "11", "12"];
-    bars = months.map(m => ({ label: ["Sep", "Oct", "Nov", "Dec"][months.indexOf(m)]!, rec: sum(pays.filter(p => monthOf(p.date) === `2026-${m}`).map(p => p.amount)), exp: sum(exps.filter(e => monthOf(e.date) === `2026-${m}`).map(e => e.amount)) }));
+    bars = months.map(m => ({ label: `2026-${m}`, rec: sum(pays.filter(p => monthOf(p.date) === `2026-${m}`).map(p => p.amount)), exp: sum(exps.filter(e => monthOf(e.date) === `2026-${m}`).map(e => e.amount)) }));
   }
   return { rec, exp, profit, margin, bars, pays: pays.filter(p => inRange(p.date)), exps: exps.filter(e => inRange(e.date)) };
 }
@@ -159,3 +159,5 @@ export function demoEstimateItems(includeMaterials: boolean): DemoItem[] {
   ];
   return includeMaterials ? [...labor, ...mats] : labor;
 }
+
+export const expenseCats = [L("Materials"), L("Labor"), L("Tools"), L("Other")] as const;

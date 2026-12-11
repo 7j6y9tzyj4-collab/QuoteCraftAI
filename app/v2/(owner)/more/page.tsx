@@ -1,0 +1,91 @@
+"use client";
+import { useState } from "react";
+import { Wallet, CalendarDays, HardHat, Receipt, FileBarChart, Sparkles, Mic, Languages, Calculator, Tags, Box, ScanLine, FileSignature, ShoppingCart, Ruler, Inbox, Star, DatabaseBackup,
+  Building2, CreditCard, Bell, ShieldCheck, RefreshCw, SunMoon, LifeBuoy, FileLock2, ScrollText, LogOut, ChevronRight, Smartphone, Users } from "lucide-react";
+import { AppearanceCard, Avatar, DemoBadge, LanguageList, Row, Sheet } from "@/components/v2/ui";
+import { useShell } from "@/components/v2/Shell";
+import { LANGS } from "@/lib/v2/i18n";
+
+export default function More() {
+  const { toast, t, lang, appearance } = useShell();
+  const [sheet, setSheet] = useState<"" | "lang" | "look">("");
+  const open = (name: string) => () => toast(`${name} — ${t("opens the existing screen")}`);
+  const appLabel = appearance === "light" ? t("Light") : appearance === "dark" ? t("Dark") : t("System");
+  return (
+    <div className="qm2-page">
+      <div className="qm2-top"><DemoBadge /></div>
+      <h1 className="qm2-large">{t("More")}</h1>
+      <div className="qm2-space" />
+      <div className="qm2-list">
+        <button className="qm2-row" style={{ minHeight: 72 }} onClick={open(t("Company Profile"))}>
+          <Avatar name="Vasyl Koiat" />
+          <span className="qm2-row-main"><span className="qm2-row-title" style={{ display: "block", fontWeight: 600 }}>Vasyl Koiat</span><span className="qm2-row-sub" style={{ display: "block" }}>K&V House Renovation · {t("Owner")}</span></span>
+          <ChevronRight size={18} className="qm2-chev" />
+        </button>
+      </div>
+
+      <div className="qm2-twocol">
+        <div>
+          <div className="qm2-caption">{t("Business")}</div>
+          <div className="qm2-list">
+            <Row href="/v2/finances" icon={<Wallet size={18} />} iconBg="#34C759" title={t("Payments & Finances")} />
+            <Row onClick={open(t("Schedule"))} icon={<CalendarDays size={18} />} iconBg="#FF3B30" title={t("Schedule")} />
+            <Row href="/v2/finances" icon={<HardHat size={18} />} iconBg="#5856D6" title={t("Team & Workers")} sub={t("Hours, GPS shifts, payouts")} />
+            <Row onClick={open(t("Receipts & Expenses"))} icon={<Receipt size={18} />} iconBg="#FF9500" title={t("Receipts & Expenses")} />
+            <Row onClick={open(t("Reports & Export"))} icon={<FileBarChart size={18} />} iconBg="#007AFF" title={t("Reports & Export")} />
+          </div>
+
+          <div className="qm2-caption">{t("Tools")}</div>
+          <div className="qm2-list">
+            <Row href="/v2/estimates/new" icon={<Sparkles size={18} />} iconBg="#AF52DE" title={t("AI Assistant")} />
+            <Row onClick={open(t("Meeting Recorder"))} icon={<Mic size={18} />} iconBg="#FF2D55" title={t("Meeting Recorder")} />
+            <Row onClick={open(t("Translator"))} icon={<Languages size={18} />} iconBg="#32ADE6" title={t("Translator")} />
+            <Row href="/v2/tools/pricing" icon={<Calculator size={18} />} iconBg="#34C759" title={t("Price Calculator")} sub={t("Regional pricing — all 50 states")} />
+            <Row onClick={open(t("Templates & Price List"))} icon={<Tags size={18} />} iconBg="#FF9500" title={t("Templates & Price List")} />
+          </div>
+
+          <div className="qm2-caption">{t("Other tools")}</div>
+          <div className="qm2-list">
+            <Row onClick={open(t("3D Scans & Room Plans"))} icon={<Box size={18} />} iconBg="#5856D6" title={t("3D Scans & Room Plans")} />
+            <Row onClick={open(t("Document Scanner"))} icon={<ScanLine size={18} />} iconBg="#30B0C7" title={t("Document Scanner")} />
+            <Row onClick={open(t("Photo Measurements"))} icon={<Ruler size={18} />} iconBg="#8E8E93" title={t("Photo Measurements")} />
+            <Row onClick={open(t("Change Orders"))} icon={<FileSignature size={18} />} iconBg="#007AFF" title={t("Change Orders")} />
+            <Row onClick={open(t("Shopping List & Materials"))} icon={<ShoppingCart size={18} />} iconBg="#FF9500" title={t("Shopping List & Materials")} />
+            <Row onClick={open(t("Website Leads"))} icon={<Inbox size={18} />} iconBg="#34C759" title={t("Website Leads")} />
+            <Row onClick={open(t("Review Requests"))} icon={<Star size={18} />} iconBg="#FFCC00" title={t("Review Requests")} />
+            <Row onClick={open(t("Backups"))} icon={<DatabaseBackup size={18} />} iconBg="#8E8E93" title={t("Backups")} />
+          </div>
+        </div>
+
+        <div>
+          <div className="qm2-caption">{t("Settings")}</div>
+          <div className="qm2-list">
+            <Row onClick={open(t("Company Profile"))} icon={<Building2 size={18} />} iconBg="#8E8E93" title={t("Company Profile")} />
+            <Row onClick={open(t("Subscription & Billing"))} icon={<CreditCard size={18} />} iconBg="#34C759" title={t("Subscription & Billing")} />
+            <Row onClick={open(t("Notifications"))} icon={<Bell size={18} />} iconBg="#FF3B30" title={t("Notifications")} />
+            <Row onClick={open(t("Security & Account"))} icon={<ShieldCheck size={18} />} iconBg="#007AFF" title={t("Security & Account")} />
+            <Row onClick={open(t("Integrations & Sync"))} icon={<RefreshCw size={18} />} iconBg="#5856D6" title={t("Integrations & Sync")} />
+            <Row onClick={() => setSheet("lang")} icon={<Languages size={18} />} iconBg="#32ADE6" title={t("Language")} end={LANGS.find(l => l.code === lang)?.label} />
+            <Row onClick={() => setSheet("look")} icon={<SunMoon size={18} />} iconBg="#1C1C1E" title={t("Appearance")} end={appLabel} />
+            <Row onClick={open(t("Help & Support"))} icon={<LifeBuoy size={18} />} iconBg="#FF9500" title={t("Help & Support")} />
+            <Row onClick={open(t("Privacy Policy"))} icon={<FileLock2 size={18} />} iconBg="#8E8E93" title={t("Privacy Policy")} />
+            <Row onClick={open(t("Terms of Service"))} icon={<ScrollText size={18} />} iconBg="#8E8E93" title={t("Terms of Service")} />
+          </div>
+
+          <div className="qm2-caption">{t("Demo portals")}</div>
+          <div className="qm2-list">
+            <Row href="/v2/worker" icon={<Smartphone size={18} />} iconBg="#5856D6" title={t("Worker Portal")} sub={t("What a helper sees")} />
+            <Row href="/v2/client" icon={<Users size={18} />} iconBg="#30B0C7" title={t("Client Portal")} sub={t("What the client sees")} />
+          </div>
+
+          <div className="qm2-space" />
+          <div className="qm2-list"><Row onClick={() => toast(t("Sign out is turned off in the demo"))} icon={<LogOut size={18} />} iconBg="#FF3B30" title={<span style={{ color: "var(--red)" }}>{t("Sign Out")}</span>} chevron={false} /></div>
+        </div>
+      </div>
+      <p className="qm2-sub" style={{ textAlign: "center", marginTop: 16 }}>QuoteMaister 2.0 · {t("Preview with sample data")}</p>
+
+      <Sheet open={sheet === "lang"} onClose={() => setSheet("")} title={t("Language")}><LanguageList /></Sheet>
+      <Sheet open={sheet === "look"} onClose={() => setSheet("")} title={t("Appearance")}><AppearanceCard /></Sheet>
+    </div>
+  );
+}

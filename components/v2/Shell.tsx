@@ -1,51 +1,67 @@
 "use client";
-// QuoteMaister 2.0 demo shell: appearance (Light / Dark / System), bottom tab bar on phones,
-// sidebar on iPad / Mac, toast + sheet helpers. No data access here.
+// QuoteMaister 2.0 demo shell, shared by the three portals (owner / worker / client):
+// appearance (Light / Dark / System), language (independent per portal), bottom tab bar on phones,
+// sidebar on iPad / Mac, toast. No data access here.
 import Link from "next/link";
 import type { Route } from "next";
 import { usePathname } from "next/navigation";
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
-import { House, FolderKanban, FileText, Users, Ellipsis, Check } from "lucide-react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ComponentType, type ReactNode } from "react";
+import { Check } from "lucide-react";
+import { LANGS, translate, type Lang } from "@/lib/v2/i18n";
 
 export type Appearance = "light" | "dark" | "system";
-type Ctx = { appearance: Appearance; setAppearance: (a: Appearance) => void; toast: (m: string) => void };
-const ShellCtx = createContext<Ctx>({ appearance: "system", setAppearance: () => {}, toast: () => {} });
+export type Scope = "owner" | "worker" | "client";
+export type TabDef = { href: Route; label: string; Icon: ComponentType<{ size?: number; strokeWidth?: number }>; also?: string[] };
+type Ctx = {
+  scope: Scope; appearance: Appearance; setAppearance: (a: Appearance) => void; toast: (m: string) => void;
+  lang: Lang; setLang: (l: Lang) => void; locale: string; t: (s: string, vars?: Record<string, string | number>) => string;
+};
+const ShellCtx = createContext<Ctx>({ scope: "owner", appearance: "system", setAppearance: () => {}, toast: () => {}, lang: "en", setLang: () => {}, locale: "en-US", t: s => s });
 export const useShell = () => useContext(ShellCtx);
 
-const TABS: { href: Route; label: string; Icon: typeof House }[] = [
-  { href: "/v2", label: "Home", Icon: House },
-  { href: "/v2/projects", label: "Projects", Icon: FolderKanban },
-  { href: "/v2/estimates", label: "Estimates", Icon: FileText },
-  { href: "/v2/clients", label: "Clients", Icon: Users },
-  { href: "/v2/more", label: "More", Icon: Ellipsis },
-];
-const KEY = "qm2-appearance";
+const A_KEY = "qm2-appearance";
+const isLang = (v: unknown): v is Lang => typeof v === "string" && LANGS.some(l => l.code === v);
 
-export default function Shell({ children }: { children: ReactNode }) {
-  const path = usePathname() || "/v2";
+export default function Shell({ scope, tabs, brand, footer, children }: { scope: Scope; tabs: TabDef[]; brand: ReactNode; footer?: ReactNode; children: ReactNode }) {
+  const path = (usePathname() || "/v2").replace(/(.)\/$/, "$1");   // static export uses trailing slashes
   const [appearance, setA] = useState<Appearance>("system");
+  const [lang, setL] = useState<Lang>("en");
   const [msg, setMsg] = useState("");
+  const L_KEY = `qm2-lang-${scope}`;       // each portal remembers its own language
   useEffect(() => {
-    try { const v = localStorage.getItem(KEY); if (v === "light" || v === "dark" || v === "system") setA(v); } catch { /* storage unavailable */ }
-  }, []);
-  const setAppearance = useCallback((a: Appearance) => { setA(a); try { localStorage.setItem(KEY, a); } catch { /* storage unavailable */ } }, []);
+    try {
+      const a = localStorage.getItem(A_KEY); if (a === "light" || a === "dark" || a === "system") setA(a);
+      const q = new URLSearchParams(window.location.search);
+      const qa = q.get("theme"); if (qa === "light" || qa === "dark" || qa === "system") setA(qa);
+      const ql = q.get("lang"), sl = localStorage.getItem(L_KEY), nl = (navigator.language || "en").slice(0, 2).toLowerCase();
+      if (isLang(ql)) { setL(ql); localStorage.setItem(L_KEY, ql); } else if (isLang(sl)) setL(sl); else if (isLang(nl)) setL(nl);
+    } catch { /* storage unavailable */ }
+  }, [L_KEY]);
+  useEffect(() => { document.documentElement.lang = LANGS.find(l => l.code === lang)?.locale || "en-US"; }, [lang]);
+  const setAppearance = useCallback((a: Appearance) => { setA(a); try { localStorage.setItem(A_KEY, a); } catch { /* storage unavailable */ } }, []);
+  const setLang = useCallback((l: Lang) => { setL(l); try { localStorage.setItem(L_KEY, l); } catch { /* storage unavailable */ } }, [L_KEY]);
   const toast = useCallback((m: string) => { setMsg(m); window.setTimeout(() => setMsg(""), 2200); }, []);
-  const active = (href: string) => href === "/v2" ? path === "/v2" : path.startsWith(href) || (href === "/v2/more" && path.startsWith("/v2/finances"));
+  const t = useCallback((s: string, vars?: Record<string, string | number>) => translate(lang, s, vars), [lang]);
+  const locale = LANGS.find(l => l.code === lang)?.locale || "en-US";
+  const root = tabs[0]?.href || "/v2";
+  const active = (tab: TabDef) => tab.href === root ? path === root : path.startsWith(tab.href) || !!tab.also?.some(p => path.startsWith(p));
+  const ctx = useMemo(() => ({ scope, appearance, setAppearance, toast, lang, setLang, locale, t }), [scope, appearance, setAppearance, toast, lang, setLang, locale, t]);
 
   return (
-    <ShellCtx.Provider value={{ appearance, setAppearance, toast }}>
-      <div className="qm2" data-theme={appearance}>
-        <nav className="qm2-side" aria-label="Main">
-          <div className="qm2-brand">QuoteMaister</div>
-          {TABS.map(({ href, label, Icon }) => (
-            <Link key={href} href={href} aria-current={active(href) ? "page" : undefined}><Icon size={20} strokeWidth={2} />{label}</Link>
+    <ShellCtx.Provider value={ctx}>
+      <div className="qm2" data-theme={appearance} data-scope={scope}>
+        <nav className="qm2-side" aria-label={t("Main")}>
+          <div className="qm2-brand">{brand}</div>
+          {tabs.map(tab => (
+            <Link key={tab.href} href={tab.href} aria-current={active(tab) ? "page" : undefined}><tab.Icon size={20} strokeWidth={2} />{t(tab.label)}</Link>
           ))}
+          {footer && <div className="qm2-side-foot">{footer}</div>}
         </nav>
-        <main className="qm2-scroll">{children}</main>
-        <nav className="qm2-tabbar" aria-label="Main">
-          {TABS.map(({ href, label, Icon }) => (
-            <Link key={href} href={href} className="qm2-tab" aria-current={active(href) ? "page" : undefined}>
-              <Icon size={24} strokeWidth={active(href) ? 2.2 : 1.8} />{label}
+        <main className="qm2-scroll">{children}{footer && <div className="qm2-foot">{footer}</div>}</main>
+        <nav className="qm2-tabbar" aria-label={t("Main")}>
+          {tabs.map(tab => (
+            <Link key={tab.href} href={tab.href} className="qm2-tab" aria-current={active(tab) ? "page" : undefined}>
+              <tab.Icon size={24} strokeWidth={active(tab) ? 2.2 : 1.8} /><span>{t(tab.label)}</span>
             </Link>
           ))}
         </nav>
