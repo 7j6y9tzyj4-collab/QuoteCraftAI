@@ -29,8 +29,9 @@ rather than written again, and proven server logic is not rewritten without need
    a menu row (`FEATURE_INVENTORY.md`, "Plan" tables). Suggested order: estimate (E04, E05, E07, E10, E14–E16, E20)
    → project money (P04–P07, P12, P14, P16, P19, P23–P25, P27) → team (W08, W13, W15) → links and account (C04,
    S01, S02, S05, S11, S12) → tools that are menu rows today.
-3. Regional Price Calculator: remove the invented sample price book; "no source connected" state for the regional
-   and hybrid modes; company prices, price history and manual editing shown.
+3. Regional Price Calculator: the invented sample price book is removed and the regional and hybrid modes show
+   "No market price source connected" (QM2-001, done). Still to design: the company price list and price history
+   screens behind their rows.
 4. Content translation shown in the design (document language, helper's scope, message to the client).
 5. Real-device pass: VoiceOver, Dynamic Type, iPhone sizes, iPad, Mac.
 

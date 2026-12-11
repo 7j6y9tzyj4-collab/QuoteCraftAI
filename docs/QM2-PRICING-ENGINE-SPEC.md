@@ -1,7 +1,9 @@
 # QuoteMaister 2.0 — Regional Pricing Engine (specification, draft for approval)
 
-Status: **specification only**. The preview calculator (`lib/v2/pricing.ts`) implements the formulas below with an
-invented sample price book (`SAMPLE_BOOK`). No real data source is connected and none may be connected before the
+Status: **specification only**. The preview calculator (`lib/v2/pricing.ts`) implements the company-price formulas
+below on a synthetic demo company price list (`DEMO_COMPANY_LIST`). It contains **no regional price book**: without a
+verified market source (`MARKET_SOURCE` is `null`) the regional and hybrid modes return "unavailable" and no amount.
+No real data source is connected and none may be connected before the
 architecture and the licence of that source are approved by the owner (see `docs/QM2-PRICE-SOURCES-UK.md`).
 
 ## 1. Inputs
@@ -80,8 +82,8 @@ the field (`aria-invalid`, `aria-describedby`) and never silently replaces a bad
   (`resolveRegion({ zip })`). State and city are for display and as a labelled fallback only.
 - A region record: `id`, `label`, `laborRate` (optionally per trade), `materialIndex`, `overhead%` and `margin%`
   assumptions, spread for low/high, `source`, `effective`.
-- **Never** derive a factor from the name or code of a state. The preview resolves every address to one sample
-  region and reports `resolved: false`.
+- **Never** derive a factor from the name or code of a state. The preview has no region table at all: the address
+  only fills the estimate header, and without a verified market source no regional amount is returned.
 - Unresolved ZIP → the interface says so and offers company mode; it does not guess.
 
 ## 7. Price-book versioning

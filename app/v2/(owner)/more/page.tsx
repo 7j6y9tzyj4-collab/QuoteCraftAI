@@ -40,7 +40,7 @@ export default function More() {
             <Row href="/v2/estimates/new" icon={<Sparkles size={18} />} iconBg="#AF52DE" title={t("AI Assistant")} />
             <Row onClick={open(t("Meeting Recorder"))} icon={<Mic size={18} />} iconBg="#FF2D55" title={t("Meeting Recorder")} />
             <Row onClick={open(t("Translator"))} icon={<Languages size={18} />} iconBg="#32ADE6" title={t("Translator")} />
-            <Row href="/v2/tools/pricing" icon={<Calculator size={18} />} iconBg="#34C759" title={t("Price Calculator")} sub={t("Regional pricing — all 50 states")} />
+            <Row href="/v2/tools/pricing" icon={<Calculator size={18} />} iconBg="#34C759" title={t("Price Calculator")} sub={t("Your company prices")} />
             <Row onClick={open(t("Templates & Price List"))} icon={<Tags size={18} />} iconBg="#FF9500" title={t("Templates & Price List")} />
           </div>
 

@@ -1,11 +1,11 @@
 "use client";
 import { useMemo, useState } from "react";
-import { MapPin, LocateFixed, SlidersHorizontal, FileUp, Plus, Info, TriangleAlert } from "lucide-react";
-import { BackBar, DemoNote, Row, Segmented, Sheet, fmtDate } from "@/components/v2/ui";
+import { MapPin, LocateFixed, SlidersHorizontal, FileUp, Plus, Info, TriangleAlert, History, RotateCcw, Unplug } from "lucide-react";
+import { BackBar, DemoNote, Row, Segmented, Sheet } from "@/components/v2/ui";
 import { useShell } from "@/components/v2/Shell";
 import { money } from "@/lib/v2/format";
 import { L } from "@/lib/v2/i18n";
-import { SAMPLE_BOOK, STATES, categories, defaultCompany, fromCents, quote, regionFromAddress, unitLabel, unitShort, type CompanySettings, type PriceError, type PriceMode } from "@/lib/v2/pricing";
+import { DEMO_COMPANY_LIST, STATES, categories, defaultCompany, fromCents, quote, regionFromAddress, unitLabel, unitShort, type Category, type CompanySettings, type ItemField, type PriceError, type PriceMode } from "@/lib/v2/pricing";
 import { FIELDS, mapRows, parseCsv, readCsvFile, suggestMapping, type CsvIssue, type CsvTable, type Field, type Mapping, type NumberFormat, type RowProblem } from "@/lib/v2/csv";
 
 // keeps what the user typed; an unparsable value becomes NaN so validation can point at it instead of silently using 0
@@ -31,8 +31,10 @@ const ERR_TEXT: Record<PriceError["code"], string> = {
   "too-large": L("The value is too large."), "margin-too-high": L("Target margin must be 80% or less."), "below-minus-100": L("The adjustment cannot be −100% or lower."),
 };
 
+const itemText = (c: Category): Record<ItemField, string> => ({ laborHours: String(c.laborHours), materialCost: String(c.materialCost), equipmentCost: String(c.equipmentCost) });
+
 export default function PriceCalculator() {
-  const { toast, t, locale } = useShell();
+  const { toast, t } = useShell();
   const [address, setAddress] = useState("1418 Maple Ave, Oak Park, IL 60302");
   const [state, setState] = useState("IL");
   const [city, setCity] = useState("Oak Park");
@@ -48,13 +50,21 @@ export default function PriceCalculator() {
   const [csvErr, setCsvErr] = useState("");
   const [numFmt, setNumFmt] = useState<"auto" | NumberFormat>("auto");
   const cat = categories.find(c => c.id === catId)!;
+  // The values of the work item can be typed over by hand. They live only on this screen: nothing is saved.
+  const [itText, setItText] = useState<Record<ItemField, string>>(() => itemText(cat));
+  const item = useMemo<Category>(() => ({ ...cat, laborHours: num(itText.laborHours), materialCost: num(itText.materialCost), equipmentCost: num(itText.equipmentCost) }), [cat, itText]);
+  const edited = (Object.keys(itText) as ItemField[]).some(k => itText[k] !== itemText(cat)[k]);
   const co = useMemo(() => Object.fromEntries(Object.entries(coText).map(([k, v]) => [k, num(v)])) as CompanySettings, [coText]);
-  const r = useMemo(() => quote(cat, num(qtyText), mode, co, zip), [cat, qtyText, mode, co, zip]);
-  const errOf = (f: PriceError["field"]) => (r.ok ? undefined : r.errors.find(e => e.field === f));
+  const r = useMemo(() => quote(item, num(qtyText), mode, co, { zip, state }), [item, qtyText, mode, co, zip, state]);
+  // company inputs are checked in every mode, so a wrong value is pointed at even while a market mode is selected
+  const inputErrors = useMemo(() => { const c = quote(item, num(qtyText), "company", co); return c.ok ? [] : c.errors; }, [item, qtyText, co]);
+  const errOf = (f: PriceError["field"]) => inputErrors.find(e => e.field === f);
+  const unavailable = !r.ok && r.unavailable ? r.unavailable : null;
   const preview = useMemo(() => (csv ? mapRows(csv.table, mapping, numFmt === "auto" ? undefined : numFmt) : null), [csv, mapping, numFmt]);
 
   const detect = (a: string) => { const g = regionFromAddress(a); if (g.state) { setState(g.state); if (g.city) setCity(g.city); if (g.zip) setZip(g.zip); setAuto(true); return true; } return false; };
-  const pickCat = (id: string) => { setCatId(id); setQtyText(String(categories.find(c => c.id === id)!.qty)); };
+  const pickCat = (id: string) => { const c = categories.find(x => x.id === id)!; setCatId(id); setQtyText(String(c.qty)); setItText(itemText(c)); };
+  const itemFields: [ItemField, string, string][] = [["laborHours", t("Labor hours per unit"), "h"], ["materialCost", t("Material cost per unit"), "$"], ["equipmentCost", t("Equipment cost per unit"), "$"]];
   // CSV import preview: the file is read in the browser only and never uploaded or saved.
   const onCsv = async (file: File | undefined) => {
     setCsv(null); setCsvErr(""); setMapping({}); setNumFmt("auto");
@@ -74,7 +84,7 @@ export default function PriceCalculator() {
     <div className="qm2-page">
       <BackBar href="/v2/more" label={t("More")} right={<button className="qm2-icon-btn" aria-label={t("Company settings")} onClick={() => setSheet("company")}><SlidersHorizontal size={22} /></button>} />
       <h1 className="qm2-large" style={{ fontSize: 30 }}>{t("Regional Price Calculator")}</h1>
-      <div className="qm2-warn"><TriangleAlert size={16} /><span>{t("Demo figures for showing the interface. They are not real market prices.")}</span></div>
+      <div className="qm2-warn"><TriangleAlert size={16} /><span>{t("No market price source is connected. The company figures below are invented demo data, not market prices and not your saved prices.")}</span></div>
 
       <div className="qm2-twocol">
         <div>
@@ -103,26 +113,48 @@ export default function PriceCalculator() {
               {errOf("qty") && <p id="qt-err" className="qm2-err" role="alert">{t(ERR_TEXT[errOf("qty")!.code])}</p>}</div>
           </div>
 
+          <div className="qm2-caption">{t("My values for this work")}</div>
+          <div className="qm2-list">
+            {itemFields.map(([k, label, u]) => (
+              <div className="qm2-field" key={k}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+                  <label htmlFor={"it-" + k} style={{ margin: 0, fontSize: 16, color: "var(--text)" }}>{label}</label>
+                  <span className="qm2-row-flex" style={{ gap: 6 }}><input id={"it-" + k} className="qm2-numbox" inputMode="decimal" value={itText[k]} onChange={e => setItText(v => ({ ...v, [k]: e.target.value }))} aria-invalid={!!errOf(k)} aria-describedby={errOf(k) ? `it-${k}-err` : undefined} /><span className="qm2-muted" style={{ width: 14 }}>{u}</span></span>
+                </div>
+                {errOf(k) && <p id={`it-${k}-err`} className="qm2-err" role="alert">{t(ERR_TEXT[errOf(k)!.code])}</p>}
+              </div>
+            ))}
+            {edited && <Row onClick={() => setItText(itemText(cat))} icon={<RotateCcw size={18} />} iconBg="#8E8E93" title={t("Reset to the price list values")} chevron={false} />}
+          </div>
+          <p className="qm2-sub" style={{ marginTop: 8 }}>{t("Starting values come from the demo company price list. Change any of them by hand; nothing is saved in this preview.")}</p>
+
           <div className="qm2-caption">{t("Pricing mode")}</div>
           <Segmented label={t("Pricing mode")} value={mode} onChange={setMode} options={[{ value: "regional", label: t("Regional") }, { value: "company", label: t("My Prices") }, { value: "hybrid", label: t("Hybrid") }]} />
-          <p className="qm2-sub" style={{ marginTop: 8 }}>{mode === "regional" ? t("Regional Market Pricing: typical price for the region.") : mode === "company" ? t("My Company Prices: your rates, markup, overhead and margin.") : t("Hybrid: your price next to the sample regional price. No blending rule is applied until it is approved.")}</p>
+          <p className="qm2-sub" style={{ marginTop: 8 }}>{mode === "regional" ? t("Regional Market Pricing needs a verified, licensed price source. None is connected.") : mode === "company" ? t("My Company Prices: your rates, markup, overhead and margin.") : t("Hybrid shows your price next to a market price, without blending them. It needs a verified price source.")}</p>
         </div>
 
         <div>
           <div className="qm2-caption">{t("Result")} · {city || "—"}, {state} {zip}</div>
-          {!p ? (
+          {unavailable ? (
+            <div className="qm2-card qm2-pad" role="status" data-testid="no-market-source">
+              <div className="qm2-row-flex" style={{ gap: 8, alignItems: "flex-start" }}><Unplug size={20} style={{ flex: "none", marginTop: 2, color: "var(--orange-text)" }} /><b>{t("No market price source connected")}</b></div>
+              <p className="qm2-sub" style={{ marginTop: 8 }}>{unavailable === "no-market-source" ? t("Regional and hybrid prices are shown only from a verified, licensed source. Nothing is estimated in its place.") : t("The connected source has no price for this work in this place. Nothing is estimated in its place.")}</p>
+              <div className="qm2-space" />
+              <button className="qm2-secondary" onClick={() => setMode("company")}>{t("Use My Prices")}</button>
+            </div>
+          ) : !p ? (
             <div className="qm2-card qm2-pad" role="alert"><b>{t("Check the highlighted values.")}</b>
-              <ul className="qm2-errlist">{r.ok ? null : r.errors.map(e => <li key={e.field}>{e.field === "qty" ? t("Quantity") : fields.find(f => f[0] === e.field)?.[1]}: {t(ERR_TEXT[e.code])}</li>)}</ul>
+              <ul className="qm2-errlist">{inputErrors.map(e => <li key={e.field}>{e.field === "qty" ? t("Quantity") : itemFields.find(f => f[0] === e.field)?.[1] || fields.find(f => f[0] === e.field)?.[1]}: {t(ERR_TEXT[e.code])}</li>)}</ul>
             </div>
           ) : (
             <>
               <section className="qm2-fin" aria-label={t("Result")}>
-                <div className="qm2-fin-label">{mode === "regional" ? t("Typical Estimate") : t("My Company Price")}</div>
+                <div className="qm2-fin-label">{mode === "regional" ? t("Market price") : t("My Company Price")}</div>
                 <div className="qm2-fin-big">{usd(p.total)}</div>
                 <div className="qm2-fin-grid">
                   {r.ok && r.range && <><div><span className="qm2-fin-label">{t("Low Estimate")}</span><b>{usd(r.range.low)}</b></div><div><span className="qm2-fin-label">{t("High Estimate")}</span><b>{usd(r.range.high)}</b></div></>}
                   {r.ok && mode === "company" && <><div><span className="qm2-fin-label">{t("Direct Cost")}</span><b>{usd(p.directCost)}</b></div><div><span className="qm2-fin-label">{t("Profit")}</span><b>{usd(p.profit)}</b></div></>}
-                  {r.ok && r.compare && <><div><span className="qm2-fin-label">{t("Regional (sample)")}</span><b>{usd(r.compare.regional.total)}</b></div><div><span className="qm2-fin-label">{t("Difference")}</span><b>{r.compare.difference >= 0 ? "+" : "−"}{usd(Math.abs(r.compare.difference))}</b></div></>}
+                  {r.ok && r.compare && <><div><span className="qm2-fin-label">{t("Market price")}</span><b>{usd(r.compare.regional.total)}</b></div><div><span className="qm2-fin-label">{t("Difference")}</span><b>{r.compare.difference >= 0 ? "+" : "−"}{usd(Math.abs(r.compare.difference))}</b></div></>}
                 </div>
               </section>
               <div className="qm2-space" />
@@ -139,14 +171,15 @@ export default function PriceCalculator() {
             </>
           )}
           <div className="qm2-source"><Info size={14} />
-            <span>{t("Source")}: {t(SAMPLE_BOOK.source)} · {t("Updated")}: {fmtDate(SAMPLE_BOOK.effective, locale, { month: "short", day: "numeric", year: "numeric" })} · {t("Data type")}: {t(SAMPLE_BOOK.dataType)} · {t("Price book")}: {SAMPLE_BOOK.version} · {t("Regional price data is not connected: one sample region is used for every address.")}</span>
+            <span>{t("Source")}: {r.ok && r.market ? `${r.market.name} · ${r.market.version}` : t(DEMO_COMPANY_LIST.source)} · {t("Data type")}: {t(DEMO_COMPANY_LIST.dataType)} · {t("Price list")}: {DEMO_COMPANY_LIST.version} · {t("Market price source")}: {r.ok && r.market ? r.market.name : t("not connected")}</span>
           </div>
           <div className="qm2-space" />
-          <button className="qm2-primary" onClick={() => toast(t("Demo — the line was not added to a real estimate"))}><Plus size={20} />{t("Add to Estimate")}</button>
+          <button className="qm2-primary" disabled={!p} onClick={() => toast(t("Demo — the line was not added to a real estimate"))}><Plus size={20} />{t("Add to Estimate")}</button>
           <div className="qm2-space" />
           <div className="qm2-list">
             <Row onClick={() => setSheet("company")} icon={<SlidersHorizontal size={18} />} iconBg="#8E8E93" title={t("Company settings")} sub={`${t("Hourly Rate")} $${coText.hourly} · ${t("Target Profit Margin")} ${coText.margin}%`} />
             <Row onClick={() => toast(t("Opens the price list"))} icon={<MapPin size={18} />} iconBg="#FF9500" title={t("Company Price List")} sub={t("Custom Prices")} />
+            <Row onClick={() => toast(t("Demo — price history comes from your saved estimates and is not connected here"))} icon={<History size={18} />} iconBg="#5856D6" title={t("Price History")} sub={t("What you charged for this work before")} />
             <Row onClick={() => setSheet("import")} icon={<FileUp size={18} />} iconBg="#34C759" title={t("Import Homewyse CSV")} sub={t("Bring your own lists and estimates")} />
           </div>
           <DemoNote>{t("Saved estimates keep their prices. Updating the price base never changes estimates created earlier.")}</DemoNote>

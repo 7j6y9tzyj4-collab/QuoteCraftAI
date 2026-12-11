@@ -43,12 +43,12 @@ A row is done only when its "Done when" holds **and** every listed test is recor
 
 | Area | screen | partial | entry | absent | changed | server | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Estimates | 7 | 4 | 2 | 8 | 1 | 0 | 22 |
+| Estimates | 7 | 4 | 3 | 7 | 1 | 0 | 22 |
 | Payments and project money | 6 | 5 | 5 | 12 | 0 | 0 | 28 |
 | Team and helpers | 7 | 5 | 1 | 3 | 0 | 2 | 18 |
 | Clients, site survey, tools | 3 | 0 | 7 | 1 | 0 | 0 | 11 |
 | Account, settings, platform | 0 | 0 | 6 | 5 | 2 | 5 | 18 |
-| **All** | **23** | **14** | **21** | **29** | **3** | **7** | **97** |
+| **All** | **23** | **14** | **22** | **28** | **3** | **7** | **97** |
 
 ## Estimates
 
@@ -74,9 +74,9 @@ A row is done only when its "Done when" holds **and** every listed test is recor
 | E16 | Previous versions of an estimate the client has seen | `QuoteVersions` (database trigger) | `absent` |  |
 | E17 | Estimate PDF | `lib/calcPdf.ts` | `screen` | "Preview PDF" sheet (HTML preview, no file) |
 | E18 | Translate client-facing text to English | `api/translate` | `partial` | Separate "Document language"; work items are not translated |
-| E19 | Own price list: edit rates, raise all by X % with rollback, find duplicates | Prices; `PriceEditor` | `entry` | Row "Templates & Price List" |
-| E20 | Price history per kind of work (what was charged in each estimate, yearly average) | `PriceHistory` | `absent` |  |
-| E21 | Regional price factor by ZIP / state | `RegionPrices` | `changed` | Approved by the owner on 11 Dec 2026. The preview still uses an invented sample book — to be removed (see Decisions) |
+| E19 | Own price list: edit rates, raise all by X % with rollback, find duplicates | Prices; `PriceEditor` | `entry` | Rows "Templates & Price List" and "Company Price List". The calculator runs on a synthetic demo company list; values can be typed over by hand on the screen, nothing is saved, no real price list is read |
+| E20 | Price history per kind of work (what was charged in each estimate, yearly average) | `PriceHistory` | `entry` | Row "Price History" in the calculator; shows a notice only — no history data, real or invented |
+| E21 | Regional price factor by ZIP / state | `RegionPrices` | `changed` | Approved by the owner on 11 Dec 2026. Demo only: no market price source is connected, so Regional and Hybrid show "No market price source connected" and give no amount; there is no regional price book or state / ZIP factor in the code. Company mode calculates from a synthetic demo company list (QM2-001) |
 | E22 | Materials in the estimate: material rates, customer-supplied materials, material fee | `lib/materials*.ts`, `customerSupplied.ts`, `matFee.ts` | `partial` | Only an "Include materials" switch |
 
 ### Plan
@@ -331,8 +331,9 @@ the owner's explicit approval before any change in that area:
 3. **S07** Light / Dark / System — approved. The interface follows native Apple conventions as closely as possible.
 4. **E21** The new Regional Price Calculator — approved, with conditions: no invented regional factors or prices;
    the contractor's own prices (E19), price history (E20) and manual editing (E08) are kept.
-   Consequence: the invented sample price book in the preview has to go. Until a licensed source is approved, the
-   regional mode shows that no source is connected and the calculator works from the company's own prices.
+   Done in the preview (QM2-001): the invented sample price book is removed. Until a licensed source is approved,
+   the regional and hybrid modes show that no source is connected and give no amount; the calculator works from
+   the company's own prices (a synthetic demo list in the preview).
 
 ## How this file is kept
 
