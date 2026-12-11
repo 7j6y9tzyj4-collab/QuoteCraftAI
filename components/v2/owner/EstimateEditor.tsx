@@ -12,7 +12,7 @@ import NumField from "@/components/v2/NumField";
 import { money } from "@/lib/v2/format";
 import { parseDraft } from "@/lib/v2/numDraft";
 import { LANGS, translate, type Lang } from "@/lib/v2/i18n";
-import { UNIT_SHORT, blankLine, demoCheckSuggestions, demoDepositSettings, demoRememberedRules, demoVersions } from "@/lib/v2/demoEstimate";
+import { MIN_TIER_MULT, UNIT_SHORT, blankLine, demoCheckSuggestions, demoDepositSettings, demoRememberedRules, demoVersions, laborOnly } from "@/lib/v2/demoEstimate";
 import { computeCalcLine } from "@/lib/calcEngine";
 import { DEFAULT_TIERS, inTier, tierSummary, type Tiers } from "@/lib/tiers";
 import type { CalcDifficulty, CalcItem } from "@/lib/calcTypes";
@@ -23,7 +23,7 @@ const DIFFICULTY: CalcDifficulty[] = ["basic", "standard", "difficult"];
 
 export type EstimateMeta = { client: string; address: string; accepted?: { by: string; date: string } | null };
 
-export default function EstimateEditor({ meta, initial, docLang, setDocLang, onBack }: { meta: EstimateMeta; initial: CalcItem[]; docLang: Lang; setDocLang: (l: Lang) => void; onBack: () => void }) {
+export default function EstimateEditor({ meta, initial, includeMaterials, docLang, setDocLang, onBack }: { meta: EstimateMeta; initial: CalcItem[]; includeMaterials: boolean; docLang: Lang; setDocLang: (l: Lang) => void; onBack: () => void }) {
   const { toast, t, locale } = useShell();
   const [items, setItems] = useState<CalcItem[]>(initial);
   const [tiers, setTiers] = useState<Tiers>({ ...DEFAULT_TIERS, enabled: false });
@@ -51,7 +51,8 @@ export default function EstimateEditor({ meta, initial, docLang, setDocLang, onB
     upd(l.id, { tiers: next.length === 3 ? undefined : next });
   };
   const d = (s: string) => translate(docLang, s);  // document strings follow the document language
-  const suggestions = demoCheckSuggestions.filter(s => !added.includes(s.id));
+  // a labor-only estimate gets labor-only suggestions: the price shown and the line added are the same line
+  const suggestions = demoCheckSuggestions.filter(s => !added.includes(s.id)).map(s => (includeMaterials ? s : { ...s, item: laborOnly(s.item) }));
   const rulesOn = demoRememberedRules.filter(r => r.on).length;
   const tot = calc.base.totals;
   const shown = (l: CalcItem) => !l.optional;
@@ -142,7 +143,7 @@ export default function EstimateEditor({ meta, initial, docLang, setDocLang, onB
           <div className="qm2-field" key={i}>
             <div className="qm2-row-flex" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
               <input style={{ flex: "1 1 120px", minWidth: 0 }} value={tiers.names[i]} aria-label={t("Option name")} onChange={e => setTiers(x => ({ ...x, names: x.names.map((n, k) => (k === i ? e.target.value : n)) as Tiers["names"] }))} />
-              <label className="qm2-row-flex" style={{ gap: 6, margin: 0 }}><span className="qm2-sub">{t("Materials")} ×</span><NumField className="qm2-numbox" value={tiers.mult[i]} aria-label={`${t("Materials multiplier")}: ${o.name}`} onValue={n => setTiers(x => ({ ...x, mult: x.mult.map((m, k) => (k === i ? n : m)) as Tiers["mult"] }))} /></label>
+              <label className="qm2-row-flex" style={{ gap: 6, margin: 0 }}><span className="qm2-sub">{t("Materials")} ×</span><NumField className="qm2-numbox" min={MIN_TIER_MULT} value={tiers.mult[i]} aria-label={`${t("Materials multiplier")}: ${o.name}`} onValue={n => setTiers(x => ({ ...x, mult: x.mult.map((m, k) => (k === i ? n : m)) as Tiers["mult"] }))} /></label>
               <b className="qm2-num">{usd(o.total)}</b>
             </div>
           </div>

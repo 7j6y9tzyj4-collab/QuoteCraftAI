@@ -77,7 +77,7 @@ const N = await import("../../lib/v2/numDraft.ts");
 for (const [text, want] of [["1", 1], ["1.", 1], ["1.5", 1.5], ["1,5", 1.5], [".5", 0.5], ["0.", 0], ["012", 12], [" 2.50 ", 2.5], ["", null], [".", null], [",", null], ["abc", null], ["1.2.3", null], ["-1", null], ["1e3", null], ["Infinity", null]]) t(N.parseDraft(text) === want, `parseDraft(${JSON.stringify(text)}) → ${want}`);
 t(N.draftShows("1.", 1) && N.draftShows("1.50", 1.5) && !N.draftShows("1.", 1.5) && !N.draftShows("", 0), "a draft that already shows the value is not rewritten");
 const numField = read("components/v2/NumField.tsx");
-t(/setText\(e\.target\.value\)/.test(numField) && /if \(n !== null\) onValue\(n\)/.test(numField) && /onBlur/.test(numField), "NumField keeps the typed text and tidies it on blur");
+t(/setText\(e\.target\.value\)/.test(numField) && /if \(n !== null && n >= min\) onValue\(n\)/.test(numField) && /onBlur/.test(numField), "NumField keeps the typed text and tidies it on blur");
 t((editor.match(/<NumField /g) || []).length === 4 && !/value=\{l\.(quantity|laborRate|materialRate)\} onChange/.test(editor) && !/value=\{tiers\.mult\[i\]\}[^>]*onChange/.test(editor), "quantity, rates and the option multiplier use NumField");
 // 2. the PDF preview of three options lists each option's own lines and prices
 t(/calc\.options \? calc\.options\.map\(\(o, i\) => \(\s*<table key=\{i\}>/.test(editor) && editor.includes("o.items.filter(shown).map(l =>") && editor.includes("usd(o.deposit)"), "PDF preview: one table per option, built from that option's items");
@@ -91,5 +91,23 @@ t(/calc\.options \? calc\.options\.map\(\(o, i\) => \(\s*<table key=\{i\}>/.test
 }
 // 3. a result generated on the screen is a new estimate, not the one named in the link
 t(/const \[openedId, setOpenedId\] = useState<string \| null>\(\(\) => sp\.get\("id"\)\)/.test(form) && (form.match(/setOpenedId\(null\)/g) || []).length === 2 && !/estimates\.find\(e => e\.id === sp\.get\("id"\)\)/.test(form), "generating or starting by hand clears the opened estimate");
+
+// ---- Codex round 2 (PR #14) ----
+// 4. an option's material multiplier cannot be zero: lib/tiers.ts reads 0 as 1, so 0 would show x0 and charge x1
+{
+  const zero = T.tierSummary(lines, { ...tiers, mult: [0, 1.4, 2] }, 0, { loc: 1, includeFinish: true }), one = T.tierSummary(lines, { ...tiers, mult: [1, 1.4, 2] }, 0, { loc: 1, includeFinish: true });
+  t(zero.total === one.total, "(the app's rule) a multiplier of 0 is calculated as 1");
+  t(D.MIN_TIER_MULT === 0.1 && /Math\.max\(0\.1,/.test(read("components/TiersPanel.tsx")), "the preview uses the same minimum as the current app");
+  t(/min=\{MIN_TIER_MULT\} value=\{tiers\.mult\[i\]\}/.test(editor) && /n !== null && n >= min\) onValue\(n\)/.test(numField), "the multiplier field never reports a value below the minimum");
+  const low = T.tierSummary(lines, { ...tiers, mult: [0.1, 1.4, 2] }, 0, { loc: 1, includeFinish: true });
+  t(low.totals.materials < one.totals.materials && low.total < one.total, "the smallest allowed multiplier really lowers materials");
+}
+// 5. "Include materials" off also applies to suggestions from Check Estimate
+{
+  for (const sg of D.demoCheckSuggestions) { const c = E.computeCalcLine(D.laborOnly(sg.item), 1, true), full = E.computeCalcLine(sg.item, 1, true); t(c.materials === 0 && c.supplies === 0 && c.finish === 0 && c.labor === full.labor && c.lineTotal === c.labor, "labor-only suggestion has no materials and the same labor: " + sg.item.name); }
+  t(JSON.stringify(D.demoEstimateLines(false)) === JSON.stringify(D.demoEstimateLines(true).map(D.laborOnly)), "generated lines and suggestions use the same labor-only rule");
+  t(/includeMaterials \? s : \{ \.\.\.s, item: laborOnly\(s\.item\) \}/.test(editor) && /includeMaterials=\{openedId \? true : withMat\}/.test(form), "the editor receives the materials setting and applies it to the suggestion shown and added");
+  t(/setItems\(xs => \[\.\.\.xs, \{ \.\.\.s\.item,/.test(editor), "the line added is the suggestion as shown");
+}
 
 console.log(`v2 estimate block: ${n} checks passed (engine reuse, options and tiers, deposit, check, versions, archive, rules)`);

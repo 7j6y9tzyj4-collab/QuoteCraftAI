@@ -20,8 +20,12 @@ export function demoEstimateLines(includeMaterials: boolean): CalcItem[] {
     line("i5", "Grout & seal", "sqft", 280, 1.75, 0.38),
     line("i6", "Heated floor mat with thermostat", "sqft", 120, 4, 11, { optional: true }),
   ];
-  return includeMaterials ? all : all.map(l => ({ ...l, materialRate: 0, finishRate: 0, suppliesPct: 0 }));
+  return includeMaterials ? all : all.map(laborOnly);
 }
+/** "Include materials" switched off: the same line with labor only. Used for generated lines and for suggestions alike. */
+export const laborOnly = (l: CalcItem): CalcItem => ({ ...l, materialRate: 0, finishRate: 0, suppliesPct: 0, suppliesFixed: 0 });
+/** The smallest material multiplier of an option — the same limit as the current app (components/TiersPanel.tsx). */
+export const MIN_TIER_MULT = 0.1;
 export const blankLine = (id: string, name: string): CalcItem => line(id, name, "each", 1, 0, 0);
 
 export const UNIT_SHORT: Record<Unit, string> = { each: "ea", sqft: "sq ft", hour: "h", linear_ft: "ln ft", room: "room" };

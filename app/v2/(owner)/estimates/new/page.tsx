@@ -50,7 +50,7 @@ function NewEstimateInner() {
     const est = (openedId && estimates.find(e => e.id === openedId)) || null;
     const c = est ? clientById(est.clientId) : clientById(clientId);
     const accepted = est && est.status === "accepted" && c ? { by: c.name, date: est.date } : null;
-    return <EstimateEditor key={seed} meta={{ client: c?.name || "", address: est && c ? `${c.address}, ${c.city}` : address, accepted }} initial={lines} docLang={docLang} setDocLang={setDocLang} onBack={() => setStep("form")} />;
+    return <EstimateEditor key={seed} meta={{ client: c?.name || "", address: est && c ? `${c.address}, ${c.city}` : address, accepted }} initial={lines} includeMaterials={openedId ? true : withMat} docLang={docLang} setDocLang={setDocLang} onBack={() => setStep("form")} />;
   }
 
   return (
