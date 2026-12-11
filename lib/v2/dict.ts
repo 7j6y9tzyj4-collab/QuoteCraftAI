@@ -379,4 +379,12 @@ export const DICT: Record<string, [string, string, string]> = {
   "The value is too large.": ["Значення завелике.", "Wartość jest za duża.", "El valor es demasiado grande."],
   "This is not a CSV file.": ["Це не CSV-файл.", "To nie jest plik CSV.", "Esto no es un archivo CSV."],
   "Documents (PDF), AI answers and push notifications are not translated yet — they stay in the language they were created in.": ["Документи (PDF), відповіді AI та push-сповіщення ще не перекладаються — вони лишаються мовою, якою їх створено.", "Dokumenty (PDF), odpowiedzi AI i powiadomienia push nie są jeszcze tłumaczone — pozostają w języku, w którym powstały.", "Los documentos (PDF), las respuestas de la IA y las notificaciones push aún no se traducen: quedan en el idioma en que se crearon."],
+  "Name is missing": ["Немає назви", "Brak nazwy", "Falta el nombre"],
+  "Not a number": ["Не число", "To nie liczba", "No es un número"],
+  "Unclear number — choose the number format": ["Неоднозначне число — вибери формат чисел", "Niejednoznaczna liczba — wybierz format liczb", "Número ambiguo: elige el formato de números"],
+  "Negative value": ["Від'ємне значення", "Wartość ujemna", "Valor negativo"],
+  "Quantity × unit price does not match the total": ["Кількість × ціна не дорівнює сумі", "Ilość × cena nie zgadza się z sumą", "Cantidad × precio no coincide con el total"],
+  "Number format": ["Формат чисел", "Format liczb", "Formato de números"],
+  "Detect automatically": ["Визначити автоматично", "Wykryj automatycznie", "Detectar automáticamente"],
+  "Row {n}": ["Рядок {n}", "Wiersz {n}", "Fila {n}"],
 };

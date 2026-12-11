@@ -89,39 +89,89 @@ export function suggestMapping(header: string[]): Mapping {
   return m;
 }
 
-// "$1,234.50", "1 234,50", "(120)" → number; anything else → null
-export function parseAmount(raw: string): number | null {
-  let s = raw.trim(); if (!s) return null;
-  const neg = /^\(.*\)$/.test(s) || /^-/.test(s);
-  s = s.replace(/^[(-]|\)$/g, "").replace(/[$€£\s ]/g, "");
-  if (/^\d{1,3}(\.\d{3})+,\d+$/.test(s) || /^\d+,\d{1,2}$/.test(s)) s = s.replace(/\./g, "").replace(",", ".");
-  else s = s.replace(/,/g, "");
-  if (!/^\d+(\.\d+)?$/.test(s)) return null;
-  const n = Number(s);
-  return Number.isFinite(n) ? (neg ? -n : n) : null;
+// ---- Numbers ----
+// "1,234" can be one thousand two hundred thirty-four (US) or one point two three four (decimal comma). The parser
+// never guesses: a file has ONE number convention, detected from values that can be read only one way or chosen by
+// the user, and a value that stays ambiguous is reported, not imported.
+export type NumberFormat = "dot" | "comma";                 // which character is the decimal separator
+export type ParsedNumber = { ok: true; value: number } | { ok: false; code: "empty" | "not-a-number" | "ambiguous-number" };
+const clean = (raw: string) => { const t = raw.trim(); const neg = /^\(.*\)$/.test(t) || /^-/.test(t); return { neg, s: t.replace(/^[(-]|\)$/g, "").replace(/[$€£\s ]/g, "") }; };
+const grouped = (text: string, sep: "," | ".") => (sep === "," ? /^\d{1,3}(,\d{3})+$/ : /^\d{1,3}(\.\d{3})+$/).test(text);
+
+export function parseNumber(raw: string, format: NumberFormat | "unknown"): ParsedNumber {
+  const { neg, s } = clean(raw);
+  if (!s) return { ok: false, code: "empty" };
+  if (!/^[\d.,]+$/.test(s) || !/\d/.test(s)) return { ok: false, code: "not-a-number" };
+  const done = (digits: string): ParsedNumber => { const n = Number(digits); return Number.isFinite(n) ? { ok: true, value: neg ? -n : n } : { ok: false, code: "not-a-number" }; };
+  const hasC = s.includes(","), hasD = s.includes(".");
+  if (!hasC && !hasD) return done(s);
+  if (hasC && hasD) {                                        // both: the LAST one is the decimal separator
+    const dec = s.lastIndexOf(",") > s.lastIndexOf(".") ? "," : ".", grp = dec === "," ? "." : ",";
+    if (format !== "unknown" && (format === "comma") !== (dec === ",")) return { ok: false, code: "not-a-number" };
+    const [intPart = "", frac = "", ...more] = s.split(dec);
+    if (more.length || !/^\d+$/.test(frac) || !grouped(intPart, grp)) return { ok: false, code: "not-a-number" };
+    return done(intPart.split(grp).join("") + "." + frac);
+  }
+  const sep = hasC ? "," : ".", parts = s.split(sep);
+  if (parts.some(x => !/^\d+$/.test(x))) return { ok: false, code: "not-a-number" };
+  const looksGrouped = grouped(s, sep) && !parts[0]!.startsWith("0");
+  if (format !== "unknown") {
+    const isDecimal = (format === "comma") === (sep === ",");
+    if (isDecimal) return parts.length === 2 ? done(parts[0] + "." + parts[1]) : { ok: false, code: "not-a-number" };
+    return looksGrouped ? done(parts.join("")) : { ok: false, code: "not-a-number" };
+  }
+  if (parts.length > 2) return looksGrouped ? done(parts.join("")) : { ok: false, code: "not-a-number" };   // 1,234,567
+  if (!looksGrouped) return done(parts[0] + "." + parts[1]);                                               // 12,5  0,125  3.75
+  return sep === "." ? done(parts[0] + "." + parts[1]) : { ok: false, code: "ambiguous-number" };          // 1.125 is a decimal; 1,125 cannot be decided
 }
 
-export type ImportRow = { row: number; name: string; category: string; unit: string; quantity: number | null; unitPrice: number | null; total: number | null; notes: string };
-export type RowProblem = { row: number; field: Field; code: "required" | "not-a-number" | "negative" | "total-mismatch" };
-export type ImportPreview = { rows: ImportRow[]; problems: RowProblem[]; duplicates: { row: number; firstRow: number }[]; valid: number };
-const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
+// Which decimal separator does this file use? Decided only by values that can be read one way.
+export function detectNumberFormat(values: string[], delimiter: CsvTable["delimiter"] = ","): NumberFormat | "unknown" {
+  let comma = 0, dot = 0;
+  for (const raw of values) {
+    const { s } = clean(raw);
+    if (!/^[\d.,]+$/.test(s)) continue;
+    const c = s.includes(","), d = s.includes(".");
+    if (c && d) { if (s.lastIndexOf(",") > s.lastIndexOf(".")) comma++; else dot++; continue; }
+    if (!c && !d) continue;
+    const sep = c ? "," : ".", parts = s.split(sep);
+    if (parts.length === 2 && (parts[1]!.length !== 3 || parts[0]!.startsWith("0"))) { if (sep === ",") comma++; else dot++; }   // 12,5  0,125
+    else if (parts.length > 2 && grouped(s, sep)) { if (sep === ",") dot++; else comma++; }                                       // 1,234,567 → groups
+  }
+  if (comma > 0 && dot === 0) return "comma";
+  if (dot > 0 && comma === 0) return "dot";
+  if (comma === 0 && dot === 0) return delimiter === ";" ? "comma" : "unknown";
+  return "unknown";                                           // mixed evidence: each value must be readable on its own
+}
 
-export function mapRows(table: CsvTable, mapping: Mapping): ImportPreview {
+// One value with no file context ("$1,234.50", "1 234,50", "(120)"); not a number or ambiguous → null.
+export function parseAmount(raw: string): number | null { const r = parseNumber(raw, "unknown"); return r.ok ? r.value : null; }
+
+export type ImportRow = { row: number; name: string; category: string; unit: string; quantity: number | null; unitPrice: number | null; total: number | null; notes: string };
+export type RowProblem = { row: number; field: Field; code: "required" | "not-a-number" | "ambiguous-number" | "negative" | "total-mismatch" };
+export type ImportPreview = { rows: ImportRow[]; problems: RowProblem[]; duplicates: { row: number; firstRow: number }[]; valid: number; numberFormat: NumberFormat | "unknown" };
+const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
+const centsOf = (n: number) => Math.round(Number((n * 100).toPrecision(12)));
+
+// A row with ANY problem — including quantity × unit price ≠ total — is not counted as ready to import.
+// numberFormat: the user's choice; when omitted it is detected from the file (detectNumberFormat).
+export function mapRows(table: CsvTable, mapping: Mapping, numberFormat?: NumberFormat): ImportPreview {
   const rows: ImportRow[] = [], problems: RowProblem[] = [], duplicates: { row: number; firstRow: number }[] = [];
   const seen = new Map<string, number>(), bad = new Set<number>();
   const get = (r: string[], f: Field) => (mapping[f] === undefined ? "" : r[mapping[f]!] ?? "");
+  const NUM = ["quantity", "unitPrice", "total"] as const;
+  const format = numberFormat ?? detectNumberFormat(table.rows.flatMap(r => NUM.map(f => get(r, f))), table.delimiter);
   table.rows.forEach((r, i) => {
     const row = i + 2;                                   // 1 = header
-    const num = (f: "quantity" | "unitPrice" | "total") => {
-      const raw = get(r, f); if (!raw.trim()) return null;
-      const n = parseAmount(raw);
-      if (n === null) { problems.push({ row, field: f, code: "not-a-number" }); bad.add(row); return null; }
-      if (n < 0) { problems.push({ row, field: f, code: "negative" }); bad.add(row); return null; }
-      return n;
+    const num = (f: (typeof NUM)[number]) => {
+      const p = parseNumber(get(r, f), format);
+      if (!p.ok) { if (p.code !== "empty") { problems.push({ row, field: f, code: p.code }); bad.add(row); } return null; }
+      if (p.value < 0) { problems.push({ row, field: f, code: "negative" }); bad.add(row); return null; }
+      return p.value;
     };
     const item: ImportRow = { row, name: get(r, "name").trim(), category: get(r, "category").trim(), unit: get(r, "unit").trim(), quantity: num("quantity"), unitPrice: num("unitPrice"), total: num("total"), notes: get(r, "notes").trim() };
     if (!item.name) { problems.push({ row, field: "name", code: "required" }); bad.add(row); }
-    if (item.quantity !== null && item.unitPrice !== null && item.total !== null && Math.abs(Math.round(item.quantity * item.unitPrice * 100) - Math.round(item.total * 100)) > 1) problems.push({ row, field: "total", code: "total-mismatch" });
+    if (item.quantity !== null && item.unitPrice !== null && item.total !== null && Math.abs(centsOf(item.quantity * item.unitPrice) - centsOf(item.total)) > 1) { problems.push({ row, field: "total", code: "total-mismatch" }); bad.add(row); }
     if (item.name) {
       const key = [norm(item.name), norm(item.category), norm(item.unit)].join("|");
       const first = seen.get(key);
@@ -129,7 +179,7 @@ export function mapRows(table: CsvTable, mapping: Mapping): ImportPreview {
     }
     rows.push(item);
   });
-  return { rows, problems, duplicates, valid: rows.filter(x => !bad.has(x.row)).length };
+  return { rows, problems, duplicates, valid: rows.filter(x => !bad.has(x.row)).length, numberFormat: format };
 }
 
 // ---- Export safety (for a future export) ----

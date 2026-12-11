@@ -6,7 +6,7 @@ import { useShell } from "@/components/v2/Shell";
 import { money } from "@/lib/v2/format";
 import { L } from "@/lib/v2/i18n";
 import { SAMPLE_BOOK, STATES, categories, defaultCompany, fromCents, quote, regionFromAddress, unitLabel, unitShort, type CompanySettings, type PriceError, type PriceMode } from "@/lib/v2/pricing";
-import { FIELDS, mapRows, parseCsv, readCsvFile, suggestMapping, type CsvIssue, type CsvTable, type Field, type Mapping } from "@/lib/v2/csv";
+import { FIELDS, mapRows, parseCsv, readCsvFile, suggestMapping, type CsvIssue, type CsvTable, type Field, type Mapping, type NumberFormat, type RowProblem } from "@/lib/v2/csv";
 
 // keeps what the user typed; an unparsable value becomes NaN so validation can point at it instead of silently using 0
 const num = (v: string) => { const s = v.trim().replace(",", "."); return s === "" ? NaN : Number(s); };
@@ -17,6 +17,10 @@ const ISSUE_TEXT: Partial<Record<CsvIssue["code"], string>> = {
   "unterminated-quote": L("A quoted value is not closed. Check the file."), "not-utf8": L("The file is not UTF-8 text. Export it again as UTF-8."),
   "column-count": L("Some rows have a different number of columns."), "too-many-rows": L("The file is too long. Only the first rows were read."),
   "empty": L("This file has no rows."), "no-header": L("The first row must contain column names."),
+};
+const ROW_PROBLEM: Record<RowProblem["code"], string> = {
+  required: L("Name is missing"), "not-a-number": L("Not a number"), "ambiguous-number": L("Unclear number — choose the number format"),
+  negative: L("Negative value"), "total-mismatch": L("Quantity × unit price does not match the total"),
 };
 const ERR_TEXT: Record<PriceError["code"], string> = {
   "not-a-number": L("Enter a number."), negative: L("The value cannot be negative."), zero: L("Enter a quantity greater than zero."),
@@ -38,17 +42,18 @@ export default function PriceCalculator() {
   const [csv, setCsv] = useState<{ name: string; table: CsvTable } | null>(null);
   const [mapping, setMapping] = useState<Mapping>({});
   const [csvErr, setCsvErr] = useState("");
+  const [numFmt, setNumFmt] = useState<"auto" | NumberFormat>("auto");
   const cat = categories.find(c => c.id === catId)!;
   const co = useMemo(() => Object.fromEntries(Object.entries(coText).map(([k, v]) => [k, num(v)])) as CompanySettings, [coText]);
   const r = useMemo(() => quote(cat, num(qtyText), mode, co, zip), [cat, qtyText, mode, co, zip]);
   const errOf = (f: PriceError["field"]) => (r.ok ? undefined : r.errors.find(e => e.field === f));
-  const preview = useMemo(() => (csv ? mapRows(csv.table, mapping) : null), [csv, mapping]);
+  const preview = useMemo(() => (csv ? mapRows(csv.table, mapping, numFmt === "auto" ? undefined : numFmt) : null), [csv, mapping, numFmt]);
 
   const detect = (a: string) => { const g = regionFromAddress(a); if (g.state) { setState(g.state); if (g.city) setCity(g.city); if (g.zip) setZip(g.zip); setAuto(true); return true; } return false; };
   const pickCat = (id: string) => { setCatId(id); setQtyText(String(categories.find(c => c.id === id)!.qty)); };
   // CSV import preview: the file is read in the browser only and never uploaded or saved.
   const onCsv = async (file: File | undefined) => {
-    setCsv(null); setCsvErr(""); setMapping({});
+    setCsv(null); setCsvErr(""); setMapping({}); setNumFmt("auto");
     if (!file) return;
     const res = await readCsvFile(file);
     if (!res.ok) { setCsvErr(t(READ_ERR[res.code])); return; }
@@ -178,6 +183,14 @@ export default function PriceCalculator() {
                   </select></div>
               ))}
             </div>
+            <div className="qm2-list" style={{ marginTop: 10 }}>
+              <div className="qm2-field"><label htmlFor="num-fmt">{t("Number format")}</label>
+                <select id="num-fmt" value={numFmt} onChange={e => setNumFmt(e.target.value as "auto" | NumberFormat)}>
+                  <option value="auto">{t("Detect automatically")}{preview.numberFormat === "unknown" ? "" : ` (${preview.numberFormat === "dot" ? "1,234.56" : "1.234,56"})`}</option>
+                  <option value="dot">1,234.56</option>
+                  <option value="comma">1.234,56</option>
+                </select></div>
+            </div>
             <div className="qm2-caption">{t("Preview")}</div>
             <div className="qm2-list">
               <Row title={t("Ready to import")} end={preview.valid} chevron={false} />
@@ -185,6 +198,12 @@ export default function PriceCalculator() {
               <Row title={t("Possible duplicates")} end={preview.duplicates.length} chevron={false} />
             </div>
             {mapping.name === undefined && <p className="qm2-err" role="alert" style={{ marginTop: 8 }}>{t("Choose the column with item names.")}</p>}
+            {preview.problems.length > 0 && (
+              <ul className="qm2-errlist" aria-label={t("Rows with problems")}>
+                {preview.problems.slice(0, 8).map((x, i) => <li key={i}>{t("Row {n}", { n: x.row })} · {t(FIELD_LABEL[x.field])}: {t(ROW_PROBLEM[x.code])}</li>)}
+                {preview.problems.length > 8 && <li>…</li>}
+              </ul>
+            )}
             <div className="qm2-pdf" style={{ marginTop: 10, overflowX: "auto" }}>
               <table><tbody>
                 <tr>{[t("Item name"), t("Unit"), t("Quantity"), t("Unit price"), t("Total")].map(h => <td key={h}><b>{h}</b></td>)}</tr>
