@@ -4,6 +4,7 @@
 // It must not be used to import a vendor's standard commercial library — only the user's own data.
 
 export type CsvIssue = { row: number; code: "unterminated-quote" | "stray-quote" | "column-count" | "cell-too-long" | "too-many-rows" | "too-many-columns" | "empty" | "not-utf8" | "no-header"; detail?: string };
+// Row numbers everywhere (issues, problems, preview) count non-blank records: the header is 1, rows[i] is i + 2.
 export type CsvTable = { delimiter: "," | ";" | "\t"; header: string[]; rows: string[][]; issues: CsvIssue[]; truncated: boolean };
 export const CSV_LIMITS = { bytes: 5_000_000, rows: 20_000, cols: 60, cell: 4_000 };
 
@@ -28,12 +29,13 @@ export function parseCsv(input: string, limits = CSV_LIMITS): CsvTable {
   if (text.includes("�")) issues.push({ row: 0, code: "not-utf8" });
   const delimiter = detectDelimiter(text);
   const records: string[][] = [];
-  let rec: string[] = [], cell = "", q = false, wasQuoted = false, rowNo = 1, truncated = false;
+  let rec: string[] = [], cell = "", q = false, wasQuoted = false, truncated = false;
+  const rowNo = () => records.length + 1;                  // number the record being read will get
   const endCell = () => {
-    if (cell.length > limits.cell) { issues.push({ row: rowNo, code: "cell-too-long" }); cell = cell.slice(0, limits.cell); }
+    if (cell.length > limits.cell) { issues.push({ row: rowNo(), code: "cell-too-long" }); cell = cell.slice(0, limits.cell); }
     rec.push(wasQuoted ? cell : cell.trim()); cell = ""; wasQuoted = false;
   };
-  const endRecord = () => { endCell(); if (rec.length > 1 || rec[0] !== "") records.push(rec); rec = []; rowNo++; };   // a blank line is skipped; ",," is a real (empty) record
+  const endRecord = () => { endCell(); if (rec.length > 1 || rec[0] !== "") records.push(rec); rec = []; };   // a blank line is skipped; ",," is a real (empty) record
   for (let i = 0; i < text.length; i++) {
     const ch = text[i]!;
     if (q) {
@@ -43,16 +45,16 @@ export function parseCsv(input: string, limits = CSV_LIMITS): CsvTable {
     }
     if (ch === '"') {
       if (cell.trim() === "") { cell = ""; q = true; wasQuoted = true; }
-      else { issues.push({ row: rowNo, code: "stray-quote" }); cell += ch; }
+      else { issues.push({ row: rowNo(), code: "stray-quote" }); cell += ch; }
     } else if (ch === delimiter) endCell();
     else if (ch === "\n" || ch === "\r") {
       if (ch === "\r" && text[i + 1] === "\n") i++;
       endRecord();
-      if (records.length > limits.rows) { truncated = true; issues.push({ row: rowNo, code: "too-many-rows" }); break; }
-    } else if (wasQuoted) { if (ch.trim() !== "") { issues.push({ row: rowNo, code: "stray-quote" }); cell += ch; } }
+      if (records.length > limits.rows) { truncated = true; issues.push({ row: rowNo(), code: "too-many-rows" }); break; }
+    } else if (wasQuoted) { if (ch.trim() !== "") { issues.push({ row: rowNo(), code: "stray-quote" }); cell += ch; } }
     else cell += ch;
   }
-  if (q) issues.push({ row: rowNo, code: "unterminated-quote" });
+  if (q) issues.push({ row: rowNo(), code: "unterminated-quote" });
   if (!truncated && (cell !== "" || rec.length > 0 || q)) endRecord();
   if (records.length === 0) return { delimiter, header: [], rows: [], issues: [...issues, { row: 0, code: "empty" }], truncated };
   let header = records[0]!.map(h => h.trim());
@@ -148,7 +150,10 @@ export function detectNumberFormat(values: string[], delimiter: CsvTable["delimi
 export function parseAmount(raw: string): number | null { const r = parseNumber(raw, "unknown"); return r.ok ? r.value : null; }
 
 export type ImportRow = { row: number; name: string; category: string; unit: string; quantity: number | null; unitPrice: number | null; total: number | null; notes: string };
-export type RowProblem = { row: number; field: Field; code: "required" | "not-a-number" | "ambiguous-number" | "negative" | "total-mismatch" };
+// field "row": the problem is about the whole line as it was read from the file (see ROW_ISSUES)
+export type RowProblem = { row: number; field: Field | "row"; code: "required" | "not-a-number" | "ambiguous-number" | "negative" | "total-mismatch" | "cell-too-long" | "column-count" | "stray-quote" };
+// Parser issues that changed or may have changed a row's content: such a row is never "ready to import".
+export const ROW_ISSUES = ["cell-too-long", "column-count", "stray-quote"] as const;
 export type ImportPreview = { rows: ImportRow[]; problems: RowProblem[]; duplicates: { row: number; firstRow: number }[]; valid: number; numberFormat: NumberFormat | "unknown" };
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
 const centsOf = (n: number) => Math.round(Number((n * 100).toPrecision(12)));
@@ -161,6 +166,11 @@ export function mapRows(table: CsvTable, mapping: Mapping, numberFormat?: Number
   const get = (r: string[], f: Field) => (mapping[f] === undefined ? "" : r[mapping[f]!] ?? "");
   const NUM = ["quantity", "unitPrice", "total"] as const;
   const format = numberFormat ?? detectNumberFormat(table.rows.flatMap(r => NUM.map(f => get(r, f))), table.delimiter);
+  // the parser shortened, padded or could not cleanly read these rows: carry that into the preview
+  for (const is of table.issues) {
+    const code = ROW_ISSUES.find(c => c === is.code);
+    if (code && is.row >= 2 && !problems.some(x => x.row === is.row && x.code === code)) { problems.push({ row: is.row, field: "row", code }); bad.add(is.row); }
+  }
   table.rows.forEach((r, i) => {
     const row = i + 2;                                   // 1 = header
     const num = (f: (typeof NUM)[number]) => {

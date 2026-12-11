@@ -220,6 +220,24 @@ t(V.escapeCsvCell(-5) === "-5" && V.escapeCsvCell("a,b") === '"a,b"' && V.escape
 const file = (name, text, size = text.length) => ({ name, size, text: async () => text });
 t((await V.readCsvFile(file("a.csv", "x,y\n1,2"))).ok === true && (await V.readCsvFile(file("a.xlsx", "x"))).code === "not-csv" && (await V.readCsvFile(file("a.csv", "", 0))).code === "empty-file" && (await V.readCsvFile(file("a.csv", "x", 9e6))).code === "too-large" && (await V.readCsvFile(null)).code === "read-failed", "file checks");
 t((await V.readCsvFile({ name: "a.csv", size: 5, text: async () => { throw new Error("disk"); } })).code === "read-failed" && (await V.readCsvFile(file("a.csv", "  \n", 3))).code === "empty-file", "a read error is caught, not thrown");
+// Codex finding (PR #2, round 2): a row the parser had to cut, pad or could not read cleanly is never "ready"
+{
+  const lim = { ...V.CSV_LIMITS, cell: 10 };
+  const cut = V.parseCsv("Item,Qty\nShort,1\n" + "x".repeat(40) + ",2\nAlso short,3\n", lim), pc = V.mapRows(cut, V.suggestMapping(cut.header));
+  t(cut.issues.some(i => i.code === "cell-too-long" && i.row === 3) && cut.rows[1][0].length === 10, "the parser reports the cut cell with its row number");
+  t(pc.problems.some(x => x.row === 3 && x.code === "cell-too-long" && x.field === "row") && pc.valid === 2 && pc.rows.length - pc.valid === 1, "the cut row is a problem row, the others stay ready");
+  const cols = V.parseCsv("Item,Qty,Total\nA,1,1\nB,2\nC,3,3,9\n"), pcol = V.mapRows(cols, V.suggestMapping(cols.header));
+  t(pcol.valid === 1 && pcol.problems.filter(x => x.code === "column-count").map(x => x.row).join() === "3,4", "rows with a wrong column count are problem rows");
+  const sq = V.parseCsv('Item,Qty\nGood,1\nBa"d,2\n"Quoted" tail,3\n'), psq = V.mapRows(sq, V.suggestMapping(sq.header));
+  t(psq.valid === 1 && psq.problems.filter(x => x.code === "stray-quote").map(x => x.row).join() === "3,4", "rows with a stray quote are problem rows");
+  const blank = V.parseCsv("Item,Qty\n\nA,1\n\n" + "y".repeat(40) + ",2\n", lim), pb = V.mapRows(blank, V.suggestMapping(blank.header));
+  t(blank.issues.find(i => i.code === "cell-too-long").row === 3 && pb.problems[0].row === 3 && pb.rows[1].row === 3, "issue and preview row numbers agree when the file has blank lines");
+  t(V.mapRows(cut, V.suggestMapping(cut.header)).problems.filter(x => x.row === 3 && x.code === "cell-too-long").length === 1, "one problem per row and kind");
+  const page = read("app/v2/(owner)/tools/pricing/page.tsx");
+  t(/const ISSUE_TEXT: Record<CsvIssue\["code"\], string>/.test(page) && !/ISSUE_TEXT\[[^\]]+\]!/.test(page) && !/\.filter\(c => ISSUE_TEXT\[c\]\)/.test(page), "every parser issue has a message; none is filtered out");
+  for (const code of ["unterminated-quote", "stray-quote", "column-count", "cell-too-long", "too-many-rows", "too-many-columns", "empty", "not-utf8", "no-header"]) t(page.includes(`"${code}": L(`) || page.includes(`${code}: L(`), "message for parser issue " + code);
+  for (const code of ["required", "not-a-number", "ambiguous-number", "negative", "total-mismatch", "cell-too-long", "column-count", "stray-quote"]) t(new RegExp(`(?:"${code}"|\\b${code}): L\\(`).test(page.slice(page.indexOf("const ROW_PROBLEM"))), "message for row problem " + code);
+}
 t(!/\bfetch\s*\(|XMLHttpRequest|localStorage|indexedDB/.test(read("lib/v2/csv.ts")), "the CSV module neither uploads nor stores");
 
 // ---------- 5. Colour contrast (WCAG AA, 4.5:1 for normal text) ----------

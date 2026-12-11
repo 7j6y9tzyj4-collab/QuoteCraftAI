@@ -13,14 +13,18 @@ const num = (v: string) => { const s = v.trim().replace(",", "."); return s === 
 const usd = (cents: number) => money(fromCents(cents), true);
 const FIELD_LABEL: Record<Field, string> = { name: L("Item name"), category: L("Category"), unit: L("Unit"), quantity: L("Quantity"), unitPrice: L("Unit price"), total: L("Total"), notes: L("Notes") };
 const READ_ERR = { "too-large": L("File is too large (max 5 MB)."), "empty-file": L("This file has no rows."), "read-failed": L("Could not read the file. Try again."), "not-csv": L("This is not a CSV file.") } as const;
-const ISSUE_TEXT: Partial<Record<CsvIssue["code"], string>> = {
+// Every parser issue has a message (the type is a full Record, so a new issue code cannot be dropped silently).
+const ISSUE_TEXT: Record<CsvIssue["code"], string> = {
   "unterminated-quote": L("A quoted value is not closed. Check the file."), "not-utf8": L("The file is not UTF-8 text. Export it again as UTF-8."),
   "column-count": L("Some rows have a different number of columns."), "too-many-rows": L("The file is too long. Only the first rows were read."),
   "empty": L("This file has no rows."), "no-header": L("The first row must contain column names."),
+  "cell-too-long": L("Some values were too long and were cut."), "too-many-columns": L("The file has too many columns. Only the first 60 were read."),
+  "stray-quote": L("Some rows have a quote in an unexpected place."),
 };
 const ROW_PROBLEM: Record<RowProblem["code"], string> = {
   required: L("Name is missing"), "not-a-number": L("Not a number"), "ambiguous-number": L("Unclear number — choose the number format"),
   negative: L("Negative value"), "total-mismatch": L("Quantity × unit price does not match the total"),
+  "cell-too-long": L("A value was too long and was cut"), "column-count": L("Wrong number of columns"), "stray-quote": L("A quote in an unexpected place"),
 };
 const ERR_TEXT: Record<PriceError["code"], string> = {
   "not-a-number": L("Enter a number."), negative: L("The value cannot be negative."), zero: L("Enter a quantity greater than zero."),
@@ -59,12 +63,12 @@ export default function PriceCalculator() {
     if (!res.ok) { setCsvErr(t(READ_ERR[res.code])); return; }
     const table = parseCsv(res.text);
     const fatal = table.issues.find(i => i.code === "empty" || i.code === "unterminated-quote" || i.code === "no-header");
-    if (fatal || table.rows.length === 0) { setCsvErr(t(ISSUE_TEXT[fatal?.code || "empty"]!)); return; }
+    if (fatal || table.rows.length === 0) { setCsvErr(t(ISSUE_TEXT[fatal?.code || "empty"])); return; }
     setCsv({ name: file.name, table }); setMapping(suggestMapping(table.header));
   };
   const fields: [keyof CompanySettings, string, string][] = [["hourly", t("Hourly Rate"), "$"], ["minCharge", t("Minimum Service Charge"), "$"], ["laborAdj", t("Labor Adjustment"), "%"], ["markup", t("Material Markup"), "%"], ["overhead", t("Overhead"), "%"], ["margin", t("Target Profit Margin"), "%"], ["travel", t("Travel Charge"), "$"]];
   const p = r.ok ? r.price : null;
-  const warnCodes = csv ? [...new Set(csv.table.issues.map(i => i.code))].filter(c => ISSUE_TEXT[c]) : [];
+  const warnCodes = csv ? [...new Set(csv.table.issues.map(i => i.code))] : [];
 
   return (
     <div className="qm2-page">
@@ -172,7 +176,7 @@ export default function PriceCalculator() {
         {csv && preview && (
           <div style={{ marginTop: 12 }}>
             <div className="qm2-list"><Row wrap title={csv.name} sub={`${t("Rows")}: ${csv.table.rows.length} · ${t("Columns")}: ${csv.table.header.length}`} chevron={false} /></div>
-            {warnCodes.map(c => <p key={c} className="qm2-sub" style={{ marginTop: 8 }}><TriangleAlert size={14} style={{ verticalAlign: "-2px", marginRight: 4, color: "var(--orange-text)" }} />{t(ISSUE_TEXT[c]!)}</p>)}
+            {warnCodes.map(c => <p key={c} className="qm2-sub" style={{ marginTop: 8 }}><TriangleAlert size={14} style={{ verticalAlign: "-2px", marginRight: 4, color: "var(--orange-text)" }} />{t(ISSUE_TEXT[c])}</p>)}
             <div className="qm2-caption">{t("Column mapping")}</div>
             <div className="qm2-list">
               {FIELDS.map(f => (
@@ -200,7 +204,7 @@ export default function PriceCalculator() {
             {mapping.name === undefined && <p className="qm2-err" role="alert" style={{ marginTop: 8 }}>{t("Choose the column with item names.")}</p>}
             {preview.problems.length > 0 && (
               <ul className="qm2-errlist" aria-label={t("Rows with problems")}>
-                {preview.problems.slice(0, 8).map((x, i) => <li key={i}>{t("Row {n}", { n: x.row })} · {t(FIELD_LABEL[x.field])}: {t(ROW_PROBLEM[x.code])}</li>)}
+                {preview.problems.slice(0, 8).map((x, i) => <li key={i}>{t("Row {n}", { n: x.row })}{x.field === "row" ? "" : ` · ${t(FIELD_LABEL[x.field])}`}: {t(ROW_PROBLEM[x.code])}</li>)}
                 {preview.problems.length > 8 && <li>…</li>}
               </ul>
             )}

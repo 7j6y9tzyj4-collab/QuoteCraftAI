@@ -387,4 +387,10 @@ export const DICT: Record<string, [string, string, string]> = {
   "Number format": ["Формат чисел", "Format liczb", "Formato de números"],
   "Detect automatically": ["Визначити автоматично", "Wykryj automatycznie", "Detectar automáticamente"],
   "Row {n}": ["Рядок {n}", "Wiersz {n}", "Fila {n}"],
+  "Some values were too long and were cut.": ["Деякі значення були задовгі й обрізані.", "Niektóre wartości były za długie i zostały obcięte.", "Algunos valores eran demasiado largos y se recortaron."],
+  "The file has too many columns. Only the first 60 were read.": ["У файлі забагато колонок. Прочитано лише перші 60.", "Plik ma za dużo kolumn. Odczytano tylko pierwsze 60.", "El archivo tiene demasiadas columnas. Solo se leyeron las primeras 60."],
+  "Some rows have a quote in an unexpected place.": ["У деяких рядках лапки стоять не на місці.", "W niektórych wierszach cudzysłów jest w nieoczekiwanym miejscu.", "Algunas filas tienen comillas en un lugar inesperado."],
+  "A value was too long and was cut": ["Значення було задовге й обрізане", "Wartość była za długa i została obcięta", "Un valor era demasiado largo y se recortó"],
+  "Wrong number of columns": ["Неправильна кількість колонок", "Nieprawidłowa liczba kolumn", "Número de columnas incorrecto"],
+  "A quote in an unexpected place": ["Лапки не на місці", "Cudzysłów w nieoczekiwanym miejscu", "Comillas en un lugar inesperado"],
 };
