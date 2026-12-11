@@ -116,7 +116,7 @@ function harness({exchangeDelay=0,startDelay=0,setDelay=0,signOutMode="ok",revok
     }}),
     post:m=>h.posted.push(m),
     setSession:async s=>{if(setDelay) await setGate; h.sessions.push(s); h.current=W.jwtSessionId(s.access_token); return{error:null}},
-    currentSessionId:async()=>h.forceCurrent??h.current,
+    currentSessionId:async()=>{ if(h.readFails>0){h.readFails--; throw new Error("storage")} return h.forceCurrent??h.current },
     signOutMainLocal:async()=>{h.mainSignOuts++;
       if(signOutMode==="throw") throw new Error("network");
       if(signOutMode==="error-noclear") return {error:{message:"network"}};
@@ -213,6 +213,14 @@ t(h.revokes.length===3&&h.revokeFails===0&&!h.timers.some(x=>x.ms===W.REVOKE_RET
 h=harness({exchangeDelay:1,revokeFails:1}); await h.ctl.start("google");
 const pX=h.ctl.onCallback({nonce:h.nonce(),url:CB,type:"success"}); h.ctl.cancel(); h.release();
 t(await pX==="discarded"&&h.sessions.length===0&&h.revokes[0]==="S-our"&&h.timers.length===1,"cancel during exchange: never installed, revoke retried after network error");
+
+h=harness({setDelay:1}); h.readFails=99;
+t(await h.commitCancelled()==="discarded","currentSessionId() fails → still discarded");
+t(h.mainSignOuts===0,"…no blind sign-out when the current session can't be read");
+t(/перевірити/.test(h.ui.at(-1).message||"")&&!h.ctl.busy,"…reported as UNKNOWN state (not as 'no session'), lock released");
+t(h.revokes[0]==="S-our","…our session still revoked server-side by its own token");
+h=harness({setDelay:1}); h.readFails=1;
+t(await h.commitCancelled()==="discarded"&&/перевірити/.test(h.ui.at(-1).message||""),"single read failure is not treated as absence");
 
 t(W.jwtSessionId(OUR)==="S-our"&&W.jwtSessionId("garbage")===null&&W.jwtSessionId("a.b.c")===null,"session_id parsing is defensive");
 

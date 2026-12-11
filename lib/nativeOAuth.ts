@@ -140,9 +140,11 @@ export class NativeOAuthController {
     } catch { errMsg = "Вхід не завершено. Спробуй ще раз."; }
     const cancelled = g !== this.gen;
     if (cancelled) {
-      const left = installed ? await this.rollback(session.access_token) : (await this.revokeWithRetry(session.access_token), false);
+      const state = installed ? await this.rollback(session.access_token) : (await this.revokeWithRetry(session.access_token), "clean" as const);
       this.committing = false;
-      this.ui(left ? { loading: false, message: "Вхід скасовано, але сесію не вдалося прибрати — натисни «Вийти»." } : { loading: false });
+      this.ui(state === "clean" ? { loading: false }
+        : state === "left" ? { loading: false, message: "Вхід скасовано, але сесію не вдалося прибрати — натисни «Вийти»." }
+        : { loading: false, message: "Вхід скасовано, але не вдалося перевірити, чи сесію прибрано — натисни «Вийти» або перезапусти застосунок." });
       return "discarded";
     }
     this.committing = false;
@@ -155,19 +157,28 @@ export class NativeOAuthController {
   // can install a newer session meanwhile). 1) revoke OUR session on the server by its own token — never via whatever
   // session is current, so a newer session can never be ended by mistake; retried with backoff on network errors.
   // 2) clear it locally only if the main client's current session is still ours (compared by session_id, so a refreshed
-  // token of our session still counts); the result is verified, one retry. Returns true if our session is still local.
-  private async rollback(ourToken: string): Promise<boolean> {
+  // token of our session still counts); the result is verified, one retry.
+  // Returns "clean" (ours is gone / a different session is current), "left" (ours is still local) or "unknown"
+  // (the current session could not be read — never treated as "no session").
+  // Residual window: between reading the current session_id and signOut({scope:"local"}) another sign-in could only come
+  // from this same page, which is locked (native start refused, form buttons disabled while loading); a background token
+  // refresh keeps the same session_id. See docs/OAUTH-NATIVE.md.
+  private async rollback(ourToken: string): Promise<"clean" | "left" | "unknown"> {
     await this.revokeWithRetry(ourToken);
     const ours = jwtSessionId(ourToken);
+    if (!ours) return "unknown";
+    const read = async (): Promise<{ ok: boolean; sid: string | null }> => {
+      try { return { ok: true, sid: await this.d.currentSessionId() }; } catch { return { ok: false, sid: null }; }
+    };
     for (let i = 0; i < 2; i++) {
-      let cur: string | null = null;
-      try { cur = await this.d.currentSessionId(); } catch { cur = null; }
-      if (!ours || cur !== ours) return false;          // nothing of ours is current (or a newer session is) — leave it
+      const cur = await read();
+      if (!cur.ok) return "unknown";
+      if (cur.sid !== ours) return "clean";
       try { await this.d.signOutMainLocal(); } catch { /* verified below */ }
     }
-    let cur: string | null = null;
-    try { cur = await this.d.currentSessionId(); } catch { cur = null; }
-    return !!ours && cur === ours;
+    const cur = await read();
+    if (!cur.ok) return "unknown";
+    return cur.sid === ours ? "left" : "clean";
   }
 
   private async revokeWithRetry(token: string, attempt = 0): Promise<void> {
