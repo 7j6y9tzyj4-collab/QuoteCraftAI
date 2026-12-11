@@ -1,89 +1,193 @@
-// tsx tests/unit/round8.test.mjs — round 8: native Sign in with Apple/Google uses Authorization Code + PKCE (S256),
-// one-shot attempts bound to a nonce, strict callback structure on both sides of the bridge. Offline (fetch is stubbed).
+// tsx tests/unit/round8.test.mjs — round 8 (+8b): native Sign in with Apple/Google via Authorization Code + PKCE (S256).
+// One shared rule module for web and native, nonce-bound one-shot attempts, owner-mode/origin/epoch gate in the shell,
+// cancellation during exchange never sets a session. Offline: fetch is stubbed; the real supabase-js PKCE client is used.
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 process.env.NEXT_PUBLIC_SUPABASE_URL="https://uqzhhoknbfqzkqqmwmhc.supabase.co";
 process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY="sb_publishable_test";
+const R=await import("../../mobile/oauthRules.ts");
 const W=await import("../../lib/nativeOAuth.ts");
 const N=await import("../../mobile/oauthCallback.ts");
-const {createPkceOAuthClient,SUPABASE_ORIGIN}=await import("../../lib/supabase.ts");
+const {createPkceOAuthClient}=await import("../../lib/supabase.ts");
 let n=0;const t=(c,m)=>{assert.ok(c,m);n++};
 const CODE="3f1c2b9e-8a7d-4c6b-9e2f-1a2b3c4d5e6f";
+const CB=`quotecraft://auth-callback?code=${CODE}`;
+const CH="E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";   // 43-char base64url S256 challenge
+const AUTH=(q)=>`${R.SUPABASE_AUTHORIZE}?${q}`;
+const GOOD=AUTH(`provider=google&redirect_to=${encodeURIComponent(R.OAUTH_RETURN)}&code_challenge=${CH}&code_challenge_method=s256&skip_http_redirect=true`);
 
-// ---- web: callback must be exactly quotecraft://auth-callback?code=<code> ----
-t(W.parseCallback(`quotecraft://auth-callback?code=${CODE}`).ok,"exact callback accepted");
-t(W.parseCallback(`quotecraft://auth-callback/?code=${CODE}`).ok,"trailing slash tolerated");
-for(const [u,why] of [
-  ["quotecraft://auth-callback#access_token=a&refresh_token=b","implicit tokens in fragment"],
-  [`quotecraft://auth-callback?code=${CODE}#access_token=a`,"code + fragment"],
-  [`quotecraft://auth-callback?code=${CODE}&access_token=a`,"extra param"],
-  [`quotecraft://auth-callback?code=${CODE}&code=${CODE}`,"duplicate code"],
-  [`quotecraft://evil?code=${CODE}`,"other host"],
-  [`quotecraft://auth-callback/x?code=${CODE}`,"other path"],
-  [`quotecraft://user@auth-callback?code=${CODE}`,"userinfo"],
-  [`https://auth-callback?code=${CODE}`,"other scheme"],
-  [`quotecraftx://auth-callback?code=${CODE}`,"look-alike scheme"],
-  ["quotecraft://auth-callback?code=<script>","bad code chars"],
-  ["quotecraft://auth-callback","no params"],
-]) t(!W.parseCallback(u).ok&&W.parseCallback(u).reason==="bad-url",why+" rejected");
-t(W.parseCallback("").reason==="cancel","empty = cancel");
-t(W.parseCallback("quotecraft://auth-callback?error=access_denied&error_description=User%20cancelled").reason==="provider-error","provider error surfaced");
+// ---- 1. one rule set: web and native accept exactly the same strings ----
+const corpus=[
+  [CB,true,"exact callback"],
+  ["quotecraft://auth-callback?error=access_denied&error_description=User%20cancelled",true,"provider error"],
+  [`quotecraft://auth-callback/?code=${CODE}`,false,"trailing slash"],
+  ["quotecraft://auth-callback#access_token=a&refresh_token=b",false,"implicit tokens in fragment"],
+  [`${CB}#access_token=a`,false,"code + fragment"],
+  [`${CB}&access_token=a`,false,"unknown param"],
+  [`${CB}&code=${CODE}`,false,"duplicate code"],
+  [`${CB}&c%6Fde=${CODE}`,false,"encoded duplicate name (c%6Fde)"],
+  [`quotecraft://auth-callback?c%6Fde=${CODE}`,false,"encoded name alone"],
+  [`quotecraft://auth-callback?CODE=${CODE}`,false,"upper-case name"],
+  [`${CB}&error=x`,false,"code + error (ambiguous)"],
+  [`quotecraft://auth-callback?code=${CODE}&`,false,"empty trailing param"],
+  ["quotecraft://auth-callback?code",false,"valueless param"],
+  ["quotecraft://auth-callback?code=",false,"empty value"],
+  ["quotecraft://auth-callback?code=abc+def+ghi",false,"'+' in value"],
+  ["quotecraft://auth-callback?code=abc=defghijk",false,"raw '=' in value"],
+  ["quotecraft://auth-callback?code=%E0%A4%A",false,"broken percent-encoding"],
+  [`quotecraft://evil?code=${CODE}`,false,"other host"],
+  [`quotecraft://auth-callbackX?code=${CODE}`,false,"look-alike host"],
+  [`quotecraftx://auth-callback?code=${CODE}`,false,"look-alike scheme"],
+  ["quotecraft://auth-callback?code=<script>",false,"bad code chars"],
+  ["quotecraft://auth-callback",false,"no params"],
+];
+for(const [u,ok,why] of corpus){
+  t(!!R.parseCallbackUrl(u)===ok,`rules: ${why}`);
+  t((N.exactCallback(u)!=="")===ok,`native: ${why}`);
+  t((W.parseCallback(u).ok||W.parseCallback(u).reason==="provider-error")===ok,`web: ${why}`);
+}
+const reqs=[
+  [GOOD,true,"supabase-js shaped request"],
+  [GOOD.replace("&skip_http_redirect=true",""),true,"without skip_http_redirect"],
+  [GOOD.replace("s256","plain"),false,"plain method"],
+  [GOOD.replace("s256","S256"),false,"method must be exactly s256"],
+  [GOOD.replace(CH,CH.slice(1)),false,"challenge 42 chars"],
+  [GOOD.replace(CH,CH+"A"),false,"challenge 44 chars"],
+  [GOOD.replace(CH,CH.slice(0,42)+"="),false,"challenge with '='"],
+  [GOOD+"&provider=apple",false,"duplicate provider"],
+  [GOOD+"&pr%6Fvider=apple",false,"encoded duplicate provider"],
+  [GOOD+"&scopes=email",false,"unknown param"],
+  [GOOD.replace("provider=google","provider=github"),false,"other provider"],
+  [GOOD.replace(encodeURIComponent(R.OAUTH_RETURN),encodeURIComponent("quotecraft://auth-callback?x=1")),false,"other redirect"],
+  [GOOD.replace(encodeURIComponent(R.OAUTH_RETURN),encodeURIComponent("https://evil.example")),false,"foreign redirect"],
+  [GOOD.replace("uqzhhoknbfqzkqqmwmhc.supabase.co","evil.supabase.co"),false,"other host"],
+  [GOOD.replace("/authorize?","/authorize/x?"),false,"other path"],
+  [GOOD+"#x",false,"fragment"],
+  [GOOD.replace("skip_http_redirect=true","skip_http_redirect=false"),false,"skip_http_redirect not true"],
+];
+for(const [u,ok,why] of reqs){
+  t(W.isPkceAuthorizeUrl(u)===ok,`web authorize: ${why}`);
+  t(!!R.parseOAuthRequest("qc:oauth:"+"a".repeat(32)+":"+u)===ok,`native request: ${why}`);
+}
+t(R.parseOAuthRequest("qc:oauth:"+GOOD)===null,"old nonce-less message rejected");
+t(R.parseOAuthRequest("qc:oauth:"+"A".repeat(32)+":"+GOOD)===null,"nonce must be lower-case hex");
 
-// ---- web: the bridge result is accepted only for the active attempt, once, before timeout ----
-const now=1_000_000;
-t(W.claimAttempt(null,"a".repeat(32),now).reason==="no-attempt","unsolicited callback (no attempt) ignored");
-const att={nonce:W.newNonce(),flowId:"flow_abcdef12",createdAt:now,used:false};
-t(W.isNonce(att.nonce),"nonce is 32 hex");
-t(W.claimAttempt(att,"0".repeat(32),now).reason==="wrong-attempt","foreign nonce ignored");
-t(!att.used,"foreign nonce does not consume the attempt");
-t(W.claimAttempt(att,att.nonce,now+1000)===null,"matching nonce claims the attempt");
-t(W.claimAttempt(att,att.nonce,now+2000).reason==="used","replay of the same callback rejected");
-const old={...att,used:false,createdAt:now};
-t(W.claimAttempt(old,old.nonce,now+W.OAUTH_ATTEMPT_TTL_MS+1).reason==="expired","late callback (timeout) rejected");
+// ---- 2/3. native gate: owner mode only, trusted origin, one at a time, re-checked before delivery ----
+const ORIG="https://quotecraftai-app.vercel.app", TR=[ORIG,"https://quotemaister.com"];
+const msg=(nonce)=>"qc:oauth:"+nonce+":"+GOOD;
+const nA="a".repeat(32), nB="b".repeat(32);
+const owner={mode:"owner",origin:ORIG,epoch:1};
+let g=new N.NativeOAuthGate(TR);
+t(g.begin(msg(nA),{...owner,mode:"worker"})===null,"worker mode cannot start OAuth");
+t(g.begin(msg(nA),{...owner,mode:null})===null,"no mode cannot start OAuth");
+t(g.begin(msg(nA),{...owner,origin:"https://evil.example"})===null,"foreign origin cannot start OAuth");
+t(g.begin(msg(nA),owner)?.nonce===nA,"owner + our origin starts");
+t(g.begin(msg(nB),owner)===null,"second parallel attempt refused (slot taken synchronously)");
+t(g.finish(nB,"success",CB,owner)===null,"result for a nonce that is not pending is dropped");
+t(g.finish(nA,"success",CB,owner)?.url===CB,"valid result delivered with the code URL");
+t(g.finish(nA,"success",CB,owner)===null,"replayed finish dropped");
+g=new N.NativeOAuthGate(TR); g.begin(msg(nA),owner);
+t(g.finish(nA,"success",CB,{...owner,mode:"worker"})===null,"switched to worker mode meanwhile → dropped");
+g=new N.NativeOAuthGate(TR); g.begin(msg(nA),owner);
+t(g.finish(nA,"success",CB,{...owner,origin:"https://evil.example"})===null,"WebView origin changed meanwhile → dropped");
+g=new N.NativeOAuthGate(TR); g.begin(msg(nA),owner);
+t(g.finish(nA,"success",CB,{...owner,epoch:2})===null,"page reloaded / navigated (epoch) → dropped");
+g=new N.NativeOAuthGate(TR); g.begin(msg(nA),owner); t(g.cancel()&&!g.active,"cancel clears the slot");
+t(g.finish(nA,"success",CB,owner)===null,"result after cancel dropped");
+g=new N.NativeOAuthGate(TR); g.begin(msg(nA),owner);
+t(g.finish(nA,"success","quotecraft://auth-callback#access_token=a",owner)?.type==="rejected","token-in-fragment callback reported as rejected, URL not passed");
+g=new N.NativeOAuthGate(TR); g.begin(msg(nA),owner);
+t(g.finish(nA,"cancel",undefined,owner)?.type==="cancel","user cancel passed as cancel, no URL");
 
-// ---- native: request shape and exact callback ----
-t(N.exactCallback(`quotecraft://auth-callback?code=${CODE}`)!=="","native: exact callback passed back");
-for(const u of ["quotecraft://auth-callback#access_token=a&refresh_token=b",`quotecraft://auth-callback?code=${CODE}#x`,`quotecraft://auth-callback?code=${CODE}&x=1`,
-  `quotecraft://auth-callbackX?code=${CODE}`,`quotecraft://auth-callback/?code=${CODE}`,`quotecraft://auth-callback?code=${CODE}&code=${CODE}`,"quotecraft://auth-callback?code=a b c d e f g"])
-  t(N.exactCallback(u)==="","native rejects "+u.slice(0,60));
-t(N.exactCallback("quotecraft://auth-callback?error=access_denied")!=="","native passes a provider error back (no tokens)");
+// ---- 4/5. page controller: parallel start, cancel during start / exchange, timeout, logout, replay ----
+function harness({exchangeDelay=0,startDelay=0}={}){
+  const h={posted:[],sessions:[],ui:[],revoked:0,timers:[],nowv:1_000_000};
+  let release;
+  const gate=new Promise(r=>{release=r});
+  h.release=release;
+  h.ctl=new W.NativeOAuthController({
+    makeClient:()=>({auth:{
+      signInWithOAuth:async()=>{ if(startDelay) await gate; return {data:{url:GOOD,flowId:"flow_abcdef12"},error:null}; },
+      exchangeCodeForSession:async()=>{ if(exchangeDelay) await gate; return {data:{session:{access_token:"aaa",refresh_token:"rrr"}},error:null}; },
+      signOut:async()=>{h.revoked++;return{}},
+    }}),
+    post:m=>h.posted.push(m),
+    setSession:async s=>{h.sessions.push(s);return{error:null}},
+    now:()=>h.nowv,
+    setTimer:(fn,ms)=>{const x={fn,ms};h.timers.push(x);return x},
+    clearTimer:x=>{h.timers=h.timers.filter(y=>y!==x)},
+  },s=>h.ui.push(s));
+  h.nonce=()=>h.posted.at(-1)?.slice(9,41);
+  return h;
+}
+let h=harness();
+const [s1,s2]=await Promise.all([h.ctl.start("google"),h.ctl.start("apple")]);
+t(s1==="started"&&s2==="busy","parallel sign-in: second refused before the first await");
+t(h.posted.length===1&&R.parseOAuthRequest(h.posted[0]),"exactly one well-formed request posted to the shell");
+t(await h.ctl.onCallback({nonce:"c".repeat(32),url:CB,type:"success"})==="ignored","foreign nonce ignored");
+t(await h.ctl.onCallback(null)==="ignored","empty event ignored");
+t(await h.ctl.onCallback({nonce:h.nonce(),url:CB,type:"success"})==="signed-in","matching callback signs in");
+t(h.sessions.length===1,"session set once");
+t(await h.ctl.onCallback({nonce:h.posted[0].slice(9,41),url:CB,type:"success"})==="ignored","replay after success ignored");
+t(h.timers.length===0,"timer cleared after success");
 
-// ---- real supabase-js PKCE client (the same factory the page uses), fetch stubbed ----
+h=harness(); t(await h.ctl.onCallback({nonce:"d".repeat(32),url:CB})==="ignored","unsolicited callback (no attempt) ignored");
+
+h=harness({startDelay:1});
+const pStart=h.ctl.start("google"); h.ctl.cancel(); h.release();
+t(await pStart==="cancelled"&&h.posted.length===0,"cancel during start: nothing posted to the shell");
+
+h=harness({exchangeDelay:1}); await h.ctl.start("google");
+const pEx=h.ctl.onCallback({nonce:h.nonce(),url:CB,type:"success"});
+h.ctl.cancel();               // e.g. SIGNED_OUT / pagehide / unmount while exchanging
+h.release();
+t(await pEx==="discarded","cancel during exchangeCodeForSession → result discarded");
+t(h.sessions.length===0,"…and no session is set");
+t(h.revoked===1,"…and the orphan session is revoked (scope local)");
+
+h=harness({exchangeDelay:1}); await h.ctl.start("google"); const first=h.nonce();
+const pEx2=h.ctl.onCallback({nonce:first,url:CB,type:"success"});
+await h.ctl.start("apple");   // a new attempt supersedes the exchanging one
+h.release();
+t(await pEx2==="discarded"&&h.sessions.length===0,"new attempt during exchange → old exchange never sets a session");
+
+h=harness(); await h.ctl.start("google"); const nn=h.nonce(); h.nowv+=W.OAUTH_ATTEMPT_TTL_MS+1;
+t(await h.ctl.onCallback({nonce:nn,url:CB,type:"success"})==="cancelled"&&h.sessions.length===0,"late callback after TTL rejected");
+h=harness(); await h.ctl.start("google"); const nt=h.nonce(); h.timers[0].fn();
+t(!h.ctl.busy&&h.ui.at(-1).loading===false,"timeout timer clears the attempt and loading");
+t(await h.ctl.onCallback({nonce:nt,url:CB})==="ignored","callback after timeout ignored");
+h=harness(); await h.ctl.start("google");
+t(await h.ctl.onCallback({nonce:h.nonce(),url:"",type:"cancel"})==="cancelled"&&!h.ctl.busy,"user cancel clears state");
+h=harness(); await h.ctl.start("google");
+t(await h.ctl.onCallback({nonce:h.nonce(),url:"quotecraft://auth-callback#access_token=a",type:"success"})==="error"&&h.sessions.length===0,"tokens-in-fragment never become a session");
+h=harness(); h.ctl.cancel(); t(h.ui.length===0,"cancel with nothing active changes nothing");
+h=new (class{})(); // exceptions are handled:
+const hx=harness(); hx.ctl=new W.NativeOAuthController({makeClient:()=>{throw new Error("boom")},post:()=>{},setSession:async()=>({error:null}),now:()=>0,setTimer:()=>0,clearTimer:()=>{}},s=>hx.ui.push(s));
+t(await hx.ctl.start("google")==="failed"&&hx.ui.at(-1).loading===false&&!hx.ctl.busy,"exception while starting is handled");
+
+// ---- real supabase-js PKCE client (the factory the page uses), fetch stubbed ----
 const calls=[];
+const origFetch=globalThis.fetch;
 globalThis.fetch=async(url,init)=>{calls.push({url:String(url),body:init?.body?JSON.parse(init.body):null});
   const now=Math.floor(Date.now()/1000);
   return new Response(JSON.stringify({access_token:"aaa.bbb.ccc",token_type:"bearer",expires_in:3600,expires_at:now+3600,refresh_token:"rrr",
     user:{id:"00000000-0000-4000-8000-000000000001",aud:"authenticated",role:"authenticated",email:"t@example.com",app_metadata:{},user_metadata:{},created_at:"2026-12-10T00:00:00Z"}}),
     {status:200,headers:{"Content-Type":"application/json"}});};
-const nonce=W.newNonce();
-const c=createPkceOAuthClient(nonce);
+const logs=[];const origLog=console.log,origWarn=console.warn,origErr=console.error;
+console.log=console.warn=console.error=(...a)=>logs.push(a.map(String).join(" "));
+const c=createPkceOAuthClient(W.newNonce());
 const {data,error}=await c.auth.signInWithOAuth({provider:"google",options:{redirectTo:W.OAUTH_CALLBACK,skipBrowserRedirect:true}});
-t(!error&&data?.url,"authorize URL produced");
-t(W.isFlowId(data.flowId),"PKCE flow id returned");
 const au=new URL(data.url);
-t(au.searchParams.get("code_challenge_method")?.toLowerCase()==="s256","PKCE S256");
-t(au.searchParams.get("redirect_to")===W.OAUTH_CALLBACK,"redirect is exactly the allow-listed callback (no flow id appended)");
-t(W.isPkceAuthorizeUrl(data.url,SUPABASE_ORIGIN),"page-side authorize URL check passes");
-t(!W.isPkceAuthorizeUrl(data.url.replace("code_challenge_method=s256","code_challenge_method=plain"),SUPABASE_ORIGIN),"plain challenge rejected");
-t(!W.isPkceAuthorizeUrl(data.url.replace(encodeURIComponent(W.OAUTH_CALLBACK),encodeURIComponent("https://evil.example")),SUPABASE_ORIGIN),"foreign redirect rejected");
-t(N.parseOAuthRequest("qc:oauth:"+nonce+":"+data.url)?.nonce===nonce,"native accepts this request with its nonce");
-t(N.parseOAuthRequest("qc:oauth:"+data.url)===null,"native rejects the old (nonce-less) message");
-t(N.parseOAuthRequest("qc:oauth:"+nonce+":"+data.url.replace("code_challenge_method=s256","code_challenge_method=plain"))===null,"native rejects non-S256");
-t(N.parseOAuthRequest("qc:oauth:"+nonce+":"+data.url.replace("uqzhhoknbfqzkqqmwmhc.supabase.co","evil.supabase.co"))===null,"native rejects another host");
-t(N.parseOAuthRequest("qc:oauth:"+nonce+":"+data.url.replace(encodeURIComponent(W.OAUTH_CALLBACK),encodeURIComponent("quotecraft://auth-callback?x=1")))===null,"native rejects another redirect");
-t(!/access_token|refresh_token/.test(data.url),"no tokens in the authorize URL");
-
 const ex=await c.auth.exchangeCodeForSession(CODE,{flowId:data.flowId});
-t(!ex.error&&ex.data?.session?.refresh_token==="rrr","code exchanged for a session");
 const tok=calls.find(x=>x.url.includes("/token?grant_type=pkce"));
-t(tok&&tok.body.auth_code===CODE,"exchange sends the one-time code");
-const challenge=createHash("sha256").update(tok.body.code_verifier).digest("base64url");
-t(challenge===au.searchParams.get("code_challenge"),"verifier matches the S256 challenge sent to the browser");
 const again=await c.auth.exchangeCodeForSession(CODE,{flowId:data.flowId});
-t(again.error,"the same code/verifier cannot be exchanged twice (verifier removed)");
-const other=createPkceOAuthClient(W.newNonce());
-const foreign=await other.auth.exchangeCodeForSession(CODE,{flowId:data.flowId});
-t(foreign.error,"another attempt's client has no verifier for this flow");
-t(typeof localStorage==="undefined"||!Object.keys(localStorage).some(k=>k.startsWith("qm-oauth")),"verifier never written to persistent storage");
+const foreign=await createPkceOAuthClient(W.newNonce()).auth.exchangeCodeForSession(CODE,{flowId:data.flowId});
+console.log=origLog;console.warn=origWarn;console.error=origErr;globalThis.fetch=origFetch;
+t(!error&&W.isPkceAuthorizeUrl(data.url)&&R.parseOAuthRequest("qc:oauth:"+"e".repeat(32)+":"+data.url),"real supabase-js URL passes both web and native checks");
+t(au.searchParams.get("redirect_to")===W.OAUTH_CALLBACK,"redirect exactly the allow-listed callback");
+t(!ex.error&&ex.data?.session?.refresh_token==="rrr"&&tok.body.auth_code===CODE,"code exchanged for a session");
+t(createHash("sha256").update(tok.body.code_verifier).digest("base64url")===au.searchParams.get("code_challenge"),"verifier matches the S256 challenge");
+t(again.error&&foreign.error,"verifier single-use; another attempt's client cannot exchange");
+t(!logs.some(l=>l.includes(CODE)||l.includes(tok.body.code_verifier)||l.includes("rrr")||l.includes("aaa.bbb.ccc")),"no code / verifier / token in logs");
 
-console.log(`round8: ${n} checks passed (PKCE S256 code flow, exact callback both sides, nonce-bound one-shot attempts, timeout, replay, unsolicited callbacks)`);
+console.log(`round8: ${n} checks passed (shared web/native rules incl. encoded duplicates + S256 format; owner-only, origin & epoch re-check in the shell; parallel start; cancel during start/exchange; timeout; replay; exceptions; real PKCE round trip; no secrets logged)`);

@@ -1,50 +1,40 @@
-// Strict checks for the native Sign in with Apple / Google bridge (no URL class: Hermes' URL is partial).
-// The page sends: qc:oauth:<32-hex nonce>:<Supabase PKCE authorize URL>.
-// The shell opens only our project's authorize URL with PKCE S256 and our callback,
-// and returns to the page only an exact quotecraft://auth-callback?code=… URL, tagged with the same nonce.
+// Native side of Sign in with Apple / Google (ASWebAuthenticationSession).
+// The gate allows one attempt at a time, only in owner mode, only from our exact site origin,
+// and before handing the callback back it re-checks: same attempt, still owner mode, still our origin,
+// same page load (epoch — bumped on navigation / reload / sign-out / mode change / unmount).
+import { parseCallbackUrl, parseOAuthRequest } from "./oauthRules";
+export { OAUTH_RETURN, parseOAuthRequest, parseCallbackUrl, authorizeProvider, strictQuery } from "./oauthRules";
 
-export const OAUTH_RETURN = "quotecraft://auth-callback";
-const AUTHORIZE = "https://uqzhhoknbfqzkqqmwmhc.supabase.co/auth/v1/authorize?";
+export type ShellCtx = { mode: "owner" | "worker" | null; origin: string; epoch: number };
+export type Delivery = { nonce: string; url: string; type: string };
 
-function query(qs: string): Map<string, string> | null {
-  const m = new Map<string, string>();
-  for (const part of qs.split("&")) {
-    if (!part) return null;
-    const i = part.indexOf("=");
-    if (i <= 0) return null;
-    const k = part.slice(0, i);
-    let v: string;
-    try { v = decodeURIComponent(part.slice(i + 1).replace(/\+/g, " ")); } catch { return null; }
-    if (m.has(k)) return null;            // duplicate keys are not accepted
-    m.set(k, v);
+export class NativeOAuthGate {
+  private pending: { nonce: string; epoch: number } | null = null;
+  constructor(private trusted: readonly string[]) {}
+  get active() { return this.pending !== null; }
+  private ok(ctx: ShellCtx) { return ctx.mode === "owner" && this.trusted.includes(ctx.origin); }
+
+  // Synchronous: the slot is taken before any await, so a second request cannot start in parallel.
+  begin(msg: string, ctx: ShellCtx): { nonce: string; url: string } | null {
+    if (this.pending || !this.ok(ctx)) return null;
+    const r = parseOAuthRequest(msg);
+    if (!r) return null;
+    this.pending = { nonce: r.nonce, epoch: ctx.epoch };
+    return { nonce: r.nonce, url: r.url };
   }
-  return m;
+
+  // After the system sheet closes. Returns what may be dispatched to the page, or null (drop silently).
+  finish(nonce: string, type: string, resultUrl: string | undefined, ctx: ShellCtx): Delivery | null {
+    const p = this.pending;
+    if (!p || p.nonce !== nonce) return null;
+    this.pending = null;
+    if (!this.ok(ctx) || ctx.epoch !== p.epoch) return null;
+    const url = type === "success" && resultUrl && parseCallbackUrl(resultUrl) ? resultUrl : "";
+    return { nonce, url, type: url ? "success" : type === "success" ? "rejected" : type };
+  }
+
+  cancel(): boolean { const had = this.pending !== null; this.pending = null; return had; }
 }
 
-export function parseOAuthRequest(msg: string): { nonce: string; url: string } | null {
-  if (!msg.startsWith("qc:oauth:") || msg.length > 4000) return null;
-  const rest = msg.slice(9);
-  const nonce = rest.slice(0, 32), url = rest.slice(33);
-  if (!/^[a-f0-9]{32}$/.test(nonce) || rest[32] !== ":") return null;
-  if (!url.startsWith(AUTHORIZE) || url.includes("#")) return null;
-  const q = query(url.slice(AUTHORIZE.length));
-  if (!q) return null;
-  if (!["apple", "google"].includes(q.get("provider") || "")) return null;
-  if ((q.get("code_challenge_method") || "").toLowerCase() !== "s256" || !q.get("code_challenge")) return null;
-  const r = q.get("redirect_to") || "";
-  if (r !== OAUTH_RETURN) return null;
-  return { nonce, url };
-}
-
-// Exact callback structure; anything else (fragment with tokens, other host/path, extra params) → "".
-export function exactCallback(url: string): string {
-  const prefix = OAUTH_RETURN + "?";
-  if (typeof url !== "string" || !url.startsWith(prefix) || url.length > 4000 || url.includes("#")) return "";
-  const q = query(url.slice(prefix.length));
-  if (!q) return "";
-  const allowed = new Set(["code", "error", "error_code", "error_description"]);
-  for (const k of q.keys()) if (!allowed.has(k)) return "";
-  const isError = q.has("error") || q.has("error_code") || q.has("error_description");
-  if (!isError && !(q.size === 1 && /^[A-Za-z0-9._~-]{8,512}$/.test(q.get("code") || ""))) return "";
-  return url;
-}
+// Kept for callers/tests: the exact callback string, or "".
+export function exactCallback(url: string): string { return parseCallbackUrl(url) ? url : ""; }

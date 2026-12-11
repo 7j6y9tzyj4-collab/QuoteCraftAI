@@ -48,8 +48,8 @@ import {validPrice,bounds,categoryOf} from "@/lib/priceCatalog";
 import {estimateTotals,itemTotal,itemMaterialRate,itemFinishRate} from "@/lib/estimateTotals";
 import ServicePicker from "@/components/ServicePicker";
 import {defaults} from "@/lib/defaults";
-import {supabase,createPkceOAuthClient,SUPABASE_ORIGIN} from "@/lib/supabase";
-import {newNonce,claimAttempt,parseCallback,isPkceAuthorizeUrl,isFlowId,OAUTH_CALLBACK,OAUTH_ATTEMPT_TTL_MS,type OAuthAttempt} from "@/lib/nativeOAuth";
+import {supabase,createPkceOAuthClient} from "@/lib/supabase";
+import {NativeOAuthController} from "@/lib/nativeOAuth";
 import type {User} from "@supabase/supabase-js";
 import type {CalcTask,CalcItem,CalcDifficulty,CalcAIItem,CalcDraft,SavedCalc} from "@/lib/calcTypes";
 import {buildCalcPdf,buildShoppingPdf,pdfFileName} from "@/lib/calcPdf";
@@ -1348,54 +1348,36 @@ export default function QuoteCraftApp(){
  const inNativeApp=!!nativeWin?.ReactNativeWebView;
  const oauthAvailable=!inNativeApp||nativeWin?.__QC_NATIVE_OAUTH===2;
  // Застосунок: Authorization Code + PKCE (S256). Системне вікно повертає лише одноразовий code; токени не йдуть через адресу чи міст.
- // Кожна спроба входу — окремий клієнт з verifier у пам'яті, nonce для мосту, одноразова, з таймаутом.
- const oauthAttempt=useRef<(OAuthAttempt&{client:ReturnType<typeof createPkceOAuthClient>;timer:ReturnType<typeof setTimeout>})|null>(null);
- const endOAuthAttempt=()=>{const a=oauthAttempt.current;if(a){clearTimeout(a.timer);oauthAttempt.current=null}};
+ // Уся логіка спроби — у NativeOAuthController (lib/nativeOAuth.ts): одна спроба, nonce, таймаут, скасування.
+ const oauthCtl=useRef<NativeOAuthController|null>(null);
+ if(inNativeApp&&!oauthCtl.current){
+   oauthCtl.current=new NativeOAuthController({
+     makeClient:nonce=>createPkceOAuthClient(nonce) as unknown as import("@/lib/nativeOAuth").PkceClient,
+     post:m=>nativeWin?.ReactNativeWebView?.postMessage(m),
+     setSession:s=>supabase.auth.setSession(s),
+     now:()=>Date.now(),
+     setTimer:(fn,ms)=>setTimeout(fn,ms),
+     clearTimer:t=>clearTimeout(t as ReturnType<typeof setTimeout>),
+   },st=>{setAuthLoading(st.loading);if(st.message)setMessage(st.message)});
+ }
  const oauthSignIn=async(provider:"google"|"apple")=>{
-   if(inNativeApp){
-     if(oauthAttempt.current&&!oauthAttempt.current.used&&Date.now()-oauthAttempt.current.createdAt<OAUTH_ATTEMPT_TTL_MS)return; // вже йде вхід
-     endOAuthAttempt();
-     setAuthLoading(true);
-     const nonce=newNonce();
-     const client=createPkceOAuthClient(nonce);
-     const {data,error}=await client.auth.signInWithOAuth({provider,options:{redirectTo:OAUTH_CALLBACK,skipBrowserRedirect:true}});
-     const flowId=(data as {flowId?:string|null}|null)?.flowId;
-     if(error||!data?.url||!isFlowId(flowId)||!isPkceAuthorizeUrl(data.url,SUPABASE_ORIGIN)){setAuthLoading(false);setMessage(error?.message||"Не вдалося почати вхід.");return}
-     const timer=setTimeout(()=>{if(oauthAttempt.current?.nonce===nonce){endOAuthAttempt();setAuthLoading(false)}},OAUTH_ATTEMPT_TTL_MS);
-     oauthAttempt.current={nonce,flowId,createdAt:Date.now(),used:false,client,timer};
-     nativeWin!.ReactNativeWebView!.postMessage("qc:oauth:"+nonce+":"+data.url);
-     return;
-   }
+   if(inNativeApp){void oauthCtl.current?.start(provider);return}
    setAuthLoading(true);
-   const {error}=await supabase.auth.signInWithOAuth({provider,options:{redirectTo:window.location.origin}});
-   if(error){setAuthLoading(false);setMessage(error.message)}
+   try{
+     const {error}=await supabase.auth.signInWithOAuth({provider,options:{redirectTo:window.location.origin}});
+     if(error){setAuthLoading(false);setMessage(error.message)}
+   }catch{setAuthLoading(false);setMessage("Не вдалося почати вхід.")}
  };
- // результат входу з системного вікна (лише застосунок): приймаємо тільки для активної спроби з тим самим nonce, один раз
+ // результат входу з системного вікна; вихід, перехід зі сторінки і unmount скасовують спробу
  useEffect(()=>{
-   if(!inNativeApp)return;
-   const on=async(ev:Event)=>{
-     const d=(ev as CustomEvent<{nonce?:string;url?:string;type?:string}>).detail||{};
-     const a=oauthAttempt.current;
-     const claim=claimAttempt(a,d.nonce,Date.now());
-     if(claim){ // немає активної спроби / чужий nonce / повтор — ігноруємо, нічого не міняємо
-       if(claim.reason==="expired"){endOAuthAttempt();setAuthLoading(false);setMessage("Час входу минув. Спробуй ще раз.")}
-       return;
-     }
-     const res=parseCallback(d.url);
-     if(!res.ok){
-       endOAuthAttempt();setAuthLoading(false);
-       if(res.reason!=="cancel"||d.type==="rejected")setMessage(res.message||"Вхід не завершено. Спробуй ще раз.");
-       return;
-     }
-     const {data,error}=await a!.client.auth.exchangeCodeForSession(res.code,{flowId:a!.flowId});
-     endOAuthAttempt();
-     if(error||!data?.session){setAuthLoading(false);setMessage(error?.message||"Вхід не завершено. Спробуй ще раз.");return}
-     const {error:e2}=await supabase.auth.setSession({access_token:data.session.access_token,refresh_token:data.session.refresh_token});
-     setAuthLoading(false);
-     if(e2)setMessage(e2.message);
-   };
+   const ctl=oauthCtl.current;
+   if(!inNativeApp||!ctl)return;
+   const on=(ev:Event)=>{void ctl.onCallback((ev as CustomEvent<{nonce?:string;url?:string;type?:string}>).detail)};
+   const leave=()=>ctl.cancel();
+   const {data:sub}=supabase.auth.onAuthStateChange(e=>{if(e==="SIGNED_OUT")ctl.cancel()});
    window.addEventListener("qc-oauth",on);
-   return()=>{window.removeEventListener("qc-oauth",on);endOAuthAttempt()};
+   window.addEventListener("pagehide",leave);
+   return()=>{window.removeEventListener("qc-oauth",on);window.removeEventListener("pagehide",leave);sub.subscription.unsubscribe();ctl.cancel()};
  },[inNativeApp]);
 
  const resetPassword=async()=>{

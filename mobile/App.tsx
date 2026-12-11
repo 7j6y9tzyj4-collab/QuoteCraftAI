@@ -12,7 +12,7 @@ import { BASE, clearToken, deviceId, getToken, reportGeoStatus, setToken, stopGe
 import { docScanAvailable, scanDocument, scanRoom, scanSupported } from "./modules/qc-scan";
 import { ownerOnSite, ownerSiteDone, stopOwnerGeofences, syncOwnerGeofences, type OwnerSite } from "./ownerGeo";
 import { onPushOpen, pushEnable, pushStatus, type PushState } from "./push";
-import { exactCallback, OAUTH_RETURN, parseOAuthRequest } from "./oauthCallback";
+import { NativeOAuthGate, OAUTH_RETURN, type ShellCtx } from "./oauthCallback";
 
 // сайт дізнається, що LiDAR-сканер вбудований у застосунок (iPhone з LiDAR), і не просить відкривати QuoteMaister Scan
 const NATIVE_FLAGS = `window.__QC_NATIVE_SCAN=${scanSupported() ? "true" : "false"};window.__QC_NATIVE_PUSH=true;window.__QC_NATIVE_DOCSCAN=${docScanAvailable() ? "true" : "false"};window.__QC_NATIVE_OWNERGEO=true;window.__QC_NATIVE_OAUTH=2;window.__QC_NATIVE_ONSITE=true;true;`;
@@ -65,7 +65,7 @@ export default function App() {
     if (!t) { setErr("Встав посилання на свій кабінет (його надсилає власник)."); return; }
     await setToken(t); await SecureStore.setItemAsync(MODE_KEY, "worker"); setTok(t); setErr(""); setMode("worker");
   }
-  async function signOut() { await stopGeofences(); await stopOwnerGeofences(); await clearToken(); await SecureStore.deleteItemAsync(MODE_KEY); setTok(""); setGeo(null); setMode(null); }
+  async function signOut() { dropOAuth(); await stopGeofences(); await stopOwnerGeofences(); await clearToken(); await SecureStore.deleteItemAsync(MODE_KEY); setTok(""); setGeo(null); setMode(null); }
 
   // «📡 Сканувати LiDAR» на сайті → вбудований сканер; результат відправляється на сервер, сайт забирає його сам
   async function startScan(tok: string) {
@@ -89,17 +89,24 @@ export default function App() {
 
   // картка «⏱ Ви на об'єкті» на сайті: де власник зараз / був сьогодні (з геозон)
   // Вхід через Apple / Google: Google блокує вбудоване вікно, тож відкриваємо системний вхід (ASWebAuthenticationSession).
-  // Лише одна спроба за раз; назад на сайт іде тільки точна адреса quotecraft://auth-callback?code=… з тим самим nonce.
-  const oauthBusy = useRef(false);
-  const startOAuth = async (nonce: string, url: string) => {
-    if (oauthBusy.current) return;
-    oauthBusy.current = true;
-    let res: WebBrowser.WebBrowserAuthSessionResult;
-    try { res = await WebBrowser.openAuthSessionAsync(url, OAUTH_RETURN); } catch { res = { type: "dismiss" } as WebBrowser.WebBrowserAuthSessionResult; }
-    oauthBusy.current = false;
-    const back = res.type === "success" ? exactCallback(res.url) : "";
-    web.current?.injectJavaScript(`window.dispatchEvent(new CustomEvent("qc-oauth",{detail:${JSON.stringify({ nonce, url: back, type: back ? "success" : res.type === "success" ? "rejected" : res.type })}}));true;`);
+  // Лише власник, лише з нашого сайту, одна спроба за раз; перед поверненням — повторна перевірка режиму, сайту і завантаження сторінки.
+  // Нічого з адрес входу (code, callback) не пишемо в журнали.
+  const oauthGate = useRef(new NativeOAuthGate(TRUSTED_ORIGINS)).current;
+  const modeRef = useRef<Mode>(null);
+  const originRef = useRef("");
+  const epochRef = useRef(0);
+  const shellCtx = (): ShellCtx => ({ mode: modeRef.current, origin: originRef.current, epoch: epochRef.current });
+  const dropOAuth = useCallback(() => { epochRef.current++; if (oauthGate.cancel()) { try { WebBrowser.dismissAuthSession(); } catch { /* sheet already closed */ } } }, [oauthGate]);
+  const startOAuth = async (msg: string, origin: string) => {
+    const req = oauthGate.begin(msg, { ...shellCtx(), origin });   // слот зайнято синхронно — паралельний вхід неможливий
+    if (!req) return;
+    let type = "dismiss", url: string | undefined;
+    try { const res = await WebBrowser.openAuthSessionAsync(req.url, OAUTH_RETURN); type = res.type; url = res.type === "success" ? res.url : undefined; } catch { type = "dismiss"; }
+    const out = oauthGate.finish(req.nonce, type, url, shellCtx());
+    if (out) web.current?.injectJavaScript(`window.dispatchEvent(new CustomEvent("qc-oauth",{detail:${JSON.stringify(out)}}));true;`);
   };
+  useEffect(() => { modeRef.current = mode; dropOAuth(); }, [mode, dropOAuth]);   // зміна режиму / вихід — спроба скасовується
+  useEffect(() => () => dropOAuth(), [dropOAuth]);                             // unmount
   const tellOnSite = async () => { const sites = await ownerOnSite(); web.current?.injectJavaScript(`window.dispatchEvent(new CustomEvent("qc-onsite",{detail:${JSON.stringify({ sites })}}));true;`); };
   // device — той самий id, що й у GPS-подіях: сервер прив'язує push-токен помічника до його телефона
   const tellPush = (st: PushState) => { deviceId().catch(() => "").then(device => web.current?.injectJavaScript(`window.dispatchEvent(new CustomEvent("qc-push",{detail:${JSON.stringify({ ...st, device })}}));true;`)); };
@@ -148,6 +155,9 @@ export default function App() {
         return false;
       }}
       injectedJavaScriptBeforeContentLoaded={NATIVE_FLAGS}
+      // нове завантаження сторінки скасовує незавершений вхід; поточний origin — для перевірки перед поверненням результату
+      onLoadStart={e => { let o = ""; try { o = new URL(e.nativeEvent.url).origin; } catch { /* not a URL */ } originRef.current = o; dropOAuth(); }}
+      onNavigationStateChange={nav => { let o = ""; try { o = new URL(nav.url).origin; } catch { /* not a URL */ } if (o !== originRef.current) { originRef.current = o; dropOAuth(); } }}
       onMessage={e => {
         // лише повідомлення з нашого сайту (точний origin), лише відомі команди, з перевіркою ролі й даних
         let origin = "";
@@ -157,7 +167,7 @@ export default function App() {
         if (d.length > 20000) return;
         const owner = mode === "owner", worker = mode === "worker";
         if (d === "qc:signout") signOut();
-        else if (d.startsWith("qc:oauth:")) { const r = parseOAuthRequest(d); if (r) void startOAuth(r.nonce, r.url); }
+        else if (d.startsWith("qc:oauth:") && owner) void startOAuth(d, origin);
         else if (d === "qc:geo" && worker) refreshGeo();
         else if (d.startsWith("qc:scan:") && owner && /^[0-9a-f]{32}$/.test(d.slice(8))) startScan(d.slice(8));
         else if (d.startsWith("qc:docscan:") && /^[a-z0-9]{6,20}$/.test(d.slice(11))) startDocScan(d.slice(11));
