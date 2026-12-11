@@ -48,6 +48,8 @@ export type OAuthDeps = {
   makeClient(nonce: string): PkceClient;
   post(message: string): void;                                   // to the native shell
   setSession(s: Session): Promise<{ error: { message: string } | null }>;
+  currentAccessToken(): Promise<string | null>;                 // main client's current session (to roll back only OUR session)
+  signOutMainLocal(): Promise<unknown>;                          // main client: sign out this device's current session only
   now(): number;
   setTimer(fn: () => void, ms: number): unknown;
   clearTimer(t: unknown): void;
@@ -58,10 +60,11 @@ type Attempt = { nonce: string; flowId: string; client: PkceClient; createdAt: n
 export class NativeOAuthController {
   private attempt: Attempt | null = null;
   private starting = false;
+  private committing = false;      // setSession in flight: everything stays locked until it fully resolves
   private gen = 0;                 // bumped by every cancel: anything awaited under an older gen is discarded
   constructor(private d: OAuthDeps, private ui: (s: OAuthUi) => void) {}
 
-  get busy() { return this.starting || (this.attempt !== null && !this.attempt.used); }
+  get busy() { return this.starting || this.committing || this.attempt !== null; }
 
   async start(provider: "google" | "apple"): Promise<"started" | "busy" | "failed" | "cancelled"> {
     if (this.busy) return "busy";
@@ -113,13 +116,38 @@ export class NativeOAuthController {
       if (session) { try { await a.client.auth.signOut({ scope: "local" }); } catch { /* best effort revoke */ } }
       return "discarded";
     }
-    this.clear();
-    if (failed || !session) { this.ui({ loading: false, message: "Вхід не завершено. Спробуй ще раз." }); return "error"; }
+    if (failed || !session) { this.clear(); this.ui({ loading: false, message: "Вхід не завершено. Спробуй ще раз." }); return "error"; }
+    // Commit: the lock is held until setSession fully resolves. If a cancel (sign-out / timeout / navigation / unmount)
+    // lands meanwhile, the session we just installed is rolled back — only ours, never a newer one.
+    this.committing = true;
+    let installed = false, errMsg = "";
     try {
       const { error } = await this.d.setSession({ access_token: session.access_token, refresh_token: session.refresh_token });
-      this.ui(error ? { loading: false, message: error.message } : { loading: false });
-      return error ? "error" : "signed-in";
-    } catch { this.ui({ loading: false, message: "Вхід не завершено. Спробуй ще раз." }); return "error"; }
+      installed = !error; errMsg = error ? error.message : "";
+    } catch { errMsg = "Вхід не завершено. Спробуй ще раз."; }
+    const cancelled = g !== this.gen;
+    if (cancelled) {
+      if (installed) await this.rollback(a, session.access_token);
+      else { try { await a.client.auth.signOut({ scope: "local" }); } catch { /* best effort revoke */ } }
+      this.committing = false;
+      this.ui({ loading: false });
+      return "discarded";
+    }
+    this.committing = false;
+    this.clear();
+    this.ui(installed ? { loading: false } : { loading: false, message: errMsg || "Вхід не завершено. Спробуй ще раз." });
+    return installed ? "signed-in" : "error";
+  }
+
+  // Undo a session installed by a cancelled attempt. If the main client still holds exactly our session, sign it out
+  // on this device; if something newer is current, leave it alone and revoke ours through the attempt's own client.
+  private async rollback(a: Attempt, ourToken: string) {
+    let current: string | null = null;
+    try { current = await this.d.currentAccessToken(); } catch { current = null; }
+    try {
+      if (current === ourToken) await this.d.signOutMainLocal();
+      else await a.client.auth.signOut({ scope: "local" });
+    } catch { /* best effort */ }
   }
 
   // Sign-out, timeout, navigation, unmount, user cancel.
@@ -128,7 +156,8 @@ export class NativeOAuthController {
     this.gen++;
     this.starting = false;
     this.clear();
-    if (had) this.ui(message ? { loading: false, message } : { loading: false });
+    // while committing, the lock and the spinner stay until setSession resolves and the rollback is done
+    if (had && !this.committing) this.ui(message ? { loading: false, message } : { loading: false });
   }
 
   private clear() {

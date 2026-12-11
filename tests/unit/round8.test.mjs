@@ -100,11 +100,12 @@ g=new N.NativeOAuthGate(TR); g.begin(msg(nA),owner);
 t(g.finish(nA,"cancel",undefined,owner)?.type==="cancel","user cancel passed as cancel, no URL");
 
 // ---- 4/5. page controller: parallel start, cancel during start / exchange, timeout, logout, replay ----
-function harness({exchangeDelay=0,startDelay=0}={}){
-  const h={posted:[],sessions:[],ui:[],revoked:0,timers:[],nowv:1_000_000};
-  let release;
+function harness({exchangeDelay=0,startDelay=0,setDelay=0}={}){
+  const h={posted:[],sessions:[],ui:[],revoked:0,mainSignOuts:0,current:null,timers:[],nowv:1_000_000};
+  let release,releaseSet;
   const gate=new Promise(r=>{release=r});
-  h.release=release;
+  const setGate=new Promise(r=>{releaseSet=r});
+  h.release=release; h.releaseSet=releaseSet;
   h.ctl=new W.NativeOAuthController({
     makeClient:()=>({auth:{
       signInWithOAuth:async()=>{ if(startDelay) await gate; return {data:{url:GOOD,flowId:"flow_abcdef12"},error:null}; },
@@ -112,7 +113,9 @@ function harness({exchangeDelay=0,startDelay=0}={}){
       signOut:async()=>{h.revoked++;return{}},
     }}),
     post:m=>h.posted.push(m),
-    setSession:async s=>{h.sessions.push(s);return{error:null}},
+    setSession:async s=>{if(setDelay) await setGate; h.sessions.push(s); h.current=s.access_token; return{error:null}},
+    currentAccessToken:async()=>h.forceCurrent??h.current,
+    signOutMainLocal:async()=>{h.mainSignOuts++; h.current=null},
     now:()=>h.nowv,
     setTimer:(fn,ms)=>{const x={fn,ms};h.timers.push(x);return x},
     clearTimer:x=>{h.timers=h.timers.filter(y=>y!==x)},
@@ -147,9 +150,39 @@ t(h.revoked===1,"…and the orphan session is revoked (scope local)");
 
 h=harness({exchangeDelay:1}); await h.ctl.start("google"); const first=h.nonce();
 const pEx2=h.ctl.onCallback({nonce:first,url:CB,type:"success"});
-await h.ctl.start("apple");   // a new attempt supersedes the exchanging one
+t(await h.ctl.start("apple")==="busy","parallel sign-in while exchanging is refused");
+h.ctl.cancel(); t(await h.ctl.start("apple")==="started","after cancel a new attempt may start");
 h.release();
-t(await pEx2==="discarded"&&h.sessions.length===0,"new attempt during exchange → old exchange never sets a session");
+t(await pEx2==="discarded"&&h.sessions.length===0,"superseded exchange never sets a session");
+
+// ---- round 8c: setSession race (lock held through commit; cancel → rollback of OUR session only) ----
+h=harness({setDelay:1}); await h.ctl.start("google");
+const pC=h.ctl.onCallback({nonce:h.nonce(),url:CB,type:"success"});
+await new Promise(r=>setTimeout(r,0));
+t(h.ctl.busy===true,"busy during setSession");
+t(await h.ctl.start("apple")==="busy","parallel sign-in during setSession refused");
+h.ctl.cancel();                                   // logout / pagehide / unmount while committing
+t(h.ctl.busy===true,"lock still held after cancel until setSession resolves");
+h.releaseSet();
+t(await pC==="discarded","cancelled commit reported as discarded, not signed-in");
+t(h.mainSignOuts===1&&h.current===null,"the session installed after cancel is rolled back");
+t(h.ctl.busy===false&&h.ui.at(-1).loading===false,"lock released and spinner off after rollback");
+
+h=harness({setDelay:1}); await h.ctl.start("google");
+const pE=h.ctl.onCallback({nonce:h.nonce(),url:CB,type:"success"});
+await new Promise(r=>setTimeout(r,0));
+h.ctl.cancel();
+h.forceCurrent="newer-session-token";   // a newer, different session is current by the time ours resolves
+h.releaseSet();
+t(await pE==="discarded","cancelled commit with a newer session current → discarded");
+t(h.mainSignOuts===0,"newer session is NOT signed out by the rollback");
+t(h.revoked===1,"our orphan session revoked through the attempt's own client instead");
+
+h=harness({setDelay:1}); await h.ctl.start("google");
+const pF=h.ctl.onCallback({nonce:h.nonce(),url:CB,type:"success"});
+await new Promise(r=>setTimeout(r,0)); h.releaseSet();
+t(await pF==="signed-in"&&h.mainSignOuts===0&&h.current==="aaa","uncancelled delayed commit signs in normally");
+t(!h.ctl.busy,"lock released after a normal commit");
 
 h=harness(); await h.ctl.start("google"); const nn=h.nonce(); h.nowv+=W.OAUTH_ATTEMPT_TTL_MS+1;
 t(await h.ctl.onCallback({nonce:nn,url:CB,type:"success"})==="cancelled"&&h.sessions.length===0,"late callback after TTL rejected");

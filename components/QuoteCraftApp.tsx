@@ -1355,6 +1355,8 @@ export default function QuoteCraftApp(){
      makeClient:nonce=>createPkceOAuthClient(nonce) as unknown as import("@/lib/nativeOAuth").PkceClient,
      post:m=>nativeWin?.ReactNativeWebView?.postMessage(m),
      setSession:s=>supabase.auth.setSession(s),
+     currentAccessToken:async()=>(await supabase.auth.getSession()).data.session?.access_token??null,
+     signOutMainLocal:()=>supabase.auth.signOut({scope:"local"}),
      now:()=>Date.now(),
      setTimer:(fn,ms)=>setTimeout(fn,ms),
      clearTimer:t=>clearTimeout(t as ReturnType<typeof setTimeout>),
