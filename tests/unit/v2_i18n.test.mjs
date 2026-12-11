@@ -46,12 +46,31 @@ t(Object.keys(IDS).every(id => /^[a-z0-9_]+\.[0-9a-f]{6}$/.test(id)) && makeId("
 // isolation: the preview must not reach Supabase, the app's API routes or the network
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
 const walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]);
+const REUSED = ["lib/calcEngine", "lib/tiers", "lib/calcTypes", "lib/types"];
 const files = ["app/v2", "components/v2", "lib/v2"].flatMap(d => walk(path.join(root, d))).filter(f => /\.(tsx?|css)$/.test(f));
 for (const f of files) {
   const src = fs.readFileSync(f, "utf8"), rel = path.relative(root, f);
   assert.ok(!/from\s+["'][^"']*supabase|createClient|SUPABASE_|supabase\.co/i.test(src), "no Supabase import / client / URL in " + rel);
   assert.ok(!/\bfetch\s*\(|XMLHttpRequest|WebSocket|sendBeacon|["'`]\/api\//.test(src), "no network / API call in " + rel);
-  for (const m of src.matchAll(/from\s+"(@\/[^"]+)"/g)) assert.ok(/^@\/(components\/v2|lib\/v2)\//.test(m[1]), `${rel} imports only v2 modules (found ${m[1]})`);
+  // Imports: v2 modules, plus a short list of the application's own PURE calculation modules that the preview reuses
+  // unchanged instead of copying their formulas (estimate lines, totals, Good / Better / Best). Nothing else.
+  for (const m of src.matchAll(/from\s+"(@\/[^"]+)"/g)) assert.ok(/^@\/(components\/v2|lib\/v2)\//.test(m[1]) || REUSED.includes(m[1].slice(2)), `${rel} imports only v2 modules or an allowed calculation module (found ${m[1]})`);
+  // a relative import must not be a way around the rule above
+  for (const m of src.matchAll(/from\s+"(\.\.?\/[^"]+)"/g)) {
+    const target = path.relative(root, path.resolve(path.dirname(f), m[1])).split(path.sep).join("/");
+    assert.ok(/^(app\/v2|components\/v2|lib\/v2)\//.test(target) || REUSED.includes(target), `${rel}: relative import stays inside the preview or goes to an allowed calculation module (found ${target})`);
+  }
+}
+// The allowed calculation modules are pure: no Supabase, no network, no environment, no storage, and they import
+// only each other. If one of them ever gains such a dependency, the preview must stop importing it.
+for (const mod of REUSED) {
+  const file = path.join(root, mod + ".ts"), src = fs.readFileSync(file, "utf8");
+  assert.ok(!/supabase|createClient|process\.env|\bfetch\s*\(|XMLHttpRequest|WebSocket|localStorage|sessionStorage|indexedDB|document\.|window\./i.test(src), "allowed calculation module is pure: " + mod);
+  for (const m of src.matchAll(/from\s+"([^"]+)"/g)) {
+    const target = m[1].startsWith("@/") ? m[1].slice(2) : path.relative(root, path.resolve(path.dirname(file), m[1])).split(path.sep).join("/");
+    assert.ok(REUSED.includes(target), `${mod} imports only other allowed calculation modules (found ${target})`);
+  }
+  n += 2;
 }
 n += files.length;
 console.log(`v2 i18n: ${n} checks passed (${KEYS.length} strings × uk/pl/es, placeholders, USD, ${files.length} preview files isolated from Supabase/API)`);
