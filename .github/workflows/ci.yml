@@ -1,14 +1,18 @@
-# CI: typecheck + lint + unit/regression tests + production build on every push and pull request.
+# CI: typecheck + lint + unit/regression tests + production build.
 # Never deploys and needs no secrets (build uses placeholder env values).
+#
+# Runs once per change, not twice: a pull request is checked by the pull_request event (the merge result is what
+# gets tested); a push is checked only on the long-lived branches. Before this, a push to a branch with an open
+# pull request started two identical runs. A newer push to the same pull request or branch cancels the older run.
 name: CI
 on:
   push:
-    branches: ["**"]
+    branches: [main, redesign-v2]
   pull_request:
 permissions:
   contents: read
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
   web:
