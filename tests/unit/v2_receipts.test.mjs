@@ -1,0 +1,161 @@
+// tsx tests/unit/v2_receipts.test.mjs — QuoteMaister 2.0 project money, part 2 (P04, P05, P16, P19, P23, P24, P25, P27):
+// the store import runs the application's own parser and placement, duplicates never become a second copy, amounts
+// are right to the cent, and sign-off / money data stay with the owner of the company or the client it belongs to.
+import assert from "node:assert/strict";
+import fs from "node:fs"; import path from "node:path";
+import { zipSync, strToU8 } from "fflate";
+let n = 0; const t = (c, m) => { assert.ok(c, m); n++; };
+const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
+const read = f => fs.readFileSync(path.join(root, f), "utf8");
+
+const RT = await import("../../lib/v2/receiptTools.ts");
+const SI = await import("../../lib/storeImport.ts");
+const ST = await import("../../lib/statement.ts");
+const MS = await import("../../lib/v2/moneyStore.ts");
+const PM = await import("../../lib/v2/projectMoney.ts");
+const EX = await import("../../lib/v2/sampleExports.ts");
+const SD = await import("../../lib/v2/signoffDemo.ts");
+const SS = await import("../../lib/v2/signoffStore.ts");
+const W = await import("../../lib/v2/portalData.ts");
+const SL = await import("../../components/StoreLinks.tsx");          // the current application's screen (test only)
+const r2 = x => Math.round(x * 100) / 100;
+const fresh = () => { MS.moneyStore.reset(); return MS.moneyStore.snapshot(); };
+const sample = s => EX.SAMPLE_EXPORTS.find(x => x.store === s);
+const table = async s => SI.readTable(new File([sample(s).text], sample(s).file, { type: "text/csv" }));
+const allReceipts = list => Object.values(list).flatMap(s => s.receipts);
+
+// ---------- 1. the store keeps only the owner's own company ----------
+{
+  const list = fresh();
+  t(Object.keys(list).sort().join() === ["p-fire", "p-kitchen", "p-master", "p-pantry", "p-shower", "p-stairs"].join(), "the money store holds the demo company's projects");
+  t(Object.values(list).every(s => JSON.stringify(s) === JSON.stringify(PM.getProjectMoney(PM.DEMO_OWNER_CTX, s.id))), "each project is getProjectMoney()'s owner view");
+}
+
+// ---------- 2. P23: store import — the application's parser and placement ----------
+{
+  t(RT.IMPORT_STORES.slice(0, 4).join() === "Home Depot,Lowe's,Menards,Floor & Decor" && read("components/StoreImport.tsx").includes(`const STORES=["Home Depot","Lowe's","Menards","Floor & Decor","Інший магазин"]`), "the same stores as the current import");
+  t(read("components/StoreImport.tsx").includes(`const st=/lowe/i.test(f.name)?"Lowe's":/menard/i.test(f.name)?"Menards":store`) && RT.storeFromFileName("my_LOWES.csv", "Home Depot") === "Lowe's" && RT.storeFromFileName("menards.xlsx", "Home Depot") === "Menards" && RT.storeFromFileName("x.csv", "Floor & Decor") === "Floor & Decor", "the file name picks the store as in the current import");
+  t(read("components/StoreImport.tsx").includes(`||10.25}catch{return 10.25}`) && RT.DEFAULT_TAX_PCT === 10.25, "same default sales tax as the current import");
+
+  const list = fresh();
+  const hd = RT.previewImport(await table("Home Depot"), "Home Depot", RT.DEFAULT_TAX_PCT, list);
+  const byNo = no => hd.placed.find(p => p.row.receiptNo === no);
+  t(hd.rows.length === 4 && hd.hasTax && !hd.problem, "Home Depot: 6 lines → 4 receipts, tax column found, the Total row ignored");
+  t(JSON.stringify(hd.placed) === JSON.stringify(SI.placeRows(hd.rows, Object.values(list), RT.DEFAULT_TAX_PCT)), "placement is the application's placeRows");
+  t(SI.importAmount(byNo("HD-0612-4471").row, 0) === 1844.12 && SI.importAmount(byNo("HD-1207-5520").row, 0) === 251.49 && SI.importAmount(byNo("HD-1209-6110").row, 0) === 27.53 && SI.importAmount(byNo("HD-1210-0042").row, 0) === -48.97, "amounts = lines + tax, to the cent (1844.12, 251.49, 27.53, −48.97)");
+  t(byNo("HD-0612-4471").dup?.sid === "p-master" && hd.pick[byNo("HD-0612-4471").row.key] === "skip", "a receipt already in a project starts as 'skip' (same receipt number)");
+  t(hd.pick[byNo("HD-1207-5520").row.key] === "p-kitchen" && hd.pick[byNo("HD-1210-0042").row.key] === "p-master", "Job Name finds the project (Brooks → kitchen, Reyes → master bath)");
+  t(hd.pick[byNo("HD-1209-6110").row.key] === "", "no Job Name → the owner chooses");
+  const before = allReceipts(list).reduce((a, r) => a + r.amount, 0);
+  const a1 = RT.applyImport(list, hd, RT.DEFAULT_TAX_PCT);
+  t(a1.added === 2 && a1.skipped === 0 && a1.sum === r2(251.49 - 48.97), "two receipts added (the unplaced and the duplicate are not)");
+  t(r2(allReceipts(a1.list).reduce((a, r) => a + r.amount, 0) - before) === r2(251.49 - 48.97), "totals across projects grow by exactly the imported amounts");
+  const ret = a1.list["p-master"].receipts.find(r => r.receiptNo === "HD-1210-0042");
+  t(ret.kind === "return" && ret.amount === -48.97 && ret.paidBy === "biz", "a negative receipt is a return; imported receipts are paid by the business, as in the current import");
+  t(ST.statementTotals(a1.list["p-kitchen"]).receipts === r2(982.4 + 251.49), "the kitchen's receipts total, by statementTotals, to the cent");
+  // duplicates: the same preview saved twice (double tap), and the same file imported again
+  const a2 = RT.applyImport(a1.list, hd, RT.DEFAULT_TAX_PCT);
+  t(a2.added === 0 && a2.skipped === 2, "saving the same preview again adds nothing (checked again at save time)");
+  const hd2 = RT.previewImport(await table("Home Depot"), "Home Depot", RT.DEFAULT_TAX_PCT, a1.list);
+  t(hd2.placed.filter(p => p.dup).length === 3 && hd2.placed.filter(p => !p.dup).map(p => p.row.receiptNo).join() === "HD-1209-6110", "importing the file again: every saved receipt is a duplicate");
+  // a project id that is not the owner's is ignored
+  const bad = { ...hd, pick: { ...hd.pick, [byNo("HD-1209-6110").row.key]: "p-other-company" } };
+  t(RT.applyImport(list, bad, RT.DEFAULT_TAX_PCT).list["p-other-company"] === undefined, "a receipt cannot be placed in a project outside the owner's list");
+
+  const lw = RT.previewImport(await table("Lowe's"), "Lowe's", RT.DEFAULT_TAX_PCT, fresh());
+  t(lw.rows.length === 2 && lw.placed.find(p => p.row.receiptNo === "LW-55120").dup?.sid === "p-fire", "Lowe's: the accent-wall receipt is recognised as a duplicate");
+  t(lw.pick[lw.placed.find(p => p.row.receiptNo === "LW-60331").row.key] === "", "a client with two projects and no project word in the Job Name → the owner chooses");
+  const mn = RT.previewImport(await table("Menards"), "Menards", RT.DEFAULT_TAX_PCT, fresh());
+  t(mn.rows.length === 1 && !mn.hasTax && mn.rows[0].subtotal === 75.15 && mn.rows[0].card === "4417", "Menards: semicolon file, two lines → one receipt, card digits read");
+  t(SI.importAmount(mn.rows[0], 10.25) === 82.85 && SI.importAmount(mn.rows[0], 0) === 75.15 && SI.importAmount(mn.rows[0], 9.5) === 82.29, "no tax column: tax by percentage, to the cent");
+  // Excel: the same Home Depot data as .xlsx is read the same way
+  const rows = sample("Home Depot").text.split("\n").map(l => l.split(","));
+  const ss = [...new Set(rows.flat())];
+  const col = i => String.fromCharCode(65 + i);
+  const sheet = `<worksheet><sheetData>${rows.map((r, y) => `<row r="${y + 1}">${r.map((v, x) => v === "" ? "" : `<c r="${col(x)}${y + 1}" t="s"><v>${ss.indexOf(v)}</v></c>`).join("")}</row>`).join("")}</sheetData></worksheet>`;
+  const sst = `<sst>${ss.map(v => `<si><t>${v.replace(/&/g, "&amp;")}</t></si>`).join("")}</sst>`;
+  const xlsx = zipSync({ "xl/worksheets/sheet1.xml": strToU8(sheet), "xl/sharedStrings.xml": strToU8(sst), "[Content_Types].xml": strToU8("<Types/>") });
+  const fromX = RT.previewImport(await SI.readTable(new File([xlsx], "HomeDepot.xlsx")), "Home Depot", RT.DEFAULT_TAX_PCT, fresh());
+  t(JSON.stringify(fromX.rows) === JSON.stringify(RT.previewImport(await table("Home Depot"), "Home Depot", RT.DEFAULT_TAX_PCT, fresh()).rows), "Excel export gives the same receipts as the CSV");
+  t(RT.previewImport([["nothing", "here"]], "Home Depot", 0, fresh()).problem, "a file without the columns reports a problem instead of guessing");
+}
+
+// ---------- 3. P05: move a receipt; batch across a client's projects ----------
+{
+  const list = fresh(), tot = l => r2(allReceipts(l).reduce((a, r) => a + r.amount, 0));
+  t(RT.moveReceipt(list, "p-master", "p-master", "e1").error === "same" && RT.moveReceipt(list, "p-master", "p-kitchen", "zzz").error === "missing" && RT.moveReceipt(list, "p-master", "p-unknown", "e1").error === "missing", "a move to the same, an unknown project or of an unknown receipt does nothing");
+  const m = RT.moveReceipt(list, "p-master", "p-kitchen", "e1");
+  t(!m.error && !m.list["p-master"].receipts.some(r => r.id === "e1") && m.list["p-kitchen"].receipts.some(r => r.id === "e1"), "the receipt leaves one project and arrives in the other");
+  t(tot(m.list) === tot(list), "moving changes no total across projects");
+  const back = { ...m.list, "p-master": { ...m.list["p-master"], receipts: [...m.list["p-master"].receipts, { ...list["p-master"].receipts.find(r => r.id === "e1"), id: "copy" }] } };
+  t(RT.moveReceipt(back, "p-master", "p-kitchen", "copy").error === "duplicate", "a receipt the target already has is refused (same receipt number)");
+  const b = RT.applyBatch(list, { b1: "p-fire", b2: "p-pantry", b3: "p-pantry" });
+  t(b.added === 2 && b.skipped === 1, "batch: the receipt already in the bench project is skipped (same receipt number)");
+  t(RT.applyBatch(b.list, { b1: "p-fire", b2: "p-pantry" }).added === 0, "batch saved twice adds nothing");
+  t(RT.applyBatch(list, { b1: "", b2: "p-other" }).added === 0, "an empty choice or a project outside the list adds nothing");
+}
+
+// ---------- 4. P24, P25, P27 ----------
+{
+  const list = fresh();
+  const f = RT.findPurchases(list, "202536721");
+  t(f.length === 2 && f.every(x => x.score >= 10) && f.map(x => x.receipt.id).sort().join() === "e1,e4", "a product code finds every receipt it was on");
+  t(RT.findPurchases(list, "slate grey")[0].receipt.id === "e2" && RT.findPurchases(list, "").length === 0 && RT.findPurchases(list, "zzzz").length === 0, "text search; empty or unknown finds nothing");
+  const src = read("components/ClientDecisions.tsx");
+  for (const s of ["const history=prev&&prev.answer.trim()&&prev.answer.trim()!==d.answer.trim()?[...(prev.history||[]),{answer:prev.answer,date:prev.date}]:(prev?.history||d.history);",
+    "const next={...d,question:d.question.trim(),answer:d.answer.trim(),date:d.answer.trim()?(prev&&prev.answer.trim()===d.answer.trim()?prev.date:today()):\"\",history};"]) t(src.includes(s), "the current decisions screen still has the rule the copy follows");
+  const d0 = list["p-master"].decisions;
+  const d1 = RT.saveDecision(d0, { ...d0[2], answer: "Charcoal" }, "2026-12-11");
+  const g = d1.find(x => x.id === "d3");
+  t(g.answer === "Charcoal" && g.date === "2026-12-11" && g.history.at(-1).answer === "Warm grey" && g.history.at(-1).date === "2026-12-02", "a changed answer keeps the old one in the history with its date");
+  t(RT.saveDecision(d0, { ...d0[2], answer: " Warm grey " }, "2026-12-11").find(x => x.id === "d3").date === "2026-12-02", "the same answer keeps its date");
+  t(RT.saveDecision(d0, { id: "x", question: "  Trim colour ", answer: "", date: "" }, "2026-12-11").at(-1).question === "Trim colour" && RT.saveDecision(d0, { id: "x", question: "q", answer: "", date: "" }, "2026-12-11").at(-1).date === "", "a new question without an answer waits");
+  t(JSON.stringify(RT.NEAR_STORES) === JSON.stringify(SL.STORES) && RT.storeHref("Menards", "722 Linden St") === SL.storeHref("Menards", "722 Linden St"), "nearest stores: the current list and map search");
+}
+
+// ---------- 5. P19: voice log ----------
+{
+  const list = fresh(), [h, p, r] = RT.VOICE_SAMPLE.actions;
+  t(!RT.voiceDuplicate(list, h) && RT.voiceDuplicate(list, p) && !RT.voiceDuplicate(list, r), "the sample payment (6,200 on Dec 5) is recognised as a duplicate; the others are new");
+  const v = RT.applyVoice(list, [h, r]);
+  t(RT.voiceDuplicate(v, h) && RT.voiceDuplicate(v, r), "once added, the same hours and receipt are duplicates");
+  t(ST.statementTotals(v["p-kitchen"]).receipts === r2(982.4 + 42.8) && ST.crewSummary(v["p-master"]).rows.find(x => x.id === "w-mark").hours === 9, "added entries count in the application's totals (receipts, crew hours)");
+  t(JSON.stringify(RT.applyVoice(list, [{ ...p, projectId: "p-other" }])) === JSON.stringify(list), "an entry for a project outside the list is ignored");
+}
+
+// ---------- 6. P04: receipts from e-mail ----------
+{
+  const list = fresh(), st = RT.mailedStatus(list);
+  t(st.find(m => m.id === "m2").inProject === "p-master" && st.find(m => m.id === "m1").inProject === "" && RT.mailTarget(list, "Brooks kitchen") === "p-kitchen", "a mailed receipt already in a project is shown as such; a new one goes by Job Name");
+  const a = RT.applyMailed(list);
+  t(a.added === 1 && a.list["p-kitchen"].receipts.some(r => r.receiptNo === "HD-1207-5520" && r.src === "mail") && RT.applyMailed(a.list).added === 0, "mail adds the new receipt once");
+  const hd = RT.previewImport([["Date", "Transaction ID", "Job Name", "Pre-Tax Amount", "Sales Tax"], ["12/08/2026", "HD-1207-5520", "Brooks kitchen", "228.14", "23.35"]], "Home Depot", 0, a.list);
+  t(hd.placed[0].dup?.sid === "p-kitchen", "a receipt that came by mail is a duplicate when the store file brings it again");
+}
+
+// ---------- 7. P16: sign-off access ----------
+{
+  SS.signoffStore.reset();
+  const own = SD.getOwnerSignoff(PM.DEMO_OWNER_CTX, "p-master"), cli = SD.getClientSignoff(W.DEMO_CLIENT_CTX, "p-master");
+  t(own && cli && cli.items.length === 3 && cli.initial.status === "sent", "owner and the project's own client see the sign-off");
+  t(SD.getClientSignoff(W.DEMO_CLIENT_CTX, "p-kitchen") === null && SD.getClientSignoff({ role: "client", tenantId: "t-lakeview", clientId: "c-chen" }, "p-master") === null, "another client's project or another client gets nothing");
+  t(SD.getClientSignoff({ role: "client", tenantId: "t-other", clientId: "c-reyes" }, "p-master") === null && SD.getClientSignoff({ role: "client", tenantId: "t-lakeview", clientId: "" }, "p-master") === null, "another company or an empty client id gets nothing");
+  t(SD.getOwnerSignoff({ role: "owner", tenantId: "t-other" }, "p-master") === null && SD.getOwnerSignoff(W.DEMO_WORKER_CTX, "p-master") === null && SD.getClientSignoff(W.DEMO_WORKER_CTX, "p-master") === null, "another company's owner or a helper gets nothing");
+  t(!/amount|contract|payment|\$/i.test(JSON.stringify(cli)), "the client's sign-off carries no money");
+  const kit = SD.getOwnerSignoff(PM.DEMO_OWNER_CTX, "p-kitchen");
+  t(!SS.signoffStore.sign("p-kitchen", kit.initial, "Daniel", "2026-12-10", 2), "a sign-off that was not sent cannot be signed");
+  t(SS.signoffStore.send("p-kitchen", kit.initial) && SS.signoffStore.get("p-kitchen", kit.initial).status === "sent" && !SS.signoffStore.send("p-kitchen", kit.initial), "the owner sends it once");
+  t(!SS.signoffStore.sign("p-master", cli.initial, "   ", "2026-12-10", 1), "a name is required");
+  t(SS.signoffStore.sign("p-master", cli.initial, " Sofia Reyes ", "2026-12-10", 1) && SS.signoffStore.get("p-master", cli.initial).name === "Sofia Reyes" && SS.signoffStore.get("p-master", cli.initial).open === 1, "signed with the name and the open items at that moment");
+  t(!SS.signoffStore.sign("p-master", cli.initial, "Someone else", "2026-12-11", 0), "a signed sign-off cannot be signed again");
+  t(!/projects|demo"|demo2"|projectMoney|moneyStore/.test(read("lib/v2/signoffStore.ts")) && !/from "@\/lib\/v2\/(demo|demo2|signoffDemo|projectMoney|moneyStore)"/.test(read("components/v2/client/SignoffClient.tsx").replace(/import type[^\n]*/g, "")), "the client's sign-off screen imports no owner data (the data comes through the server page)");
+  t(/clientPortalSignoff\(\)/.test(read("app/v2/client/signoff/page.tsx")) && /getClientSignoff\(DEMO_CLIENT_CTX, portal.projectId\)/.test(read("lib/v2/signoffDemo.ts")) && !/"use client"/.test(read("app/v2/client/signoff/page.tsx")), "the client's sign-off page is a Server Component with the access check");
+}
+
+// ---------- 8. the screens compute no money themselves ----------
+for (const f of ["app/v2/(owner)/tools/receipts/page.tsx", "app/v2/(owner)/tools/receipts/import/page.tsx", "app/v2/(owner)/tools/receipts/find/page.tsx", "app/v2/(owner)/tools/receipts/voice/page.tsx", "app/v2/(owner)/tools/receipts/mail/page.tsx", "components/v2/owner/ProjectTools.tsx", "components/v2/client/SignoffClient.tsx"]) {
+  const src = read(f);
+  t(!/findDuplicate|placeRows|statementTotals|\.amount\s*[*+-]/.test(src), "no duplicate rule or money formula in " + f);
+}
+
+console.log(`v2 receipts: ${n} checks passed (store import = application's parser to the cent, duplicates at save time, move, batch, voice, mail, decisions, stores, sign-off access)`);

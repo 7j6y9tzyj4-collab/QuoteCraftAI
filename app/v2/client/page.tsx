@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { Phone, MessageCircle, Mail, CreditCard, ChevronRight, Image as ImageIcon, FileSignature } from "lucide-react";
+import { Phone, MessageCircle, Mail, CreditCard, ChevronRight, Image as ImageIcon, FileSignature, PenLine } from "lucide-react";
 import PortalHeader from "@/components/v2/client/Header";
 import { Avatar, Badge, Row, sms, tel } from "@/components/v2/ui";
 import { useShell } from "@/components/v2/Shell";
@@ -42,6 +42,9 @@ export default function ClientOverview() {
           <div className="qm2-list">{waiting.map(d => <Row key={d.id} wrap href={`/v2/client/doc?id=${d.id}`} icon={<FileSignature size={18} />} iconBg="#FF9500" title={d.title} sub={money(d.amount)} />)}</div>
         </>
       )}
+
+      <div className="qm2-caption">{t("Job sign-off")}</div>
+      <div className="qm2-list"><Row href="/v2/client/signoff" icon={<PenLine size={18} />} iconBg="#007AFF" title={t("Sign off the finished job")} /></div>
 
       <div className="qm2-space" /><div className="qm2-space" />
       <section className="qm2-fin" aria-label={t("Payments")}>

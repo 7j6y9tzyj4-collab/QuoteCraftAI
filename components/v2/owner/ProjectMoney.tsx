@@ -9,6 +9,9 @@ import { useShell } from "@/components/v2/Shell";
 import { money } from "@/lib/v2/demo";
 import type { DemoExpense } from "@/lib/v2/demo";
 import { findDuplicatePayment, materialsView, moneySummary, paymentDate, paymentDraft, withMatMode, type MatMode } from "@/lib/v2/projectMoney";
+import { moveReceipt } from "@/lib/v2/receiptTools";
+import { moneyStore } from "@/lib/v2/moneyStore";
+import { useMoney } from "@/components/v2/owner/useMoney";
 import type { Statement } from "@/lib/statement";
 
 const METHODS = ["Zelle", "Check", "Card", "Cash"] as const;
@@ -74,8 +77,18 @@ export function PaymentsMoney({ st, today, onChange }: { st: Statement; today: s
   );
 }
 
-export function MaterialsMoney({ st, other, onChange }: { st: Statement; other: DemoExpense[]; onChange: (s: Statement) => void }) {
-  const { t, locale } = useShell();
+export function MaterialsMoney({ projectId, st, other, onChange }: { projectId: string; st: Statement; other: DemoExpense[]; onChange: (s: Statement) => void }) {
+  const { t, locale, toast } = useShell();
+  const all = useMoney();
+  // P05: move a receipt to another project of the company (checked for a duplicate in the target first)
+  const [moving, setMoving] = useState("");
+  const [target, setTarget] = useState("");
+  const move = () => {
+    const res = moveReceipt(all, projectId, target, moving);
+    if (res.error === "duplicate") { toast(t("That project already has this receipt")); return; }
+    if (res.error) return;
+    moneyStore.setAll(res.list); setMoving(""); setTarget(""); toast(t("Receipt moved"));
+  };
   const v = materialsView(st), tt = v.t;
   const mode: MatMode = st.matMode === "estimate" ? "estimate" : st.matMode === "included" ? "included" : "receipts";
   const m = moneySummary(st, "");
@@ -112,9 +125,17 @@ export function MaterialsMoney({ st, other, onChange }: { st: Statement; other: 
 
       <div className="qm2-caption">{t("Receipts")}</div>
       <div className="qm2-list">{st.receipts.length === 0 ? <div className="qm2-empty">{t("Nothing here yet.")}</div> : st.receipts.map(r => (
-        <Row key={r.id} icon={<Package size={18} />} iconBg="#FF9500" chevron={false} wrap title={r.store}
+        <Row key={r.id} onClick={() => { setMoving(moving === r.id ? "" : r.id); setTarget(""); }} icon={<Package size={18} />} iconBg="#FF9500" chevron={false} wrap title={r.store}
           sub={<>{fmtDate(r.date, locale)}{r.receiptNo ? ` · #${r.receiptNo}` : ""}{r.items ? ` · ${r.items}` : ""}<span style={{ display: "block", marginTop: 4 }}>{payer(r.paidBy, r.card)}</span></>}
           end={money(r.amount, true)} />))}</div>
+      {moving && <div className="qm2-list" style={{ marginTop: 8 }}>
+        <label className="qm2-field"><span className="qm2-flabel">{t("Move to project")}</span>
+          <select value={target} onChange={e => setTarget(e.target.value)}>
+            <option value="">—</option>
+            {Object.values(all).filter(x => x.id !== projectId).map(x => <option key={x.id} value={x.id}>{x.project} · {x.client}</option>)}
+          </select></label>
+        <div className="qm2-pad" style={{ paddingTop: 0 }}><button className="qm2-primary" disabled={!target} onClick={move}>{t("Move receipt")}</button></div>
+      </div>}
       {m.toClarify.length > 0 && <p className="qm2-warn"><CreditCard size={16} /><span>{t("A receipt was paid with a card that is not a business card — ask who paid.")}</span></p>}
       {m.reimburse.length > 0 && <>
         <div className="qm2-caption">{t("To reimburse")}</div>

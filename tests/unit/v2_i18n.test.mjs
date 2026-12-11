@@ -47,9 +47,12 @@ t(Object.keys(IDS).every(id => /^[a-z0-9_]+\.[0-9a-f]{6}$/.test(id)) && makeId("
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
 const walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]);
 // lib/calcEngine, lib/tiers, lib/calcTypes, lib/types: estimate block (owner approval, 11 December 2026).
-// lib/statement, lib/receiptBatch: project money (owner approval, 11 December 2026); lib/changeOrder is their only
-// transitive dependency (a type referenced from lib/statement) and is held to the same rules.
-const REUSED = ["lib/calcEngine", "lib/tiers", "lib/calcTypes", "lib/types", "lib/statement", "lib/receiptBatch", "lib/changeOrder"];
+// lib/statement, lib/receiptBatch, lib/storeImport: project money (owner approval, 11 December 2026); lib/changeOrder
+// is their only in-repository transitive dependency (a type referenced from lib/statement) and is held to the same
+// rules. lib/storeImport also imports two functions of the npm package "fflate" (unzipping an Excel file in memory);
+// that is the only package any reused module may import, and only those two names.
+const REUSED = ["lib/calcEngine", "lib/tiers", "lib/calcTypes", "lib/types", "lib/statement", "lib/receiptBatch", "lib/changeOrder", "lib/storeImport"];
+const PACKAGES = { "lib/storeImport": { fflate: ["unzipSync", "strFromU8"] } };
 const files = ["app/v2", "components/v2", "lib/v2"].flatMap(d => walk(path.join(root, d))).filter(f => /\.(tsx?|css)$/.test(f));
 for (const f of files) {
   const src = fs.readFileSync(f, "utf8"), rel = path.relative(root, f);
@@ -82,10 +85,18 @@ for (const mod of REUSED) {
   }
   // every import statement is accounted for below (static `from "..."` only; side-effect imports are not allowed)
   assert.ok((src.match(/^\s*import\b/gm) || []).length === (src.match(/from\s+"[^"]+"/g) || []).length && !/^\s*import\s+["']/m.test(src), "allowed calculation module has only plain static imports: " + mod);
-  for (const m of src.matchAll(/from\s+"([^"]+)"/g)) {
-    const target = m[1].startsWith("@/") ? m[1].slice(2) : path.relative(root, path.resolve(path.dirname(file), m[1])).split(path.sep).join("/");
+  for (const m of src.matchAll(/import\s+(type\s+)?\{([^}]*)\}\s+from\s+"([^"]+)"/g)) {
+    if (!/^[.@]/.test(m[3])) {
+      const allowed = PACKAGES[mod]?.[m[3]];
+      const names = m[2].split(",").map(x => x.trim()).filter(Boolean);
+      assert.ok(!!allowed && names.every(x => allowed.includes(x)), `${mod} imports a package it is not allowed to (found ${m[3]}: ${names.join(", ")})`);
+      continue;
+    }
+    const target = m[3].startsWith("@/") ? m[3].slice(2) : path.relative(root, path.resolve(path.dirname(file), m[3])).split(path.sep).join("/");
     assert.ok(REUSED.includes(target), `${mod} imports only other allowed calculation modules (found ${target})`);
   }
+  // every import statement has the `import {…} from "…"` / `import type {…} from "…"` form checked above
+  assert.ok((src.match(/^\s*import\b/gm) || []).length === [...src.matchAll(/import\s+(type\s+)?\{[^}]*\}\s+from\s+"[^"]+"/g)].length, "allowed module imports only named bindings: " + mod);
   n += 4;
 }
 n += files.length;

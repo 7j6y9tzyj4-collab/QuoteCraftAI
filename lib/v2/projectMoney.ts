@@ -11,7 +11,7 @@
 //
 // Owner-only. Helpers and clients never receive these figures: getProjectMoney() returns null for any other role or
 // another company.
-import type { CrewMember, Receipt, ScheduleStep, Statement } from "../statement";
+import type { CrewMember, Decision, Receipt, ScheduleStep, Statement } from "../statement";
 import { crewSummary, dueNowOf, payerFor, statementTotals } from "../statement";
 import { normDate } from "../receiptBatch";
 import { parseDraft } from "./numDraft";
@@ -25,8 +25,8 @@ export const DEMO_OWNER_CTX: OwnerCtx = { role: "owner", tenantId: DEMO_TENANT }
 /** Last four digits of the sample company's business cards (More › Company Profile › Business cards). */
 export const BUSINESS_CARDS = ["4417"];
 
-type SampleReceipt = { card?: string; by?: string; receiptNo: string; items: string };
-type Sample = { matPlan?: number; schedule?: ScheduleStep[]; dueNow?: Statement["dueNow"]; receipts?: Record<string, SampleReceipt> };
+type SampleReceipt = { card?: string; by?: string; receiptNo: string; items: string; codes?: string; full?: string };
+type Sample = { matPlan?: number; schedule?: ScheduleStep[]; dueNow?: Statement["dueNow"]; receipts?: Record<string, SampleReceipt>; decisions?: Decision[] };
 const SAMPLE: Record<string, Sample> = {
   "p-master": {
     matPlan: 3200,
@@ -38,9 +38,14 @@ const SAMPLE: Record<string, Sample> = {
     ],
     dueNow: { amount: 6200, base: 12400, at: "2026-12-10" },
     receipts: {
-      e1: { card: "4417", receiptNo: "HD-0612-4471", items: "Thinset, cement board, screws" },
-      e2: { card: "0932", by: "Luis Ortega", receiptNo: "FD-118270", items: "Porcelain tile 12x24, bullnose trim" },
+      e1: { card: "4417", receiptNo: "HD-0612-4471", items: "Thinset, cement board, screws", codes: "202536721 100318454 204825381", full: "VersaBond thinset 50 lb x6; Durock cement board 3x5 x12; Rock-On screws 1-1/4 in" },
+      e2: { card: "0932", by: "Luis Ortega", receiptNo: "FD-118270", items: "Porcelain tile 12x24, bullnose trim", codes: "101147299 100988411", full: "Porcelain tile 12x24 Slate Grey 186 sq ft; Bullnose trim Slate Grey x14" },
     },
+    decisions: [
+      { id: "d1", question: "Niche tile", answer: "Same as the wall, vertical", date: "2026-12-04", history: [{ answer: "Accent mosaic", date: "2026-11-29" }] },
+      { id: "d2", question: "Vanity light height", answer: "", date: "" },
+      { id: "d3", question: "Grout colour", answer: "Warm grey", date: "2026-12-02" },
+    ],
   },
   "p-kitchen": {
     matPlan: 900,
@@ -48,7 +53,7 @@ const SAMPLE: Record<string, Sample> = {
       { id: "sc1", label: "Deposit", amount: 1600, due: "2026-12-07" },
       { id: "sc2", label: "Final payment", amount: 4800, due: "2026-12-12" },
     ],
-    receipts: { e4: { card: "7781", receiptNo: "HD-0731-0083", items: "Floor tile, thinset, grout" } },
+    receipts: { e4: { card: "7781", receiptNo: "HD-0731-0083", items: "Floor tile, thinset, grout", codes: "315998421 202536721 100404312", full: "Porcelain floor tile 12x24 x24 boxes; VersaBond thinset 50 lb x8; Polyblend grout Delorean Gray" } },
   },
   "p-shower": {
     schedule: [
@@ -85,7 +90,7 @@ export function toStatement(p: DemoProject): Statement {
     const r = s.receipts?.[e.id];
     // who paid: the application's own rule (business card → "biz"; a helper's own card → the helper; unknown → "")
     const paidBy = payerFor(r?.card, r?.by, BUSINESS_CARDS);
-    return { id: e.id, date: e.date, store: e.vendor, items: r?.items || "", amount: e.amount, receiptNo: r?.receiptNo, card: r?.card, by: r?.by, paidBy };
+    return { id: e.id, date: e.date, store: e.vendor, items: r?.items || "", amount: e.amount, receiptNo: r?.receiptNo, card: r?.card, by: r?.by, paidBy, codes: r?.codes, full: r?.full };
   });
   return {
     id: p.id, clientId: p.clientId, client: clientById(p.clientId)?.name || "", project: p.title,
@@ -94,6 +99,7 @@ export function toStatement(p: DemoProject): Statement {
     notes: "", updatedAt: "2026-12-10T12:00:00Z",
     matMode: "included", matPlan: s.matPlan, schedule: s.schedule ? s.schedule.map(x => ({ ...x })) : undefined,
     dueNow: s.dueNow ? { ...s.dueNow } : undefined, crew,
+    decisions: s.decisions ? s.decisions.map(d => ({ ...d, history: d.history?.map(h => ({ ...h })) })) : undefined,
   };
 }
 
