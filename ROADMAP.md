@@ -26,7 +26,7 @@ rather than written again, and proven server logic is not rewritten without need
 
 1. Native Apple pass over every existing screen (master spec, section 4).
 2. (Estimate block done on the owner's side: check, remembered rules, options and tiers, archive, deposit,
-   versions, create project. Client side of options and deposit still to draw.)
+   versions, create project; and on the client's side: choice of option and optional items, final price, deposit.)
    A designed place for each of the 29 functions that had none, and a full screen for each of the 21 that are only
    a menu row (`FEATURE_INVENTORY.md`, "Plan" tables). Suggested order: estimate (E04, E05, E07, E10, E14–E16, E20)
    → project money (P04–P07, P12, P14, P16, P19, P23–P25, P27) → team (W08, W13, W15) → links and account (C04,

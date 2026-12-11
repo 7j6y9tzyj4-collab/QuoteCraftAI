@@ -416,3 +416,10 @@
 .qm2-chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .qm2-chip { min-height: 44px; padding: 0 14px; border-radius: 99px; background: var(--card-2); color: var(--text-2); font-size: 14px; font-weight: 500; }
 .qm2-chip[aria-pressed="true"] { background: var(--tint-blue); color: var(--accent-text); }
+
+/* Client estimate: choosing one of the options */
+.qm2-radio { width: 100%; text-align: left; }
+.qm2-radio-dot { flex: none; width: 22px; height: 22px; border-radius: 99px; border: 2px solid var(--icon-3); display: inline-block; position: relative; }
+.qm2-radio[aria-checked="true"] .qm2-radio-dot { border-color: var(--accent-text); }
+.qm2-radio[aria-checked="true"] .qm2-radio-dot::after { content: ""; position: absolute; inset: 4px; border-radius: 99px; background: var(--accent-text); }
+.qm2-radio:disabled { opacity: 0.6; }

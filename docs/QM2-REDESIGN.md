@@ -93,5 +93,22 @@ four modules are pure (no Supabase, network, environment or storage) and import 
 Demo only: lines, suggestions, rules, versions and archived estimates are sample data of an invented company; Refine
 with AI, Send, Save Draft, Create Project and opening an archived estimate show a notice; nothing is saved.
 
-Not drawn yet: the client choosing options or a tier and seeing the deposit instructions on the document page. That
-needs new fields in `lib/v2/dto.ts` / `lib/v2/portalData.ts` (tenant isolation — a protected area).
+## Client side of an estimate (inventory E07, E14)
+
+On the client document page an estimate can carry a choice: Good / Better / Best, optional items, the final price and
+the deposit, and after approval the payment details meant for the client.
+
+- **Server.** `toClientEstimateChoice(ctx, estimate)` in `lib/v2/portalData.ts` first checks that the estimate belongs
+  to the session's company **and** client (`canClientSeeEstimate`), then builds the DTO with the application's own
+  functions (`tierSummary`, `computeCalcLine`), imported unchanged: each option's own lines and prices, and the final
+  price and deposit for every allowed choice (option × set of optional items; at most four optional items are offered).
+- **DTO** (`lib/v2/dto.ts`): option names; lines `{ name, amount }`; add-ons `{ id, name, amount }`; `totals` by
+  `choiceKey(option, addOnIds)`; `depositPct`; `payTo`. No quantities, rates, complexity, material multipliers, costs,
+  margin, profit, wages or private notes; add-on ids are the client's own, not internal line ids.
+- **Page** (`app/v2/client/doc/page.tsx`): looks amounts up, does no arithmetic. No option is pre-selected; approval
+  is possible only after a choice; after approval the choice is locked and the deposit instructions appear.
+- **Tests:** `tests/unit/v2_client_estimate.test.mjs` (fields, nothing internal, amounts equal the engine's, access by
+  company / client / role, another client's estimate under the same document id); the static export check verifies
+  that the built client pages contain none of the internal fields.
+
+Demo only: the choice and the approval stay on the screen; nothing is saved or sent; online payment is not touched.

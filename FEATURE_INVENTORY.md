@@ -43,12 +43,12 @@ A row is done only when its "Done when" holds **and** every listed test is recor
 
 | Area | screen | partial | entry | absent | changed | server | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Estimates | 11 | 6 | 4 | 0 | 1 | 0 | 22 |
+| Estimates | 13 | 4 | 4 | 0 | 1 | 0 | 22 |
 | Payments and project money | 6 | 5 | 5 | 12 | 0 | 0 | 28 |
 | Team and helpers | 7 | 5 | 1 | 3 | 0 | 2 | 18 |
 | Clients, site survey, tools | 3 | 0 | 7 | 1 | 0 | 0 | 11 |
 | Account, settings, platform | 0 | 0 | 6 | 5 | 2 | 5 | 18 |
-| **All** | **27** | **16** | **23** | **21** | **3** | **7** | **97** |
+| **All** | **29** | **14** | **23** | **21** | **3** | **7** | **97** |
 
 ## Estimates
 
@@ -62,14 +62,14 @@ A row is done only when its "Done when" holds **and** every listed test is recor
 | E04 | Review "what did I forget" with one-tap "+ Add" | `api/calc-review` | `screen` | "Check Estimate" on the estimate: fixed sample suggestions with "+ Add"; the AI review is not called |
 | E05 | Learning from the owner's edits; list of remembered rules (edit / delete / add) | `LessonsPanel`; `api/lessons` | `screen` | `/v2/tools/remembered` (More and the estimate): sample rules, switch, edit, delete, add; nothing is saved or applied |
 | E06 | Measurements from photos | `PhotoMeasurements`; `api/photo-measurements` | `entry` | Row in More; Photo mode in the request form |
-| E07 | Optional items and Good / Better / Best tiers; the client chooses on the link | `TiersPanel`; `/q` `OptionsAccept`, `TierAccept` | `partial` | Owner side: optional lines, three options with names and material multipliers, lines limited to options — totals from `lib/tiers.ts`. The client's choice on the document page is not drawn yet (needs fields in the client DTO, a protected file) |
+| E07 | Optional items and Good / Better / Best tiers; the client chooses on the link | `TiersPanel`; `/q` `OptionsAccept`, `TierAccept` | `screen` | Owner: optional lines, three options with names and material multipliers, lines limited to options. Client document page: choose an option and optional items; the final price is looked up in amounts computed on the server by `lib/tiers.ts`. Sample data; the choice is not saved or sent |
 | E08 | Manual line editing: quantity, unit, price, complexity, add / delete a line | Calculator | `screen` | Estimate lines are the app's `CalcItem`: quantity, labor rate, material rate, complexity, optional; amounts from `lib/calcEngine.ts` |
 | E09 | Save the estimate; list of saved estimates with status | Saved | `screen` | `/v2/estimates` with filters |
 | E10 | Archive of old AI estimates | Saved | `screen` | "Archive" on the Estimates list: sample old estimates; opening one shows a notice |
 | E11 | Send the estimate to the client as a link, with a ready accompanying message | `api/client-message`; `/q/[token]` | `partial` | "Send" shows a toast |
 | E12 | "Client viewed" tracking (not counted when the owner opens it); "Awaiting replies" on Home | `api/quote-view`; `AwaitingReplies` | `screen` | Status badge and a "Needs attention" row |
 | E13 | Client accepts with a typed name | `/q` `AcceptBox`; `api/quote-accept` | `screen` | Client document page: name + consent switch |
-| E14 | Deposit after acceptance: Zelle instructions; minimum job price | `ZelleBox`; `OwnerSettings` | `partial` | Owner side: deposit percentage and amount (from `lib/tiers.ts`), Zelle and minimum job price rows. The client's deposit instructions after acceptance are not drawn yet (client DTO) |
+| E14 | Deposit after acceptance: Zelle instructions; minimum job price | `ZelleBox`; `OwnerSettings` | `screen` | Owner: deposit percentage and amount, Zelle and minimum job price rows. Client: deposit amount for the chosen option and the payment details after approval. Sample data; Company Profile itself is still a menu row (S03) |
 | E15 | Move an accepted estimate into Payments (creates the project statement) | Calculator → Payments | `entry` | "Create Project" on an accepted estimate shows a notice only |
 | E16 | Previous versions of an estimate the client has seen | `QuoteVersions` (database trigger) | `screen` | "Versions" on the estimate: sample history with dates, totals and notes |
 | E17 | Estimate PDF | `lib/calcPdf.ts` | `screen` | "Preview PDF" sheet (HTML preview, no file) |

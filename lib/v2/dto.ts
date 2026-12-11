@@ -9,6 +9,8 @@
 //   2. the query is filtered by tenantId AND by assignment (worker) / ownership (client) in SQL + RLS, and the row is
 //      still passed through these mappers, so a query mistake cannot leak a column.
 import type { DocKind, DocState, GpsState, ReceiptStatus, ShiftStatus, Status } from "./labels";
+import type { CalcItem } from "../calcTypes";
+import type { Tiers } from "../tiers";
 
 export type AccessCtx =
   | { role: "worker"; tenantId: string; workerId: string }
@@ -67,7 +69,46 @@ export type WorkerPortalData = {
   receipts: { id: string; date: string; vendor: string; amount: number; status: ReceiptStatus; projectTitle: string }[];
   activity: { id: string; date: string; text: string; detail: string; status: ShiftStatus }[];
 };
-export type ClientDocDTO = { id: string; kind: DocKind; title: string; date: string; amount: number; state: DocState; lines: { name: string; amount: number }[] };
+// ---- Client: an estimate with a choice (Good / Better / Best, optional items) and a deposit ----
+// The estimate as the contractor built it: lines with his labor and material rates, complexity, multipliers. It is
+// read on the server only; none of it is a field of the DTO below.
+export type SourceEstimate = {
+  docId: string; tenantId: string; clientId: string;
+  items: CalcItem[]; tiers: Tiers | null; depositPct: number; locationMultiplier: number; includeFinish: boolean;
+  payTo: { method: string; name: string; to: string } | null;      // payment details meant for the client
+  internalNote?: string;                                            // the contractor's private note — never mapped
+};
+export const canClientSeeEstimate = (ctx: AccessCtx, e: Pick<SourceEstimate, "tenantId" | "clientId">) =>
+  ctx.role === "client" && !!ctx.tenantId && e.tenantId === ctx.tenantId && !!ctx.clientId && e.clientId === ctx.clientId;
+
+// What the client gets: names and final amounts. Every amount is computed on the server by the application's own
+// estimate functions; the page only looks amounts up, it never calculates.
+//  - options: one entry per Good / Better / Best option (a single unnamed entry when the estimate has no options);
+//  - lines: the work in that option with its price; addOns: optional items the client may add, with their price;
+//  - totals: final price and deposit for every allowed choice, by choiceKey(option, chosen add-on ids).
+// No rates, quantities, complexity, material multipliers, costs, margin, profit, wages or private notes.
+export type ClientEstimateLineDTO = { name: string; amount: number };
+export type ClientEstimateAddOnDTO = { id: string; name: string; amount: number };
+export type ClientEstimateOptionDTO = { name: string; lines: ClientEstimateLineDTO[]; addOns: ClientEstimateAddOnDTO[] };
+export type ClientEstimateChoiceDTO = {
+  options: ClientEstimateOptionDTO[];
+  totals: Record<string, { total: number; deposit: number }>;
+  depositPct: number;
+  payTo: { method: string; name: string; to: string } | null;
+};
+export const CLIENT_CHOICE_FIELDS = ["options", "totals", "depositPct", "payTo"] as const;
+export const CLIENT_OPTION_FIELDS = ["name", "lines", "addOns"] as const;
+export const CLIENT_LINE_FIELDS = ["name", "amount"] as const;
+export const CLIENT_ADDON_FIELDS = ["id", "name", "amount"] as const;
+export const CLIENT_TOTAL_FIELDS = ["total", "deposit"] as const;
+export const CLIENT_PAYTO_FIELDS = ["method", "name", "to"] as const;
+/** At most this many optional items are offered for selection (every combination is priced on the server). */
+export const MAX_ADDONS = 4;
+/** Key of one choice in `totals`: the option index and the chosen add-on ids, order-independent. */
+export const choiceKey = (option: number, addOnIds: readonly string[]) => `${option}|${[...new Set(addOnIds)].sort().join(",")}`;
+
+export const CLIENT_DOC_FIELDS = ["id", "kind", "title", "date", "amount", "state", "lines", "choice"] as const;
+export type ClientDocDTO = { id: string; kind: DocKind; title: string; date: string; amount: number; state: DocState; lines: ClientEstimateLineDTO[]; choice: ClientEstimateChoiceDTO | null };
 export type ClientPortalData = {
   company: CompanyCard;
   greetingName: string;
