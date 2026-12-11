@@ -26,6 +26,12 @@ Read `AGENTS.md` (shared rules) and `SECURITY.md` (protected areas) first. They 
 - Interface text is Ukrainian in the current app; code comments and commit messages are English.
 - Archives or logs shared outside the repository must not contain client names or the `_to_delete/` folder.
 
+## Full Feature Parity
+
+When a `/v2` screen is proposed as a replacement for a current one, add the parity checklist from `AGENTS.md` to the
+pull request and do not remove or redirect the old screen until the owner has approved every `missing` / `changed`
+item.
+
 ## Never
 
 Merge, deploy to production, apply a migration to production, read production data, add a paid API or service,
