@@ -12,9 +12,10 @@ import { BASE, clearToken, deviceId, getToken, reportGeoStatus, setToken, stopGe
 import { docScanAvailable, scanDocument, scanRoom, scanSupported } from "./modules/qc-scan";
 import { ownerOnSite, ownerSiteDone, stopOwnerGeofences, syncOwnerGeofences, type OwnerSite } from "./ownerGeo";
 import { onPushOpen, pushEnable, pushStatus, type PushState } from "./push";
+import { exactCallback, OAUTH_RETURN, parseOAuthRequest } from "./oauthCallback";
 
 // сайт дізнається, що LiDAR-сканер вбудований у застосунок (iPhone з LiDAR), і не просить відкривати QuoteMaister Scan
-const NATIVE_FLAGS = `window.__QC_NATIVE_SCAN=${scanSupported() ? "true" : "false"};window.__QC_NATIVE_PUSH=true;window.__QC_NATIVE_DOCSCAN=${docScanAvailable() ? "true" : "false"};window.__QC_NATIVE_OWNERGEO=true;window.__QC_NATIVE_OAUTH=true;window.__QC_NATIVE_ONSITE=true;true;`;
+const NATIVE_FLAGS = `window.__QC_NATIVE_SCAN=${scanSupported() ? "true" : "false"};window.__QC_NATIVE_PUSH=true;window.__QC_NATIVE_DOCSCAN=${docScanAvailable() ? "true" : "false"};window.__QC_NATIVE_OWNERGEO=true;window.__QC_NATIVE_OAUTH=2;window.__QC_NATIVE_ONSITE=true;true;`;
 
 // QuoteMaister на телефоні: всі екрани — це сайт (оновлюється без App Store),
 // а застосунок додає те, чого сайт не вміє: геозони об'єктів для помічника.
@@ -87,13 +88,17 @@ export default function App() {
   }
 
   // картка «⏱ Ви на об'єкті» на сайті: де власник зараз / був сьогодні (з геозон)
-  // Вхід через Apple / Google: Google блокує вбудоване вікно, тож відкриваємо системний вхід (Safari) і повертаємо результат сайту.
-  const OAUTH_RETURN = "quotecraft://auth-callback";
-  const startOAuth = async (url: string) => {
+  // Вхід через Apple / Google: Google блокує вбудоване вікно, тож відкриваємо системний вхід (ASWebAuthenticationSession).
+  // Лише одна спроба за раз; назад на сайт іде тільки точна адреса quotecraft://auth-callback?code=… з тим самим nonce.
+  const oauthBusy = useRef(false);
+  const startOAuth = async (nonce: string, url: string) => {
+    if (oauthBusy.current) return;
+    oauthBusy.current = true;
     let res: WebBrowser.WebBrowserAuthSessionResult;
     try { res = await WebBrowser.openAuthSessionAsync(url, OAUTH_RETURN); } catch { res = { type: "dismiss" } as WebBrowser.WebBrowserAuthSessionResult; }
-    const back = res.type === "success" && res.url.startsWith(OAUTH_RETURN) ? res.url : "";
-    web.current?.injectJavaScript(`window.dispatchEvent(new CustomEvent("qc-oauth",{detail:${JSON.stringify({ url: back, type: res.type })}}));true;`);
+    oauthBusy.current = false;
+    const back = res.type === "success" ? exactCallback(res.url) : "";
+    web.current?.injectJavaScript(`window.dispatchEvent(new CustomEvent("qc-oauth",{detail:${JSON.stringify({ nonce, url: back, type: back ? "success" : res.type === "success" ? "rejected" : res.type })}}));true;`);
   };
   const tellOnSite = async () => { const sites = await ownerOnSite(); web.current?.injectJavaScript(`window.dispatchEvent(new CustomEvent("qc-onsite",{detail:${JSON.stringify({ sites })}}));true;`); };
   // device — той самий id, що й у GPS-подіях: сервер прив'язує push-токен помічника до його телефона
@@ -152,7 +157,7 @@ export default function App() {
         if (d.length > 20000) return;
         const owner = mode === "owner", worker = mode === "worker";
         if (d === "qc:signout") signOut();
-        else if (d.startsWith("qc:oauth:") && d.length < 4000 && /^https:\/\/uqzhhoknbfqzkqqmwmhc\.supabase\.co\/auth\/v1\/authorize\?/.test(d.slice(9))) void startOAuth(d.slice(9));
+        else if (d.startsWith("qc:oauth:")) { const r = parseOAuthRequest(d); if (r) void startOAuth(r.nonce, r.url); }
         else if (d === "qc:geo" && worker) refreshGeo();
         else if (d.startsWith("qc:scan:") && owner && /^[0-9a-f]{32}$/.test(d.slice(8))) startScan(d.slice(8));
         else if (d.startsWith("qc:docscan:") && /^[a-z0-9]{6,20}$/.test(d.slice(11))) startDocScan(d.slice(11));
