@@ -71,4 +71,25 @@ const list = read("app/v2/(owner)/estimates/page.tsx"), form = read("app/v2/(own
 t(list.includes("`/v2/estimates/new?demo=result&id=${e.id}`") && form.includes('est.status === "accepted"') && editor.includes('t("Create Project")'), "an accepted estimate opens with 'Create Project'");
 t(list.includes('t("Archive")') && read("app/v2/(owner)/more/page.tsx").includes('href="/v2/tools/remembered"'), "archive and 'What the app remembers' are reachable");
 
+// ---- Codex round 1 (PR #14) ----
+// 1. typing a decimal: the draft text is kept, a number is reported only when the text is one
+const N = await import("../../lib/v2/numDraft.ts");
+for (const [text, want] of [["1", 1], ["1.", 1], ["1.5", 1.5], ["1,5", 1.5], [".5", 0.5], ["0.", 0], ["012", 12], [" 2.50 ", 2.5], ["", null], [".", null], [",", null], ["abc", null], ["1.2.3", null], ["-1", null], ["1e3", null], ["Infinity", null]]) t(N.parseDraft(text) === want, `parseDraft(${JSON.stringify(text)}) → ${want}`);
+t(N.draftShows("1.", 1) && N.draftShows("1.50", 1.5) && !N.draftShows("1.", 1.5) && !N.draftShows("", 0), "a draft that already shows the value is not rewritten");
+const numField = read("components/v2/NumField.tsx");
+t(/setText\(e\.target\.value\)/.test(numField) && /if \(n !== null\) onValue\(n\)/.test(numField) && /onBlur/.test(numField), "NumField keeps the typed text and tidies it on blur");
+t((editor.match(/<NumField /g) || []).length === 4 && !/value=\{l\.(quantity|laborRate|materialRate)\} onChange/.test(editor) && !/value=\{tiers\.mult\[i\]\}[^>]*onChange/.test(editor), "quantity, rates and the option multiplier use NumField");
+// 2. the PDF preview of three options lists each option's own lines and prices
+t(/calc\.options \? calc\.options\.map\(\(o, i\) => \(\s*<table key=\{i\}>/.test(editor) && editor.includes("o.items.filter(shown).map(l =>") && editor.includes("usd(o.deposit)"), "PDF preview: one table per option, built from that option's items");
+{
+  const only = lines.map(l => (l.id === "i5" ? { ...l, tiers: [2] } : l));
+  for (const i of [0, 1, 2]) {
+    const o = T.tierSummary(only, tiers, i, { loc: 1, includeFinish: true });
+    const shownSum = o.items.filter(l => !l.optional).reduce((a, l) => a + E.computeCalcLine(l, 1, true).lineTotal, 0);
+    t(Math.abs(shownSum - o.total) < 0.005 && o.items.some(l => l.id === "i5") === (i === 2), `option ${i}: the listed lines add up to the option total and include only its lines`);
+  }
+}
+// 3. a result generated on the screen is a new estimate, not the one named in the link
+t(/const \[openedId, setOpenedId\] = useState<string \| null>\(\(\) => sp\.get\("id"\)\)/.test(form) && (form.match(/setOpenedId\(null\)/g) || []).length === 2 && !/estimates\.find\(e => e\.id === sp\.get\("id"\)\)/.test(form), "generating or starting by hand clears the opened estimate");
+
 console.log(`v2 estimate block: ${n} checks passed (engine reuse, options and tiers, deposit, check, versions, archive, rules)`);

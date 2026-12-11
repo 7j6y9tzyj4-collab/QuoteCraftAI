@@ -8,7 +8,9 @@ import { useMemo, useState } from "react";
 import { Plus, WandSparkles, Eye, Send, Save, Trash2, PencilLine, ListChecks, History, Brain, Landmark, FolderPlus, CircleCheck } from "lucide-react";
 import { BackBar, Badge, DemoNote, Row, Sheet, fmtDate } from "@/components/v2/ui";
 import { useShell } from "@/components/v2/Shell";
+import NumField from "@/components/v2/NumField";
 import { money } from "@/lib/v2/format";
+import { parseDraft } from "@/lib/v2/numDraft";
 import { LANGS, translate, type Lang } from "@/lib/v2/i18n";
 import { UNIT_SHORT, blankLine, demoCheckSuggestions, demoDepositSettings, demoRememberedRules, demoVersions } from "@/lib/v2/demoEstimate";
 import { computeCalcLine } from "@/lib/calcEngine";
@@ -17,7 +19,6 @@ import type { CalcDifficulty, CalcItem } from "@/lib/calcTypes";
 
 const LOC = 1;                                   // no location multiplier in the preview
 const usd = (n: number) => money(n, true);
-const num = (v: string) => { const n = Number(v.replace(",", ".")); return Number.isFinite(n) && n >= 0 ? n : 0; };
 const DIFFICULTY: CalcDifficulty[] = ["basic", "standard", "difficult"];
 
 export type EstimateMeta = { client: string; address: string; accepted?: { by: string; date: string } | null };
@@ -29,7 +30,7 @@ export default function EstimateEditor({ meta, initial, docLang, setDocLang, onB
   const [depText, setDepText] = useState(String(demoDepositSettings.defaultPct));
   const [sheet, setSheet] = useState<"" | "pdf" | "check" | "versions">("");
   const [added, setAdded] = useState<string[]>([]);
-  const depositPct = Math.min(100, num(depText));
+  const depositPct = Math.min(100, parseDraft(depText) ?? 0);
   const diffLabel: Record<CalcDifficulty, string> = { basic: t("Basic"), standard: t("Standard"), difficult: t("Difficult") };
 
   // tierSummary gives totals, the total after discount and the deposit for one option. With options switched off the
@@ -104,9 +105,9 @@ export default function EstimateEditor({ meta, initial, docLang, setDocLang, onB
               <button className="qm2-icon-btn" style={{ color: "var(--red-text)" }} aria-label={`${t("Remove")}: ${l.name}`} onClick={() => setItems(xs => xs.filter(x => x.id !== l.id))}><Trash2 size={18} /></button>
             </div>
             <div className="qm2-eline-nums">
-              <label>{t("Quantity")} ({UNIT_SHORT[l.unit]})<input inputMode="decimal" value={l.quantity} onChange={e => upd(l.id, { quantity: num(e.target.value) })} /></label>
-              <label>{t("Labor rate")}, $<input inputMode="decimal" value={l.laborRate} onChange={e => upd(l.id, { laborRate: num(e.target.value), laborOwn: true })} /></label>
-              <label>{t("Material rate")}, $<input inputMode="decimal" value={l.materialRate} onChange={e => upd(l.id, { materialRate: num(e.target.value) })} /></label>
+              <label>{t("Quantity")} ({UNIT_SHORT[l.unit]})<NumField value={l.quantity} onValue={n => upd(l.id, { quantity: n })} /></label>
+              <label>{t("Labor rate")}, $<NumField value={l.laborRate} onValue={n => upd(l.id, { laborRate: n, laborOwn: true })} /></label>
+              <label>{t("Material rate")}, $<NumField value={l.materialRate} onValue={n => upd(l.id, { materialRate: n })} /></label>
             </div>
             <div className="qm2-eline-foot">
               <label className="qm2-eline-sel">{t("Complexity")}
@@ -141,7 +142,7 @@ export default function EstimateEditor({ meta, initial, docLang, setDocLang, onB
           <div className="qm2-field" key={i}>
             <div className="qm2-row-flex" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
               <input style={{ flex: "1 1 120px", minWidth: 0 }} value={tiers.names[i]} aria-label={t("Option name")} onChange={e => setTiers(x => ({ ...x, names: x.names.map((n, k) => (k === i ? e.target.value : n)) as Tiers["names"] }))} />
-              <label className="qm2-row-flex" style={{ gap: 6, margin: 0 }}><span className="qm2-sub">{t("Materials")} ×</span><input className="qm2-numbox" inputMode="decimal" value={tiers.mult[i]} aria-label={`${t("Materials multiplier")}: ${o.name}`} onChange={e => setTiers(x => ({ ...x, mult: x.mult.map((m, k) => (k === i ? num(e.target.value) : m)) as Tiers["mult"] }))} /></label>
+              <label className="qm2-row-flex" style={{ gap: 6, margin: 0 }}><span className="qm2-sub">{t("Materials")} ×</span><NumField className="qm2-numbox" value={tiers.mult[i]} aria-label={`${t("Materials multiplier")}: ${o.name}`} onValue={n => setTiers(x => ({ ...x, mult: x.mult.map((m, k) => (k === i ? n : m)) as Tiers["mult"] }))} /></label>
               <b className="qm2-num">{usd(o.total)}</b>
             </div>
           </div>
@@ -183,14 +184,25 @@ export default function EstimateEditor({ meta, initial, docLang, setDocLang, onB
         <div className="qm2-pdf" lang={docLang}>
           <strong style={{ fontSize: 16 }}>Lakeview Home Renovation</strong>
           <div style={{ color: "#666" }}>{d("Estimate")} · {meta.client} · {meta.address}</div>
-          <table><tbody>
-            {items.filter(shown).map(l => <tr key={l.id}><td>{l.name}</td><td>{usd(lineOf(l).lineTotal)}</td></tr>)}
-            {calc.options
-              ? calc.options.map((o, i) => <tr key={i}><td><b>{o.name}</b></td><td><b>{usd(o.total)}</b></td></tr>)
-              : <tr><td><b>{d("Total")}</b></td><td><b>{usd(calc.base.total)}</b></td></tr>}
-            {depositPct > 0 && !calc.options && <tr><td>{d("Deposit")} {depositPct}%</td><td>{usd(calc.base.deposit)}</td></tr>}
-            {items.filter(l => l.optional).map(l => <tr key={l.id}><td>{d("Optional")}: {l.name}</td><td>{usd(lineOf(l).lineTotal)}</td></tr>)}
-          </tbody></table>
+          {calc.options ? calc.options.map((o, i) => (
+            <table key={i}><tbody>
+              <tr><td><b>{o.name}</b></td><td /></tr>
+              {o.items.filter(shown).map(l => <tr key={l.id}><td>{l.name}</td><td>{usd(lineOf(l).lineTotal)}</td></tr>)}
+              <tr><td><b>{d("Total")}</b></td><td><b>{usd(o.total)}</b></td></tr>
+              {depositPct > 0 && <tr><td>{d("Deposit")} {depositPct}%</td><td>{usd(o.deposit)}</td></tr>}
+            </tbody></table>
+          )) : (
+            <table><tbody>
+              {items.filter(shown).map(l => <tr key={l.id}><td>{l.name}</td><td>{usd(lineOf(l).lineTotal)}</td></tr>)}
+              <tr><td><b>{d("Total")}</b></td><td><b>{usd(calc.base.total)}</b></td></tr>
+              {depositPct > 0 && <tr><td>{d("Deposit")} {depositPct}%</td><td>{usd(calc.base.deposit)}</td></tr>}
+            </tbody></table>
+          )}
+          {items.some(l => l.optional) && (
+            <table><tbody>
+              {items.filter(l => l.optional).map(l => <tr key={l.id}><td>{d("Optional")}: {l.name}</td><td>{usd(lineOf(l).lineTotal)}</td></tr>)}
+            </tbody></table>
+          )}
         </div>
         <DemoNote>{t("Document labels follow the document language. Translating the work items themselves is done by the AI on the server — not connected in this demo.")}</DemoNote>
       </Sheet>

@@ -27,9 +27,12 @@ function NewEstimateInner() {
   const { photos, add: addPhotos, remove: removePhoto } = usePhotoUrls(12);   // previews stay valid when more photos are added
   const [lines, setLines] = useState<CalcItem[]>(() => demoEstimateLines(true));
   const [seed, setSeed] = useState(0);                     // a new result starts a fresh editor
+  // The estimate named in the link (?id=) is shown only as it was opened. A result generated or started by hand on
+  // this screen is a new estimate: it takes the client and address of the form and is never marked as accepted.
+  const [openedId, setOpenedId] = useState<string | null>(() => sp.get("id"));
 
   const pickClient = (id: string) => { setClientId(id); const c = clientById(id); if (c) setAddress(`${c.address}, ${c.city}`); };
-  const generate = () => { setStep("working"); setLines(demoEstimateLines(withMat)); setSeed(x => x + 1); window.setTimeout(() => setStep("result"), 1100); };
+  const generate = () => { setOpenedId(null); setStep("working"); setLines(demoEstimateLines(withMat)); setSeed(x => x + 1); window.setTimeout(() => setStep("result"), 1100); };
   const langSelect = (
     <div className="qm2-field">
       <label htmlFor="dl">{t("Document language")}</label>
@@ -44,7 +47,7 @@ function NewEstimateInner() {
   );
 
   if (step === "result") {
-    const est = estimates.find(e => e.id === sp.get("id")) || null;
+    const est = (openedId && estimates.find(e => e.id === openedId)) || null;
     const c = est ? clientById(est.clientId) : clientById(clientId);
     const accepted = est && est.status === "accepted" && c ? { by: c.name, date: est.date } : null;
     return <EstimateEditor key={seed} meta={{ client: c?.name || "", address: est && c ? `${c.address}, ${c.city}` : address, accepted }} initial={lines} docLang={docLang} setDocLang={setDocLang} onBack={() => setStep("form")} />;
@@ -101,7 +104,7 @@ function NewEstimateInner() {
       <div className="qm2-space" />
       <button className="qm2-primary" onClick={generate} disabled={mode !== "voice" && !scope.trim() && photos.length === 0}><Sparkles size={20} />{t("Generate Estimate")}</button>
       <div style={{ textAlign: "center", marginTop: 6 }}>
-        <button className="qm2-ghost" onClick={() => { setLines([blankLine("m1", t("New item"))]); setSeed(x => x + 1); setStep("result"); }}><Type size={18} />{t("Create Manually")}</button>
+        <button className="qm2-ghost" onClick={() => { setOpenedId(null); setLines([blankLine("m1", t("New item"))]); setSeed(x => x + 1); setStep("result"); }}><Type size={18} />{t("Create Manually")}</button>
       </div>
       <DemoNote>{t("Demo: the result is a fixed sample. The real AI estimate engine is unchanged and not called from this preview.")}</DemoNote>
     </div>
