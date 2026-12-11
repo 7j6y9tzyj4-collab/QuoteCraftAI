@@ -8,7 +8,7 @@ import NumField from "@/components/v2/NumField";
 import { useShell } from "@/components/v2/Shell";
 import { money } from "@/lib/v2/demo";
 import type { DemoExpense } from "@/lib/v2/demo";
-import { findDuplicatePayment, materialsView, moneySummary, withMatMode, type MatMode } from "@/lib/v2/projectMoney";
+import { findDuplicatePayment, materialsView, moneySummary, paymentDraft, withMatMode, type MatMode } from "@/lib/v2/projectMoney";
 import type { Statement } from "@/lib/statement";
 
 const METHODS = ["Zelle", "Check", "Card", "Cash"] as const;
@@ -16,16 +16,18 @@ const METHODS = ["Zelle", "Check", "Card", "Cash"] as const;
 export function PaymentsMoney({ st, today, onChange }: { st: Statement; today: string; onChange: (s: Statement) => void }) {
   const { t, locale, toast } = useShell();
   const m = moneySummary(st, today);
-  const [amount, setAmount] = useState(0);
+  // the amount is read from the text that is on screen, so an emptied or invalid field can never save an old value
+  const [amountText, setAmountText] = useState("");
+  const amount = paymentDraft(amountText);
   const [date, setDate] = useState(today);
   const [method, setMethod] = useState<(typeof METHODS)[number]>("Zelle");
   const [dupOk, setDupOk] = useState(false);
-  const dup = amount > 0 ? findDuplicatePayment(st, { date, amount }) : null;
+  const dup = amount !== null ? findDuplicatePayment(st, { date, amount }) : null;
   const save = () => {
-    if (!(amount > 0)) return;
+    if (amount === null) return;
     if (dup && !dupOk) { setDupOk(true); return; }
     onChange({ ...st, payments: [...st.payments, { id: "new-" + (st.payments.length + 1), date, amount, method }] });
-    setAmount(0); setDupOk(false); toast(t("Payment recorded"));
+    setAmountText(""); setDupOk(false); toast(t("Payment recorded"));
   };
   return (
     <>
@@ -59,14 +61,14 @@ export function PaymentsMoney({ st, today, onChange }: { st: Statement; today: s
 
       <div className="qm2-caption">{t("Record payment")}</div>
       <div className="qm2-list">
-        <label className="qm2-field"><span className="qm2-flabel">{t("Amount")}, $</span><NumField value={amount} onValue={n => { setAmount(n); setDupOk(false); }} aria-label={t("Amount")} /></label>
+        <label className="qm2-field"><span className="qm2-flabel">{t("Amount")}, $</span><input inputMode="decimal" value={amountText} placeholder="0.00" onChange={e => { setAmountText(e.target.value); setDupOk(false); }} aria-label={t("Amount")} aria-invalid={amountText.trim() !== "" && amount === null} /></label>
         <label className="qm2-field"><span className="qm2-flabel">{t("Date")}</span><input type="date" value={date} onChange={e => { setDate(e.target.value); setDupOk(false); }} /></label>
         <label className="qm2-field"><span className="qm2-flabel">{t("Method")}</span>
           <select value={method} onChange={e => setMethod(e.target.value as (typeof METHODS)[number])}>{METHODS.map(x => <option key={x} value={x}>{x}</option>)}</select></label>
       </div>
       {dup && <p className="qm2-warn" role="status"><AlertTriangle size={16} /><span>{t("Possible duplicate: {amount} on {date} is already recorded.", { amount: money(dup.amount, true), date: fmtDate(dup.date, locale) })} {dupOk ? t("Tap Save again to record it anyway.") : ""}</span></p>}
       <div className="qm2-space" />
-      <button className="qm2-primary" disabled={!(amount > 0)} onClick={save}>{dup && dupOk ? t("Save anyway") : t("Save payment")}</button>
+      <button className="qm2-primary" disabled={amount === null} onClick={save}>{dup && dupOk ? t("Save anyway") : t("Save payment")}</button>
     </>
   );
 }

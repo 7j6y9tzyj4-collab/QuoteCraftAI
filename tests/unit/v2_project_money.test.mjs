@@ -112,7 +112,11 @@ for (const st of samples) t(JSON.stringify(M.scheduleStatus(st, realToday)) === 
   t(M.findDuplicatePayment(st, { date: "2026-12-05", amount: 6200 })?.id === "pm2", "same amount, same day → possible duplicate");
   t(M.findDuplicatePayment(st, { date: "12/05/2026", amount: 6200.001 })?.id === "pm2", "other date format and sub-cent noise still match");
   t(M.findDuplicatePayment(st, { date: "2026-12-06", amount: 6200 }) === null && M.findDuplicatePayment(st, { date: "2026-12-05", amount: 6200.01 }) === null, "another day or another cent is not a duplicate");
+  // the amount comes from the text on screen: an emptied or invalid field cannot save (Codex review, PR #16)
+  for (const [txt, want] of [["", null], ["  ", null], ["0", null], ["0.00", null], ["abc", null], ["1.2.3", null], ["-5", null], ["6200", 6200], ["6,200.5".replace(",", ""), 6200.5], ["12,5", 12.5], ["0.004", null], ["0.005", 0.01], ["42.799", 42.8]])
+    t(M.paymentDraft(txt) === want, `payment field "${txt}" → ${want}`);
   const ui = read("components/v2/owner/ProjectMoney.tsx");
+  t(/const amount = paymentDraft\(amountText\)/.test(ui) && /disabled=\{amount === null\}/.test(ui) && !/setAmount\(/.test(ui), "the payment form reads the amount from the visible text and is disabled without a valid amount");
   t(/if \(dup && !dupOk\) \{ setDupOk\(true\); return; \}/.test(ui), "the screen asks for a second tap before saving a possible duplicate");
 }
 

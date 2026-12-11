@@ -14,6 +14,7 @@
 import type { CrewMember, Receipt, ScheduleStep, Statement } from "../statement";
 import { crewSummary, dueNowOf, payerFor, statementTotals } from "../statement";
 import { normDate } from "../receiptBatch";
+import { parseDraft } from "./numDraft";
 import type { AccessCtx } from "./dto";
 import { DEMO_TENANT, clientById, projects, type DemoProject } from "./demo";
 import { workers } from "./demo2";
@@ -136,6 +137,13 @@ export function moneySummary(st: Statement, today: string) {
   const reimburse = crewSummary(st).rows.filter(r => r.reimb > 0).map(r => ({ name: r.name, amount: r.reimb }));
   const toClarify = st.receipts.filter(r => r.paidBy === "");
   return { t, due, stages, next, scheduled, reimburse, toClarify };
+}
+
+/** The payment amount the field's text stands for: a positive number, rounded to the cent, or null (empty, "0",
+ *  "abc", "1.2.3") — then the form cannot be saved. */
+export function paymentDraft(text: string): number | null {
+  const n = parseDraft(text), c = n === null ? 0 : r2(n);
+  return c > 0 ? c : null;
 }
 
 /** New in 2.0: the same amount on the same day is treated as a possible duplicate and needs a second confirmation. */
