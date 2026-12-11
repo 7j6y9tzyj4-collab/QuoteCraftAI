@@ -11,10 +11,18 @@ export const CSV_LIMITS = { bytes: 5_000_000, rows: 20_000, cols: 60, cell: 4_00
 export function stripBom(text: string) { return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text; }
 
 export function detectDelimiter(text: string): "," | ";" | "\t" {
-  // count candidates on the first record only, outside quotes
+  // Count candidates on the first non-blank record only, outside quotes. Blank lines before the header (empty, or
+  // spaces only) are skipped here exactly as parseCsv skips them — otherwise the scan stopped at the first line break
+  // and a ";" or TAB file that starts with an empty line was read as one comma-separated column.
   const count: Record<string, number> = { ",": 0, ";": 0, "\t": 0 };
+  let start = 0;
+  for (;;) {
+    let j = start;
+    while (text[j] === " ") j++;
+    if (text[j] === "\n" || text[j] === "\r") start = j + 1; else break;
+  }
   let q = false;
-  for (let i = 0; i < text.length; i++) {
+  for (let i = start; i < text.length; i++) {
     const ch = text[i]!;
     if (ch === '"') { if (q && text[i + 1] === '"') i++; else q = !q; }
     else if (!q && (ch === "\n" || ch === "\r")) break;
