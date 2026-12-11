@@ -100,8 +100,10 @@ g=new N.NativeOAuthGate(TR); g.begin(msg(nA),owner);
 t(g.finish(nA,"cancel",undefined,owner)?.type==="cancel","user cancel passed as cancel, no URL");
 
 // ---- 4/5. page controller: parallel start, cancel during start / exchange, timeout, logout, replay ----
-function harness({exchangeDelay=0,startDelay=0,setDelay=0}={}){
-  const h={posted:[],sessions:[],ui:[],revoked:0,mainSignOuts:0,current:null,timers:[],nowv:1_000_000};
+const jwt=(claims)=>"eyJhbGciOiJIUzI1NiJ9."+Buffer.from(JSON.stringify(claims)).toString("base64url")+".sig";
+const OUR=jwt({sub:"u1",session_id:"S-our"});
+function harness({exchangeDelay=0,startDelay=0,setDelay=0,signOutMode="ok",revokeFails=0}={}){
+  const h={posted:[],sessions:[],ui:[],revokes:[],mainSignOuts:0,current:null,timers:[],nowv:1_000_000,revokeFails};
   let release,releaseSet;
   const gate=new Promise(r=>{release=r});
   const setGate=new Promise(r=>{releaseSet=r});
@@ -109,18 +111,25 @@ function harness({exchangeDelay=0,startDelay=0,setDelay=0}={}){
   h.ctl=new W.NativeOAuthController({
     makeClient:()=>({auth:{
       signInWithOAuth:async()=>{ if(startDelay) await gate; return {data:{url:GOOD,flowId:"flow_abcdef12"},error:null}; },
-      exchangeCodeForSession:async()=>{ if(exchangeDelay) await gate; return {data:{session:{access_token:"aaa",refresh_token:"rrr"}},error:null}; },
-      signOut:async()=>{h.revoked++;return{}},
+      exchangeCodeForSession:async()=>{ if(exchangeDelay) await gate; return {data:{session:{access_token:OUR,refresh_token:"rrr"}},error:null}; },
+      signOut:async()=>({}),
     }}),
     post:m=>h.posted.push(m),
-    setSession:async s=>{if(setDelay) await setGate; h.sessions.push(s); h.current=s.access_token; return{error:null}},
-    currentAccessToken:async()=>h.forceCurrent??h.current,
-    signOutMainLocal:async()=>{h.mainSignOuts++; h.current=null},
+    setSession:async s=>{if(setDelay) await setGate; h.sessions.push(s); h.current=W.jwtSessionId(s.access_token); return{error:null}},
+    currentSessionId:async()=>h.forceCurrent??h.current,
+    signOutMainLocal:async()=>{h.mainSignOuts++;
+      if(signOutMode==="throw") throw new Error("network");
+      if(signOutMode==="error-noclear") return {error:{message:"network"}};
+      if(signOutMode==="error-once" && h.mainSignOuts===1) return {error:{message:"network"}};
+      h.current=null; return {error:null}},
+    revokeSession:async tok=>{h.revokes.push(W.jwtSessionId(tok)); if(h.revokeFails>0){h.revokeFails--;return false} return true},
     now:()=>h.nowv,
     setTimer:(fn,ms)=>{const x={fn,ms};h.timers.push(x);return x},
     clearTimer:x=>{h.timers=h.timers.filter(y=>y!==x)},
   },s=>h.ui.push(s));
   h.nonce=()=>h.posted.at(-1)?.slice(9,41);
+  h.commitCancelled=async(extra)=>{ await h.ctl.start("google"); const p=h.ctl.onCallback({nonce:h.nonce(),url:CB,type:"success"});
+    await new Promise(r=>setTimeout(r,0)); h.ctl.cancel(); if(extra) extra(); h.releaseSet(); return p; };
   return h;
 }
 let h=harness();
@@ -146,7 +155,7 @@ h.ctl.cancel();               // e.g. SIGNED_OUT / pagehide / unmount while exch
 h.release();
 t(await pEx==="discarded","cancel during exchangeCodeForSession → result discarded");
 t(h.sessions.length===0,"…and no session is set");
-t(h.revoked===1,"…and the orphan session is revoked (scope local)");
+t(h.revokes.length===1&&h.revokes[0]==="S-our","…and the orphan session is revoked on the server by its own token");
 
 h=harness({exchangeDelay:1}); await h.ctl.start("google"); const first=h.nonce();
 const pEx2=h.ctl.onCallback({nonce:first,url:CB,type:"success"});
@@ -165,23 +174,52 @@ h.ctl.cancel();                                   // logout / pagehide / unmount
 t(h.ctl.busy===true,"lock still held after cancel until setSession resolves");
 h.releaseSet();
 t(await pC==="discarded","cancelled commit reported as discarded, not signed-in");
-t(h.mainSignOuts===1&&h.current===null,"the session installed after cancel is rolled back");
-t(h.ctl.busy===false&&h.ui.at(-1).loading===false,"lock released and spinner off after rollback");
+t(h.revokes.length===1&&h.revokes[0]==="S-our","our session revoked on the server by its own token");
+t(h.mainSignOuts===1&&h.current===null,"the session installed after cancel is cleared locally");
+t(h.ctl.busy===false&&h.ui.at(-1).loading===false&&!h.ui.at(-1).message,"lock released, spinner off, no error after clean rollback");
 
-h=harness({setDelay:1}); await h.ctl.start("google");
-const pE=h.ctl.onCallback({nonce:h.nonce(),url:CB,type:"success"});
-await new Promise(r=>setTimeout(r,0));
-h.ctl.cancel();
-h.forceCurrent="newer-session-token";   // a newer, different session is current by the time ours resolves
-h.releaseSet();
-t(await pE==="discarded","cancelled commit with a newer session current → discarded");
-t(h.mainSignOuts===0,"newer session is NOT signed out by the rollback");
-t(h.revoked===1,"our orphan session revoked through the attempt's own client instead");
+h=harness({setDelay:1});
+t(await h.commitCancelled(()=>{h.forceCurrent="S-newer"})==="discarded","cancelled commit with a newer session current → discarded");
+t(h.mainSignOuts===0,"newer session is NOT signed out locally");
+t(h.revokes.every(x=>x==="S-our"),"server revoke targets only our session id, never the newer one");
+
+h=harness({setDelay:1});
+t(await h.commitCancelled(()=>{h.forceCurrent="S-our"; })==="discarded"&&h.mainSignOuts>=1,"refreshed token of OUR session still recognised by session_id");
+
+// ---- round 8d: signOut / revoke failures ----
+h=harness({setDelay:1,signOutMode:"error-noclear"});
+t(await h.commitCancelled()==="discarded","signOut returns an error → still discarded");
+t(h.revokes[0]==="S-our","…our session was revoked server-side first");
+t(h.mainSignOuts===2,"…local clear retried once, result verified");
+t(h.ui.at(-1).loading===false&&/Вийти/.test(h.ui.at(-1).message||""),"…user told to sign out if our session is still local");
+t(!h.ctl.busy,"…lock released");
+
+h=harness({setDelay:1,signOutMode:"error-once"});
+t(await h.commitCancelled()==="discarded"&&h.current===null&&h.mainSignOuts===2,"signOut error once → retry clears our session");
+t(!h.ui.at(-1).message,"…no warning when the retry succeeded");
+
+h=harness({setDelay:1,signOutMode:"throw"});
+t(await h.commitCancelled()==="discarded"&&!h.ctl.busy,"signOut throws (network) → handled, lock released");
+
+h=harness({setDelay:1,revokeFails:2});
+t(await h.commitCancelled()==="discarded","server revoke fails (network) → discarded");
+t(h.current===null,"…local session still cleared");
+t(h.timers.some(x=>x.ms===W.REVOKE_RETRY_MS[0]),"…server revoke retry scheduled with backoff");
+const rt=h.timers.find(x=>x.ms===W.REVOKE_RETRY_MS[0]); rt.fn(); await new Promise(r=>setTimeout(r,0));
+t(h.timers.some(x=>x.ms===W.REVOKE_RETRY_MS[1]),"…second failure → next backoff step");
+h.timers.find(x=>x.ms===W.REVOKE_RETRY_MS[1]).fn(); await new Promise(r=>setTimeout(r,0));
+t(h.revokes.length===3&&h.revokeFails===0&&!h.timers.some(x=>x.ms===W.REVOKE_RETRY_MS[2]),"…third try succeeds, retries stop");
+
+h=harness({exchangeDelay:1,revokeFails:1}); await h.ctl.start("google");
+const pX=h.ctl.onCallback({nonce:h.nonce(),url:CB,type:"success"}); h.ctl.cancel(); h.release();
+t(await pX==="discarded"&&h.sessions.length===0&&h.revokes[0]==="S-our"&&h.timers.length===1,"cancel during exchange: never installed, revoke retried after network error");
+
+t(W.jwtSessionId(OUR)==="S-our"&&W.jwtSessionId("garbage")===null&&W.jwtSessionId("a.b.c")===null,"session_id parsing is defensive");
 
 h=harness({setDelay:1}); await h.ctl.start("google");
 const pF=h.ctl.onCallback({nonce:h.nonce(),url:CB,type:"success"});
 await new Promise(r=>setTimeout(r,0)); h.releaseSet();
-t(await pF==="signed-in"&&h.mainSignOuts===0&&h.current==="aaa","uncancelled delayed commit signs in normally");
+t(await pF==="signed-in"&&h.mainSignOuts===0&&h.current==="S-our"&&h.revokes.length===0,"uncancelled delayed commit signs in normally");
 t(!h.ctl.busy,"lock released after a normal commit");
 
 h=harness(); await h.ctl.start("google"); const nn=h.nonce(); h.nowv+=W.OAUTH_ATTEMPT_TTL_MS+1;
@@ -195,7 +233,7 @@ h=harness(); await h.ctl.start("google");
 t(await h.ctl.onCallback({nonce:h.nonce(),url:"quotecraft://auth-callback#access_token=a",type:"success"})==="error"&&h.sessions.length===0,"tokens-in-fragment never become a session");
 h=harness(); h.ctl.cancel(); t(h.ui.length===0,"cancel with nothing active changes nothing");
 h=new (class{})(); // exceptions are handled:
-const hx=harness(); hx.ctl=new W.NativeOAuthController({makeClient:()=>{throw new Error("boom")},post:()=>{},setSession:async()=>({error:null}),now:()=>0,setTimer:()=>0,clearTimer:()=>{}},s=>hx.ui.push(s));
+const hx=harness(); hx.ctl=new W.NativeOAuthController({makeClient:()=>{throw new Error("boom")},post:()=>{},setSession:async()=>({error:null}),currentSessionId:async()=>null,signOutMainLocal:async()=>({error:null}),revokeSession:async()=>true,now:()=>0,setTimer:()=>0,clearTimer:()=>{}},s=>hx.ui.push(s));
 t(await hx.ctl.start("google")==="failed"&&hx.ui.at(-1).loading===false&&!hx.ctl.busy,"exception while starting is handled");
 
 // ---- real supabase-js PKCE client (the factory the page uses), fetch stubbed ----

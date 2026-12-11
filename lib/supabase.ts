@@ -19,3 +19,15 @@ export function createPkceOAuthClient(attemptKey: string) {
   });
 }
 export const SUPABASE_ORIGIN = new URL(supabaseUrl).origin;
+
+// Server-side logout of exactly the session this access token belongs to (independent of whatever session the main
+// client currently holds). true = done or already invalid; false = network/server error, try again later.
+export async function revokeSupabaseSession(accessToken: string): Promise<boolean> {
+  try {
+    const r = await fetch(`${supabaseUrl}/auth/v1/logout?scope=local`, {
+      method: "POST",
+      headers: { apikey: supabaseKey!, Authorization: `Bearer ${accessToken}` },
+    });
+    return r.ok || r.status === 401 || r.status === 403 || r.status === 404;
+  } catch { return false; }
+}

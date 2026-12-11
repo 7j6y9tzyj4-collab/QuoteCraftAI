@@ -13,6 +13,18 @@ export const OAUTH_ATTEMPT_TTL_MS = 10 * 60 * 1000;
 export { strictQuery };
 
 const FLOW_RE = /^[A-Za-z0-9_-]{8,128}$/;
+export const REVOKE_RETRY_MS = [5_000, 30_000, 120_000, 600_000];
+
+// session_id claim of a Supabase access token (no verification needed: only compared with our own token's claim)
+export function jwtSessionId(token: string): string | null {
+  try {
+    const p = token.split(".")[1];
+    if (!p) return null;
+    const json = typeof atob === "function" ? atob(p.replace(/-/g, "+").replace(/_/g, "/")) : Buffer.from(p, "base64url").toString("utf8");
+    const sid = (JSON.parse(json) as { session_id?: unknown }).session_id;
+    return typeof sid === "string" && sid ? sid : null;
+  } catch { return null; }
+}
 export const isFlowId = (s: unknown): s is string => typeof s === "string" && FLOW_RE.test(s);
 export const isNonce = (s: unknown): s is string => typeof s === "string" && NONCE_RE.test(s);
 
@@ -48,8 +60,9 @@ export type OAuthDeps = {
   makeClient(nonce: string): PkceClient;
   post(message: string): void;                                   // to the native shell
   setSession(s: Session): Promise<{ error: { message: string } | null }>;
-  currentAccessToken(): Promise<string | null>;                 // main client's current session (to roll back only OUR session)
-  signOutMainLocal(): Promise<unknown>;                          // main client: sign out this device's current session only
+  currentSessionId(): Promise<string | null>;                   // session_id of the main client's current session (null if none)
+  signOutMainLocal(): Promise<{ error: { message: string } | null }>; // main client: end this device's current session
+  revokeSession(accessToken: string): Promise<boolean>;          // server-side logout of exactly this session; true = done/already invalid, false = retry later
   now(): number;
   setTimer(fn: () => void, ms: number): unknown;
   clearTimer(t: unknown): void;
@@ -113,7 +126,7 @@ export class NativeOAuthController {
     } catch { failed = true; }
     // cancelled (sign-out / timeout / navigation / unmount / new attempt) while exchanging → never set the session
     if (g !== this.gen || this.attempt !== a) {
-      if (session) { try { await a.client.auth.signOut({ scope: "local" }); } catch { /* best effort revoke */ } }
+      if (session) await this.revokeWithRetry(session.access_token);
       return "discarded";
     }
     if (failed || !session) { this.clear(); this.ui({ loading: false, message: "Вхід не завершено. Спробуй ще раз." }); return "error"; }
@@ -127,10 +140,9 @@ export class NativeOAuthController {
     } catch { errMsg = "Вхід не завершено. Спробуй ще раз."; }
     const cancelled = g !== this.gen;
     if (cancelled) {
-      if (installed) await this.rollback(a, session.access_token);
-      else { try { await a.client.auth.signOut({ scope: "local" }); } catch { /* best effort revoke */ } }
+      const left = installed ? await this.rollback(session.access_token) : (await this.revokeWithRetry(session.access_token), false);
       this.committing = false;
-      this.ui({ loading: false });
+      this.ui(left ? { loading: false, message: "Вхід скасовано, але сесію не вдалося прибрати — натисни «Вийти»." } : { loading: false });
       return "discarded";
     }
     this.committing = false;
@@ -139,15 +151,30 @@ export class NativeOAuthController {
     return installed ? "signed-in" : "error";
   }
 
-  // Undo a session installed by a cancelled attempt. If the main client still holds exactly our session, sign it out
-  // on this device; if something newer is current, leave it alone and revoke ours through the attempt's own client.
-  private async rollback(a: Attempt, ourToken: string) {
-    let current: string | null = null;
-    try { current = await this.d.currentAccessToken(); } catch { current = null; }
-    try {
-      if (current === ourToken) await this.d.signOutMainLocal();
-      else await a.client.auth.signOut({ scope: "local" });
-    } catch { /* best effort */ }
+  // Undo a session installed by a cancelled attempt (runs while the lock is still held, so no other sign-in in this page
+  // can install a newer session meanwhile). 1) revoke OUR session on the server by its own token — never via whatever
+  // session is current, so a newer session can never be ended by mistake; retried with backoff on network errors.
+  // 2) clear it locally only if the main client's current session is still ours (compared by session_id, so a refreshed
+  // token of our session still counts); the result is verified, one retry. Returns true if our session is still local.
+  private async rollback(ourToken: string): Promise<boolean> {
+    await this.revokeWithRetry(ourToken);
+    const ours = jwtSessionId(ourToken);
+    for (let i = 0; i < 2; i++) {
+      let cur: string | null = null;
+      try { cur = await this.d.currentSessionId(); } catch { cur = null; }
+      if (!ours || cur !== ours) return false;          // nothing of ours is current (or a newer session is) — leave it
+      try { await this.d.signOutMainLocal(); } catch { /* verified below */ }
+    }
+    let cur: string | null = null;
+    try { cur = await this.d.currentSessionId(); } catch { cur = null; }
+    return !!ours && cur === ours;
+  }
+
+  private async revokeWithRetry(token: string, attempt = 0): Promise<void> {
+    let ok = false;
+    try { ok = await this.d.revokeSession(token); } catch { ok = false; }
+    if (ok || attempt >= REVOKE_RETRY_MS.length) return;
+    this.d.setTimer(() => { void this.revokeWithRetry(token, attempt + 1); }, REVOKE_RETRY_MS[attempt]);
   }
 
   // Sign-out, timeout, navigation, unmount, user cancel.

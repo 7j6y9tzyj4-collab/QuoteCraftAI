@@ -48,8 +48,8 @@ import {validPrice,bounds,categoryOf} from "@/lib/priceCatalog";
 import {estimateTotals,itemTotal,itemMaterialRate,itemFinishRate} from "@/lib/estimateTotals";
 import ServicePicker from "@/components/ServicePicker";
 import {defaults} from "@/lib/defaults";
-import {supabase,createPkceOAuthClient} from "@/lib/supabase";
-import {NativeOAuthController} from "@/lib/nativeOAuth";
+import {supabase,createPkceOAuthClient,revokeSupabaseSession} from "@/lib/supabase";
+import {NativeOAuthController,jwtSessionId} from "@/lib/nativeOAuth";
 import type {User} from "@supabase/supabase-js";
 import type {CalcTask,CalcItem,CalcDifficulty,CalcAIItem,CalcDraft,SavedCalc} from "@/lib/calcTypes";
 import {buildCalcPdf,buildShoppingPdf,pdfFileName} from "@/lib/calcPdf";
@@ -1355,8 +1355,9 @@ export default function QuoteCraftApp(){
      makeClient:nonce=>createPkceOAuthClient(nonce) as unknown as import("@/lib/nativeOAuth").PkceClient,
      post:m=>nativeWin?.ReactNativeWebView?.postMessage(m),
      setSession:s=>supabase.auth.setSession(s),
-     currentAccessToken:async()=>(await supabase.auth.getSession()).data.session?.access_token??null,
+     currentSessionId:async()=>{const t=(await supabase.auth.getSession()).data.session?.access_token;return t?jwtSessionId(t):null},
      signOutMainLocal:()=>supabase.auth.signOut({scope:"local"}),
+     revokeSession:t=>revokeSupabaseSession(t),
      now:()=>Date.now(),
      setTimer:(fn,ms)=>setTimeout(fn,ms),
      clearTimer:t=>clearTimeout(t as ReturnType<typeof setTimeout>),
