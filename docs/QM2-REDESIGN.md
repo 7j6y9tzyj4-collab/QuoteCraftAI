@@ -78,3 +78,20 @@ counted strings are worded count-neutrally ("Rows: 12"). Each portal keeps its o
 addresses, notes, document lines) is never machine-translated.
 **Not localized yet (needs API work and a separate approval):** PDF documents, AI estimate output, push notification
 text. The language screens say so.
+
+## Estimate block (inventory E04, E05, E07, E08, E10, E14, E15, E16)
+
+The estimate editor (`components/v2/owner/EstimateEditor.tsx`) works on the application's own line type (`CalcItem`)
+and shows amounts computed by the application's own functions, imported unchanged: `computeCalcLine`
+(`lib/calcEngine.ts`) for a line, `tierSummary` (`lib/tiers.ts`) for totals, the three options and the deposit. The
+preview contains no estimate formula of its own; `tests/unit/v2_estimate.test.mjs` checks this.
+
+The import rule of the preview was narrowed to an explicit list for this: besides `lib/v2` and `components/v2`, a
+preview file may import only `lib/calcEngine`, `lib/tiers`, `lib/calcTypes`, `lib/types`. The test also proves these
+four modules are pure (no Supabase, network, environment or storage) and import only each other.
+
+Demo only: lines, suggestions, rules, versions and archived estimates are sample data of an invented company; Refine
+with AI, Send, Save Draft, Create Project and opening an archived estimate show a notice; nothing is saved.
+
+Not drawn yet: the client choosing options or a tier and seeing the deposit instructions on the document page. That
+needs new fields in `lib/v2/dto.ts` / `lib/v2/portalData.ts` (tenant isolation — a protected area).

@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Wallet, CalendarDays, HardHat, Receipt, FileBarChart, Sparkles, Mic, Languages, Calculator, Tags, Box, ScanLine, FileSignature, ShoppingCart, Ruler, Inbox, Star, DatabaseBackup,
-  Building2, CreditCard, Bell, ShieldCheck, RefreshCw, SunMoon, LifeBuoy, FileLock2, ScrollText, LogOut, ChevronRight, Smartphone, Users } from "lucide-react";
+  Building2, CreditCard, Bell, ShieldCheck, RefreshCw, SunMoon, LifeBuoy, FileLock2, ScrollText, LogOut, ChevronRight, Smartphone, Users, Brain } from "lucide-react";
 import { AppearanceCard, Avatar, DemoBadge, LanguageList, Row, Sheet } from "@/components/v2/ui";
 import { useShell } from "@/components/v2/Shell";
 import { LANGS } from "@/lib/v2/i18n";
@@ -38,6 +38,7 @@ export default function More() {
           <div className="qm2-caption">{t("Tools")}</div>
           <div className="qm2-list">
             <Row href="/v2/estimates/new" icon={<Sparkles size={18} />} iconBg="#AF52DE" title={t("AI Assistant")} />
+            <Row href="/v2/tools/remembered" icon={<Brain size={18} />} iconBg="#AF52DE" title={t("What the app remembers")} sub={t("Your habits applied to new estimates")} />
             <Row onClick={open(t("Meeting Recorder"))} icon={<Mic size={18} />} iconBg="#FF2D55" title={t("Meeting Recorder")} />
             <Row onClick={open(t("Translator"))} icon={<Languages size={18} />} iconBg="#32ADE6" title={t("Translator")} />
             <Row href="/v2/tools/pricing" icon={<Calculator size={18} />} iconBg="#34C759" title={t("Price Calculator")} sub={t("Your company prices")} />

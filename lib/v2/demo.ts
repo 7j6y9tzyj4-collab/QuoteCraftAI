@@ -134,21 +134,4 @@ export function finance(period: Period) {
   return { rec, exp, profit, margin, bars, pays: pays.filter(p => inRange(p.date)), exps: exps.filter(e => inRange(e.date)) };
 }
 
-// AI Estimate demo output (the real AI pipeline is not called from the demo)
-export type DemoItem = { id: string; name: string; kind: "labor" | "materials"; qty: number; unit: string; price: number };
-export function demoEstimateItems(includeMaterials: boolean): DemoItem[] {
-  const labor: DemoItem[] = [
-    { id: "i1", name: "Demolition & haul-away", kind: "labor", qty: 1, unit: "job", price: 850 },
-    { id: "i2", name: "Subfloor repair (¾″ plywood)", kind: "labor", qty: 24, unit: "sq ft", price: 13 },
-    { id: "i3", name: "Uncoupling membrane install", kind: "labor", qty: 280, unit: "sq ft", price: 2.5 },
-    { id: "i4", name: "Tile install 12×24 porcelain", kind: "labor", qty: 280, unit: "sq ft", price: 9 },
-    { id: "i5", name: "Grout & seal", kind: "labor", qty: 280, unit: "sq ft", price: 1.75 },
-  ];
-  const mats: DemoItem[] = [
-    { id: "i6", name: "Membrane rolls + thinset", kind: "materials", qty: 1, unit: "lot", price: 1040 },
-    { id: "i7", name: "Leveling clips & wedges", kind: "materials", qty: 1, unit: "lot", price: 106 },
-  ];
-  return includeMaterials ? [...labor, ...mats] : labor;
-}
-
 export const expenseCats = [L("Materials"), L("Labor"), L("Tools"), L("Other")] as const;
