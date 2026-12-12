@@ -91,7 +91,7 @@ function randomRoom(drawn = R() < 0.5) {
   }
   const L = sixteenth(48, 360), W = sixteenth(48, 300);
   const parts = [];
-  if (R() < 0.4) { const wall = pick(["A", "B", "C", "D"]); parts.push({ id: uid("n"), name: "Niche", kind: "add", length: storeLength(sixteenth(6, Math.min(48, (wall === "A" || wall === "C" ? L : W) - 1))), depth: storeLength(sixteenth(4, 24)), wall, pos: "middle" }); }
+  if (R() < 0.4) { const wall = pick(["A", "B", "C", "D"]); parts.push({ id: uid("n"), name: "Niche", kind: "add", length: storeLength(sixteenth(6, Math.min(48, (wall === "A" || wall === "C" ? L : W) / 3))), depth: storeLength(sixteenth(4, 24)), wall, pos: pick(["start", "middle", "end", undefined]) }); }
   if (R() < 0.3) { const k = int(0, 3), la = k % 2 === 0 ? L : W, ld = k % 2 === 0 ? W : L; parts.push({ id: uid("c"), name: "Cut", kind: "cut", length: storeLength(sixteenth(6, la / 3)), depth: storeLength(sixteenth(6, ld / 3)), wall: ["AB", "BC", "CD", "DA"][k] }); }
   return { id, name: "Room " + id, length: storeLength(L), width: storeLength(W), height: storeLength(H), openings: [], parts, photos: [], notes: "typed by the owner" };
 }
@@ -248,8 +248,10 @@ for (let seq = 0; seq < 2500; seq++) {
     const s = shapeOf(after);
     if (s) {
       ok(!validOutline(s.pts), "outline valid");
-      for (const w of after.walls ?? []) ok(inside(s.pts, (w.x1 + w.x2) / 2, (w.y1 + w.y2) / 2), "partition inside the room");
+      ok(!validOutline(s.boundary), "the real floor (cut corners, niche bays) is a usable outline");
+      for (const w of after.walls ?? []) ok(inside(s.boundary, (w.x1 + w.x2) / 2, (w.y1 + w.y2) / 2) && inside(s.boundary, w.x1, w.y1) && inside(s.boundary, w.x2, w.y2), "partition inside the room's real floor");
       ok(near(measureRoom(after).floorSqft * 144, refFloorIn2(after), 1e-9), "area = independent reference after the change");
+      ok(near(scanArea(s.boundary), refFloorIn2(after), 1e-9), "the floor drawn (boundary) has exactly the measured area");
     }
     // IDs: unique, unchanged for what stays, and nothing disappears without being listed as a removal
     const B = elementIds(before), A = elementIds(after);
@@ -431,6 +433,67 @@ const survey = rooms => ({ id: "sv", date: "", title: "", rooms, notes: "", crea
   const door = apply({ ...base(), parts: [], walls: [{ id: "pf", x1: 60, y1: 10, x2: 60, y2: 50, door: { at: 30, w: 30, h: 80 } }] }, { type: "setSize", dim: "height", value: 97 });
   ok(!door.ok || door.room.walls[0].door.at + door.room.walls[0].door.w <= 40 + 1e-9, "an old door sticking out of its partition is put back inside");
   ok(!apply(base(), { type: "addPartition", partition: { id: "pg", x1: 30, y1: 10, x2: 30, y2: 40, door: { at: 20, w: 32, h: 80 } } }).ok, "a new partition with a door longer than itself is refused"); }
+
+// ---- Codex findings on PR #29 (round 2) and the self-check that followed ----
+{ // partitions are checked against the real floor: a new cut corner over a partition is previewed and confirmed
+  const r = deepFreeze({ ...base(), parts: [], walls: [{ id: "pc", x1: 108, y1: 0, x2: 108, y2: 50, th: 4.5 }] });
+  const res = apply(r, { type: "addPart", part: { id: "cAB", name: "Cut", kind: "cut", length: "24", depth: "24", wall: "AB" } });
+  ok(!res.ok && res.reason === "needs-confirm" && res.changes.some(c => c.id === "pc" && c.action === "clipped"), "#29: a cut corner over a partition asks first");
+  const yes = apply(r, { type: "addPart", part: { id: "cAB", name: "Cut", kind: "cut", length: "24", depth: "24", wall: "AB" } }, { confirm: true });
+  ok(yes.ok && yes.room.walls[0].y1 === 24 && consistent(yes.room), "#29: confirmed — the partition starts below the cut corner");
+  ok(!consistent({ ...r, parts: [{ id: "cAB", name: "Cut", kind: "cut", length: "24", depth: "24", wall: "AB" }] }), "#29: consistent() sees a partition in a cut corner");
+  ok(!apply(yes.room, { type: "addPartition", partition: { id: "pz", x1: 110, y1: 2, x2: 110, y2: 20 } }).ok, "a new partition in the cut corner is refused");
+  const bay = { ...base(), walls: [], parts: [{ id: "nb", name: "Niche", kind: "add", length: "24", depth: "12", wall: "A", pos: "middle" }] };
+  ok(apply(bay, { type: "addPartition", partition: { id: "pq", x1: 60, y1: -10, x2: 60, y2: 40 } }).ok, "a partition may reach into a niche bay"); }
+{ // committing the value a room already has does not drop its drawing
+  const r = deepFreeze({ ...base(), walls: [], parts: [], outline: { pts: [[0, 0], [72, 0], [72, 36], [120, 36], [120, 96], [0, 96]] } });
+  const res = apply(r, { type: "setSize", dim: "length", value: 120 });
+  ok(res.ok && res.changes.length === 0 && res.room.outline && measureRoom(res.room).floorSqft === 68, "#29: an unchanged length keeps the L-shape (68 sq ft)");
+  const d = commitDraft(survey([r]), begin("c", { dim: "length" }, "120"));
+  ok(d.ok && d.survey.rooms[0].outline, "#29: committing the same value from a draft keeps the drawing too"); }
+{ // a door / window count is a whole number from 1
+  const r = deepFreeze(base());
+  for (const count of [-1, 0, 1.5, Infinity, NaN, 1000]) ok(!apply(r, { type: "addOpening", opening: { id: "o" + count, name: "Door", w: "32", h: "80", count, wall: "B" } }).ok, `#29: count ${count} is refused`);
+  ok(!apply(r, { type: "updateOpening", id: "door", patch: { count: -2 } }).ok, "#29: an update cannot make the count negative");
+  ok(apply(r, { type: "addOpening", opening: { id: "o2", name: "Window", w: "24", h: "36", count: 2, wall: "B" } }).ok, "two windows of 24\" fit a 96\" wall");
+  ok(!apply(r, { type: "addOpening", opening: { id: "o5", name: "Window", w: "24", h: "36", count: 5, wall: "B" } }).ok, "five of them do not");
+  ok(!apply(r, { type: "addOpening", opening: { id: "oh", name: "Door", w: "32", h: "120", count: 1, wall: "B" } }).ok, "a door taller than the room is refused");
+  const low = apply(r, { type: "setSize", dim: "height", value: 72 });
+  ok(!low.ok && low.reason === "needs-confirm" && low.changes.some(c => c.id === "door" && c.action === "shortened"), "lowering the ceiling below a door asks first");
+  ok(apply(r, { type: "setSize", dim: "height", value: 72 }, { confirm: true }).room.openings[0].h === "72", "confirmed — the door is as tall as the room"); }
+{ // outlines whose walls touch at a corner are refused (the area and the inside test would disagree)
+  eq(validOutline([[0, 0], [120, 0], [60, 48], [0, 120], [120, 120], [60, 48]]), "walls-cross", "#29: two lobes touching at one corner");
+  ok(!apply(base(), { type: "setOutline", pts: [[0, 0], [120, 0], [60, 48], [0, 120], [120, 120], [60, 48]] }).ok, "#29: setOutline refuses it");
+  eq(validOutline([[0, 0], [72, 0], [72, 36], [120, 36], [120, 96], [0, 96]]), null, "an ordinary L-shape is fine");
+  eq(validOutline([[0, 0], [120, 0], [120, 96], [60, 96], [60, 130], [60, 96.0000001], [0, 96]]) !== null, true, "a spike (a wall doubling back) is refused");
+  eq(validOutline([[0, 0], [60, 0], [120, 0], [120, 96], [0, 96]]), null, "a corner in the middle of a straight wall is fine"); }
+{ // one cut per corner; niches only on the free part of their wall; overlapping niches are refused
+  const r = deepFreeze({ ...base(), walls: [], parts: [{ id: "c1", name: "Cut", kind: "cut", length: "30", depth: "20", wall: "AB" }] });
+  ok(!apply(r, { type: "addPart", part: { id: "c2", name: "Cut", kind: "cut", length: "10", depth: "10", wall: "AB" } }).ok, "a second cut on the same corner is refused");
+  ok(apply(r, { type: "updatePart", id: "c1", patch: { length: "36" } }).ok, "the existing cut can still be changed");
+  ok(!apply(r, { type: "addPart", part: { id: "n9", name: "Niche", kind: "add", length: "100", depth: "10", wall: "A" } }).ok, "a niche longer than the free 90\" of wall A is refused");
+  ok(apply(r, { type: "addPart", part: { id: "n9", name: "Niche", kind: "add", length: "90", depth: "10", wall: "A" } }).ok, "90\" fits");
+  const two = { ...base(), walls: [], parts: [{ id: "na", name: "Niche", kind: "add", length: "60", depth: "10", wall: "A", pos: "start" }] };
+  const over = apply(two, { type: "addPart", part: { id: "nb", name: "Niche", kind: "add", length: "70", depth: "10", wall: "A", pos: "end" } });
+  ok(!over.ok && over.error === "parts-overlap", "two niches that would overlap are refused");
+  const shrink = apply({ ...base(), walls: [], openings: [], parts: [{ id: "nc", name: "Niche", kind: "add", length: "48", depth: "10", wall: "A" }, { id: "cc", name: "Cut", kind: "cut", length: "40", depth: "30", wall: "AB" }] }, { type: "setSize", dim: "length", value: 80 }, { confirm: true });
+  ok(shrink.ok && parseLength(shrink.room.parts.find(p => p.id === "nc").length) === 40 && consistent(shrink.room), "a shorter room shortens the niche to the free part of its wall");
+  ok(!apply(base(), { type: "addPartition", partition: { id: "ph", x1: 20, y1: 10, x2: 20, y2: 50, h: -5 } }).ok, "a partition with a negative height is refused"); }
+
+{ // nothing changed → nothing cleared; old data problems are corrected with confirmation, not by refusing edits
+  const sv = survey([base()]);
+  const same1 = applyToSurvey(sv, "c", { type: "setSize", dim: "height", value: 96 });
+  ok(same1.ok && same1.survey === sv && sv.rooms[0].plan, "committing the same height keeps the survey and the room's work plan");
+  const same2 = applyToSurvey(sv, "c", { type: "setWall", wall: "A", value: 120 });
+  ok(same2.ok && same2.survey === sv, "the same wall length changes nothing");
+  const old = deepFreeze({ ...base(), height: "72", openings: [{ id: "od", name: "Door", w: "32", h: "80", count: -1, wall: "A", t: 1.4 }] });
+  const edit1 = apply(old, { type: "updateOpening", id: "od", patch: { w: "30" } });
+  ok(!edit1.ok && edit1.reason === "needs-confirm", "an old door taller than the room can be edited; the fix is confirmed");
+  const fixed = edit1.preview.openings[0];
+  ok(fixed.w === "30" && fixed.h === "72" && fixed.count === 1 && fixed.t === 1, "count corrected to 1, height to the room, place back on the wall");
+  ok(edit1.changes.some(c => c.action === "corrected") && edit1.changes.some(c => c.action === "shortened"), "each correction is listed");
+  const wide = apply(old, { type: "updateOpening", id: "od", patch: { w: "500" } });
+  ok(!wide.ok && wide.reason === "invalid" && wide.error === "wider-than-wall", "a new problem the edit causes is still refused, even next to old ones"); }
 
 // deletions and big resizes of elements need confirmation; refused operations keep the state
 { const r0 = deepFreeze(base());

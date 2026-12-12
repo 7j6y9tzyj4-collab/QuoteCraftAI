@@ -11,7 +11,10 @@ export type P = [number, number];
 export type Side = "A" | "B" | "C" | "D";
 export type Lock = "" | "H" | "V";
 export type Wall = { id: string; index: number; a: P; b: P; side: Side | ""; length: number };
-export type Shape = { pts: P[]; locks: Lock[]; drawn: boolean; walls: Wall[]; box: { x0: number; y0: number; x1: number; y1: number } };
+/** pts / walls: the room's walls (the outline, or the length × width rectangle with sides A–D).
+ *  boundary: the floor the room really has — the outline, or the rectangle without its cut corners and with its niche
+ *  bays, built exactly as the room sketch draws it. Partitions are checked and clipped against the boundary. */
+export type Shape = { pts: P[]; locks: Lock[]; drawn: boolean; walls: Wall[]; box: { x0: number; y0: number; x1: number; y1: number }; boundary: P[] };
 
 /** The tolerance (inches) within which a drawn outline still matches the room's length × width (as before). */
 export const OUTLINE_MATCH = 0.2;
@@ -58,7 +61,63 @@ export function shapeOf(r: Room): Shape | null {
     const id = drawn ? (ids && ids.length === n && ids[i] ? ids[i]! : `w${i}`) : (side || `w${i}`);
     return { id, index: i, a, b, side, length: Math.hypot(b[0] - a[0], b[1] - a[1]) };
   });
-  return { pts, locks, drawn, walls, box };
+  return { pts, locks, drawn, walls, box, boundary: drawn ? pts : rectBoundary(r, L, W) };
+}
+
+const CORNER_KEYS = ["AB", "BC", "CD", "DA"];
+/** The cut corners and niche bays of a length × width room as the sketch reads them: the first cut on each corner
+ *  (a along the corner's first wall, d along the second, each at most the wall less 1"), niches at start / middle /
+ *  end of the free part of their wall and never longer than it. */
+export function rectParts(r: Room, L: number, W: number) {
+  const len = [L, W, L, W];
+  const cut: ({ a: number; d: number } | undefined)[] = [undefined, undefined, undefined, undefined];
+  for (const p of r.parts ?? []) {
+    if (p.kind !== "cut") continue;
+    const k = CORNER_KEYS.indexOf(p.wall ?? ""), a = parseLength(p.length), d = parseLength(p.depth);
+    if (k < 0 || !a || !d || cut[k]) continue;
+    cut[k] = { a: Math.min(a, len[k]! - 1), d: Math.min(d, len[(k + 1) % 4]! - 1) };
+  }
+  const free = (k: number) => { const s0 = cut[(k + 3) % 4]?.d ?? 0, e0 = cut[k]?.a ?? 0; return { s0, e0, free: len[k]! - s0 - e0 }; };
+  const bays: { k: number; t: number; a: number; d: number }[] = [];
+  for (const p of r.parts ?? []) {
+    if (p.kind !== "add") continue;
+    const k = ["A", "B", "C", "D"].indexOf(p.wall ?? ""), a0 = parseLength(p.length), d = parseLength(p.depth);
+    if (k < 0 || !a0 || !d) continue;
+    const f = free(k), a = Math.min(a0, f.free), pos = p.pos ?? "end";
+    bays.push({ k, a, d, t: pos === "start" ? f.s0 : pos === "middle" ? f.s0 + (f.free - a) / 2 : len[k]! - f.e0 - a });
+  }
+  return { len, cut, bays, free };
+}
+function rectBoundary(r: Room, L: number, W: number): P[] {
+  const { len, cut, bays, free } = rectParts(r, L, W);
+  const corner: P[] = [[0, 0], [L, 0], [L, W], [0, W]], dir: P[] = [[1, 0], [0, 1], [-1, 0], [0, -1]], nrm: P[] = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+  const add = (p: P, d: P, t: number): P => [p[0] + d[0] * t, p[1] + d[1] * t];
+  const pts: P[] = [];
+  for (let k = 0; k < 4; k++) {
+    const f = free(k);
+    pts.push(add(corner[k]!, dir[k]!, f.s0));
+    for (const b of bays.filter(x => x.k === k).sort((x, y) => x.t - y.t)) {
+      const p1 = add(corner[k]!, dir[k]!, b.t);
+      pts.push(p1, add(p1, nrm[k]!, b.d), add(add(p1, nrm[k]!, b.d), dir[k]!, b.a), add(p1, dir[k]!, b.a));
+    }
+    const endPt = add(corner[k]!, dir[k]!, len[k]! - f.e0); pts.push(endPt);
+    const c = cut[k]; if (c) { const q = add(endPt, dir[(k + 1) % 4]!, c.d); pts.push(q, add(q, dir[k]!, c.a)); }
+  }
+  return simplify(pts);
+}
+/** Drop repeated corners and corners in the middle of a straight wall (a niche at a corner, a cut flush with a bay). */
+export function simplify(pts: P[]): P[] {
+  let out = pts.filter((p, i) => { const q = pts[(i + 1) % pts.length]!; return !(same(p[0], q[0], 1e-9) && same(p[1], q[1], 1e-9)); });
+  for (let changed = true; changed && out.length > 3;) {
+    changed = false;
+    for (let i = 0; i < out.length; i++) {
+      const a = out[(i - 1 + out.length) % out.length]!, b = out[i]!, c = out[(i + 1) % out.length]!;
+      const cross = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
+      const dot = (b[0] - a[0]) * (c[0] - b[0]) + (b[1] - a[1]) * (c[1] - b[1]);
+      if (Math.abs(cross) < 1e-9 && dot > 0) { out = out.filter((_, k) => k !== i); changed = true; break; }
+    }
+  }
+  return out;
 }
 
 /** Is the shape a plain rectangle with sides along the axes (so length × width says everything about it)? */
@@ -77,18 +136,19 @@ export function polyPerimeter(pts: P[]): number {
   return s;
 }
 
-/** Do two segments cross (touching at a shared end does not count)? */
-function crosses(a: P, b: P, c: P, d: P): boolean {
+/** Distance from point p to segment a–b. */
+function distToSeg(p: P, a: P, b: P): number {
+  const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
+  const t = l2 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2)) : 0;
+  return Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t);
+}
+/** Do two walls that are not neighbours meet anywhere — crossing, overlapping, or touching at a corner? Any contact
+ *  makes the outline pinch into lobes that the area formula and the inside test would read differently (Codex, #29). */
+function touches(a: P, b: P, c: P, d: P): boolean {
   const o = (p: P, q: P, r: P) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
   const d1 = o(c, d, a), d2 = o(c, d, b), d3 = o(a, b, c), d4 = o(a, b, d);
-  if (((d1 > EPS && d2 < -EPS) || (d1 < -EPS && d2 > EPS)) && ((d3 > EPS && d4 < -EPS) || (d3 < -EPS && d4 > EPS))) return true;
-  // overlapping collinear segments
-  if (Math.abs(d1) <= EPS && Math.abs(d2) <= EPS) {
-    const ax = Math.abs(b[0] - a[0]) >= Math.abs(b[1] - a[1]) ? 0 : 1;
-    const lo1 = Math.min(a[ax], b[ax]), hi1 = Math.max(a[ax], b[ax]), lo2 = Math.min(c[ax], d[ax]), hi2 = Math.max(c[ax], d[ax]);
-    return Math.min(hi1, hi2) - Math.max(lo1, lo2) > EPS;
-  }
-  return false;
+  if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) return true;
+  return distToSeg(a, c, d) <= EPS || distToSeg(b, c, d) <= EPS || distToSeg(c, a, b) <= EPS || distToSeg(d, a, b) <= EPS;
 }
 /** A usable outline: 4+ corners (a room has at least four walls; the area formulas and the floor plan read an outline
  *  only from four corners — Codex, PR #29), finite, no zero-length wall, no wall crossing another, a real area. */
@@ -98,9 +158,15 @@ export function validOutline(pts: P[]): string | null {
   if (pts.some(p => !Number.isFinite(p[0]) || !Number.isFinite(p[1]))) return "not-a-number";
   const n = pts.length;
   for (let i = 0; i < n; i++) { const a = pts[i]!, b = pts[(i + 1) % n]!; if (Math.hypot(b[0] - a[0], b[1] - a[1]) < EPS) return "zero-wall"; }
+  // a wall that doubles back along the previous one (a spike with no area)
+  for (let i = 0; i < n; i++) {
+    const a = pts[(i - 1 + n) % n]!, b = pts[i]!, c = pts[(i + 1) % n]!;
+    const ux = b[0] - a[0], uy = b[1] - a[1], vx = c[0] - b[0], vy = c[1] - b[1];
+    if (Math.abs(ux * vy - uy * vx) <= EPS * Math.hypot(ux, uy) && ux * vx + uy * vy < 0) return "walls-cross";
+  }
   for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
     if (j === i + 1 || (i === 0 && j === n - 1)) continue;   // neighbours share a corner
-    if (crosses(pts[i]!, pts[(i + 1) % n]!, pts[j]!, pts[(j + 1) % n]!)) return "walls-cross";
+    if (touches(pts[i]!, pts[(i + 1) % n]!, pts[j]!, pts[(j + 1) % n]!)) return "walls-cross";
   }
   if (polyArea(pts) < 1) return "no-area";
   return null;

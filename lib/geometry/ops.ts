@@ -11,7 +11,7 @@ import type { InnerWall, Opening, Part, Room, Survey } from "../survey";
 import { setEdgeLen, moveVertex, type Lock as FloorLock } from "../floorGeo";
 import { fitRoom, isDestructive, MIN_PARTITION, type Change } from "./fit";
 import { ensureIds } from "./model";
-import { autoLock, clipSegment, isRect, normalize, shapeOf, sideSpan, validOutline, type Lock, type P, type Shape } from "./shape";
+import { autoLock, clipSegment, isRect, normalize, rectParts, shapeOf, sideSpan, validOutline, type Lock, type P, type Shape } from "./shape";
 import { MAX_LENGTH, parseLength, same, storeLength, validLength, type Inches } from "./units";
 
 export type Op =
@@ -70,6 +70,9 @@ function step(r: Room, s: Shape | null, op: Op): { room: Room; explicit?: Change
   switch (op.type) {
     case "setSize": {
       if (!validLength(op.value)) return { error: "not-a-length" };
+      // committing the value the room already has changes nothing (a drawing is never lost to an unchanged entry —
+      // Codex, PR #29)
+      if (parseLength(r[op.dim]) === op.value) return { room: r };
       if (op.dim === "height") return { room: { ...r, height: storeLength(op.value) } };
       const next = { ...r, [op.dim]: storeLength(op.value) } as Room;
       // a drawn shape no longer matches a new length / width: it becomes a rectangle, and the owner is asked first
@@ -83,6 +86,7 @@ function step(r: Room, s: Shape | null, op: Op): { room: Room; explicit?: Change
       if (!validLength(op.value)) return { error: "not-a-length" };
       const w = s.walls.find(x => x.id === op.wall);
       if (!w) return { error: "no-such-wall" };
+      if (same(w.length, op.value, 1e-12)) return { room: r };          // the length it already has: nothing changes
       if (!s.drawn) return { room: { ...r, [w.side === "A" || w.side === "C" ? "length" : "width"]: storeLength(op.value) } as Room };
       const g = setEdgeLen({ pts: s.pts, locks: s.locks as FloorLock[], pos: [0, 0] }, w.index, op.value);
       if (!locksOk(g.pts, s.locks)) return { error: "shape-cannot-close" };
@@ -116,14 +120,16 @@ function step(r: Room, s: Shape | null, op: Op): { room: Room; explicit?: Change
       const o = op.opening;
       if (!o || typeof o.id !== "string" || !o.id) return { error: "no-id" };
       if (idTaken(r, o.id)) return { error: "id-taken" };
-      const e = checkOpening(o, s); if (e) return { error: e };
-      return { room: { ...r, openings: [...(r.openings ?? []), { ...o }] } };
+      const room = { ...r, openings: [...(r.openings ?? []), { ...o }] };
+      const e = first(checkOpening(o, room, s)); if (e) return { error: e };
+      return { room };
     }
     case "updateOpening": {
       const i = (r.openings ?? []).findIndex(x => x.id === op.id); if (i < 0) return { error: "no-such-element" };
       const o = { ...r.openings[i]!, ...op.patch, id: op.id };
-      const e = checkOpening(o, s); if (e) return { error: e };
-      return { room: { ...r, openings: r.openings.map((x, k) => (k === i ? o : x)) } };
+      const room = { ...r, openings: r.openings.map((x, k) => (k === i ? o : x)) };
+      const e = added(checkOpening(o, room, s), checkOpening(r.openings[i]!, r, s)); if (e) return { error: e };
+      return { room };
     }
     case "removeOpening": {
       const o = (r.openings ?? []).find(x => x.id === op.id); if (!o) return { error: "no-such-element" };
@@ -133,13 +139,13 @@ function step(r: Room, s: Shape | null, op: Op): { room: Room; explicit?: Change
       const w = op.partition;
       if (!w || typeof w.id !== "string" || !w.id) return { error: "no-id" };
       if (idTaken(r, w.id)) return { error: "id-taken" };
-      const e = checkPartition(w, s); if (e) return { error: e };
+      const e = first(checkPartition(w, s)); if (e) return { error: e };
       return { room: { ...r, walls: [...(r.walls ?? []), { ...w }] } };
     }
     case "updatePartition": {
       const list = r.walls ?? [], i = list.findIndex(x => x.id === op.id); if (i < 0) return { error: "no-such-element" };
       const w = { ...list[i]!, ...op.patch, id: op.id };
-      const e = checkPartition(w, s); if (e) return { error: e };
+      const e = added(checkPartition(w, s), checkPartition(list[i]!, s)); if (e) return { error: e };
       return { room: { ...r, walls: list.map((x, k) => (k === i ? w : x)) } };
     }
     case "removePartition": {
@@ -150,14 +156,16 @@ function step(r: Room, s: Shape | null, op: Op): { room: Room; explicit?: Change
       const p = op.part;
       if (!p || typeof p.id !== "string" || !p.id) return { error: "no-id" };
       if (idTaken(r, p.id)) return { error: "id-taken" };
-      const e = checkPart(p, s); if (e) return { error: e };
-      return { room: { ...r, parts: [...(r.parts ?? []), { ...p }] } };
+      const room = { ...r, parts: [...(r.parts ?? []), { ...p }] };
+      const e = first(checkPart(p, room, s)); if (e) return { error: e };
+      return { room };
     }
     case "updatePart": {
       const list = r.parts ?? [], i = list.findIndex(x => x.id === op.id); if (i < 0) return { error: "no-such-element" };
       const p = { ...list[i]!, ...op.patch, id: op.id };
-      const e = checkPart(p, s); if (e) return { error: e };
-      return { room: { ...r, parts: list.map((x, k) => (k === i ? p : x)) } };
+      const room = { ...r, parts: list.map((x, k) => (k === i ? p : x)) };
+      const e = added(checkPart(p, room, s), checkPart(list[i]!, r, s)); if (e) return { error: e };
+      return { room };
     }
     case "removePart": {
       const p = (r.parts ?? []).find(x => x.id === op.id); if (!p) return { error: "no-such-element" };
@@ -168,46 +176,70 @@ function step(r: Room, s: Shape | null, op: Op): { room: Room; explicit?: Change
   }
 }
 
-function checkOpening(o: Opening, s: Shape | null): string | null {
-  const w = parseLength(o.w), h = parseLength(o.h);
-  if (!validLength(w) || !validLength(h)) return "not-a-length";
-  if (!SIDES.includes(o.wall ?? "A")) return "no-such-wall";
-  if (o.t !== undefined && (typeof o.t !== "number" || !Number.isFinite(o.t) || o.t < 0 || o.t > 1)) return "not-a-position";
-  if (s && w > sideSpan(s, o.wall ?? "A").length + 1e-9) return "wider-than-wall";
-  return null;
+// Each check lists every problem it finds (not only the first), so an update can tell a problem the edit causes from
+// one the element already had.
+function checkOpening(o: Opening, room: Room, s: Shape | null): string[] {
+  const errs: string[] = [];
+  const w = parseLength(o.w), h = parseLength(o.h), H = parseLength(room.height);
+  if (!validLength(w) || !validLength(h)) return ["not-a-length"];
+  // how many identical doors / windows: a whole number from 1 (a negative or endless count would add wall area)
+  const countOk = o.count === undefined || (Number.isInteger(o.count) && o.count >= 1 && o.count <= 99);
+  if (!countOk) errs.push("not-a-count");
+  const sideOk = SIDES.includes(o.wall ?? "A");
+  if (!sideOk) errs.push("no-such-wall");
+  if (o.t !== undefined && (typeof o.t !== "number" || !Number.isFinite(o.t) || o.t < 0 || o.t > 1)) errs.push("not-a-position");
+  if (s && sideOk && w * (countOk ? o.count ?? 1 : 1) > sideSpan(s, o.wall ?? "A").length + 1e-9) errs.push("wider-than-wall");
+  if (H !== null && h > H + 1e-9) errs.push("taller-than-room");
+  return errs;
 }
-function checkPartition(w: InnerWall, s: Shape | null): string | null {
-  if (![w.x1, w.y1, w.x2, w.y2].every(v => typeof v === "number" && Number.isFinite(v))) return "not-a-number";
-  if (Math.hypot(w.x2 - w.x1, w.y2 - w.y1) < MIN_PARTITION) return "too-short";
-  if (w.th !== undefined && !(w.th > 0 && w.th < 48)) return "not-a-length";
-  if (!s) return "no-size";
+function checkPartition(w: InnerWall, s: Shape | null): string[] {
+  if (![w.x1, w.y1, w.x2, w.y2].every(v => typeof v === "number" && Number.isFinite(v))) return ["not-a-number"];
+  const errs: string[] = [];
   const len = Math.hypot(w.x2 - w.x1, w.y2 - w.y1);
-  for (const e of [w.door, w.niche]) {
+  if (len < MIN_PARTITION) errs.push("too-short");
+  if (w.th !== undefined && !(typeof w.th === "number" && w.th > 0 && w.th < 48)) errs.push("not-a-thickness");
+  if (w.h !== undefined && !(typeof w.h === "number" && w.h > 0 && w.h <= MAX_LENGTH)) errs.push("not-a-height");
+  for (const [key, e] of [["door", w.door], ["niche", w.niche]] as const) {
     if (!e) continue;
-    if (![e.at, e.w, e.h].every(v => typeof v === "number" && Number.isFinite(v)) || e.w <= 0 || e.h <= 0) return "not-a-length";
-    if (e.at < 0 || e.at + e.w > len + 1e-9) return "longer-than-wall";
+    if (![e.at, e.w, e.h].every(v => typeof v === "number" && Number.isFinite(v)) || e.w <= 0 || e.h <= 0) errs.push(`${key}-not-a-length`);
+    else if (e.at < 0 || e.at + e.w > len + 1e-9) errs.push(`${key}-longer-than-wall`);
   }
-  const c = clipSegment(s.pts, [w.x1, w.y1], [w.x2, w.y2]);
-  if (!c || !same(c[0][0], w.x1, 1e-6) || !same(c[0][1], w.y1, 1e-6) || !same(c[1][0], w.x2, 1e-6) || !same(c[1][1], w.y2, 1e-6)) return "outside-the-room";
-  return null;
+  if (!s) { errs.push("no-size"); return errs; }
+  // against the room's real floor: not in a cut corner, may reach into a niche bay (Codex, PR #29)
+  const c = clipSegment(s.boundary, [w.x1, w.y1], [w.x2, w.y2]);
+  if (!c || !same(c[0][0], w.x1, 1e-6) || !same(c[0][1], w.y1, 1e-6) || !same(c[1][0], w.x2, 1e-6) || !same(c[1][1], w.y2, 1e-6)) errs.push("outside-the-room");
+  return errs;
 }
-function checkPart(p: Part, s: Shape | null): string | null {
+function checkPart(p: Part, room: Room, s: Shape | null): string[] {
   const a = parseLength(p.length), d = parseLength(p.depth);
-  if (!validLength(a) || !validLength(d)) return "not-a-length";
-  if (p.kind !== "add" && p.kind !== "cut") return "unknown-kind";
-  if (!s) return "no-size";
-  if (s.drawn) return "draw-in-outline";      // on a drawn shape a niche or cut belongs in the outline itself
+  if (!validLength(a) || !validLength(d)) return ["not-a-length"];
+  if (p.kind !== "add" && p.kind !== "cut") return ["unknown-kind"];
+  if (!s) return ["no-size"];
+  if (s.drawn) return ["draw-in-outline"];      // on a drawn shape a niche or cut belongs in the outline itself
+  const errs: string[] = [];
   const L = s.box.x1 - s.box.x0, W = s.box.y1 - s.box.y0;
   if (p.kind === "add") {
-    if (!SIDES.includes(p.wall ?? "")) return "no-such-wall";
-    if (a > ((p.wall === "A" || p.wall === "C") ? L : W)) return "longer-than-wall";
-    return null;
+    if (!SIDES.includes(p.wall ?? "")) return ["no-such-wall"];
+    if (p.pos !== undefined && !["start", "middle", "end"].includes(p.pos)) errs.push("not-a-position");
+    // the free part of the wall, between its cut corners — what the sketch can draw
+    if (a > rectParts(room, L, W).free(SIDES.indexOf(p.wall!)).free + 1e-9) errs.push("longer-than-wall");
+    return errs;
   }
-  const k = CORNERS.indexOf(p.wall ?? ""); if (k < 0) return "no-such-corner";
+  const k = CORNERS.indexOf(p.wall ?? ""); if (k < 0) return ["no-such-corner"];
+  // one cut per corner: the sketch draws only the first, so a second would be counted but never drawn
+  if ((room.parts ?? []).some(x => x.kind === "cut" && x.wall === p.wall && x.id !== p.id)) errs.push("corner-taken");
   const la = k % 2 === 0 ? L : W, ld = k % 2 === 0 ? W : L;
-  if (a > la - 1 || d > ld - 1) return "larger-than-room";
-  return null;
+  if (a > la - 1 || d > ld - 1) errs.push("larger-than-room");
+  return errs;
 }
+/** The first problem of a new element, or null. */
+const first = (errs: string[]) => errs[0] ?? null;
+/** For an update: the first problem the edit causes that the element did not already have, or null. */
+const added = (now: string[], before: string[]) => now.find(e => !before.includes(e)) ?? null;
+
+// On an update, a problem the element already had before (an old project's door taller than the room, say) is not a
+// reason to refuse the owner's edit: the edit is checked for what it changes, and fitting then corrects the old problem
+// with confirmation. A new problem the edit itself would cause is refused.
 
 /** Apply one operation. The input room is never changed; on refusal or pending confirmation it stays the state. */
 export function apply(room: Room, op: Op, opts: ApplyOptions = {}): Result {
@@ -220,6 +252,10 @@ export function apply(room: Room, op: Op, opts: ApplyOptions = {}): Result {
   if (s2) { const e = validOutline(s2.pts); if (e) return bad(e); }
   if (s2 && (s2.box.x1 - s2.box.x0 > MAX_LENGTH || s2.box.y1 - s2.box.y0 > MAX_LENGTH)) return bad("not-a-length");
   const fitted = s2 ? fitRoom(st.room, s2) : { room: st.room, changes: [] as Change[] };
+  // the real floor after fitting (cut corners and niche bays) must be a usable outline too: no overlapping bays, no
+  // cuts that meet, no pinched corners — otherwise the operation is refused
+  const s3 = s2 ? shapeOf(fitted.room) : null;
+  if (s3) { const e = validOutline(s3.boundary); if (e) return bad(e === "walls-cross" ? "parts-overlap" : e); }
   const changes = st.explicit ? [st.explicit, ...fitted.changes] : fitted.changes;
   if (changes.some(isDestructive) && !opts.confirm) return { ok: false, reason: "needs-confirm", preview: fitted.room, changes };
   return { ok: true, room: fitted.room, changes };
@@ -245,6 +281,8 @@ export function applyToSurvey(survey: Survey, roomId: string, op: Op | Op[], opt
   if (i < 0) return { ok: false, reason: "invalid", error: "no-such-room" };
   const res = Array.isArray(op) ? applyAll(survey.rooms[i]!, op, opts) : apply(survey.rooms[i]!, op, opts);
   if (!res.ok) return res;
+  // an operation that changed nothing (the same value committed again) leaves the survey — and the work plan — as is
+  if (res.room === survey.rooms[i] || JSON.stringify(res.room) === JSON.stringify(survey.rooms[i])) return { ok: true, changes: res.changes, survey };
   const room: Room = { ...res.room, plan: undefined };
   return { ok: true, changes: res.changes, survey: { ...survey, ...(opts.now ? { updatedAt: opts.now } : {}), rooms: survey.rooms.map((r, k) => (k === i ? room : r)) } };
 }
@@ -253,7 +291,7 @@ export function applyToSurvey(survey: Survey, roomId: string, op: Op | Op[], opt
 export function consistent(room: Room): boolean {
   const s = shapeOf(room);
   if (!s) return true;
-  if (validOutline(s.pts)) return false;
+  if (validOutline(s.pts) || validOutline(s.boundary)) return false;
   return fitRoom(room, s).changes.length === 0;
 }
 export { isRect };
