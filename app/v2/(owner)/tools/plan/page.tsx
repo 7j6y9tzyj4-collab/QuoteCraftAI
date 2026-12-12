@@ -11,7 +11,7 @@ import { strokeToEdges, type Edge, type Pt } from "@/lib/outline";
 import { edgeLen, type Geo, type P } from "@/lib/floorGeo";
 import { fmtInches, parseInches, roomAreas, type Room } from "@/lib/survey";
 import { surveyStore } from "@/lib/v2/surveyStore";
-import { EDIT_FEATURE, addNiche, door, editInWords, floorLayout, geoOf, movedTo, outlineFromDrawing, partition, sideSegment, wallLength, windowOn } from "@/lib/v2/roomPlan";
+import { EDIT_FEATURE, addNiche, door, edgeSide, editInWords, floorLayout, geoOf, movedTo, outlineFromDrawing, partition, sideSegment, wallLength, windowOn } from "@/lib/v2/roomPlan";
 
 const VB_W = 360, VB_H = 300, PAD = 28;
 const ARROW: Record<Edge["dir"], string> = { R: "→", D: "↓", L: "←", U: "↑" };
@@ -93,7 +93,7 @@ export default function RoomPlan() {
 
         <div className="qm2-caption">{t("Walls")}</div>
         <div className="qm2-list">
-          {g.pts.map((_, i) => <WallRow key={`${room.id}-${i}-${g.pts.length}`} index={i} name={isRect ? "ABCD"[i]! : String(i + 1)} len={edgeLen(g, i)} t={t}
+          {g.pts.map((_, i) => <WallRow key={`${room.id}-${i}-${g.pts.length}`} index={i} name={(isRect && edgeSide(g, i)) || String(i + 1)} len={edgeLen(g, i)} t={t}
             onSet={inches => { apply(room.id, wallLength(room, i, inches)); setMsg({ text: t("Wall length changed."), ok: true }); }} />)}
         </div>
 

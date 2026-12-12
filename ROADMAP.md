@@ -35,7 +35,7 @@ rather than written again, and proven server logic is not rewritten without need
 
 1. Native Apple pass over every existing screen (master spec, section 4).
 2. (Estimate block done, PR #14 and #15; E15 and E20 are still menu rows. Project money: P06, P07, P12, P14 in PR #16;
-   P04, P05, P16, P19, P23, P24, P25, P27 in the second PR. Team block in small PRs: W13 hours calendar (PR #18) and W08 shopping list (PR #19) merged; W15 on-site card (PR #20) merged. Links and account block in small PRs: S12 new version (PR #21) and S11 feedback (PR #22) merged; S02 first-run set-up (PR #23) merged; S05 AI usage (PR #24) merged; C04 client link (PR #25) merged; S01 sign-in (PR #26) merged — the account block is complete. Complex tools, one PR each: C05 site survey (PR #27) merged; C06 room plan in review (one survey shared by the tools and the estimate); C07 3D, C08 iPhone scan, C09 meeting recorder, C10 translator, C11 website leads next; S05 AI usage, C04 links (demo screens) and S01 sign-in (demo screens) next, each its own PR.)
+   P04, P05, P16, P19, P23, P24, P25, P27 in the second PR. Team block in small PRs: W13 hours calendar (PR #18) and W08 shopping list (PR #19) merged; W15 on-site card (PR #20) merged. Links and account block in small PRs: S12 new version (PR #21) and S11 feedback (PR #22) merged; S02 first-run set-up (PR #23) merged; S05 AI usage (PR #24) merged; C04 client link (PR #25) merged; S01 sign-in (PR #26) merged — the account block is complete. Complex tools, one PR each: C05 site survey (PR #27) merged; C06 room plan in review (one survey shared by the tools and the estimate; still to bring over and kept: wall elevations, tile layout, fixtures, 45° corners, corner dragging and wall locks); C07 3D, C08 iPhone scan, C09 meeting recorder, C10 translator, C11 website leads next; S05 AI usage, C04 links (demo screens) and S01 sign-in (demo screens) next, each its own PR.)
    A designed place for each of the 29 functions that had none, and a full screen for each of the 21 that are only
    a menu row (`FEATURE_INVENTORY.md`, "Plan" tables). Suggested order: estimate (E04, E05, E07, E10, E14–E16, E20)
    → project money (P04–P07, P12, P14, P16, P19, P23–P25, P27) → team (W08, W13, W15) → links and account (C04,
@@ -205,6 +205,15 @@ App Store and TestFlight releases are a protected area: the owner approves each 
 
 A licensed market price source for the Regional Price Calculator, chosen by the owner
 (`docs/QM2-PRICE-SOURCES-UK.md`). Until then: company prices only.
+
+## One source of geometry (owner, 12 December 2026)
+
+The site survey, room plan, 3D view, LiDAR scan, material quantities and the estimate use **one** source of room
+geometry: the survey's rooms (`Survey` / `Room` in `lib/survey.ts` — sizes, outline, doors, windows, niches,
+partitions), with areas always from `roomAreas`. A size changed in one tool changes the dependent numbers in the
+others; nothing keeps its own copy. In the 2.0 preview this source is `lib/v2/surveyStore.ts` (one survey per visit;
+a geometry change clears the room's work plan); in the app it is the saved survey. Geometry never depends on the
+order or direction a room was drawn in (tests for rectangles and L-shapes from every corner, both directions).
 
 ## S02 first-run set-up — production-ready conditions (owner, 12 December 2026)
 

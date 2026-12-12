@@ -11,6 +11,7 @@ const O = await import("../../lib/outline.ts");
 const F = await import("../../lib/floorGeo.ts");
 const S = await import("../../lib/survey.ts");
 const R = await import("../../lib/v2/roomPlan.ts");
+const V2S = await import("../../lib/v2/survey.ts");
 const { surveyStore } = await import("../../lib/v2/surveyStore.ts");
 
 // ---- FloorDraft's geometry moved to lib/floorGeo.ts, not copied ----
@@ -109,6 +110,57 @@ t(R.EDIT_FEATURE.id === "plan-edit" && read("app/api/plan-edit/route.ts").includ
   surveyStore.reset(); t(!surveyStore.isTyped(hall.id, "name"), "a new visit starts again");
   const pg = read("app/v2/(owner)/tools/plan/page.tsx");
   t(!/\bt\(r\.name\)|\bt\(room\.name\)/.test(pg) && (pg.match(/surveyStore\.shown\(/g) || []).length >= 3 && pg.includes('r.msgs.map(m => t(m.said, m.vars)).join(" ")'), "the plan shows names through the shared rule and reports every edit");
+}
+{ // round 4 (owner's exception): geometry never depends on the starting wall or the drawing direction
+  const stroke = (poly, start, ccw) => { const P = ccw ? [...poly].reverse() : poly, n = P.length, out = [];
+    for (let k = 0; k < n; k++) { const a = P[(start + k) % n], b = P[(start + k + 1) % n]; for (let i = 0; i < 25; i++) out.push([a[0] + (b[0] - a[0]) * i / 25, a[1] + (b[1] - a[1]) * i / 25]); }
+    out.push([...P[start % n]]); return out; };
+  const near = (v, set) => set.reduce((b, x) => (Math.abs(x - v) < Math.abs(b - v) ? x : b));
+  const rectPx = [[0, 0], [200, 0], [200, 160], [0, 160]], Lpx = [[0, 0], [200, 0], [200, 80], [120, 80], [120, 160], [0, 160]];
+  let rectOk = 0, lOk = 0, sideOk = 0;
+  for (const ccw of [false, true]) for (let st = 0; st < 4; st++) {
+    const ed = O.strokeToEdges(stroke(rectPx, st, ccw));
+    const ent = ed.map((e, i) => (i < 2 ? (e.dir === "R" || e.dir === "L" ? 120 : 96) : null));
+    const rp = R.outlineFromDrawing(ed, ent).patch, room = { ...S.newRoom("r"), height: "96", ...rp };
+    if (rp.length === "120" && rp.width === "96" && S.roomAreas(room).floorSqft === 80) rectOk++;
+    const g = R.geoOf(room), iB = g.pts.findIndex((_, i) => R.edgeSide(g, i) === "B"), iA = g.pts.findIndex((_, i) => R.edgeSide(g, i) === "A");
+    const w2 = { ...room, ...R.wallLength(room, iB, 108) }, l2 = { ...room, ...R.wallLength(room, iA, 132) };
+    if (S.roomAreas(w2).floorSqft === 90 && w2.length === "120" && S.roomAreas(l2).floorSqft === 88 && l2.width === "96") sideOk++;
+  }
+  for (const ccw of [false, true]) for (let st = 0; st < 6; st++) {
+    const ed = O.strokeToEdges(stroke(Lpx, st, ccw));
+    if (!ed || ed.length !== 6) continue;
+    const ent = ed.map((e, i) => (i < 4 ? near(e.sketch * 0.6, [120, 48, 72, 96]) : null));
+    const res = R.outlineFromDrawing(ed, ent);
+    if (res.patch && res.patch.length === "120" && res.patch.width === "96" && S.roomAreas({ ...S.newRoom("l"), height: "96", ...res.patch }).floorSqft === 64) lOk++;
+  }
+  t(rectOk === 8, `a rectangle drawn from each corner, both directions: always 120 × 96, 80 sq ft (${rectOk}/8)`);
+  t(sideOk === 8, `changing wall B gives 90 sq ft and wall A gives 88 sq ft, whatever the drawing order (${sideOk}/8)`);
+  t(lOk === 12, `an L-shape drawn from each corner, both directions: always 120 × 96, 64 sq ft (${lOk}/12)`);
+  // outlines from any source in any order (a vertical first wall, counter-clockwise) — Codex's example
+  for (const pts of [[[120, 0], [120, 96], [0, 96], [0, 0]], [[0, 0], [0, 96], [120, 96], [120, 0]], [[0, 96], [120, 96], [120, 0], [0, 0]]]) {
+    const rm = { ...S.newRoom("o"), length: "120", width: "96", height: "96", outline: { pts } }, g = R.geoOf(rm);
+    const i0 = R.edgeSide(g, 0), p0 = R.wallLength(rm, 0, 108);
+    const vert = i0 === "B" || i0 === "D", want = vert ? 90 : 72;   // 120 × 108 or 108 × 96
+    t((vert ? p0.width === "108" && !("length" in p0) : p0.length === "108" && !("width" in p0)) && S.roomAreas({ ...rm, ...p0 }).floorSqft === want, `outline ${JSON.stringify(pts[0])}→${JSON.stringify(pts[1])}: wall 0 is ${i0}; 108 in changes the ${vert ? "width (90" : "length (72"} sq ft)`);
+  }
+  t(read("app/v2/(owner)/tools/plan/page.tsx").includes("name={(isRect && edgeSide(g, i)) || String(i + 1)}"), "walls are named by their side, not their order");
+}
+{ // round 4: decimal commas and points in all four languages
+  const rr = { ...S.newRoom("x"), length: "102", width: "60" };
+  t(R.editInWords(rr, "width 2,5 ft").patch.width === "30" && R.editInWords(rr, "width 2.5 ft").patch.width === "30", "2,5 ft and 2.5 ft are 30 in");
+  const uk = R.editInWords(rr, "ширина 2,5 фута, додай вікно"); t(uk.patch.width === "30" && uk.patch.openings.length === 1, "Ukrainian: decimal comma and a second instruction after \", \"");
+  t(R.editInWords(rr, "szerokość 3,5 stopy").patch.width === "42" && R.editInWords(rr, "largo 3,25 pies y una ventana").patch.length === "39", "Polish and Spanish decimal commas");
+  t(R.editInWords(rr, "length 10, add a window").patch.length === "120", "a comma after a number followed by words still separates instructions");
+}
+{ // round 4: one source of sizes — survey (C05), plan (C06) and estimate agree after a change in the plan
+  surveyStore.reset(); const s0 = surveyStore.get(), bathR = s0.rooms[0];
+  surveyStore.patchRoom(bathR.id, R.wallLength(bathR, R.geoOf(bathR).pts.findIndex((_, i) => R.edgeSide(R.geoOf(bathR), i) === "B"), 72));
+  const after = surveyStore.get().rooms[0], area = S.roomAreas(after).floorSqft;
+  t(after.width === "72" && area === 51, "plan: wall B to 72 in → 8'6\" × 6' = 51 sq ft in the shared survey");
+  t(JSON.stringify(V2S.areasOf(after)) === JSON.stringify(S.roomAreas(after)), "the survey shows the same areas (same roomAreas)");
+  t(S.surveyToPrompt(surveyStore.get()).includes(`${area} sq ft`), "the estimate text carries the same floor area");
+  surveyStore.reset();
 }
 { // 3. the plan opens on the room chosen in the survey
   surveyStore.reset(); const hall = surveyStore.get().rooms[1].id;

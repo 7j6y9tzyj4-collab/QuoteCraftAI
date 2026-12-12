@@ -44,8 +44,21 @@ export function isRectShape(g: Geo): boolean {
  *  A drawn shape (more than 4 corners) uses the floor plan's setEdgeLen / toPatch, as FloorDraft does. */
 export function wallLength(r: Room, i: number, inches: number): Partial<Room> {
   const g = roomGeo(r, r.floorPos ? [r.floorPos.x, r.floorPos.y] : [0, 0]);
-  if (isRectShape(g)) return { ...(i % 2 === 0 ? { length: num(r16(inches)) } : { width: num(r16(inches)) }), outline: undefined, locks: undefined };
+  // a rectangle's wall i is a length wall when it runs along x, a width wall when it runs along y — decided by the
+  // wall's own direction, never by its index, so an outline that starts with a vertical wall or runs counter-clockwise
+  // changes the right size (Codex, PR #28 round 4)
+  if (isRectShape(g)) return { ...(edgeSide(g, i) === "A" || edgeSide(g, i) === "C" ? { length: num(r16(inches)) } : { width: num(r16(inches)) }), outline: undefined, locks: undefined };
   return toPatch(setEdgeLen(g, i, inches));
+}
+/** Which side of the room wall i is on: A top, B right, C bottom, D left (the wall's own position, any drawing order).
+ *  A wall that is not on the outer box (the inner walls of an L) gets "" . */
+export function edgeSide(g: Geo, i: number): "A" | "B" | "C" | "D" | "" {
+  const p = g.pts[i]!, q = g.pts[(i + 1) % g.pts.length]!;
+  const xs = g.pts.map(v => v[0]), ys = g.pts.map(v => v[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), eq = (a: number, b: number) => Math.abs(a - b) < 0.01;
+  if (eq(p[1], q[1])) return eq(p[1], y0) ? "A" : eq(p[1], y1) ? "C" : "";
+  if (eq(p[0], q[0])) return eq(p[0], x1) ? "B" : eq(p[0], x0) ? "D" : "";
+  return "";
 }
 /** Adding a niche: allowed on a rectangle (its rectangular outline, if any, is dropped so the niche counts); on a
  *  drawn shape the bay belongs in the outline itself, so the demo says so instead of adding a niche it would ignore. */
@@ -154,7 +167,8 @@ function oneEdit(r: Room, s: string): WordsResult {
 export function editInWords(r: Room, text: string): WordsResult & { msgs: { said: string; vars?: Record<string, string> }[] } {
   const s = text.toLowerCase().trim();
   if (!s) { const said = L("Type what to change, e.g. \"length 10 ft\" or \"add a window on wall B\"."); return { patch: null, said, msgs: [{ said }] }; }
-  const parts = s.split(/\s*[,;]\s*|\s+(?:and|then|і|та|й|oraz|i|y|luego)\s+/u).map(x => x.trim()).filter(Boolean);
+  // a comma between digits is a decimal comma (2,5 ft — uk / pl / es), not a break between instructions (round 4)
+  const parts = s.split(/\s*;\s*|(?<!\d)\s*,\s*|\s*,\s*(?!\d)|\s+(?:and|then|і|та|й|oraz|i|y|luego)\s+/u).map(x => x.trim()).filter(Boolean);
   let cur: Room = r, patch: Partial<Room> = {};
   const msgs: { said: string; vars?: Record<string, string> }[] = [];
   for (const part of parts) {
