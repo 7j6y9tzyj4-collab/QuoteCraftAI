@@ -12,6 +12,7 @@ import { AI_FEATURES, AI_PLANS, DEMO_PLAN, demoMeter, featureById, type DemoStat
 
 const TODAY = new Date(Date.UTC(2026, 11, 12, 15));
 const TRY = featureById("calc-review")!;
+const SHOWN = 8;   // feature rows shown; the rest are summed in one "Other features" row, so the rows add up to the total
 
 export default function AiUsage() {
   const { t, locale } = useShell();
@@ -25,6 +26,7 @@ export default function AiUsage() {
   const can = canStart(m, TRY);
   const plan = AI_PLANS.find(p => p.id === DEMO_PLAN)!;
   const reset = fmtDate(nextReset(TODAY).toISOString().slice(0, 10), locale, { month: "long", day: "numeric" });
+  const rest = parts.features.slice(SHOWN);
   const tone = m.level === "blocked" ? "var(--red)" : m.level === "high" ? "var(--red)" : m.level === "warn" ? "var(--orange)" : "var(--accent)";
   const nf = (n: number) => n.toLocaleString(locale);
   return (
@@ -82,9 +84,13 @@ export default function AiUsage() {
         <div className="qm2-row noicon"><span className="qm2-row-main"><span className="qm2-row-title" style={{ fontWeight: 600 }}>{t("Total")}</span></span><span className="qm2-row-end" style={{ fontWeight: 600 }}>{nf(parts.total)}</span></div>
       </div>
       <div className="qm2-list" style={{ marginTop: 10 }} aria-label={t("By feature")}>
-        {parts.features.slice(0, 8).map(r => { const f = featureById(r.feature); return (
+        {parts.features.slice(0, SHOWN).map(r => { const f = featureById(r.feature); return (
           <div key={r.feature} className="qm2-row noicon"><span className="qm2-row-main wrap"><span className="qm2-row-title">{f ? t(f.label) : r.feature}</span>
             <span className="qm2-row-sub" style={{ display: "block" }}>{"×" + nf(r.count)}</span></span><span className="qm2-row-end">{nf(r.credits)}</span></div>); })}
+        {rest.length > 0 && (
+          <div className="qm2-row noicon" data-other><span className="qm2-row-main wrap"><span className="qm2-row-title">{t("Other features")}</span>
+            <span className="qm2-row-sub" style={{ display: "block" }}>{rest.map(r => { const f = featureById(r.feature); return f ? t(f.label) : r.feature; }).join(", ")}</span></span>
+            <span className="qm2-row-end">{nf(rest.reduce((a, r) => a + r.credits, 0))}</span></div>)}
       </div>
 
       <div className="qm2-caption">{t("What uses credits")}</div>

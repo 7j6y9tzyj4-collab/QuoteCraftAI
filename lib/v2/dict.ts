@@ -772,4 +772,5 @@ export const DICT: Record<string, [string, string, string]> = {
   "What uses credits": ["Що витрачає кредити", "Co zużywa kredyty", "Qué usa créditos"],
   "You": ["Ти", "Ty", "Tú"],
   "your plan": ["твій тариф", "twój plan", "tu plan"],
+  "Other features": ["Інші функції", "Inne funkcje", "Otras funciones"],
 };

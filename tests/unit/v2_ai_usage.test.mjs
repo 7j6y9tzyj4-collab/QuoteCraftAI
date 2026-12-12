@@ -78,6 +78,10 @@ t((page.match(/<button className="qm2-row noicon" disabled/g) || []).length === 
 t(page.includes("Everything else in the app keeps working") && page.includes('t("Projects, estimates, payments and hours work without credits.")'), "at 100 % only new AI requests stop");
 t(page.includes("disabled={!can.ok}"), "the sample AI action stops when no credits are left");
 // the breakdown, the totals and the meter all come from one list of uses, sample actions included (Codex, PR #24)
+// the feature rows always add up to the total: the top rows plus one "Other features" row (Codex, PR #24 round 2)
+t(page.includes("parts.features.slice(0, SHOWN)") && page.includes("const rest = parts.features.slice(SHOWN);") && page.includes('t("Other features")') && page.includes("rest.reduce((a, r) => a + r.credits, 0)"), "no feature usage is hidden");
+for (const stName of ["normal", "warn", "high", "blocked"]) { const pp = Q.demoMeter(stName).parts; const shown = pp.features.slice(0, 8).reduce((a, r) => a + r.credits, 0), other = pp.features.slice(8).reduce((a, r) => a + r.credits, 0);
+  t(shown + other === pp.total && pp.features.length > 8, `${stName}: shown rows + Other = total (${shown} + ${other} = ${pp.total})`); }
 t(!/base\.parts\./.test(page) && page.includes("const parts = useMemo(() => breakdown([...base.uses, ...Array.from({ length: triedN }") && /parts\.features\.slice/.test(page), "breakdown includes the sample actions");
 { const d = Q.demoMeter("normal"); const extra = Array.from({ length: 3 }, () => ({ feature: "calc-review", credits: 1, by: "owner", at: "" }));
   const b2 = K.breakdown([...d.uses, ...extra]); let m2 = d.meter; for (let i = 0; i < 3; i++) m2 = K.spend(m2, 1);
