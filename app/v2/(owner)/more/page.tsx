@@ -1,18 +1,27 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Info, Wallet, CalendarDays, HardHat, Receipt, FileBarChart, Sparkles, Mic, Languages, Calculator, Tags, Box, ScanLine, FileSignature, ShoppingCart, Ruler, Inbox, Star, DatabaseBackup,
-  Building2, CreditCard, Bell, ShieldCheck, RefreshCw, SunMoon, LifeBuoy, FileLock2, ScrollText, LogOut, ChevronRight, Smartphone, Users, Brain, Wand2 } from "lucide-react";
+  Building2, CreditCard, Bell, ShieldCheck, RefreshCw, SunMoon, LifeBuoy, FileLock2, ScrollText, LogOut, ChevronRight, Smartphone, Users, Brain, Wand2, UserPlus, Undo2 } from "lucide-react";
 import { AppearanceCard, Avatar, DemoBadge, LanguageList, Row, Sheet } from "@/components/v2/ui";
 import { useShell } from "@/components/v2/Shell";
 import { LANGS } from "@/lib/v2/i18n";
 import AboutCard from "@/components/v2/AboutCard";
 import { RUNNING } from "@/lib/v2/appVersion";
+import { SAMPLE_ACCOUNT, backToSample, currentAccount, startNewAccount } from "@/lib/v2/setupStore";
+
+const stores = () => { const g = (k: "localStorage" | "sessionStorage") => { try { return window[k]; } catch { return null; } }; return [g("localStorage"), g("sessionStorage")] as const; };
 
 export default function More() {
   const { toast, t, lang, appearance } = useShell();
   const [sheet, setSheet] = useState<"" | "lang" | "look" | "about">("");
   const open = (name: string) => () => toast(`${name} — ${t("opens the existing screen")}`);
   const appLabel = appearance === "light" ? t("Light") : appearance === "dark" ? t("Dark") : t("System");
+  const router = useRouter();
+  const [acct, setAcct] = useState(SAMPLE_ACCOUNT);
+  useEffect(() => { setAcct(currentAccount(stores()[0])); }, []);
+  const newAccount = () => { const [l, ss] = stores(); setAcct(startNewAccount(l, ss, () => crypto.randomUUID())); router.push("/v2"); };
+  const sample = () => { const [l, ss] = stores(); backToSample(l, ss); setAcct(SAMPLE_ACCOUNT); toast(t("Back to the sample company")); };
   return (
     <div className="qm2-page">
       <div className="qm2-top"><DemoBadge /></div>
@@ -81,6 +90,9 @@ export default function More() {
           <div className="qm2-list">
             <Row href="/v2/worker" icon={<Smartphone size={18} />} iconBg="#5856D6" title={t("Worker Portal")} sub={t("What a helper sees")} />
             <Row href="/v2/client" icon={<Users size={18} />} iconBg="#30B0C7" title={t("Client Portal")} sub={t("What the client sees")} />
+            {acct === SAMPLE_ACCOUNT
+              ? <Row onClick={newAccount} icon={<UserPlus size={18} />} iconBg="#34C759" title={t("New demo account")} sub={t("Starts empty; the set-up opens by itself")} />
+              : <Row onClick={sample} icon={<Undo2 size={18} />} iconBg="#8E8E93" title={t("Back to the sample company")} sub={t("Clears the new demo account in this browser")} />}
           </div>
 
           <div className="qm2-space" />

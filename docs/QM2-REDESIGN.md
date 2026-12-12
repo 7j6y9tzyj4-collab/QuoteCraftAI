@@ -265,4 +265,13 @@ are not changed or imported.
 - Plans are the owner's proposal from ROADMAP (Starter 19.99, Professional 39.99, Business 69.99 a month), labelled
   "not final"; the free trial length is a placeholder. No payment, no saving, no network.
 - The current app rescales the labor price list to the hourly rate when it saves; that financial formula is not copied.
+  The payments step says plainly that the rate is not used by the price calculator or estimates yet.
+- Draft and demo accounts (`lib/v2/setupStore.ts`): the draft is kept in this browser under a key that names the demo
+  account, restored after a reload (step and values), and cleared when the set-up is finished or skipped. A broken,
+  foreign-version or 30-day-old draft is dropped. The sample company counts as set up. More › New demo account starts
+  an empty account (earlier new demo accounts are forgotten); "Back to the sample company" clears it.
+- Opening by itself (`components/v2/owner/SetupGuard.tsx`, owner portal only): a new demo account that has neither
+  finished nor skipped is sent to `/v2/welcome` — never from the set-up page itself and at most once per browser
+  session, so leaving with a tab does not bounce back (no loop). Manual launch from More always works.
+- Production-ready conditions: ROADMAP › "S02 first-run set-up — production-ready conditions".
 - **Tests:** `tests/unit/v2_onboarding.test.mjs`.

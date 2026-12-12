@@ -1,18 +1,25 @@
 "use client";
 // First-run set-up (inventory S02) in four short steps, as native as a new-iPhone set-up: language and appearance →
-// company → payments and prices → plan → done. The steps and rules follow the current Onboarding; nothing is saved.
-import { useState } from "react";
+// company → payments and prices → plan → done. The steps and rules follow the current Onboarding. The draft is kept in
+// this browser for the current demo account and restored after a reload (lib/v2/setupStore.ts); nothing goes to a server.
+import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Building2, CheckCircle2, CreditCard, Globe2, Sparkles } from "lucide-react";
 import { AppearanceCard, DemoNote, LanguageList } from "@/components/v2/ui";
 import { useShell } from "@/components/v2/Shell";
 import { PLANS, START, TRIAL_DAYS, checkCompany, checkPay, type PlanId } from "@/lib/v2/onboarding";
 import type { Company } from "@/lib/company";
+import { LAST_DRAFT_STEP, currentAccount, finish, newDraft, readDraft, saveDraft } from "@/lib/v2/setupStore";
+
+const local = () => { try { return window.localStorage; } catch { return null; } };
 
 const STEPS = 5;
 
 export default function Welcome() {
   const { t } = useShell();
+  const router = useRouter();
+  const [acct, setAcct] = useState("");          // "" until the draft has been read: nothing is saved before that
   const [step, setStep] = useState(0);
   const [c, setC] = useState<Company>(START.company);
   const [zelle, setZelle] = useState(START.zelle);
@@ -21,12 +28,27 @@ export default function Welcome() {
   const [plan, setPlan] = useState<PlanId | "">("");
   const [err, setErr] = useState("");
   const set = (x: Partial<Company>) => setC(v => ({ ...v, ...x }));
+  // restore this demo account's draft once, after the page is in the browser
+  useEffect(() => {
+    const st = local(), a = currentAccount(st), d = readDraft(st, a, Date.now());
+    if (d) { setStep(d.step); setC(d.company); setZelle(d.zelle); setHourly(d.hourly); setMinPrice(d.minPrice); setPlan(d.plan); }
+    setAcct(a);
+  }, []);
+  // keep the draft while the set-up is under way; the last step is never a draft
+  useEffect(() => {
+    if (!acct || step > LAST_DRAFT_STEP) return;
+    saveDraft(local(), acct, { ...newDraft(Date.now()), step, company: c, zelle, hourly, minPrice, plan });
+  }, [acct, step, c, zelle, hourly, minPrice, plan]);
+  const done = (how: "done" | "skipped") => { if (acct) finish(local(), acct, how); };
+  const skip = () => { done("skipped"); router.replace("/v2"); };
   const pay = checkPay(zelle, hourly, minPrice);
   const next = () => {
     setErr("");
     if (step === 1) { const r = checkCompany(c); if (!r.ok) { setErr(t("Enter your company name and your first name.")); return; } setC(r.company); }
     if (step === 2 && !pay) { setErr(t("Check the labor rate (20–300) and the minimum price.")); return; }
-    setStep(s => Math.min(STEPS - 1, s + 1));
+    const n = Math.min(STEPS - 1, step + 1);
+    if (n === STEPS - 1) done("done");
+    setStep(n);
   };
   const Head = ({ icon, title, sub }: { icon: React.ReactNode; title: string; sub?: string }) => (
     <div style={{ textAlign: "center", margin: "12px 0 18px" }}>
@@ -67,6 +89,7 @@ export default function Welcome() {
           <label className="qm2-field"><span className="qm2-flabel">{t("Minimum job price, $")}</span><input inputMode="decimal" value={minPrice} onChange={e => setMinPrice(e.target.value)} /></label>
         </div>
         <p className="qm2-sub" style={{ margin: "6px 4px" }}>{t("The client sees Zelle after accepting. The app warns you when an estimate is below the minimum.")}</p>
+        <p id="rate-demo" className="qm2-demonote" role="note">{t("Demo: the rate you enter here is not used by the price calculator or estimates yet.")}</p>
       </>}
 
       {step === 3 && <>
@@ -95,10 +118,10 @@ export default function Welcome() {
         <div className="qm2-space" />
         <button className="qm2-primary" onClick={next}>{step === 0 ? t("Start") : t("Continue")}</button>
         {step > 0 && <button className="qm2-ghost" onClick={() => { setErr(""); setStep(s => s - 1); }}>{t("Back")}</button>}
-        {step === 0 && <Link className="qm2-ghost" href="/v2" style={{ display: "block", textAlign: "center" }}>{t("Skip, set up later")}</Link>}
-        {step === 3 && <button className="qm2-ghost" onClick={() => { setPlan(""); setStep(4); }}>{t("Decide later")}</button>}
+        <button className="qm2-ghost" data-skip onClick={skip}>{t("Skip, set up later")}</button>
+        {step === 3 && <button className="qm2-ghost" onClick={() => { setPlan(""); done("done"); setStep(4); }}>{t("Decide later")}</button>}
       </>}
-      <DemoNote>{t("Demo — nothing is saved. In the app this opens after the first sign-in and saves to your company profile.")}</DemoNote>
+      <DemoNote>{t("Demo — kept only in this browser until you finish or skip. In the app this opens after the first sign-in and saves to your company profile.")}</DemoNote>
     </div>
   );
 }

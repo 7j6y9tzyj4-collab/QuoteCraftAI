@@ -685,7 +685,6 @@ export const DICT: Record<string, [string, string, string]> = {
   "Continue": ["Продовжити", "Dalej", "Continuar"],
   "Create Estimate": ["Створити кошторис", "Utwórz kosztorys", "Crear presupuesto"],
   "Decide later": ["Вирішу пізніше", "Zdecyduję później", "Decidir más tarde"],
-  "Demo — nothing is saved. In the app this opens after the first sign-in and saves to your company profile.": ["Демо — нічого не зберігається. У програмі це відкривається після першого входу й зберігається в профіль компанії.", "Demo — nic nie jest zapisywane. W aplikacji otwiera się to po pierwszym logowaniu i zapisuje w profilu firmy.", "Demo: no se guarda nada. En la app esto se abre tras el primer inicio de sesión y se guarda en el perfil de la empresa."],
   "Enter your company name and your first name.": ["Введи назву компанії та своє ім’я.", "Wpisz nazwę firmy i swoje imię.", "Escribe el nombre de la empresa y tu nombre."],
   "Estimates and invoices": ["Кошториси й рахунки", "Kosztorysy i faktury", "Presupuestos y facturas"],
   "Everything in Professional": ["Усе з Professional", "Wszystko z Professional", "Todo lo de Professional"],
@@ -711,4 +710,10 @@ export const DICT: Record<string, [string, string, string]> = {
   "Your first name": ["Твоє ім’я", "Twoje imię", "Tu nombre"],
   "Your labor rate per hour, $": ["Твоя ставка за годину, $", "Twoja stawka za godzinę, $", "Tu tarifa por hora, $"],
   "Zelle for the deposit (phone or e-mail, optional)": ["Zelle для завдатку (телефон або e-mail, необов’язково)", "Zelle na zaliczkę (telefon lub e-mail, opcjonalnie)", "Zelle para el depósito (teléfono o e-mail, opcional)"],
+  "Back to the sample company": ["Повернутися до зразкової компанії", "Wróć do przykładowej firmy", "Volver a la empresa de ejemplo"],
+  "Clears the new demo account in this browser": ["Очищає новий демо-акаунт у цьому браузері", "Czyści nowe konto demo w tej przeglądarce", "Borra la nueva cuenta demo en este navegador"],
+  "Demo — kept only in this browser until you finish or skip. In the app this opens after the first sign-in and saves to your company profile.": ["Демо — зберігається лише в цьому браузері, доки ти не завершиш або не пропустиш. У програмі це відкривається після першого входу й зберігається в профіль компанії.", "Demo — zapisane tylko w tej przeglądarce, dopóki nie zakończysz lub nie pominiesz. W aplikacji otwiera się to po pierwszym logowaniu i zapisuje w profilu firmy.", "Demo: se guarda solo en este navegador hasta que termines u omitas. En la app esto se abre tras el primer inicio de sesión y se guarda en el perfil de la empresa."],
+  "Demo: the rate you enter here is not used by the price calculator or estimates yet.": ["Демо: введена тут ставка поки не впливає на калькулятор цін і кошториси.", "Demo: wpisana tu stawka nie wpływa jeszcze na kalkulator cen ani kosztorysy.", "Demo: la tarifa que pones aquí todavía no se usa en la calculadora de precios ni en los presupuestos."],
+  "New demo account": ["Новий демо-акаунт", "Nowe konto demo", "Nueva cuenta demo"],
+  "Starts empty; the set-up opens by itself": ["Починається з нуля; налаштування відкриється само", "Zaczyna od zera; konfiguracja otworzy się sama", "Empieza vacía; la configuración se abre sola"],
 };
