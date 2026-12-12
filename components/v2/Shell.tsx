@@ -8,6 +8,7 @@ import { usePathname } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ComponentType, type ReactNode } from "react";
 import { Check } from "lucide-react";
 import { LANGS, translate, type Lang } from "@/lib/v2/i18n";
+import UpdateBanner from "@/components/v2/UpdateBanner";
 
 export type Appearance = "light" | "dark" | "system";
 export type Scope = "owner" | "worker" | "client";
@@ -37,7 +38,13 @@ export default function Shell({ scope, tabs, brand, footer, children }: { scope:
       if (isLang(ql)) { setL(ql); localStorage.setItem(L_KEY, ql); } else if (isLang(sl)) setL(sl); else if (isLang(nl)) setL(nl);
     } catch { /* storage unavailable */ }
   }, [L_KEY]);
-  useEffect(() => { document.documentElement.lang = LANGS.find(l => l.code === lang)?.locale || "en-US"; }, [lang]);
+  // The preview shares <html> with the rest of the site: set its language while a portal is on screen and put the
+  // previous value back when the portal unmounts (or the language changes), so /v2 never leaves the site mislabeled.
+  useEffect(() => {
+    const el = document.documentElement, prev = el.getAttribute("lang");
+    el.lang = LANGS.find(l => l.code === lang)?.locale || "en-US";
+    return () => { if (prev === null) el.removeAttribute("lang"); else el.setAttribute("lang", prev); };
+  }, [lang]);
   const setAppearance = useCallback((a: Appearance) => { setA(a); try { localStorage.setItem(A_KEY, a); } catch { /* storage unavailable */ } }, []);
   const setLang = useCallback((l: Lang) => { setL(l); try { localStorage.setItem(L_KEY, l); } catch { /* storage unavailable */ } }, [L_KEY]);
   const toast = useCallback((m: string) => { setMsg(m); window.setTimeout(() => setMsg(""), 2200); }, []);
@@ -49,7 +56,7 @@ export default function Shell({ scope, tabs, brand, footer, children }: { scope:
 
   return (
     <ShellCtx.Provider value={ctx}>
-      <div className="qm2" data-theme={appearance} data-scope={scope}>
+      <div className="qm2" data-theme={appearance} data-scope={scope} lang={locale}>
         <nav className="qm2-side" aria-label={t("Main")}>
           <div className="qm2-brand">{brand}</div>
           {tabs.map(tab => (
@@ -57,7 +64,7 @@ export default function Shell({ scope, tabs, brand, footer, children }: { scope:
           ))}
           {footer && <div className="qm2-side-foot">{footer}</div>}
         </nav>
-        <main className="qm2-scroll">{children}{footer && <div className="qm2-foot">{footer}</div>}</main>
+        <main className="qm2-scroll"><UpdateBanner />{children}{footer && <div className="qm2-foot">{footer}</div>}</main>
         <nav className="qm2-tabbar" aria-label={t("Main")}>
           {tabs.map(tab => (
             <Link key={tab.href} href={tab.href} className="qm2-tab" aria-current={active(tab) ? "page" : undefined}>

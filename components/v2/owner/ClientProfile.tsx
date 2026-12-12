@@ -3,13 +3,16 @@ import Link from "next/link";
 import { Phone, MessageCircle, Mail, Navigation, Plus, FileText, DollarSign, Globe, StickyNote, Contact } from "lucide-react";
 import { Avatar, BackBar, Badge, Row, fmtDate, maps, sms, tel } from "@/components/v2/ui";
 import { useShell } from "@/components/v2/Shell";
-import { balance, clientById, estimateStatus, estimates, money, projectStatus, projectsOf, received, sum } from "@/lib/v2/demo";
+import { balance, clientById, estimateStatus, estimates, money, projectStatus, received, sum } from "@/lib/v2/demo";
+import { liveProjects } from "@/lib/v2/projectMoney";
+import { useMoney } from "@/components/v2/owner/useMoney";
 
 export default function ClientProfile({ id }: { id: string }) {
   const { toast, t, locale } = useShell();
+  const all = useMoney();
   const c = clientById(id);                       // identity by clientId only — never by name
   if (!c) return <div className="qm2-page"><BackBar href="/v2/clients" label={t("Clients")} /><div className="qm2-empty">{t("Nothing here yet.")}</div></div>;
-  const ps = projectsOf(c.id);
+  const ps = liveProjects(all).filter(p => p.clientId === c.id);   // by clientId only; amounts follow the visit's changes
   const est = estimates.filter(e => e.clientId === c.id);
   const pays = ps.flatMap(p => p.payments.map(x => ({ ...x, project: p.title }))).sort((a, b) => b.date.localeCompare(a.date));
   const value = sum(ps.map(p => p.contract)), rec = sum(ps.map(received)), bal = sum(ps.map(balance));

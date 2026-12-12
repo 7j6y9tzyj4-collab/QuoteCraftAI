@@ -1,0 +1,227 @@
+# QuoteMaister 2.0 — roadmap
+
+Order of work and what stands between the phases. No dates: each phase starts when the owner approves it.
+State as of 11 December 2026. See `QUOTEMAISTER_V2_MASTER_SPEC.md` for the rules, `FEATURE_INVENTORY.md` for the
+function list and `docs/QM2-CONNECTION-PLAN.md` for the connection architecture.
+
+## Done
+
+- **Security audit of the current application**, eight review rounds, installed in production (commit `36838cd`).
+- **Design preview** of the three portals under `/v2` with sample data, four languages, light and dark themes.
+- **Review round 1** of the preview: data isolation by DTO, accessibility, CSV import, pricing engine rules.
+- **AI collaboration**: Codex reviews every pull request automatically; shared rules in `redesign-v2`
+  (`AGENTS.md`, `CLAUDE.md`, `SECURITY.md`).
+- **CI on `redesign-v2`**: one run per change, secret scan (gitleaks), static-export isolation check; Vercel builds
+  only `main` and `redesign-v2` from this branch on.
+- **Plan agreed (11 December 2026)**: master specification, feature inventory and this roadmap merged; the owner's
+  decisions recorded (all 97 functions kept; four languages; Light / Dark / System; native Apple style; the regional
+  calculator without invented prices).
+- **Defects fixed**: buttons lost their styles (PR #8); CSV delimiter with a blank first line (PR #10).
+- **QM2-001** (Issue #12, PR #13): the Regional Price Calculator shows no invented market prices.
+- **Estimate block, owner side** (PR #14): check, remembered rules, options and tiers, archive, deposit, versions,
+  create project; the four calculation files `lib/calcEngine.ts`, `lib/tiers.ts`, `lib/calcTypes.ts`, `lib/types.ts`
+  reused without changing their formulas (owner approval, 11 December 2026).
+- **Estimate, client side** (PR #15): the client chooses Good / Better / Best and any of the optional items together
+  (confirmed by the owner, 11 December 2026); an optional item is never offered on top of an option that already
+  includes the same work; the documents list shows the range of base prices before approval and the approved amount
+  after; deposit and Zelle details after approval. Server-side amounts only, isolation tests between companies and
+  clients.
+
+## Phase 1 — complete the design (next)
+
+Design work only, sample data only, branch `redesign-v2`. All 97 existing functions get their 2.0 screen, with
+maximum reuse of the existing code: current components, libraries and API routes are wrapped in the new design
+rather than written again, and proven server logic is not rewritten without need.
+
+1. Native Apple pass over every existing screen (master spec, section 4).
+2. (Estimate block done, PR #14 and #15; E15 and E20 are still menu rows. Project money: P06, P07, P12, P14 in PR #16;
+   P04, P05, P16, P19, P23, P24, P25, P27 in the second PR. Team block in small PRs: W13 hours calendar (PR #18) and W08 shopping list (PR #19) merged; W15 on-site card (PR #20) merged. Links and account block in small PRs: S12 new version in review; S11 feedback, S02 first-run set-up, S05 AI usage next; C04 links and S01 sign-in wait for the owner's approval of the protected areas.)
+   A designed place for each of the 29 functions that had none, and a full screen for each of the 21 that are only
+   a menu row (`FEATURE_INVENTORY.md`, "Plan" tables). Suggested order: estimate (E04, E05, E07, E10, E14–E16, E20)
+   → project money (P04–P07, P12, P14, P16, P19, P23–P25, P27) → team (W08, W13, W15) → links and account (C04,
+   S01, S02, S05, S11, S12) → tools that are menu rows today.
+3. Regional Price Calculator: the invented sample price book is removed and the regional and hybrid modes show
+   "No market price source connected" (QM2-001, done). Still to design: the company price list and price history
+   screens behind their rows.
+4. Content translation shown in the design (document language, helper's scope, message to the client).
+5. Real-device pass: VoiceOver, Dynamic Type, iPhone sizes, iPad, Mac.
+
+Gate: every row of the inventory has a screen in the preview; ChatGPT review of the design has no open P0 / P1; the
+owner approves the screens.
+
+## Phase 2 — infrastructure waiting for the owner (prepared, postponed)
+
+| Item | Where |
+|---|---|
+| CI once per change + secret scan on `main` | PR #3 |
+| Remove client names from the code; personal-data check in CI | PR #5 (after #3) |
+| Vercel builds only `main` and `redesign-v2` (`main` side) | PR #6 |
+| Branch protection for `main` and `redesign-v2` | two ruleset files prepared for import |
+| Repository to private | after protection; needs a test pull request afterwards |
+| Separate, restricted GitHub identity for Claude | plan prepared; not started |
+| Close the audit-only PR #2 | after PR #10 is decided |
+
+Gate: none of this blocks design work; it has to be done before the test environment gets any key.
+
+## Phase 3 — isolated test environment and read-only connection
+
+Steps 0–3 of `docs/QM2-CONNECTION-PLAN.md`: separate Supabase and Vercel projects with synthetic data; the data
+interface; read-only Owner, Helper and Client portals. Two-account isolation tests in CI.
+
+Gate: the owner creates the test projects and approves each step (Supabase and keys are protected areas).
+
+## Phase 4 — actions
+
+Step 4 of the plan: writes per area through the existing API routes and their protections. Order, lowest risk
+first: clients → estimates → project statements and payments → helpers' hours and receipts → client approval and
+online payment (Stripe test mode). GPS, authorization and Stripe logic are reused, not rewritten.
+
+Gate per area: the inventory rows of that area proven by their listed tests; Codex clean; owner's approval.
+
+## Phase 5 — device testing and switch-over
+
+Steps 5–7 of the plan: TestFlight build against the test environment; checklist on real phones (owner, helper,
+client link); production for the owner's account behind a switch; then, area by area, the new screen becomes the
+default while the old one stays reachable. Rollback plan before each switch.
+
+Gate: the owner's explicit approval for each switch and for every production deployment.
+
+## After 2.0 — separate phases, each with its own approval
+
+The lists below contain what is recorded in this repository and the working notes, plus the future functions the
+owner listed on 11 December 2026. They are a backlog, not a commitment: none is designed, estimated or approved for
+building, and each starts only with its own approval. Anything agreed elsewhere and still missing should be added
+by an issue (`docs/AI-TASK-HANDOFF.md`).
+
+### AI functions
+
+Kept from the current application (inventory rows): AI estimate from text, voice and photos (E01, E02, E06); edit
+by voice (E03); review (E04); learning from edits (E05); receipt reading (P03, P04); voice log (P19); "where did I
+buy this" (P24); meeting recorder (C09); live translator (C10); room plan and render (C05–C07); automatic
+translation of content (E18); help "Ask" (S10).
+
+Planned, not built:
+
+| Function | Notes |
+|---|---|
+| Built-in assistant that works like a chat with the owner's data: "how many hours did the helper work this week — check it" → day-by-day breakdown (arrivals, gaps, material runs) → the owner says what to record or fix | To be built last, after the other changes. Every write it proposes is confirmed by the owner. Reads are tenant-scoped; touches hours accounting (protected) |
+| AI estimate output, PDFs and push text in the document / user language | Needs server work (master spec, section 5) |
+| Import of 3D room scans made in other apps into a client's project, with marks and sizes, shareable to the client | Next after launch, per the owner |
+| 360° panorama walk-through | Possibly later |
+| Room-plan editor at a professional level: exact dimensions, rotate / zoom / move in 2D as in 3D | So users can edit plans themselves |
+| Per-plan AI usage limits and cost reporting | Builds on the existing usage counter (S05) |
+
+### Future functions (owner's list, 11 December 2026)
+
+"Builds on" names what already exists in the application (inventory row). "Needs" names what does not exist yet or
+is a protected area. Nothing here uses real client data in a demo.
+
+| Function | Builds on | Needs / open points |
+|---|---|---|
+| **QuoteMaister AI Intelligence** — the umbrella for the AI functions: one assistant across estimates, money, team and schedule | built-in assistant above; E03–E05, P19, S10 | scope definition; tenant-scoped reads; every write confirmed by the user; AI cost per plan |
+| **AI Room Designer Before / After** — a picture of the finished room from a photo of the room as it is | room render and 3D (C07), project photos (P26) | image model and its cost; a clear "illustration, not a promise" label for the client |
+| **3D Scan to AI Estimate** — a room scan becomes quantities and a draft estimate | LiDAR scan (C08), site survey (C05), AI estimate (E01), photo measurements (E06) | import of scans from other apps; accuracy check of quantities against a hand measurement |
+| **Material Quantity Calculator** — tile, grout, thinset, drywall, paint and the like from room sizes, with waste | room geometry and tiles (`lib/roomGeom.ts`, `lib/tiles.ts`), materials in the estimate (E22), shopping list (P18) | coverage rules per material, reviewed by the owner as a contractor |
+| **Store Price Comparison** — where a material is cheaper | the owner's own purchase history from receipts (P03, P04), store import (P23), "where did I buy this" (P24) | **only permitted sources**: the user's own receipts and store exports, and store data only under an API or licence that allows it; no scraping |
+| **AI Profit Forecast** — expected profit of a job before and during it | profit card and hours budget (P08), materials estimate → actual (P07), team hours (W11) | financial formulas are a protected area; a forecast is shown as an estimate, never as a result |
+| **AI Receptionist** — answers calls or messages from new clients and books a visit | website leads (C11), schedule (W14), meeting recorder (C09) | telephony / messaging provider (paid service — owner's approval); consent and call-recording rules by state; hand-over to a person |
+| **Smart Scheduling** — proposes who works where and when | jobs schedule (W14), hours calendar (W13), geofence data (W05, read-only) | GPS data is a protected area; suggestions only, the owner confirms |
+| **Digital Contracts and E-Signatures** | estimate acceptance by typed name (E13), sign-off with a finger (P16), change-order approval (P09) | contract templates reviewed by a lawyer; signature evidence (who, when, what version); state rules |
+| **Payment Reminders** — automatic reminders to clients | "awaiting payment" with a ready SMS (P13), payment schedule (P12), invoice link (P10) | sending channel (e-mail / SMS provider); the owner switches each reminder on; no message goes without his set-up |
+| **Mileage Tracking** — trips to jobs for taxes | owner and helper arrival / departure (W05, W15) | location in the iPhone app is a protected area; current tax rate entered by the user, not assumed |
+| **Tool and Material Inventory** | receipts (P03), own expenses (P20), shopping list (P18) | new data (items, location, who has it); new tables need an approved migration |
+| **Warranty Management** — what was installed, when, and until when it is covered | project statement (P01), sign-off date (P16), project photos (P26), receipts (P03) | reminder rules; what the client sees in his portal |
+| **QuickBooks Integration** | year report and CSV for QuickBooks (P22), statements, receipts, payments | Intuit developer account and app review; OAuth tokens stored as secrets (protected); mapping of accounts |
+| **Apple Watch** — start / finish work, hours, a quick note | helper portal actions (W03, W04), iPhone app (S16) | a native watch app; App Store release (protected) |
+| **Siri and Shortcuts** — "start work", "add a receipt", "how much does this client owe" | voice log (P19), helper actions (W04), iPhone app (S16) | native intents in the iPhone app; nothing spoken aloud that exposes client sums on a lock screen without set-up |
+| **Offline Mode** — the app works without a connection and syncs later | offline GPS events (W05), conflict-safe saving (S17), helper inbox (W10) | which screens work offline; conflict rules shown to the user; storage on the device |
+
+### Commercial model
+
+Recorded today:
+
+- Sold by subscription to other contractors; the current code has a 14-day trial from registration, then an
+  active Stripe subscription; promo codes; the first testers get the first month free.
+- The subscription runs through the owner's existing Stripe account for now; a separate account may come later.
+- Sign-up and set-up have to be simple for contractors who are not technical.
+- Reliability before growth: self-signup, App Store and wider billing open after the app is proven reliable.
+
+**Preliminary proposal — not approved prices.** Recorded on 11 December 2026 at the owner's request as a starting
+point for discussion:
+
+| Plan | Per month | Per year |
+|---|---:|---:|
+| Starter | $19.99 | $199.99 |
+| Professional | $39.99 | $399.99 |
+| Business | $69.99 | $699.99 |
+
+Final prices, limits and what each plan contains are agreed separately. Nothing in the application charges these
+amounts; changing what Stripe charges is a protected area.
+
+To decide (owner): the final plans and prices; what each plan includes (helpers, AI usage, storage, which of the
+future functions); annual billing; what happens to data when a subscription ends; refund and cancellation rules;
+taxes; the legal entity that sells.
+
+Separate phase: **Stripe Connect** so each contractor takes client payments into his own account
+(`docs/stripe-connect-design.md`) — split of subscription and job payments, separate webhooks, optional platform fee.
+
+### Super Admin
+
+Exists today, scattered: admin sees AI usage of all users and sets limits and the translator switch; the feedback
+list; translating new interface strings; a notice about each new registration. Admin is decided by a server-side
+list of account ids.
+
+Planned as one console, a protected area (admin rights, tenant isolation): companies and their subscription state;
+AI usage and limits; feedback and client-error log; support view of a company's set-up without reading its client
+data by default; audit log of every admin action; switching a company off. Every admin read of tenant data is
+logged. Design and scope need the owner's and ChatGPT's approval before any code.
+
+### App Store
+
+Today: the iPhone app is distributed through TestFlight from the owner's individual Apple Developer account; the
+privacy and terms pages and Sign in with Apple exist.
+
+Before submission (to verify against Apple's current rules at that time, not assumed here):
+
+- in-app account deletion;
+- wording and review notes for "Always" location (helper shifts by geofence);
+- whether the subscription may be sold outside in-app purchase for this kind of app, and how the app may mention it;
+- privacy "nutrition labels", screenshots in four languages, support URL, age rating;
+- a demo account for Apple's reviewers (from the test environment, not production);
+- if the app is sold later: a separate company developer account rather than converting the personal one.
+
+App Store and TestFlight releases are a protected area: the owner approves each build.
+
+### Price data
+
+A licensed market price source for the Regional Price Calculator, chosen by the owner
+(`docs/QM2-PRICE-SOURCES-UK.md`). Until then: company prices only.
+
+## Technical debt
+
+1. **One module for the price of the client's choice.** The rule "option total + chosen optional items; deposit as a
+   percentage of that sum" exists twice: `quoteWithOptions` in `lib/sharedQuote.ts` (current application) and
+   `priceOfChoice` in `lib/v2/dto.ts` (2.0). The owner approved the three-line copy as temporary on 11 December 2026,
+   guarded by `tests/unit/v2_client_estimate.test.mjs`, which compares the two on every combination of the sample and
+   on 300 random choices. To do before Phase 3 (connection): move the rule into one independent module without
+   database, network or profile-cache access, used by both applications; the formula itself does not change. This
+   touches the financial formulas of the current application, so it needs the owner's approval first.
+2. **Two display rules that live in screen components.** `scheduleStatus` (payments close the stages in order) is
+   exported from `components/PaymentSchedule.tsx`, and the "estimate → receipts" figures are computed inside
+   `components/MaterialsCompare.tsx`. 2.0 copies them in `lib/v2/projectMoney.ts`; `tests/unit/v2_project_money.test.mjs`
+   compares the schedule copy with the original on every sample project and 300 random schedules, and checks that
+   the component still contains the materials formulas the copy follows. To do with item 1: move both into
+   `lib/statement.ts` unchanged and use them from both applications (needs the owner's approval).
+3. **Small screen rules copied in the second project-money PR.** The client-decisions history rule
+   (`components/ClientDecisions.tsx`), the store list and map search (`components/StoreLinks.tsx`) and the import's
+   store-from-file-name rule (`components/StoreImport.tsx`) live in screen components; `lib/v2/receiptTools.ts`
+   copies them and `tests/unit/v2_receipts.test.mjs` checks the originals still contain the same lines. Move them
+   into `lib/` with item 2.
+
+## Open questions
+
+1. Hybrid pricing rule; whole-dollar rounding; per-trade labor rates.
+2. Test environment: sign-in methods, whether it needs its own TestFlight build, who gets test accounts.
+3. Final plans, prices and limits of the subscription (the three-plan table above is only a proposal).
+4. When the repository becomes private.
+5. Items of the AI, commercial and Super Admin plans agreed elsewhere and not yet written in this file.

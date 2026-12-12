@@ -1,14 +1,16 @@
 "use client";
 import { useState } from "react";
-import { Wallet, CalendarDays, HardHat, Receipt, FileBarChart, Sparkles, Mic, Languages, Calculator, Tags, Box, ScanLine, FileSignature, ShoppingCart, Ruler, Inbox, Star, DatabaseBackup,
-  Building2, CreditCard, Bell, ShieldCheck, RefreshCw, SunMoon, LifeBuoy, FileLock2, ScrollText, LogOut, ChevronRight, Smartphone, Users } from "lucide-react";
+import { Info, Wallet, CalendarDays, HardHat, Receipt, FileBarChart, Sparkles, Mic, Languages, Calculator, Tags, Box, ScanLine, FileSignature, ShoppingCart, Ruler, Inbox, Star, DatabaseBackup,
+  Building2, CreditCard, Bell, ShieldCheck, RefreshCw, SunMoon, LifeBuoy, FileLock2, ScrollText, LogOut, ChevronRight, Smartphone, Users, Brain } from "lucide-react";
 import { AppearanceCard, Avatar, DemoBadge, LanguageList, Row, Sheet } from "@/components/v2/ui";
 import { useShell } from "@/components/v2/Shell";
 import { LANGS } from "@/lib/v2/i18n";
+import AboutCard from "@/components/v2/AboutCard";
+import { RUNNING } from "@/lib/v2/appVersion";
 
 export default function More() {
   const { toast, t, lang, appearance } = useShell();
-  const [sheet, setSheet] = useState<"" | "lang" | "look">("");
+  const [sheet, setSheet] = useState<"" | "lang" | "look" | "about">("");
   const open = (name: string) => () => toast(`${name} — ${t("opens the existing screen")}`);
   const appLabel = appearance === "light" ? t("Light") : appearance === "dark" ? t("Dark") : t("System");
   return (
@@ -18,8 +20,8 @@ export default function More() {
       <div className="qm2-space" />
       <div className="qm2-list">
         <button className="qm2-row" style={{ minHeight: 72 }} onClick={open(t("Company Profile"))}>
-          <Avatar name="Vasyl Koiat" />
-          <span className="qm2-row-main"><span className="qm2-row-title" style={{ display: "block", fontWeight: 600 }}>Vasyl Koiat</span><span className="qm2-row-sub" style={{ display: "block" }}>K&V House Renovation · {t("Owner")}</span></span>
+          <Avatar name="Alex Morgan" />
+          <span className="qm2-row-main"><span className="qm2-row-title" style={{ display: "block", fontWeight: 600 }}>Alex Morgan</span><span className="qm2-row-sub" style={{ display: "block" }}>Lakeview Home Renovation · {t("Owner")}</span></span>
           <ChevronRight size={18} className="qm2-chev" />
         </button>
       </div>
@@ -29,18 +31,19 @@ export default function More() {
           <div className="qm2-caption">{t("Business")}</div>
           <div className="qm2-list">
             <Row href="/v2/finances" icon={<Wallet size={18} />} iconBg="#34C759" title={t("Payments & Finances")} />
-            <Row onClick={open(t("Schedule"))} icon={<CalendarDays size={18} />} iconBg="#FF3B30" title={t("Schedule")} />
+            <Row href="/v2/tools/calendar" icon={<CalendarDays size={18} />} iconBg="#FF3B30" title={t("Schedule")} sub={t("Hours calendar")} />
             <Row href="/v2/finances" icon={<HardHat size={18} />} iconBg="#5856D6" title={t("Team & Workers")} sub={t("Hours, GPS shifts, payouts")} />
-            <Row onClick={open(t("Receipts & Expenses"))} icon={<Receipt size={18} />} iconBg="#FF9500" title={t("Receipts & Expenses")} />
+            <Row href="/v2/tools/receipts" icon={<Receipt size={18} />} iconBg="#FF9500" title={t("Receipts & Expenses")} sub={t("Import, e-mail, voice, where did I buy this")} />
             <Row onClick={open(t("Reports & Export"))} icon={<FileBarChart size={18} />} iconBg="#007AFF" title={t("Reports & Export")} />
           </div>
 
           <div className="qm2-caption">{t("Tools")}</div>
           <div className="qm2-list">
             <Row href="/v2/estimates/new" icon={<Sparkles size={18} />} iconBg="#AF52DE" title={t("AI Assistant")} />
+            <Row href="/v2/tools/remembered" icon={<Brain size={18} />} iconBg="#AF52DE" title={t("What the app remembers")} sub={t("Your habits applied to new estimates")} />
             <Row onClick={open(t("Meeting Recorder"))} icon={<Mic size={18} />} iconBg="#FF2D55" title={t("Meeting Recorder")} />
             <Row onClick={open(t("Translator"))} icon={<Languages size={18} />} iconBg="#32ADE6" title={t("Translator")} />
-            <Row href="/v2/tools/pricing" icon={<Calculator size={18} />} iconBg="#34C759" title={t("Price Calculator")} sub={t("Regional pricing — all 50 states")} />
+            <Row href="/v2/tools/pricing" icon={<Calculator size={18} />} iconBg="#34C759" title={t("Price Calculator")} sub={t("Your company prices")} />
             <Row onClick={open(t("Templates & Price List"))} icon={<Tags size={18} />} iconBg="#FF9500" title={t("Templates & Price List")} />
           </div>
 
@@ -70,6 +73,7 @@ export default function More() {
             <Row onClick={open(t("Help & Support"))} icon={<LifeBuoy size={18} />} iconBg="#FF9500" title={t("Help & Support")} />
             <Row onClick={open(t("Privacy Policy"))} icon={<FileLock2 size={18} />} iconBg="#8E8E93" title={t("Privacy Policy")} />
             <Row onClick={open(t("Terms of Service"))} icon={<ScrollText size={18} />} iconBg="#8E8E93" title={t("Terms of Service")} />
+            <Row onClick={() => setSheet("about")} icon={<Info size={18} />} iconBg="#8E8E93" title={t("About QuoteMaister")} end={RUNNING.version} />
           </div>
 
           <div className="qm2-caption">{t("Demo portals")}</div>
@@ -79,13 +83,15 @@ export default function More() {
           </div>
 
           <div className="qm2-space" />
-          <div className="qm2-list"><Row onClick={() => toast(t("Sign out is turned off in the demo"))} icon={<LogOut size={18} />} iconBg="#FF3B30" title={<span style={{ color: "var(--red)" }}>{t("Sign Out")}</span>} chevron={false} /></div>
+          <div className="qm2-list"><Row onClick={() => toast(t("Sign out is turned off in the demo"))} icon={<LogOut size={18} />} iconBg="#FF3B30" title={<span style={{ color: "var(--red-text)" }}>{t("Sign Out")}</span>} chevron={false} /></div>
         </div>
       </div>
       <p className="qm2-sub" style={{ textAlign: "center", marginTop: 16 }}>QuoteMaister 2.0 · {t("Preview with sample data")}</p>
 
-      <Sheet open={sheet === "lang"} onClose={() => setSheet("")} title={t("Language")}><LanguageList /></Sheet>
+      <Sheet open={sheet === "lang"} onClose={() => setSheet("")} title={t("Language")}><LanguageList />
+        <p className="qm2-sub" style={{ margin: "8px 4px 0", fontSize: 13 }}>{t("Documents (PDF), AI answers and push notifications are not translated yet — they stay in the language they were created in.")}</p></Sheet>
       <Sheet open={sheet === "look"} onClose={() => setSheet("")} title={t("Appearance")}><AppearanceCard /></Sheet>
+      <Sheet open={sheet === "about"} onClose={() => setSheet("")} title={t("About QuoteMaister")}><AboutCard /></Sheet>
     </div>
   );
 }

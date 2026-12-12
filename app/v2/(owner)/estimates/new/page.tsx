@@ -1,12 +1,16 @@
 "use client";
-import { Suspense, useMemo, useState, useEffect } from "react";
+import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Mic, Camera, Type, Sparkles, Paperclip, Plus, WandSparkles, Eye, Send, Save, Trash2, PencilLine, Calculator } from "lucide-react";
+import { Mic, Camera, Type, Sparkles, Paperclip, Save, Calculator, X } from "lucide-react";
 import Link from "next/link";
-import { BackBar, DemoNote, Segmented, Sheet } from "@/components/v2/ui";
+import { BackBar, DemoNote, Segmented } from "@/components/v2/ui";
+import EstimateEditor from "@/components/v2/owner/EstimateEditor";
 import { useShell } from "@/components/v2/Shell";
-import { clients, clientById, demoEstimateItems, money, type DemoItem } from "@/lib/v2/demo";
-import { LANGS, translate, type Lang } from "@/lib/v2/i18n";
+import { usePhotoUrls } from "@/components/v2/usePhotoUrls";
+import { clients, clientById, estimates } from "@/lib/v2/demo";
+import { blankLine, demoEstimateLines } from "@/lib/v2/demoEstimate";
+import { LANGS, type Lang } from "@/lib/v2/i18n";
+import type { CalcItem } from "@/lib/calcTypes";
 
 type Mode = "voice" | "photos" | "text";
 
@@ -20,23 +24,15 @@ function NewEstimateInner() {
   const [scope, setScope] = useState("Kitchen floor, about 280 sq ft. Remove old vinyl, repair a soft spot in the subfloor, install uncoupling membrane and 12×24 porcelain tile, grout and seal.");
   const [withMat, setWithMat] = useState(true);
   const [docLang, setDocLang] = useState<Lang>("en");      // language of the finished document — independent of the input / interface language
-  const [photos, setPhotos] = useState<string[]>([]);
-  const [items, setItems] = useState<DemoItem[]>(() => demoEstimateItems(true));
-  const [pdf, setPdf] = useState(false);
-  useEffect(() => () => photos.forEach(u => URL.revokeObjectURL(u)), [photos]);
-
-  const totals = useMemo(() => {
-    const line = (i: DemoItem) => Math.round(i.qty * i.price * 100) / 100;
-    const labor = items.filter(i => i.kind === "labor").reduce((a, i) => a + line(i), 0);
-    const materials = items.filter(i => i.kind === "materials").reduce((a, i) => a + line(i), 0);
-    return { labor, materials, total: labor + materials, line };
-  }, [items]);
+  const { photos, add: addPhotos, remove: removePhoto } = usePhotoUrls(12);   // previews stay valid when more photos are added
+  const [lines, setLines] = useState<CalcItem[]>(() => demoEstimateLines(true));
+  const [seed, setSeed] = useState(0);                     // a new result starts a fresh editor
+  // The estimate named in the link (?id=) is shown only as it was opened. A result generated or started by hand on
+  // this screen is a new estimate: it takes the client and address of the form and is never marked as accepted.
+  const [openedId, setOpenedId] = useState<string | null>(() => sp.get("id"));
 
   const pickClient = (id: string) => { setClientId(id); const c = clientById(id); if (c) setAddress(`${c.address}, ${c.city}`); };
-  const generate = () => { setStep("working"); setItems(demoEstimateItems(withMat)); window.setTimeout(() => setStep("result"), 1100); };
-  const upd = (id: string, patch: Partial<DemoItem>) => setItems(xs => xs.map(x => x.id === id ? { ...x, ...patch } : x));
-  const num = (v: string) => { const n = Number(v.replace(",", ".")); return Number.isFinite(n) && n >= 0 ? n : 0; };
-  const d = (s: string) => translate(docLang, s);          // document strings follow the document language
+  const generate = () => { setOpenedId(null); setStep("working"); setLines(demoEstimateLines(withMat)); setSeed(x => x + 1); window.setTimeout(() => setStep("result"), 1100); };
   const langSelect = (
     <div className="qm2-field">
       <label htmlFor="dl">{t("Document language")}</label>
@@ -46,70 +42,22 @@ function NewEstimateInner() {
 
   if (step === "working") return (
     <div className="qm2-page"><BackBar label={t("Cancel")} href="/v2/estimates" />
-      <div className="qm2-empty" style={{ paddingTop: 80 }}><Sparkles size={36} color="var(--accent)" /><p style={{ fontSize: 17, color: "var(--text)" }}>{t("Building your estimate…")}</p></div>
+      <div className="qm2-empty" style={{ paddingTop: 80 }}><Sparkles size={36} color="var(--accent-text)" /><p style={{ fontSize: 17, color: "var(--text)" }}>{t("Building your estimate…")}</p></div>
     </div>
   );
 
-  if (step === "result") return (
-    <div className="qm2-page">
-      <BackBar label={t("Edit request")} onBack={() => setStep("form")} right={<button className="qm2-ghost" onClick={() => toast(t("Draft saved"))}><Save size={18} />{t("Save Draft")}</button>} />
-      <div className="qm2-sub">{clientById(clientId)?.name} · {address}</div>
-      <h1 className="qm2-large" style={{ fontSize: 30 }}>{t("Estimate ready")}</h1>
-      <div className="qm2-space" />
-      <section className="qm2-fin" aria-label={t("Total Estimate")}>
-        <div className="qm2-fin-label">{t("Total Estimate")}</div>
-        <div className="qm2-fin-big">{money(totals.total, true)}</div>
-        <div className="qm2-fin-grid">
-          <div><span className="qm2-fin-label">{t("Labor")}</span><b>{money(totals.labor, true)}</b></div>
-          <div><span className="qm2-fin-label">{t("Materials")}</span><b>{money(totals.materials, true)}</b></div>
-        </div>
-      </section>
-      <div className="qm2-caption" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}><span>{t("Work and prices — tap to edit")}</span><PencilLine size={14} /></div>
-      <div className="qm2-list">
-        {items.map(i => (
-          <div className="qm2-item" key={i.id}>
-            <input className="name" value={i.name} onChange={e => upd(i.id, { name: e.target.value })} aria-label={t("Item name")} />
-            <button className="qm2-icon-btn" style={{ width: 36, height: 36, color: "var(--red)" }} aria-label={t("Remove")} onClick={() => setItems(xs => xs.filter(x => x.id !== i.id))}><Trash2 size={18} /></button>
-            <span className="nums">
-              <input inputMode="decimal" value={i.qty} onChange={e => upd(i.id, { qty: num(e.target.value) })} aria-label={t("Quantity")} /> {i.unit} ×
-              <input inputMode="decimal" value={i.price} onChange={e => upd(i.id, { price: num(e.target.value) })} aria-label={t("Unit price")} />
-            </span>
-            <span className="tot">{money(totals.line(i), true)}</span>
-          </div>
-        ))}
-      </div>
-      <div className="qm2-row-flex" style={{ marginTop: 10, flexWrap: "wrap" }}>
-        <button className="qm2-secondary" onClick={() => setItems(xs => [...xs, { id: "n" + Date.now(), name: t("New item"), kind: "labor", qty: 1, unit: "job", price: 0 }])}><Plus size={18} />{t("Add Item")}</button>
-        <button className="qm2-secondary" onClick={() => toast(t("Opens Refine with AI"))}><WandSparkles size={18} />{t("Refine with AI")}</button>
-        <button className="qm2-secondary" onClick={() => setPdf(true)}><Eye size={18} />{t("Preview PDF")}</button>
-      </div>
-      <div className="qm2-space" />
-      <div className="qm2-list">{langSelect}</div>
-      <p className="qm2-sub" style={{ marginTop: 12 }}>{t("AI suggestions stay editable — nothing is sent until you press Send.")}</p>
-      <div className="qm2-space" />
-      <button className="qm2-primary" onClick={() => toast(t("Demo — nothing was sent"))} disabled={items.length === 0}><Send size={20} />{t("Send")}</button>
-
-      <Sheet open={pdf} onClose={() => setPdf(false)} title={t("Preview PDF")}>
-        <div className="qm2-pdf" lang={docLang}>
-          <strong style={{ fontSize: 16 }}>K&V House Renovation</strong>
-          <div style={{ color: "#666" }}>{d("Estimate")} · {clientById(clientId)?.name} · {address}</div>
-          <table><tbody>
-            {items.map(i => <tr key={i.id}><td>{i.name}</td><td>{money(totals.line(i), true)}</td></tr>)}
-            <tr><td>{d("Labor")}</td><td>{money(totals.labor, true)}</td></tr>
-            <tr><td>{d("Materials")}</td><td>{money(totals.materials, true)}</td></tr>
-            <tr><td><b>{d("Total")}</b></td><td><b>{money(totals.total, true)}</b></td></tr>
-          </tbody></table>
-        </div>
-        <DemoNote>{t("Document labels follow the document language. Translating the work items themselves is done by the AI on the server — not connected in this demo.")}</DemoNote>
-      </Sheet>
-    </div>
-  );
+  if (step === "result") {
+    const est = (openedId && estimates.find(e => e.id === openedId)) || null;
+    const c = est ? clientById(est.clientId) : clientById(clientId);
+    const accepted = est && est.status === "accepted" && c ? { by: c.name, date: est.date } : null;
+    return <EstimateEditor key={seed} meta={{ client: c?.name || "", address: est && c ? `${c.address}, ${c.city}` : address, accepted }} initial={lines} includeMaterials={openedId ? true : withMat} docLang={docLang} setDocLang={setDocLang} onBack={() => setStep("form")} />;
+  }
 
   return (
     <div className="qm2-page">
       <BackBar href="/v2/estimates" label={t("Estimates")} right={<button className="qm2-ghost" onClick={() => toast(t("Draft saved"))}><Save size={18} />{t("Save Draft")}</button>} />
       <h1 className="qm2-large">{t("New Estimate")}</h1>
-      <div className="qm2-sub" style={{ display: "flex", alignItems: "center", gap: 6 }}><Sparkles size={16} color="var(--accent)" />{t("AI Estimate Assistant")}</div>
+      <div className="qm2-sub" style={{ display: "flex", alignItems: "center", gap: 6 }}><Sparkles size={16} color="var(--accent-text)" />{t("AI Estimate Assistant")}</div>
       <div className="qm2-space" />
       <Segmented label={t("Input")} value={mode} onChange={setMode} options={[{ value: "voice", label: t("Voice") }, { value: "photos", label: t("Photos") }, { value: "text", label: t("Text") }]} />
       <div className="qm2-space" />
@@ -133,10 +81,15 @@ function NewEstimateInner() {
         <div className="qm2-field">
           <span className="qm2-flabel">{t("Photos and attachments")}</span>
           <div className="qm2-thumbs">
-            {photos.map((u, i) => <img key={u} src={u} alt={`${i + 1}`} />)}
+            {photos.map((ph, i) => (
+              <span className="qm2-thumb" key={ph.id}>
+                <img src={ph.url} alt={t("Photo {n}", { n: i + 1 })} />
+                <button type="button" aria-label={`${t("Remove")}: ${t("Photo {n}", { n: i + 1 })}`} onClick={() => removePhoto(ph.id)}><X size={14} /></button>
+              </span>
+            ))}
             <label className="qm2-add" aria-label={t("Add photos")}>
               {mode === "photos" ? <Camera size={22} /> : <Paperclip size={22} />}
-              <input type="file" accept="image/*" multiple hidden onChange={e => { const fs = Array.from(e.target.files || []).slice(0, 8); setPhotos(ps => [...ps, ...fs.map(f => URL.createObjectURL(f))]); e.target.value = ""; }} />
+              <input type="file" accept="image/*" multiple hidden onChange={e => { addPhotos(e.target.files); e.target.value = ""; }} />
             </label>
           </div>
         </div>
@@ -151,7 +104,7 @@ function NewEstimateInner() {
       <div className="qm2-space" />
       <button className="qm2-primary" onClick={generate} disabled={mode !== "voice" && !scope.trim() && photos.length === 0}><Sparkles size={20} />{t("Generate Estimate")}</button>
       <div style={{ textAlign: "center", marginTop: 6 }}>
-        <button className="qm2-ghost" onClick={() => { setItems([{ id: "m1", name: t("New item"), kind: "labor", qty: 1, unit: "job", price: 0 }]); setStep("result"); }}><Type size={18} />{t("Create Manually")}</button>
+        <button className="qm2-ghost" onClick={() => { setOpenedId(null); setLines([blankLine("m1", t("New item"))]); setSeed(x => x + 1); setStep("result"); }}><Type size={18} />{t("Create Manually")}</button>
       </div>
       <DemoNote>{t("Demo: the result is a fixed sample. The real AI estimate engine is unchanged and not called from this preview.")}</DemoNote>
     </div>
