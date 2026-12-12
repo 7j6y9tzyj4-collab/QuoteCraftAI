@@ -185,3 +185,18 @@ names for that module, and nothing else.
   (a deposit is not an expense, a return is negative), recorded helper hours at the helper's rate, and the sample's
   other expenses. At the start the figures equal the sample exactly.
 - **Tests:** `tests/unit/v2_receipts.test.mjs`.
+
+## Team: hours calendar (inventory W13)
+
+- `lib/v2/hoursCalendar.ts` (owner-only) lists the sample GPS shifts, the hours and payouts recorded in the visit's
+  statements and the planned jobs (today's schedule, upcoming project starts) by day. Totals per person follow the
+  current calendar (`components/HoursCalendar.tsx`): cost = hours × rate.
+- Adding hours or a payout writes into the project's statement, as the current calendar does; a helper not in that
+  project's crew joins it with his rate. `liveWorkerTotals` counts the visit's payouts, so Team, the calendar, the
+  project's labor cost (`crewSummary`) and the finance views show the same hours and pay. A payout pays what was
+  already counted: expenses do not change.
+- Validation: hours 0–24 and a positive amount, read from the text on screen; a real date. The same hours for the same
+  person, day and project, or the same payout on the same day, needs a second tap.
+- Week / month grid, previous / next, filter by worker; switching the view keeps the selected day in the grid.
+- **Tests:** `tests/unit/v2_team_calendar.test.mjs`.
+
