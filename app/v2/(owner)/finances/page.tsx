@@ -1,10 +1,11 @@
 "use client";
 import { useMemo, useState } from "react";
-import { DollarSign, Package, HardHat, Wrench, CircleDot, Receipt, Clock, FileText, Search, MapPin } from "lucide-react";
+import { CalendarDays, DollarSign, Package, HardHat, Wrench, CircleDot, Receipt, Clock, FileText, Search, MapPin } from "lucide-react";
 import { Avatar, BackBar, Badge, DemoNote, Row, Segmented, fmtDate } from "@/components/v2/ui";
 import { useShell } from "@/components/v2/Shell";
 import { balance, clientById, finance, money, spent, sum, type Period } from "@/lib/v2/demo";
 import { liveProjects, liveWorkerTotals } from "@/lib/v2/projectMoney";
+import { entrySource } from "@/lib/v2/hoursCalendar";
 import { useMoney } from "@/components/v2/owner/useMoney";
 import { gpsLabel, shiftLabel, shifts, workers } from "@/lib/v2/demo2";
 
@@ -124,6 +125,7 @@ export default function Finances() {
 
       {tab === "team" && (
         <>
+          <div className="qm2-list" style={{ marginTop: 12 }}><Row href="/v2/tools/calendar" icon={<CalendarDays size={18} />} iconBg="#FF3B30" title={t("Hours calendar")} sub={t("Hours, payouts and planned jobs by day")} /></div>
           <div className="qm2-caption">{t("Workers")}</div>
           <div className="qm2-list">
             {workers.map(w => { const tt = liveWorkerTotals(all, w.id); return (
@@ -140,7 +142,7 @@ export default function Finances() {
             ))}
             {workers.flatMap(w => liveWorkerTotals(all, w.id).logged.map(e => (
               <Row key={e.id} wrap icon={<MapPin size={18} />} iconBg="#FF2D55" title={`${w.name} · ${e.hours} h`}
-                sub={<>{fmtDate(e.date, locale)} · {projects.find(p => p.id === e.projectId)?.title}<br /><Badge tone="gray">{t("voice log")}</Badge></>} chevron={false} />)))}
+                sub={<>{fmtDate(e.date, locale)} · {projects.find(p => p.id === e.projectId)?.title}<br /><Badge tone="gray">{t(entrySource(e.id) === "calendar" ? "Hours calendar" : "voice log")}</Badge></>} chevron={false} />)))}
           </div>
         </>
       )}

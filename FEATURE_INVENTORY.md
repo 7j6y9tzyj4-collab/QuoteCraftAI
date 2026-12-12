@@ -45,10 +45,10 @@ A row is done only when its "Done when" holds **and** every listed test is recor
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Estimates | 13 | 4 | 4 | 0 | 1 | 0 | 22 |
 | Payments and project money | 18 | 5 | 5 | 0 | 0 | 0 | 28 |
-| Team and helpers | 7 | 5 | 1 | 3 | 0 | 2 | 18 |
+| Team and helpers | 8 | 5 | 1 | 2 | 0 | 2 | 18 |
 | Clients, site survey, tools | 3 | 0 | 7 | 1 | 0 | 0 | 11 |
 | Account, settings, platform | 0 | 0 | 6 | 5 | 2 | 5 | 18 |
-| **All** | **41** | **14** | **23** | **9** | **3** | **7** | **97** |
+| **All** | **42** | **14** | **23** | **8** | **3** | **7** | **97** |
 
 ## Estimates
 
@@ -192,7 +192,7 @@ A row is done only when its "Done when" holds **and** every listed test is recor
 | W10 | Owner inbox: what helpers sent and is not yet applied; apply to the statement (claim → apply → save → finish) | `WorkerInbox`; `HelperFresh`; `lib/inboxApply.ts` | `partial` | "New from helper" row only |
 | W11 | Team per project: hours by day, rate, accrued / paid / owed, payouts | `CrewPanel` | `partial` | "Labor & Hours" row; Finances → Team |
 | W12 | What I owe helpers across all projects (labor and receipts from their card) | `CrewOwed` | `partial` | Finances → Team |
-| W13 | Hours calendar: all projects by day / week / month, payouts, planned jobs from Google Calendar | `HoursCalendar`; `api/calendar-ics` | `absent` |  |
+| W13 | Hours calendar: all projects by day / week / month, payouts, planned jobs from Google Calendar | `HoursCalendar`; `api/calendar-ics` | `screen` | Finances › Team › Hours calendar and More › Schedule: week / month grid of all projects, hours per day, payouts, planned jobs; totals per person (cost = hours × rate, as the current calendar). Adding hours or a payout writes into the project's statement, so Team, the project's labor cost and the finance views show it at once; duplicates need a second tap. *Demo — needs real integration:* the jobs from Google Calendar (`api/calendar-ics`) and saving |
 | W14 | Jobs schedule: planned jobs, where work already happened, free days | `JobsSchedule` | `partial` | "Today" on Home; "Schedule" row |
 | W15 | Owner's own arrival / departure and one-tap hours (iPhone app) | `OnSiteCard`; `api/owner-geo` | `absent` |  |
 | W16 | "As the helper sees it" preview | `WorkerPreviewRows` | `screen` | Row "Worker Portal" |
