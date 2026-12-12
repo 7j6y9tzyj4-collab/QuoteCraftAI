@@ -8,6 +8,7 @@ import { usePathname } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ComponentType, type ReactNode } from "react";
 import { Check } from "lucide-react";
 import { LANGS, translate, type Lang } from "@/lib/v2/i18n";
+import UpdateBanner from "@/components/v2/UpdateBanner";
 
 export type Appearance = "light" | "dark" | "system";
 export type Scope = "owner" | "worker" | "client";
@@ -63,7 +64,7 @@ export default function Shell({ scope, tabs, brand, footer, children }: { scope:
           ))}
           {footer && <div className="qm2-side-foot">{footer}</div>}
         </nav>
-        <main className="qm2-scroll">{children}{footer && <div className="qm2-foot">{footer}</div>}</main>
+        <main className="qm2-scroll"><UpdateBanner />{children}{footer && <div className="qm2-foot">{footer}</div>}</main>
         <nav className="qm2-tabbar" aria-label={t("Main")}>
           {tabs.map(tab => (
             <Link key={tab.href} href={tab.href} className="qm2-tab" aria-current={active(tab) ? "page" : undefined}>

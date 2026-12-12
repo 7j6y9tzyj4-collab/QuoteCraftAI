@@ -233,3 +233,13 @@ are not changed or imported.
   current application's `crewSummary`. A helper's hours add to Team, pay, the project's labor cost and the finances.
 - **Tests:** `tests/unit/v2_onsite.test.mjs`.
 
+## Account: new version (inventory S12)
+
+- `lib/v2/appVersion.ts` keeps the current Update button's rule (`components/UpdateButton.tsx`, compared by test):
+  the first version seen is the running one; a later different answer means a new version; an empty answer
+  (offline) changes nothing; in the iPhone app the button shows only when a new version is out.
+- `components/v2/UpdateBanner.tsx` sits in the shell of every portal and appears only for a new version; Reload
+  restarts the app. More › About QuoteMaister shows the version and build, "Check for updates", what's new and Reload.
+- The preview makes no network call: its sample server can publish the next version from About ("Demo").
+- **Tests:** `tests/unit/v2_app_update.test.mjs`.
+
