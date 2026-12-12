@@ -46,7 +46,10 @@ t(Object.keys(IDS).every(id => /^[a-z0-9_]+\.[0-9a-f]{6}$/.test(id)) && makeId("
 // isolation: the preview must not reach Supabase, the app's API routes or the network
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
 const walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]);
-const REUSED = ["lib/calcEngine", "lib/tiers", "lib/calcTypes", "lib/types"];
+// lib/calcEngine, lib/tiers, lib/calcTypes, lib/types: estimate block (owner approval, 11 December 2026).
+// lib/statement, lib/receiptBatch: project money (owner approval, 11 December 2026); lib/changeOrder is their only
+// transitive dependency (a type referenced from lib/statement) and is held to the same rules.
+const REUSED = ["lib/calcEngine", "lib/tiers", "lib/calcTypes", "lib/types", "lib/statement", "lib/receiptBatch", "lib/changeOrder"];
 const files = ["app/v2", "components/v2", "lib/v2"].flatMap(d => walk(path.join(root, d))).filter(f => /\.(tsx?|css)$/.test(f));
 for (const f of files) {
   const src = fs.readFileSync(f, "utf8"), rel = path.relative(root, f);
@@ -64,7 +67,10 @@ for (const f of files) {
 // The allowed calculation modules are pure: no Supabase, no network, no environment, no storage, and they import
 // only each other. If one of them ever gains such a dependency, the preview must stop importing it.
 for (const mod of REUSED) {
-  const file = path.join(root, mod + ".ts"), src = fs.readFileSync(file, "utf8");
+  const file = path.join(root, mod + ".ts"), raw = fs.readFileSync(file, "utf8");
+  // comments are not code: a comment may mention where a field is stored (e.g. "Supabase Storage"). Block comments
+  // and line comments are removed before the checks; "//" right after ":" (a URL in a string) is kept.
+  const src = raw.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
   assert.ok(!/supabase|createClient|process\.env|\bfetch\s*\(|XMLHttpRequest|WebSocket|localStorage|sessionStorage|indexedDB|document\.|window\./i.test(src), "allowed calculation module is pure: " + mod);
   // no way to load anything else at run time, read the environment or reach a global
   assert.ok(!/\brequire\s*\(|\bprocess\b|globalThis|\beval\s*\(|new\s+Function|navigator\.|cookie/i.test(src), "allowed calculation module has no dynamic import, environment or global access: " + mod);

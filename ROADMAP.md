@@ -34,7 +34,8 @@ maximum reuse of the existing code: current components, libraries and API routes
 rather than written again, and proven server logic is not rewritten without need.
 
 1. Native Apple pass over every existing screen (master spec, section 4).
-2. (Estimate block done, PR #14 and #15; E15 and E20 are still menu rows.)
+2. (Estimate block done, PR #14 and #15; E15 and E20 are still menu rows. Project money, first part — P06, P07,
+   P12, P14 — in review; second part — P04, P05, P16, P19, P23, P24, P25, P27 — next.)
    A designed place for each of the 29 functions that had none, and a full screen for each of the 21 that are only
    a menu row (`FEATURE_INVENTORY.md`, "Plan" tables). Suggested order: estimate (E04, E05, E07, E10, E14–E16, E20)
    → project money (P04–P07, P12, P14, P16, P19, P23–P25, P27) → team (W08, W13, W15) → links and account (C04,
@@ -205,6 +206,12 @@ A licensed market price source for the Regional Price Calculator, chosen by the 
    on 300 random choices. To do before Phase 3 (connection): move the rule into one independent module without
    database, network or profile-cache access, used by both applications; the formula itself does not change. This
    touches the financial formulas of the current application, so it needs the owner's approval first.
+2. **Two display rules that live in screen components.** `scheduleStatus` (payments close the stages in order) is
+   exported from `components/PaymentSchedule.tsx`, and the "estimate → receipts" figures are computed inside
+   `components/MaterialsCompare.tsx`. 2.0 copies them in `lib/v2/projectMoney.ts`; `tests/unit/v2_project_money.test.mjs`
+   compares the schedule copy with the original on every sample project and 300 random schedules, and checks that
+   the component still contains the materials formulas the copy follows. To do with item 1: move both into
+   `lib/statement.ts` unchanged and use them from both applications (needs the owner's approval).
 
 ## Open questions
 
