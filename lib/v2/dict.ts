@@ -965,4 +965,5 @@ export const DICT: Record<string, [string, string, string]> = {
   "Zoom in": ["Збільшити", "Powiększ", "Acercar"],
   "Zoom out": ["Зменшити", "Pomniejsz", "Alejar"],
   "On a drawn shape, draw the niche as part of the outline.": ["На намальованій формі малюй нішу як частину контуру.", "Na narysowanym kształcie narysuj niszę jako część obrysu.", "En una forma dibujada, dibuja el nicho como parte del contorno."],
+  "No place for a partition across the middle of this shape.": ["На цій формі немає місця для перегородки посередині.", "W tym kształcie nie ma miejsca na ściankę przez środek.", "No hay lugar para un tabique en el medio de esta forma."],
 };

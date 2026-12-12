@@ -82,6 +82,17 @@ t(R.EDIT_FEATURE.id === "plan-edit" && read("app/api/plan-edit/route.ts").includ
   const pg = read("app/v2/(owner)/tools/plan/page.tsx");
   t(pg.includes("{(room.openings ?? []).map(o => {") && !pg.includes("{rect && (room.openings") && pg.includes("sideSegment(geo, w)"), "openings are drawn on every shape");
 }
+{ // 5 (round 2). a partition stays inside a drawn shape
+  const cut = { ...S.newRoom("x"), length: "120", width: "96", height: "96", outline: { pts: [[0, 0], [48, 0], [48, 72], [120, 72], [120, 96], [0, 96]] } };
+  const pc = R.partition(cut);
+  t(pc.x1 === 60 && pc.y1 === 72 && pc.y2 > 72 && pc.y2 <= 96, "Codex's example: the partition starts at the room's wall (y 72), not in the cut-out");
+  t(S.roomAreas({ ...cut, walls: [pc] }).wallsSqft < 364.8, "the wall quantity no longer counts a partition outside the room");
+  t(JSON.stringify(R.insideAt(cut.outline.pts, 60)) === "[72,96]" && JSON.stringify(R.insideAt(cut.outline.pts, 24)) === "[0,96]" && R.insideAt(cut.outline.pts, 130) === null, "inside stretches of a vertical line (even-odd)");
+  const rectP = R.partition({ ...S.newRoom("r"), length: "102", width: "60" }); t(rectP.x1 === 51 && rectP.y1 === 0 && rectP.y2 === 36, "a rectangle is as before (51, 0 → 36)");
+  const ring = { ...S.newRoom("u"), length: "120", width: "96", outline: { pts: [[0, 0], [50, 0], [50, 90], [70, 90], [70, 0], [120, 0], [120, 96], [0, 96]] } };
+  const pr = R.partition(ring); t(pr.y1 >= 90 && pr.y2 <= 96, "a U-shape: the partition goes only where the line is inside");
+  t(read("app/v2/(owner)/tools/plan/page.tsx").includes('t("No place for a partition across the middle of this shape.")'), "no inside place: refused with the reason");
+}
 { // 3. the plan opens on the room chosen in the survey
   surveyStore.reset(); const hall = surveyStore.get().rooms[1].id;
   t(surveyStore.selected() === surveyStore.get().rooms[0].id, "first room by default");

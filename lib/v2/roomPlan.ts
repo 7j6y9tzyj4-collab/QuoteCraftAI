@@ -80,12 +80,27 @@ export const movedTo = (pos: P): Partial<Room> => ({ floorPos: { x: r16(pos[0]),
 
 export function door(wall: string): Opening { return { id: uid("op"), name: L("Door"), w: DOOR.w, h: DOOR.h, count: 1, wall, t: 0.5, swing: "in" }; }
 export function windowOn(wall: string): Opening { return { id: uid("op"), name: L("Window"), w: WINDOW.w, h: WINDOW.h, count: 1, wall, t: 0.5 }; }
-/** A partition across the room at mid-length, 4½" thick (the current default thickness). */
+/** A partition at mid-length, 4½" thick (the current default thickness), running from a wall 60 % of the way across.
+ *  It must lie inside the room: on a drawn shape the vertical line at mid-length is cut by the outline and the
+ *  partition starts at the top of the longest inside stretch; if there is none, no partition (Codex, PR #28). */
 export function partition(r: Room): InnerWall | null {
   const Ln = parseInches(r.length), W = parseInches(r.width);
   if (!Ln || !W) return null;
-  const x = r16(Ln / 2);
-  return { id: uid("wall"), x1: x, y1: 0, x2: x, y2: r16(W * 0.6), th: 4.5 };
+  const g = roomGeo(r, [0, 0]), xs = g.pts.map(p => p[0]);
+  const x = r16((Math.min(...xs) + Math.max(...xs)) / 2);
+  const span = insideAt(g.pts, x);
+  if (!span) return null;
+  return { id: uid("wall"), x1: x, y1: r16(span[0]), x2: x, y2: r16(span[0] + (span[1] - span[0]) * 0.6), th: 4.5 };
+}
+/** The longest stretch of the vertical line x that lies inside the polygon (even-odd rule), or null. */
+export function insideAt(pts: P[], x: number): [number, number] | null {
+  const ys: number[] = [];
+  pts.forEach((a, i) => { const b = pts[(i + 1) % pts.length]!; const lo = Math.min(a[0], b[0]), hi = Math.max(a[0], b[0]);
+    if (x > lo && x < hi) ys.push(a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0])); });
+  ys.sort((p, q) => p - q);
+  let best: [number, number] | null = null;
+  for (let i = 0; i + 1 < ys.length; i += 2) { const s0 = ys[i]!, s1 = ys[i + 1]!; if (s1 - s0 > 1 && (!best || s1 - s0 > best[1] - best[0])) best = [s0, s1]; }
+  return best;
 }
 /** A niche (an added bay) on a wall, 24" wide and 12" deep. */
 export function niche(wall: string): Part { return { id: uid("niche"), name: L("Niche"), kind: "add", length: "24", depth: "12", wall, pos: "middle" }; }
@@ -125,7 +140,7 @@ export function editInWords(r: Room, text: string): WordsResult {
   if (!s) return { patch: null, said: L("Type what to change, e.g. \"length 10 ft\" or \"add a window on wall B\".") };
   if (has(s, "window")) { const w = wallIn(s); return { patch: { openings: [...(r.openings ?? []), windowOn(w)] }, said: L("Window added on wall {wall}."), vars: { wall: w } }; }
   if (has(s, "door")) { const w = wallIn(s); return { patch: { openings: [...(r.openings ?? []), door(w)] }, said: L("Door added on wall {wall}."), vars: { wall: w } }; }
-  if (has(s, "partition")) { const p = partition(r); return p ? { patch: { walls: [...(r.walls ?? []), p] }, said: L("Partition added.") } : { patch: null, said: L("Enter the length and width first.") }; }
+  if (has(s, "partition")) { const p = partition(r); return p ? { patch: { walls: [...(r.walls ?? []), p] }, said: L("Partition added.") } : { patch: null, said: parseInches(r.length) && parseInches(r.width) ? L("No place for a partition across the middle of this shape.") : L("Enter the length and width first.") }; }
   if (has(s, "niche")) return addNiche(r, wallIn(s));
   const key = has(s, "length") ? "length" : has(s, "width") ? "width" : null;
   if (key) {

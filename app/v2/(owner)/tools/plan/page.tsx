@@ -55,7 +55,7 @@ export default function RoomPlan() {
     if (r.patch) { apply(room.id, r.patch); setWords(""); }
     setMsg({ text: t(r.said, r.vars), ok: !!r.patch });
   };
-  const addPartition = () => { const p = partition(room); if (!p) { setMsg({ text: t("Enter the length and width first."), ok: false }); return; } apply(room.id, { walls: [...(room.walls ?? []), p] }); setMsg({ text: t("Partition added."), ok: true }); };
+  const addPartition = () => { const p = partition(room); if (!p) { setMsg({ text: parseInches(room.length) && parseInches(room.width) ? t("No place for a partition across the middle of this shape.") : t("Enter the length and width first."), ok: false }); return; } apply(room.id, { walls: [...(room.walls ?? []), p] }); setMsg({ text: t("Partition added."), ok: true }); };
 
   return (
     <div className="qm2-page">
