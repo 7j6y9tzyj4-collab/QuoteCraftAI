@@ -6,6 +6,7 @@ import { DemoBadge, Row, fmtDate, maps, sms, tel } from "@/components/v2/ui";
 import { useShell } from "@/components/v2/Shell";
 import { clientById, homeFinance, money, projectById, today } from "@/lib/v2/demo";
 import { liveProjects } from "@/lib/v2/projectMoney";
+import OnSiteCard from "@/components/v2/owner/OnSiteCard";
 import { useMoney } from "@/components/v2/owner/useMoney";
 
 const ATT_ICON = { helper: { I: UserRoundCheck, bg: "#34C759" }, estimate: { I: FileClock, bg: "#FF9500" }, payment: { I: BellRing, bg: "#FF3B30" } } as const;
@@ -38,6 +39,8 @@ export default function Home() {
         </div>
         <Link className="qm2-fin-link" href="/v2/finances">{t("View finances")} <ChevronRight size={18} /></Link>
       </section>
+
+      <OnSiteCard />
 
       <div className="qm2-space" />
       <Link className="qm2-primary" href="/v2/estimates/new"><Plus size={22} strokeWidth={2.4} />{t("New Estimate")}</Link>

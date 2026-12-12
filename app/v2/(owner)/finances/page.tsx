@@ -5,7 +5,7 @@ import { Avatar, BackBar, Badge, DemoNote, Row, Segmented, fmtDate } from "@/com
 import { useShell } from "@/components/v2/Shell";
 import { balance, clientById, finance, money, spent, sum, type Period } from "@/lib/v2/demo";
 import { liveProjects, liveWorkerTotals } from "@/lib/v2/projectMoney";
-import { entrySource } from "@/lib/v2/hoursCalendar";
+import { sourceLabel } from "@/lib/v2/hoursCalendar";
 import { useMoney } from "@/components/v2/owner/useMoney";
 import { gpsLabel, shiftLabel, shifts, workers } from "@/lib/v2/demo2";
 
@@ -142,7 +142,7 @@ export default function Finances() {
             ))}
             {workers.flatMap(w => liveWorkerTotals(all, w.id).logged.map(e => (
               <Row key={e.id} wrap icon={<MapPin size={18} />} iconBg="#FF2D55" title={`${w.name} · ${e.hours} h`}
-                sub={<>{fmtDate(e.date, locale)} · {projects.find(p => p.id === e.projectId)?.title}<br /><Badge tone="gray">{t(entrySource(e.id) === "calendar" ? "Hours calendar" : "voice log")}</Badge></>} chevron={false} />)))}
+                sub={<>{fmtDate(e.date, locale)} · {projects.find(p => p.id === e.projectId)?.title}<br /><Badge tone="gray">{t(sourceLabel(e.id))}</Badge></>} chevron={false} />)))}
           </div>
         </>
       )}

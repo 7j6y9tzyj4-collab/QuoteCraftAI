@@ -45,10 +45,10 @@ A row is done only when its "Done when" holds **and** every listed test is recor
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Estimates | 13 | 4 | 4 | 0 | 1 | 0 | 22 |
 | Payments and project money | 18 | 5 | 5 | 0 | 0 | 0 | 28 |
-| Team and helpers | 9 | 5 | 1 | 1 | 0 | 2 | 18 |
+| Team and helpers | 10 | 5 | 1 | 0 | 0 | 2 | 18 |
 | Clients, site survey, tools | 3 | 0 | 7 | 1 | 0 | 0 | 11 |
 | Account, settings, platform | 0 | 0 | 6 | 5 | 2 | 5 | 18 |
-| **All** | **43** | **14** | **23** | **7** | **3** | **7** | **97** |
+| **All** | **44** | **14** | **23** | **6** | **3** | **7** | **97** |
 
 ## Estimates
 
@@ -194,7 +194,7 @@ A row is done only when its "Done when" holds **and** every listed test is recor
 | W12 | What I owe helpers across all projects (labor and receipts from their card) | `CrewOwed` | `partial` | Finances → Team |
 | W13 | Hours calendar: all projects by day / week / month, payouts, planned jobs from Google Calendar | `HoursCalendar`; `api/calendar-ics` | `screen` | Finances › Team › Hours calendar and More › Schedule: week / month grid of all projects, hours per day, payouts, planned jobs; totals per person (cost = hours × rate, as the current calendar). Adding hours or a payout writes into the project's statement, so Team, the project's labor cost and the finance views show it at once; duplicates need a second tap. *Demo — needs real integration:* the jobs from Google Calendar (`api/calendar-ics`) and saving |
 | W14 | Jobs schedule: planned jobs, where work already happened, free days | `JobsSchedule` | `partial` | "Today" on Home; "Schedule" row |
-| W15 | Owner's own arrival / departure and one-tap hours (iPhone app) | `OnSiteCard`; `api/owner-geo` | `absent` |  |
+| W15 | Owner's own arrival / departure and one-tap hours (iPhone app) | `OnSiteCard`; `api/owner-geo` | `screen` | Home › On site: who, which job, arrival, departure, time on site and the GPS status (sample sessions); the current card's rules (shown while on site or after 20+ minutes; quarter-hour suggestion, editable). Recording asks for confirmation, a recorded session cannot be recorded again, the same hours already in the calendar need a second confirmation; hours go into the project's statement, so the calendar, Team, pay and the project's figures agree (the owner's own hours cost nothing). *Demo — needs real integration:* arrival / departure from the iPhone app's geofences (`OnSiteCard`, `api/owner-geo`) — GPS code, geofences, background tracking and iOS permissions are not touched |
 | W16 | "As the helper sees it" preview | `WorkerPreviewRows` | `screen` | Row "Worker Portal" |
 | W17 | Push to the owner when a helper adds hours, a receipt or a photo | `lib/push.ts` | `server` | Not shown in the preview |
 | W18 | Evening check of shifts left open; weekly summary push | `api/cron/shifts`, `api/cron/weekly` | `server` |  |

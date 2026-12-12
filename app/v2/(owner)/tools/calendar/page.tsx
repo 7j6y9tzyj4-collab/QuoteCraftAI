@@ -10,7 +10,7 @@ import { useMoney } from "@/components/v2/owner/useMoney";
 import { moneyStore } from "@/lib/v2/moneyStore";
 import { money, projectById, today } from "@/lib/v2/demo";
 import { gpsLabel, shiftLabel, workers } from "@/lib/v2/demo2";
-import { addDays, addHours, addMonths, addPayout, calendarEntries, duplicateHours, duplicatePayout, entrySource, monthDays, periodTotals, weekDays, type CalEntry } from "@/lib/v2/hoursCalendar";
+import { addDays, addHours, addMonths, addPayout, calendarEntries, personOf, duplicateHours, duplicatePayout, sourceLabel, monthDays, periodTotals, weekDays, type CalEntry } from "@/lib/v2/hoursCalendar";
 import { paymentDraft } from "@/lib/v2/projectMoney";
 import type { GpsState, ShiftStatus } from "@/lib/v2/labels";
 
@@ -29,7 +29,7 @@ export default function HoursCalendarPage() {
   const tot = periodTotals(entries, days, who);
   const onDay = (d: string) => entries.filter(e => e.date === d && (!who || e.kind === "job" || e.workerId === who));
   const dayHours = (d: string) => periodTotals(entries, [d], who).hours;
-  const name = (id: string) => workers.find(w => w.id === id)?.name || "";
+  const name = (id: string) => personOf(id)?.name || "";
   const projectsList = Object.values(all).filter(s => !s.own);
   // add hours / payout for the selected day
   const [form, setForm] = useState<"" | "hours" | "payout">("");
@@ -56,7 +56,7 @@ export default function HoursCalendarPage() {
     if (e.kind === "payout") return <Row key={e.id} chevron={false} wrap icon={<DollarSign size={18} />} iconBg="#34C759" title={`${name(e.workerId)} · ${t("Payout")}`} sub={[e.method, proj].filter(Boolean).join(" · ")} end={money(e.amount, true)} />;
     if (e.kind === "shift") return <Row key={e.id} chevron={false} wrap icon={<MapPin size={18} />} iconBg={e.gps === "verified" ? "#34C759" : e.gps === "unverified" ? "#FF9500" : "#8E8E93"} title={`${name(e.workerId)} · ${e.hours} h`}
       sub={<>{proj}<br /><Badge tone={gpsLabel[e.gps as GpsState].tone}>{t(gpsLabel[e.gps as GpsState].label)}</Badge> <Badge tone={shiftLabel[e.status as ShiftStatus].tone}>{t(shiftLabel[e.status as ShiftStatus].label)}</Badge></>} />;
-    return <Row key={e.id} chevron={false} wrap icon={<HardHat size={18} />} iconBg="#FF2D55" title={`${name(e.workerId)} · ${e.hours} h`} sub={<>{proj}<br /><Badge tone="gray">{t(entrySource(e.id) === "calendar" ? "Hours calendar" : "voice log")}</Badge></>} />;
+    return <Row key={e.id} chevron={false} wrap icon={<HardHat size={18} />} iconBg="#FF2D55" title={`${name(e.workerId)} · ${e.hours} h`} sub={<>{proj}<br /><Badge tone="gray">{t(sourceLabel(e.id))}</Badge></>} />;
   };
   return (
     <div className="qm2-page">
