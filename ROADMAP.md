@@ -35,7 +35,7 @@ rather than written again, and proven server logic is not rewritten without need
 
 1. Native Apple pass over every existing screen (master spec, section 4).
 2. (Estimate block done, PR #14 and #15; E15 and E20 are still menu rows. Project money: P06, P07, P12, P14 in PR #16;
-   P04, P05, P16, P19, P23, P24, P25, P27 in the second PR. Team block in small PRs: W13 hours calendar (PR #18) and W08 shopping list (PR #19) merged; W15 on-site card (PR #20) merged. Links and account block in small PRs: S12 new version (PR #21) merged; S11 feedback in review; S02 first-run set-up, S05 AI usage, C04 links (demo screens) and S01 sign-in (demo screens) next, each its own PR.)
+   P04, P05, P16, P19, P23, P24, P25, P27 in the second PR. Team block in small PRs: W13 hours calendar (PR #18) and W08 shopping list (PR #19) merged; W15 on-site card (PR #20) merged. Links and account block in small PRs: S12 new version (PR #21) and S11 feedback (PR #22) merged; S02 first-run set-up (demo: draft in the browser, opens by itself for a new demo account) in review; S05 AI usage, C04 links (demo screens) and S01 sign-in (demo screens) next, each its own PR.)
    A designed place for each of the 29 functions that had none, and a full screen for each of the 21 that are only
    a menu row (`FEATURE_INVENTORY.md`, "Plan" tables). Suggested order: estimate (E04, E05, E07, E10, E14–E16, E20)
    → project money (P04–P07, P12, P14, P16, P19, P23–P25, P27) → team (W08, W13, W15) → links and account (C04,
@@ -204,6 +204,26 @@ App Store and TestFlight releases are a protected area: the owner approves each 
 A licensed market price source for the Regional Price Calculator, chosen by the owner
 (`docs/QM2-PRICE-SOURCES-UK.md`). Until then: company prices only.
 
+## S02 first-run set-up — production-ready conditions (owner, 12 December 2026)
+
+The demo screen (PR #23) is **Demo Ready** only. It becomes Production Ready when all of these hold; most belong to
+Phase 3–4 and touch protected areas (financial formulas, authorization), so each needs the owner's approval first.
+
+1. Company settings are saved on the server (today the current app writes `user_settings`; 2.0 uses the same record).
+2. One source for the company's financial parameters (labor rate, minimum job price, markup, overhead, margin, travel).
+3. S02, the price calculator, the price list and estimates all read that one source — no separate copies (today the
+   2.0 calculator has its own sample rate of $85 and S02 starts at $95: the demo marks the S02 rate as not used yet).
+4. The price list is rescaled only after the user confirms, with a preview of each changed price (today the current
+   app rescales once, silently, and only when no price list exists yet).
+5. One shared module for the financial formulas, no duplicates (see Technical debt).
+6. Prices the user set by hand in the price list are protected from rescaling.
+7. Estimates created earlier keep the prices they were made with (historical prices are never recalculated).
+8. The set-up opens by itself after a real user signs up (today's rule: the saved company name is empty and the
+   set-up was not finished or skipped), never in a loop, and stays reachable from More.
+
+Progress is tracked with the readiness levels in `FEATURE_INVENTORY.md` (UI Ready → Demo Ready → Backend Connected →
+Production Ready).
+
 ## Technical debt
 
 1. **One module for the price of the client's choice.** The rule "option total + chosen optional items; deposit as a
@@ -224,6 +244,10 @@ A licensed market price source for the Regional Price Calculator, chosen by the 
    store-from-file-name rule (`components/StoreImport.tsx`) live in screen components; `lib/v2/receiptTools.ts`
    copies them and `tests/unit/v2_receipts.test.mjs` checks the originals still contain the same lines. Move them
    into `lib/` with item 2.
+4. **The labor price-list rescale lives in a screen component.** `components/Onboarding.tsx` scales every labor rate
+   by "rate / 95" when it saves (once, only if no price list exists). Before S02 is connected, move it into the shared
+   formulas module (item 1) with confirmation, preview and protection of hand-set prices (S02 conditions 4–6). Needs
+   the owner's approval: financial formula.
 
 ## Open questions
 

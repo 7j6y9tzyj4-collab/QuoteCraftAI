@@ -47,8 +47,37 @@ A row is done only when its "Done when" holds **and** every listed test is recor
 | Payments and project money | 18 | 5 | 5 | 0 | 0 | 0 | 28 |
 | Team and helpers | 10 | 5 | 1 | 0 | 0 | 2 | 18 |
 | Clients, site survey, tools | 3 | 0 | 7 | 1 | 0 | 0 | 11 |
-| Account, settings, platform | 2 | 0 | 6 | 3 | 2 | 5 | 18 |
-| **All** | **46** | **14** | **23** | **4** | **3** | **7** | **97** |
+| Account, settings, platform | 3 | 0 | 6 | 2 | 2 | 5 | 18 |
+| **All** | **47** | **14** | **23** | **3** | **3** | **7** | **97** |
+
+## Readiness (owner's decision, 12 December 2026)
+
+The status above says how far the *design* covers a function. Readiness says how far it really works. Levels are
+cumulative — a function at a level has passed every level before it.
+
+| Level | Means | Proven by |
+|---|---|---|
+| **UI Ready** | the full screen exists in the 2.0 design (status `screen` or `changed`); `partial` and `entry` rows are not yet UI Ready | the screen in the preview, four languages, three appearances |
+| **Demo Ready** | the screen works end to end on demo data with its own logic, its own unit test and a browser check | unit test + browser script, CI and Codex review of its PR |
+| **Backend Connected** | the screen reads and writes through the existing server logic in the isolated test environment (never production data) | A / I tests from the "Tests" column |
+| **Production Ready** | every "Done when" condition holds, parity with the current screen is proven, the owner has approved it for real data | P / D tests, owner's approval |
+
+The 7 `server` rows have no screen of their own; they stay as they are in the current application and are not counted.
+
+| | |
+|---|---|
+| Demo Ready (26) | Estimates: E04, E05, E07, E08, E10, E14, E16, E21. Money: P04, P05, P06, P07, P12, P14, P16, P19, P23, P24, P25, P27. Team: W08, W13, W15. Account: S02, S11, S12. |
+| Backend Connected | none yet |
+| Production Ready | none yet |
+
+| Area | Functions with a screen to build | UI Ready | Demo Ready | Backend Connected | Production Ready |
+|---|---:|---:|---:|---:|---:|
+| Estimates | 22 | 14 | 8 | 0 | 0 |
+| Payments and project money | 28 | 18 | 12 | 0 | 0 |
+| Team and helpers | 16 | 10 | 3 | 0 | 0 |
+| Clients, site survey, tools | 11 | 3 | 0 | 0 | 0 |
+| Account, settings, platform | 13 | 5 | 3 | 0 | 0 |
+| **All** | **90** | **50** | **26** | **0** | **0** |
 
 ## Estimates
 
@@ -263,7 +292,7 @@ A row is done only when its "Done when" holds **and** every listed test is recor
 | ID | Function | Current application (what 2.0 depends on) | v2 | Note |
 |---|---|---|---|---|
 | S01 | Sign-in: e-mail + password, e-mail link, Google, Apple (web and iPhone app with PKCE); Face ID password | `QuoteCraftApp`; `lib/nativeOAuth.ts` | `absent` | The preview has no sign-in. Authorization is a protected area |
-| S02 | First-run set-up for a new contractor | `Onboarding` | `absent` |  |
+| S02 | First-run set-up for a new contractor | `Onboarding` | `screen` | More › Set-up assistant (`/v2/welcome`): language and appearance → company (name and first name required, phone, city; cleaned by the current `cleanCompany`) → payments and prices (Zelle optional, labor rate 20–300, minimum price never below 0; defaults 95 and 300, as now) → plan (the proposed Starter / Professional / Business, labelled "not final", free trial placeholder; "Decide later") → done (first estimate). The draft is kept in this browser per demo account and restored after a reload; finishing or skipping clears it and the set-up never opens by itself again. More › New demo account starts empty and the set-up opens by itself once per browser session (no redirect loop); the sample company is never redirected. The rate is marked "not used by the price calculator or estimates yet". The current app also rescales the labor price list to the hourly rate; that formula is not copied. *Demo — needs real integration:* the production-ready conditions in the plan table. |
 | S03 | Company profile: name, signature name, contacts, license, logo, business cards, review link | `CompanyProfile` | `entry` | Row "Company Profile" |
 | S04 | Subscription: state, trial, checkout, manage (Stripe), promo codes | `Subscription`; `api/billing` | `entry` | Row "Subscription & Billing" |
 | S05 | AI usage for the month; admin limits | `AiUsage`; `api/ai-usage` | `absent` |  |
@@ -286,7 +315,7 @@ A row is done only when its "Done when" holds **and** every listed test is recor
 | ID | Screen in 2.0 | Protected area | Done when | Tests |
 |---|---|---|---|---|
 | S01 | Sign-in screen in the 2.0 style (logic reused unchanged) | Authorization | e-mail + password, e-mail link, Google and Apple sign in on the web and in the iPhone app | A D |
-| S02 | First-run flow after sign-in | — | a new account reaches its first estimate without help | A D |
+| S02 | First-run flow after sign-in | Financial formulas; Authorization (sign-up) | **Production ready only when all hold (owner, 12 Dec 2026):** 1) company settings are saved on the server; 2) one source of the company's financial parameters (rate, minimum price, markup…); 3) S02, the price calculator, the price list and estimates read that same source — no separate copies; 4) the price list is rescaled only after the user confirms, with a preview of the changes; 5) one shared module for the financial formulas, no duplicates; 6) prices the user set by hand in the price list are protected from rescaling; 7) estimates created earlier keep their historical prices; 8) the set-up opens by itself after a real user signs up. A new account then reaches its first estimate without help | U A I P D |
 | S03 | More › Company Profile | — | every field is saved and appears on documents | A P |
 | S04 | More › Subscription & Billing | Subscriptions | state, trial, checkout, manage and promo code work in test mode | A |
 | S05 | More › Subscription & Billing › AI usage; limits in Super Admin | Admin rights | the month's usage is shown; a limit stops further AI calls | A I |
@@ -339,6 +368,8 @@ the owner's explicit approval before any change in that area:
 
 - A pull request that adds or changes a `/v2` screen updates the affected rows in the same pull request.
 - A row becomes `same` only with proof: the listed tests recorded as passed (rule 3 of Full Feature Parity).
+- The "Readiness" table moves a function up a level only with the proof named for that level, in the pull request that
+  earns it. Counts are recomputed from the rows, never edited by hand.
 - New functions added to the current application get a row here in the same pull request.
 - Not verified in this pass: behaviour was read from code and help texts, not exercised on a device. A function
   missing from both the help and the component headers may be missing here; reviewers should report such gaps.
