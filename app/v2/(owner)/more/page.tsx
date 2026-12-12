@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Info, Wallet, CalendarDays, HardHat, Receipt, FileBarChart, Sparkles, Mic, Languages, Calculator, Tags, Box, ScanLine, FileSignature, ShoppingCart, Ruler, Inbox, Star, DatabaseBackup,
-  Building2, CreditCard, Bell, ShieldCheck, RefreshCw, SunMoon, LifeBuoy, FileLock2, ScrollText, LogOut, ChevronRight, Smartphone, Users, Brain } from "lucide-react";
+  Building2, CreditCard, Bell, ShieldCheck, RefreshCw, SunMoon, LifeBuoy, FileLock2, ScrollText, LogOut, ChevronRight, Smartphone, Users, Brain, Wand2 } from "lucide-react";
 import { AppearanceCard, Avatar, DemoBadge, LanguageList, Row, Sheet } from "@/components/v2/ui";
 import { useShell } from "@/components/v2/Shell";
 import { LANGS } from "@/lib/v2/i18n";
@@ -70,6 +70,7 @@ export default function More() {
             <Row onClick={open(t("Integrations & Sync"))} icon={<RefreshCw size={18} />} iconBg="#5856D6" title={t("Integrations & Sync")} />
             <Row onClick={() => setSheet("lang")} icon={<Languages size={18} />} iconBg="#32ADE6" title={t("Language")} end={LANGS.find(l => l.code === lang)?.label} />
             <Row onClick={() => setSheet("look")} icon={<SunMoon size={18} />} iconBg="#1C1C1E" title={t("Appearance")} end={appLabel} />
+            <Row href="/v2/welcome" icon={<Wand2 size={18} />} iconBg="#5856D6" title={t("Set-up assistant")} sub={t("Company, prices and plan")} />
             <Row href="/v2/tools/help" icon={<LifeBuoy size={18} />} iconBg="#FF9500" title={t("Help & Support")} sub={t("Send feedback")} />
             <Row onClick={open(t("Privacy Policy"))} icon={<FileLock2 size={18} />} iconBg="#8E8E93" title={t("Privacy Policy")} />
             <Row onClick={open(t("Terms of Service"))} icon={<ScrollText size={18} />} iconBg="#8E8E93" title={t("Terms of Service")} />

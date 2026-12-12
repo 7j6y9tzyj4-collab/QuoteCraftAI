@@ -47,8 +47,8 @@ A row is done only when its "Done when" holds **and** every listed test is recor
 | Payments and project money | 18 | 5 | 5 | 0 | 0 | 0 | 28 |
 | Team and helpers | 10 | 5 | 1 | 0 | 0 | 2 | 18 |
 | Clients, site survey, tools | 3 | 0 | 7 | 1 | 0 | 0 | 11 |
-| Account, settings, platform | 2 | 0 | 6 | 3 | 2 | 5 | 18 |
-| **All** | **46** | **14** | **23** | **4** | **3** | **7** | **97** |
+| Account, settings, platform | 3 | 0 | 6 | 2 | 2 | 5 | 18 |
+| **All** | **47** | **14** | **23** | **3** | **3** | **7** | **97** |
 
 ## Estimates
 
@@ -263,7 +263,7 @@ A row is done only when its "Done when" holds **and** every listed test is recor
 | ID | Function | Current application (what 2.0 depends on) | v2 | Note |
 |---|---|---|---|---|
 | S01 | Sign-in: e-mail + password, e-mail link, Google, Apple (web and iPhone app with PKCE); Face ID password | `QuoteCraftApp`; `lib/nativeOAuth.ts` | `absent` | The preview has no sign-in. Authorization is a protected area |
-| S02 | First-run set-up for a new contractor | `Onboarding` | `absent` |  |
+| S02 | First-run set-up for a new contractor | `Onboarding` | `screen` | More › Set-up assistant (`/v2/welcome`): language and appearance → company (name and first name required, phone, city; cleaned by the current `cleanCompany`) → payments and prices (Zelle optional, labor rate 20–300, minimum price never below 0; defaults 95 and 300, as now) → plan (the proposed Starter / Professional / Business, labelled "not final", free trial placeholder; "Decide later") → done (first estimate). The current app also rescales the labor price list to the hourly rate; that formula is not copied — the screen only records the rate. *Demo — needs real integration:* saving to `user_settings`, opening after the first sign-in, real plans and trial. |
 | S03 | Company profile: name, signature name, contacts, license, logo, business cards, review link | `CompanyProfile` | `entry` | Row "Company Profile" |
 | S04 | Subscription: state, trial, checkout, manage (Stripe), promo codes | `Subscription`; `api/billing` | `entry` | Row "Subscription & Billing" |
 | S05 | AI usage for the month; admin limits | `AiUsage`; `api/ai-usage` | `absent` |  |

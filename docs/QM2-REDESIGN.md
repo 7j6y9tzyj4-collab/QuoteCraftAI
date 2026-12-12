@@ -254,3 +254,15 @@ are not changed or imported.
 - The admin's list of messages is recorded in ROADMAP › Super Admin.
 - **Tests:** `tests/unit/v2_feedback.test.mjs`.
 
+## Account: first-run set-up (inventory S02)
+
+- `lib/v2/onboarding.ts` keeps the current `components/Onboarding.tsx` steps and rules (compared by test): company
+  name and the owner's first name are required; Zelle is optional; the labor rate stays in 20–300; the minimum job
+  price is never below 0; defaults 95 and 300. Company fields go through the current `cleanCompany` (`lib/company.ts`,
+  added to the reused list — pure, not a protected area).
+- `/v2/welcome` (More › Set-up assistant): five short steps with dots — language and appearance, company, payments and
+  prices, plan, done. "Skip, set up later" on the first step; "Decide later" on the plan step.
+- Plans are the owner's proposal from ROADMAP (Starter 19.99, Professional 39.99, Business 69.99 a month), labelled
+  "not final"; the free trial length is a placeholder. No payment, no saving, no network.
+- The current app rescales the labor price list to the hourly rate when it saves; that financial formula is not copied.
+- **Tests:** `tests/unit/v2_onboarding.test.mjs`.
