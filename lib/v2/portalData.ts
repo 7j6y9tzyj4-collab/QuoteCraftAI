@@ -5,7 +5,8 @@
 import { DEMO_TENANT, projects, today } from "./demo";
 import { ME, activeShift, portal, portalDocs, portalPhotos, shifts, workerActivity, workerById, workerReceipts, workerTasks, workerTotals } from "./demo2";
 import { portalEstimates } from "./demoEstimate";
-import { canClientSeeEstimate, toClientProject, toWorkerProject, type AccessCtx, type ClientDocDTO, type ClientEstimateChoiceDTO, type ClientPortalData, type SourceEstimate, type WorkerPortalData, type WorkerProjectDTO } from "./dto";
+import { shopItems } from "./shopDemo";
+import { canClientSeeEstimate, toClientProject, toWorkerProject, toWorkerShopLists, type AccessCtx, type ClientDocDTO, type ClientEstimateChoiceDTO, type ClientPortalData, type SourceEstimate, type WorkerPortalData, type WorkerProjectDTO } from "./dto";
 import { computeCalcLine, computeCalcTotals } from "../calcEngine";
 import { inTier, tierSummary, type Tiers } from "../tiers";
 import type { CalcItem } from "../calcTypes";
@@ -37,6 +38,8 @@ export function getWorkerPortalData(ctx: AccessCtx): WorkerPortalData | null {
     shifts: shifts.filter(s => s.workerId === ctx.workerId).map(s => ({ id: s.id, date: s.date, start: s.start, end: s.end, hours: s.hours, gps: s.gps, status: s.status, projectTitle: title(s.projectId) })),
     receipts: workerReceipts.filter(r => r.workerId === ctx.workerId).map(r => ({ id: r.id, date: r.date, vendor: r.vendor, amount: r.amount, status: r.status, projectTitle: title(r.projectId) })),
     activity: workerActivity.filter(a => a.workerId === ctx.workerId).map(a => ({ id: a.id, date: a.date, text: a.text, detail: a.detail, status: a.status })),
+    // shopping lists: the jobs above are already limited to this helper's projects; office fields are not copied
+    shopping: toWorkerShopLists(ctx, jobs, shopItems),
   };
 }
 

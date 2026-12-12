@@ -45,10 +45,10 @@ A row is done only when its "Done when" holds **and** every listed test is recor
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Estimates | 13 | 4 | 4 | 0 | 1 | 0 | 22 |
 | Payments and project money | 18 | 5 | 5 | 0 | 0 | 0 | 28 |
-| Team and helpers | 8 | 5 | 1 | 2 | 0 | 2 | 18 |
+| Team and helpers | 9 | 5 | 1 | 1 | 0 | 2 | 18 |
 | Clients, site survey, tools | 3 | 0 | 7 | 1 | 0 | 0 | 11 |
 | Account, settings, platform | 0 | 0 | 6 | 5 | 2 | 5 | 18 |
-| **All** | **42** | **14** | **23** | **8** | **3** | **7** | **97** |
+| **All** | **43** | **14** | **23** | **7** | **3** | **7** | **97** |
 
 ## Estimates
 
@@ -187,7 +187,7 @@ A row is done only when its "Done when" holds **and** every listed test is recor
 | W05 | Automatic arrival / departure by GPS geofence in the iPhone app; device binding; questions about gaps; offline events; replay protection | `mobile/geo.ts`; `api/worker-geo` | `partial` | Only a "GPS verified" badge. Logic is a protected area and is not touched |
 | W06 | Helper sends a receipt: photo → AI reads → confirm / cancel; who paid | `api/worker` `receipt_*` | `screen` | `/v2/worker/receipts` with statuses |
 | W07 | Helper sends job photos | `api/worker` `photo` | `screen` | "Add photo" action |
-| W08 | Helper's shopping list (add by voice, tick, clear) | `api/worker` `shop_*` | `absent` |  |
+| W08 | Helper's shopping list (add by voice, tick, clear) | `api/worker` `shop_*` | `screen` | Worker › Jobs › job › Shopping list and Project › Shopping list (owner): items of the helper's own projects only (DTO: id, text, done, by — no cost or supplier), tick, add several at once, clear bought, link to add a receipt; an open item is not added twice; a decimal comma ("2,5 kg") is kept. The helper's and the owner's screens share the list for the visit. *Demo — needs real integration:* saving (`shop_items`), the push to the owner, voice → AI split (`lib/shop.ts`) behind `splitShopText` |
 | W09 | Helper sees what he is owed and what was paid | Worker portal | `screen` | Hours: "Owed to you", paid status |
 | W10 | Owner inbox: what helpers sent and is not yet applied; apply to the statement (claim → apply → save → finish) | `WorkerInbox`; `HelperFresh`; `lib/inboxApply.ts` | `partial` | "New from helper" row only |
 | W11 | Team per project: hours by day, rate, accrued / paid / owed, payouts | `CrewPanel` | `partial` | "Labor & Hours" row; Finances → Team |
