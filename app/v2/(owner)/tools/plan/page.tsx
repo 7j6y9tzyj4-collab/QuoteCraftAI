@@ -11,7 +11,7 @@ import { strokeToEdges, type Edge, type Pt } from "@/lib/outline";
 import { edgeLen, type Geo, type P } from "@/lib/floorGeo";
 import { fmtInches, parseInches, roomAreas, type Room } from "@/lib/survey";
 import { surveyStore } from "@/lib/v2/surveyStore";
-import { EDIT_FEATURE, door, editInWords, floorLayout, geoOf, movedTo, niche, outlineFromDrawing, partition, wallLength, windowOn } from "@/lib/v2/roomPlan";
+import { EDIT_FEATURE, addNiche, door, editInWords, floorLayout, geoOf, movedTo, outlineFromDrawing, partition, sideSegment, wallLength, windowOn } from "@/lib/v2/roomPlan";
 
 const VB_W = 360, VB_H = 300, PAD = 28;
 const ARROW: Record<Edge["dir"], string> = { R: "→", D: "↓", L: "←", U: "↑" };
@@ -21,7 +21,9 @@ export default function RoomPlan() {
   const { t, locale } = useShell();
   const survey = useSyncExternalStore(surveyStore.subscribe, surveyStore.get, surveyStore.get);
   const [mode, setMode] = useState<"room" | "floor">("room");
-  const [sel, setSel] = useState(() => surveyStore.get().rooms[0]!.id);
+  // opens on the room chosen in the survey, and keeps the choice for the other tools (Codex, PR #28)
+  const [sel, setSelState] = useState(() => surveyStore.selected());
+  const setSel = (id: string) => { surveyStore.select(id); setSelState(id); };
   const room = survey.rooms.find(r => r.id === sel) ?? survey.rooms[0]!;
   const [hist, setHist] = useState<Room[]>([]);
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
@@ -105,7 +107,7 @@ export default function RoomPlan() {
           <button className="qm2-secondary" onClick={() => { apply(room.id, { openings: [...(room.openings ?? []), door(wall)] }); setMsg({ text: t("Door added on wall {wall}.", { wall }), ok: true }); }}><DoorOpen size={16} aria-hidden /> {t("Door")}</button>
           <button className="qm2-secondary" onClick={() => { apply(room.id, { openings: [...(room.openings ?? []), windowOn(wall)] }); setMsg({ text: t("Window added on wall {wall}.", { wall }), ok: true }); }}><RectangleHorizontal size={16} aria-hidden /> {t("Window")}</button>
           <button className="qm2-secondary" onClick={addPartition}><SeparatorVertical size={16} aria-hidden /> {t("Partition")}</button>
-          <button className="qm2-secondary" onClick={() => { apply(room.id, { parts: [...(room.parts ?? []), niche(wall)] }); setMsg({ text: t("Niche added on wall {wall}.", { wall }), ok: true }); }}><SquareDashed size={16} aria-hidden /> {t("Niche")}</button>
+          <button className="qm2-secondary" onClick={() => { const r = addNiche(room, wall); if (r.patch) apply(room.id, r.patch); setMsg({ text: t(r.said, r.vars), ok: !!r.patch }); }}><SquareDashed size={16} aria-hidden /> {t("Niche")}</button>
           <button className="qm2-secondary" onClick={undo} disabled={hist.length === 0} aria-label={t("Undo")}><Undo2 size={16} aria-hidden /> {t("Undo")}</button>
         </div>
 
@@ -264,11 +266,12 @@ function PlanCanvas({ shapes, selected, labelOf, onSelect, onMove, label, t }: {
             const pts = geo.pts.map(p => [pos[0] + p[0], pos[1] + p[1]] as [number, number]);
             const on = room.id === selected, Ln = Math.max(...geo.pts.map(p => p[0])), W = Math.max(...geo.pts.map(p => p[1]));
             const rect = geo.pts.length === 4;
+            // a door, window or niche sits on wall A–D: on a drawn shape, on the part of the outline on that side
             const wallSeg = (w: string, t0: number, len: number): [number, number, number, number] => {
-              const c = Math.max(0, Math.min(1, t0)) * (w === "A" || w === "C" ? Ln : W);
-              const h = len / 2;
-              return w === "A" ? [pos[0] + c - h, pos[1], pos[0] + c + h, pos[1]] : w === "C" ? [pos[0] + c - h, pos[1] + W, pos[0] + c + h, pos[1] + W]
-                : w === "B" ? [pos[0] + Ln, pos[1] + c - h, pos[0] + Ln, pos[1] + c + h] : [pos[0], pos[1] + c - h, pos[0], pos[1] + c + h];
+              const [sx1, sy1, sx2, sy2] = sideSegment(geo, w), horiz = Math.abs(sy1 - sy2) < 0.01;
+              const span = horiz ? sx2 - sx1 : sy2 - sy1, h = Math.min(len, span) / 2;
+              const c = (horiz ? sx1 : sy1) + Math.max(h, Math.min(span - h, Math.max(0, Math.min(1, t0)) * span));
+              return horiz ? [pos[0] + c - h, pos[1] + sy1, pos[0] + c + h, pos[1] + sy1] : [pos[0] + sx1, pos[1] + c - h, pos[0] + sx1, pos[1] + c + h];
             };
             return (
               <g key={room.id} data-room={room.id} onPointerDown={e => down(e, room.id)} style={{ cursor: onMove ? "grab" : "default" }}>
@@ -278,7 +281,7 @@ function PlanCanvas({ shapes, selected, labelOf, onSelect, onMove, label, t }: {
                   const out = p.wall === "A" ? [0, -d] : p.wall === "C" ? [0, d] : p.wall === "B" ? [d, 0] : [-d, 0];
                   return <polygon key={p.id} data-niche points={`${x1},${y1} ${x2},${y2} ${x2 + out[0]!},${y2 + out[1]!} ${x1 + out[0]!},${y1 + out[1]!}`} fill="none" stroke="var(--text-2)" strokeDasharray={`${4 / k} ${3 / k}`} strokeWidth={1.5 / k} />;
                 })}
-                {rect && (room.openings ?? []).map(o => {
+                {(room.openings ?? []).map(o => {
                   const len = parseInches(o.w) ?? 30, [x1, y1, x2, y2] = wallSeg(o.wall ?? "A", o.t ?? 0.5, len), isDoor = /door|двер/i.test(o.name);
                   return <line key={o.id} data-open={isDoor ? "door" : "window"} x1={x1} y1={y1} x2={x2} y2={y2} stroke={isDoor ? "var(--orange)" : "var(--accent)"} strokeWidth={6 / k} strokeLinecap="butt" />;
                 })}

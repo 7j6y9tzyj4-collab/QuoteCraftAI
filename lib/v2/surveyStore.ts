@@ -8,6 +8,7 @@ import { sampleSurvey } from "./survey";
 export const GEOMETRY = ["length", "width", "height", "openings", "outline", "locks", "parts", "walls"] as const;
 type Listener = () => void;
 let state: Survey | null = null;
+let chosen: string | null = null;           // the room the owner is working on, kept when moving between tools
 const listeners = new Set<Listener>();
 const emit = () => listeners.forEach(f => f());
 
@@ -21,6 +22,9 @@ export const surveyStore = {
     const stale = GEOMETRY.some(k => k in patch);
     state = { ...s, updatedAt: now, rooms: s.rooms.map(r => (r.id === id ? { ...r, ...patch, ...(stale && !("plan" in patch) ? { plan: undefined } : {}) } : r)) }; emit();
   },
+  /** the room chosen in the survey or the plan, so the next tool opens on the same room (Codex, PR #28) */
+  selected(): string { const s = surveyStore.get(); return chosen && s.rooms.some(r => r.id === chosen) ? chosen : s.rooms[0]!.id; },
+  select(id: string) { chosen = id; },
   subscribe(f: Listener) { listeners.add(f); return () => { listeners.delete(f); }; },
-  reset() { state = null; emit(); },
+  reset() { state = null; chosen = null; emit(); },
 };

@@ -20,7 +20,8 @@ export default function SiteSurvey() {
   // the survey is shared with the room plan, 3D and scan tools and the new estimate: sizes are entered once
   const survey = useSyncExternalStore(surveyStore.subscribe, surveyStore.get, surveyStore.get);
   const setSurvey = (f: (s: Survey) => Survey) => surveyStore.set(f(surveyStore.get()));
-  const [sel, setSel] = useState(() => surveyStore.get().rooms[0]!.id);
+  const [sel, setSelState] = useState(() => surveyStore.selected());
+  const setSel = (id: string) => { surveyStore.select(id); setSelState(id); };
   const [photos, setPhotos] = useState<Record<string, Photo[]>>({});
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");

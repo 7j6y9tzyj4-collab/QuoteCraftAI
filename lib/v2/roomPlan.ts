@@ -33,9 +33,37 @@ export const drawingStats = (edges: Edge[], lens: number[]) => outlineStats(vert
 export const geoOf = (r: Room, pos: P = [0, 0]): Geo => roomGeo(r, pos);
 
 /** Set wall i to a new length and return the room patch (outline, locks, length, width, floor position). */
+/** Is the room's shape a plain axis-aligned rectangle (4 corners)? Then length × width says everything about it. */
+export function isRectShape(g: Geo): boolean {
+  if (g.pts.length !== 4) return false;
+  return g.pts.every((p, i) => { const q = g.pts[(i + 1) % 4]!; return Math.abs(p[0] - q[0]) < 0.01 || Math.abs(p[1] - q[1]) < 0.01; });
+}
+/** Set wall i to a new length and return the room patch.
+ *  A rectangle only changes length (walls A, C) or width (B, D) and drops any rectangular outline, so niches and
+ *  cut-outs in `parts` keep counting in roomAreas (a matching outline would override them — Codex, PR #28).
+ *  A drawn shape (more than 4 corners) uses the floor plan's setEdgeLen / toPatch, as FloorDraft does. */
 export function wallLength(r: Room, i: number, inches: number): Partial<Room> {
   const g = roomGeo(r, r.floorPos ? [r.floorPos.x, r.floorPos.y] : [0, 0]);
+  if (isRectShape(g)) return { ...(i % 2 === 0 ? { length: num(r16(inches)) } : { width: num(r16(inches)) }), outline: undefined, locks: undefined };
   return toPatch(setEdgeLen(g, i, inches));
+}
+/** Adding a niche: allowed on a rectangle (its rectangular outline, if any, is dropped so the niche counts); on a
+ *  drawn shape the bay belongs in the outline itself, so the demo says so instead of adding a niche it would ignore. */
+export function addNiche(r: Room, wall: string): { patch: Partial<Room> | null; said: string; vars?: Record<string, string> } {
+  if (!isRectShape(roomGeo(r, [0, 0]))) return { patch: null, said: L("On a drawn shape, draw the niche as part of the outline.") };
+  return { patch: { parts: [...(r.parts ?? []), niche(wall)], outline: undefined, locks: undefined }, said: L("Niche added on wall {wall}."), vars: { wall } };
+}
+/** Where wall A–D is on a room's shape: the longest edge lying on that side of the room's bounding box (top, right,
+ *  bottom, left) — for a rectangle simply the wall; for a drawn shape the part of the outline on that side. */
+export function sideSegment(g: Geo, wall: string): [number, number, number, number] {
+  const xs = g.pts.map(p => p[0]), ys = g.pts.map(p => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const on = (p: P, q: P) => wall === "A" ? Math.abs(p[1] - y0) < 0.01 && Math.abs(q[1] - y0) < 0.01 : wall === "C" ? Math.abs(p[1] - y1) < 0.01 && Math.abs(q[1] - y1) < 0.01
+    : wall === "B" ? Math.abs(p[0] - x1) < 0.01 && Math.abs(q[0] - x1) < 0.01 : Math.abs(p[0] - x0) < 0.01 && Math.abs(q[0] - x0) < 0.01;
+  let best: [number, number, number, number] | null = null, bl = -1;
+  g.pts.forEach((p, i) => { const q = g.pts[(i + 1) % g.pts.length]!; if (!on(p, q)) return; const l = Math.hypot(q[0] - p[0], q[1] - p[1]); if (l > bl) { bl = l; best = [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[0], q[0]), Math.max(p[1], q[1])]; } });
+  if (best) return best;
+  return wall === "A" ? [x0, y0, x1, y0] : wall === "C" ? [x0, y1, x1, y1] : wall === "B" ? [x1, y0, x1, y1] : [x0, y0, x0, y1];
 }
 
 /** Rooms without a place on the floor canvas are put in a row, 36" apart — as FloorDraft does. */
@@ -74,12 +102,18 @@ const KW = {
 };
 const has = (s: string, k: keyof typeof KW) => KW[k].some(w => s.includes(w));
 /** A size in the text: 10', 10 ft, 9 feet 6, 114", 114 in, or a bare number of feet (≤ 40) / inches. */
+const FT = String.raw`'|ft|feet|foot|фут\p{L}*|stóp|stopy|stopa|pies`;
+const IN = String.raw`"|in|inch\p{L}*|дюйм\p{L}*|cal\p{L}*|pulgadas?`;
+// a number, then a unit for it (feet or inches), then optionally a second number with its own unit
+const SIZE = new RegExp(String.raw`(\d+(?:[.,]\d+)?)\s*(${FT}|${IN})?(?![\p{L}])\s*(?:(\d+(?:[.,]\d+)?)\s*(?:${IN})?(?![\p{L}]))?`, "u");
+/** A size: 10', 10 ft, 9 feet 6, 9' 6", 114", 114 in, or a bare number — feet up to 40, inches above. The unit typed
+ *  after a number decides; the 40 rule applies only when no unit was typed (Codex, PR #28: "width 24 in" is 24"). */
 function sizeIn(s: string): number | null {
-  const m = /(\d+(?:[.,]\d+)?)\s*(?:'|ft|feet|фут\p{L}*|stóp|stopy|pies)?\s*(?:(\d+(?:[.,]\d+)?)\s*(?:"|in|inch\p{L}*|дюйм\p{L}*|cal\p{L}*|pulgadas?)?)?/u.exec(s.replace(/\s+x\s+/g, " "));
+  const m = SIZE.exec(s.replace(/\s+x\s+/g, " "));
   if (!m) return null;
-  const a = Number(m[1]!.replace(",", ".")), b = m[2] ? Number(m[2].replace(",", ".")) : 0;
-  const feet = /'|ft|feet|фут|stóp|stopy|pies/.test(m[0]) || (!/"|in\b|inch|дюйм|cal|pulgad/.test(m[0]) && a <= 40);
-  const v = feet ? a * 12 + b : a;
+  const a = Number(m[1]!.replace(",", ".")), u = (m[2] || "").toLowerCase(), b = m[3] ? Number(m[3].replace(",", ".")) : 0;
+  const isIn = u !== "" && new RegExp(`^(?:${IN})$`, "u").test(u), isFt = u !== "" && !isIn;
+  const v = isIn ? a : isFt || m[3] ? a * 12 + b : a <= 40 ? a * 12 : a;
   return v > 0 && v < 1200 ? r16(v) : null;
 }
 // "\b" does not work next to Cyrillic or Polish letters without the u flag, so words are matched with \p{L}
@@ -92,7 +126,7 @@ export function editInWords(r: Room, text: string): WordsResult {
   if (has(s, "window")) { const w = wallIn(s); return { patch: { openings: [...(r.openings ?? []), windowOn(w)] }, said: L("Window added on wall {wall}."), vars: { wall: w } }; }
   if (has(s, "door")) { const w = wallIn(s); return { patch: { openings: [...(r.openings ?? []), door(w)] }, said: L("Door added on wall {wall}."), vars: { wall: w } }; }
   if (has(s, "partition")) { const p = partition(r); return p ? { patch: { walls: [...(r.walls ?? []), p] }, said: L("Partition added.") } : { patch: null, said: L("Enter the length and width first.") }; }
-  if (has(s, "niche")) { const w = wallIn(s); return { patch: { parts: [...(r.parts ?? []), niche(w)] }, said: L("Niche added on wall {wall}."), vars: { wall: w } }; }
+  if (has(s, "niche")) return addNiche(r, wallIn(s));
   const key = has(s, "length") ? "length" : has(s, "width") ? "width" : null;
   if (key) {
     const v = sizeIn(s.replace(/^[^\d]*/, ""));

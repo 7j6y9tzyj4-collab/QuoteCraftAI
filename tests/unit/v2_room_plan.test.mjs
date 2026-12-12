@@ -36,7 +36,7 @@ t(lArea.floorSqft === 64, "the L-shape (120 × 96 less a 48 × 48 corner) is 64 
 // ---- walls, floor layout ----
 const room = { ...S.newRoom("Bath"), length: "102", width: "60" };
 const p = R.wallLength(room, 0, 120);
-t(p.length === "120" && p.width === "60" && p.outline.pts.length === 4, "setting wall A to 120\" (current setEdgeLen + toPatch)");
+t(p.length === "120" && !("width" in p) && "outline" in p && p.outline === undefined, "a rectangle: wall A to 120 in changes the length only and keeps no outline");
 const g = R.geoOf(room); t(F.edgeLen(g, 1) === 60 && g.pts.length === 4, "room shape and wall length from the current geometry");
 const lay = R.floorLayout([room, { ...S.newRoom("Hall"), length: "144", width: "42" }]);
 const ids = [...lay.keys()]; t(lay.get(ids[0]).pos[0] === 0 && lay.get(ids[1]).pos[0] === 102 + 36, "rooms without a place are put in a row 36\" apart, as FloorDraft");
@@ -58,6 +58,43 @@ t(w("length 10 ft").patch.length === "120" && w("довжина 9 футів 6")
 t(w("length 10 ft").patch.outline === undefined && "outline" in w("length 10 ft").patch, "a new length replaces a drawn outline");
 t(w("paint it blue").patch === null && w("").patch === null && w("length").patch === null, "anything else is not understood — nothing changes");
 t(R.EDIT_FEATURE.id === "plan-edit" && read("app/api/plan-edit/route.ts").includes('"plan-edit"'), "in the app this is one metered AI request");
+
+// ---- Codex, PR #28 ----
+{ // 1. niches keep counting after a wall change; a niche on a drawn shape is refused, not silently ignored
+  const r0 = { ...S.newRoom("x"), length: "120", width: "96", height: "96" };
+  const n1 = { ...r0, ...R.addNiche(r0, "B").patch };
+  t(S.roomAreas(n1).floorSqft === 82, "120 × 96 with the 24 × 12 niche is 82 sq ft");
+  const n2 = { ...n1, ...R.wallLength(n1, 0, 132) };
+  t(S.roomAreas(n2).floorSqft === 90 && n2.length === "132" && n2.outline === undefined, "wall A to 132 in: 90 sq ft — the niche still counts");
+  const n3 = { ...n1, ...R.wallLength(n1, 1, 108) }; t(n3.width === "108" && S.roomAreas(n3).floorSqft === 92, "wall B to 108 in: width changes, niche counts (92 sq ft)");
+  const drawnRect = { ...r0, outline: { pts: [[0, 0], [120, 0], [120, 96], [0, 96]] } };
+  const n4 = { ...drawnRect, ...R.addNiche(drawnRect, "A").patch }; t(S.roomAreas(n4).floorSqft === 82 && n4.outline === undefined, "a niche on a drawn rectangle drops the rectangular outline and counts");
+  const Lroom = { ...S.newRoom("L"), ...R.outlineFromDrawing(Lsh, [120, 48, 48, 48, null, null]).patch };
+  const nL = R.addNiche(Lroom, "A"); t(nL.patch === null && /outline/.test(nL.said), "a niche on a drawn L-shape is refused with the reason");
+  t(R.editInWords(Lroom, "add a niche").patch === null, "the same in words");
+  t(R.wallLength(Lroom, 0, 132).outline.pts.length === 6, "a drawn shape keeps its outline when a wall changes (FloorDraft's setEdgeLen)");
+}
+{ // 2. doors and windows sit on the outline of a drawn shape
+  const Lroom = { ...S.newRoom("L"), ...R.outlineFromDrawing(Lsh, [120, 48, 48, 48, null, null]).patch };
+  const gL = R.geoOf(Lroom);
+  t(JSON.stringify(R.sideSegment(gL, "A")) === "[0,0,120,0]" && JSON.stringify(R.sideSegment(gL, "C")) === "[0,96,72,96]" && JSON.stringify(R.sideSegment(gL, "B")) === "[120,0,120,48]", "walls A–D on an L-shape: top, the bottom part, the right part");
+  t(JSON.stringify(R.sideSegment(R.geoOf({ ...S.newRoom("r"), length: "100", width: "50" }), "D")) === "[0,0,0,50]", "on a rectangle the wall itself");
+  const pg = read("app/v2/(owner)/tools/plan/page.tsx");
+  t(pg.includes("{(room.openings ?? []).map(o => {") && !pg.includes("{rect && (room.openings") && pg.includes("sideSegment(geo, w)"), "openings are drawn on every shape");
+}
+{ // 3. the plan opens on the room chosen in the survey
+  surveyStore.reset(); const hall = surveyStore.get().rooms[1].id;
+  t(surveyStore.selected() === surveyStore.get().rooms[0].id, "first room by default");
+  surveyStore.select(hall); t(surveyStore.selected() === hall, "the chosen room is kept between tools");
+  surveyStore.select("gone"); t(surveyStore.selected() === surveyStore.get().rooms[0].id, "a deleted room falls back to the first");
+  surveyStore.reset();
+  t(read("app/v2/(owner)/tools/survey/page.tsx").includes("useState(() => surveyStore.selected())") && read("app/v2/(owner)/tools/plan/page.tsx").includes("useState(() => surveyStore.selected())"), "survey and plan both start from, and set, the chosen room");
+}
+{ // 4. a unit after a single number decides
+  const rr = { ...S.newRoom("x"), length: "102", width: "60" };
+  t(R.editInWords(rr, "width 24 in").patch.width === "24" && R.editInWords(rr, "length 36\"").patch.length === "36" && R.editInWords(rr, "ширина 30 дюймів").patch.width === "30", "\"24 in\", \"36\\\"\", \"30 дюймів\" are inches");
+  t(R.editInWords(rr, "length 9' 6\"").patch.length === "114" && R.editInWords(rr, "width 7").patch.width === "84" && R.editInWords(rr, "length 120").patch.length === "120" && R.editInWords(rr, "largo 3 pies").patch.length === "36", "feet + inches; a bare 7 is feet, a bare 120 is inches");
+}
 
 // ---- one shared survey ----
 surveyStore.reset();

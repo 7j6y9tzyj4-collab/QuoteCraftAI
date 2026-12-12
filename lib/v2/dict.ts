@@ -964,4 +964,5 @@ export const DICT: Record<string, [string, string, string]> = {
   "Window added on wall {wall}.": ["Вікно додано на стіну {wall}.", "Okno dodane na ścianie {wall}.", "Ventana agregada en la pared {wall}."],
   "Zoom in": ["Збільшити", "Powiększ", "Acercar"],
   "Zoom out": ["Зменшити", "Pomniejsz", "Alejar"],
+  "On a drawn shape, draw the niche as part of the outline.": ["На намальованій формі малюй нішу як частину контуру.", "Na narysowanym kształcie narysuj niszę jako część obrysu.", "En una forma dibujada, dibuja el nicho como parte del contorno."],
 };
