@@ -7,7 +7,7 @@ import { useMemo, useState } from "react";
 import { AlertTriangle, CircleSlash, Sparkles } from "lucide-react";
 import { BackBar, Badge, DemoNote, Segmented, fmtDate } from "@/components/v2/ui";
 import { useShell } from "@/components/v2/Shell";
-import { canStart, nextReset, spend } from "@/lib/aiCredits/core";
+import { breakdown, canStart, nextReset, spend, type AiUse } from "@/lib/aiCredits/core";
 import { AI_FEATURES, AI_PLANS, DEMO_PLAN, demoMeter, featureById, type DemoState } from "@/lib/v2/aiUsage";
 
 const TODAY = new Date(Date.UTC(2026, 11, 12, 15));
@@ -20,12 +20,13 @@ export default function AiUsage() {
   const [tried, setTried] = useState<{ state: DemoState; n: number }>({ state: "normal", n: 0 });
   const triedN = tried.state === state ? tried.n : 0;
   let m = base.meter; for (let i = 0; i < triedN; i++) m = spend(m, TRY.credits);
+  // every figure on the screen comes from the same list of uses, sample actions included (Codex, PR #24)
+  const parts = useMemo(() => breakdown([...base.uses, ...Array.from({ length: triedN }, (): AiUse => ({ feature: TRY.id, credits: TRY.credits, by: "owner", at: "2026-12-12" }))]), [base, triedN]);
   const can = canStart(m, TRY);
   const plan = AI_PLANS.find(p => p.id === DEMO_PLAN)!;
   const reset = fmtDate(nextReset(TODAY).toISOString().slice(0, 10), locale, { month: "long", day: "numeric" });
   const tone = m.level === "blocked" ? "var(--red)" : m.level === "high" ? "var(--red)" : m.level === "warn" ? "var(--orange)" : "var(--accent)";
   const nf = (n: number) => n.toLocaleString(locale);
-  const total = base.parts.total + triedN * TRY.credits;
   return (
     <div className="qm2-page">
       <BackBar href="/v2/more" label={t("More")} />
@@ -76,12 +77,12 @@ export default function AiUsage() {
 
       <div className="qm2-caption">{t("Used this month")}</div>
       <div className="qm2-list">
-        <div className="qm2-row noicon"><span className="qm2-row-main"><span className="qm2-row-title">{t("You")}</span></span><span className="qm2-row-end">{nf(base.parts.owner + triedN * TRY.credits)}</span></div>
-        <div className="qm2-row noicon"><span className="qm2-row-main"><span className="qm2-row-title">{t("Helpers")}</span><span className="qm2-row-sub" style={{ display: "block" }}>{t("Counted to your company")}</span></span><span className="qm2-row-end">{nf(base.parts.team)}</span></div>
-        <div className="qm2-row noicon"><span className="qm2-row-main"><span className="qm2-row-title" style={{ fontWeight: 600 }}>{t("Total")}</span></span><span className="qm2-row-end" style={{ fontWeight: 600 }}>{nf(total)}</span></div>
+        <div className="qm2-row noicon"><span className="qm2-row-main"><span className="qm2-row-title">{t("You")}</span></span><span className="qm2-row-end">{nf(parts.owner)}</span></div>
+        <div className="qm2-row noicon"><span className="qm2-row-main"><span className="qm2-row-title">{t("Helpers")}</span><span className="qm2-row-sub" style={{ display: "block" }}>{t("Counted to your company")}</span></span><span className="qm2-row-end">{nf(parts.team)}</span></div>
+        <div className="qm2-row noicon"><span className="qm2-row-main"><span className="qm2-row-title" style={{ fontWeight: 600 }}>{t("Total")}</span></span><span className="qm2-row-end" style={{ fontWeight: 600 }}>{nf(parts.total)}</span></div>
       </div>
       <div className="qm2-list" style={{ marginTop: 10 }} aria-label={t("By feature")}>
-        {base.parts.features.slice(0, 8).map(r => { const f = featureById(r.feature); return (
+        {parts.features.slice(0, 8).map(r => { const f = featureById(r.feature); return (
           <div key={r.feature} className="qm2-row noicon"><span className="qm2-row-main wrap"><span className="qm2-row-title">{f ? t(f.label) : r.feature}</span>
             <span className="qm2-row-sub" style={{ display: "block" }}>{"×" + nf(r.count)}</span></span><span className="qm2-row-end">{nf(r.credits)}</span></div>); })}
       </div>

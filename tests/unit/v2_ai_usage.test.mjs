@@ -77,6 +77,11 @@ t(page.includes('t("Prices, credits per plan and credits per feature are prelimi
 t((page.match(/<button className="qm2-row noicon" disabled/g) || []).length === 2, "buy credits and bigger plan are off");
 t(page.includes("Everything else in the app keeps working") && page.includes('t("Projects, estimates, payments and hours work without credits.")'), "at 100 % only new AI requests stop");
 t(page.includes("disabled={!can.ok}"), "the sample AI action stops when no credits are left");
+// the breakdown, the totals and the meter all come from one list of uses, sample actions included (Codex, PR #24)
+t(!/base\.parts\./.test(page) && page.includes("const parts = useMemo(() => breakdown([...base.uses, ...Array.from({ length: triedN }") && /parts\.features\.slice/.test(page), "breakdown includes the sample actions");
+{ const d = Q.demoMeter("normal"); const extra = Array.from({ length: 3 }, () => ({ feature: "calc-review", credits: 1, by: "owner", at: "" }));
+  const b2 = K.breakdown([...d.uses, ...extra]); let m2 = d.meter; for (let i = 0; i < 3; i++) m2 = K.spend(m2, 1);
+  t(b2.total === m2.used && b2.features.find(r => r.feature === "calc-review").credits === d.parts.features.find(r => r.feature === "calc-review").credits + 3, "after 3 sample checks: breakdown total = meter used, the feature row grows by 3"); }
 for (const f of ["lib/aiCredits/core.ts", "lib/v2/aiUsage.ts", "app/v2/(owner)/tools/ai-usage/page.tsx"]) t(!/fetch\(|supabase|localStorage|sessionStorage|XMLHttpRequest|sendBeacon|\/api\//.test(code(read(f))), `${f}: no network or storage`);
 t(!read("lib/aiGuard.ts").includes("aiCredits") && !read("app/api/ai-usage/route.ts").includes("aiCredits"), "the current server is not wired to the demo");
 t(!fs.existsSync(path.join(root, "app/v2/worker/tools")) && !fs.existsSync(path.join(root, "app/v2/client/tools")), "owner portal only");
