@@ -17,7 +17,7 @@ import { normDate } from "../receiptBatch";
 import { parseDraft } from "./numDraft";
 import type { AccessCtx } from "./dto";
 import { DEMO_TENANT, clientById, projects, type DemoProject } from "./demo";
-import { workers } from "./demo2";
+import { workers, workerTotals } from "./demo2";
 
 export type OwnerCtx = { role: "owner"; tenantId: string };
 export const DEMO_OWNER_CTX: OwnerCtx = { role: "owner", tenantId: DEMO_TENANT };
@@ -155,6 +155,18 @@ export function liveProjects(all: Record<string, Statement>): DemoProject[] {
     const payments = st.payments.map(x => ({ id: x.id, date: normDate(x.date) || x.date, amount: x.amount, method: x.method as DemoProject["payments"][number]["method"], note: notes.get(x.id) || "" }));
     return { ...p, contract: statementTotals(st).total, payments, expenses: [...mats, ...labor, ...p.expenses.filter(e => e.category !== "Materials")] };
   });
+}
+
+/** A helper's totals for the owner's Team section: the sample shifts (workerTotals) plus the hours the visit recorded
+ *  in any project of the company (by voice, in the preview), at the helper's rate. Recorded hours are not paid yet, so
+ *  they add to what is owed. Owner-only: the helper's own portal is built on the server from the sample. */
+export function liveWorkerTotals(all: Record<string, Statement>, workerId: string) {
+  const base = workerTotals(workerId), w = workers.find(x => x.id === workerId);
+  const entries = Object.values(all).flatMap(s => (s.workLog || []).filter(e => e.workerId === workerId).map(e => ({ ...e, projectId: s.id })));
+  const hours = r2(entries.reduce((a, e) => a + (Number(e.hours) || 0), 0));
+  const week = r2(entries.filter(e => (normDate(e.date) || e.date) >= "2026-12-07").reduce((a, e) => a + (Number(e.hours) || 0), 0));
+  const accrued = r2(entries.reduce((a, e) => a + (Number(e.hours) || 0) * (w?.rate || 0) + (Number(e.amount) || 0), 0));
+  return { ...base, hours: r2(base.hours + hours), week: r2(base.week + week), month: r2(base.month + hours), accrued: r2(base.accrued + accrued), owed: r2(base.owed + accrued), logged: entries };
 }
 
 /** Hours recorded in the statement (by voice, in the preview), per entry with the person's name. */

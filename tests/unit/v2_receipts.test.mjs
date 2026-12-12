@@ -270,4 +270,40 @@ for (const f of ["app/v2/(owner)/tools/receipts/page.tsx", "app/v2/(owner)/tools
   t(/<Link className="qm2-secondary" href="\/v2\/client\/signoff"/.test(pt) && !/<a [^>]*href="\/v2\/client\/signoff"/.test(pt), "'Open as the client' is a client-side link, so the visit's state is kept");
 }
 
+// ---------- 12. Codex review, PR #17, round 4 (owner-approved extra round) ----------
+{
+  const D2 = await import("../../lib/v2/demo2.ts");
+  const base = fresh();
+  // a. voice hours reach the Team section's hours, accrued pay and what is owed
+  for (const w of D2.workers) { const a0 = D2.workerTotals(w.id), a1 = PM.liveWorkerTotals(base, w.id); t(a1.hours === a0.hours && a1.accrued === a0.accrued && a1.owed === a0.owed && a1.week === a0.week && a1.logged.length === 0, "team totals at the start equal the sample: " + w.id); }
+  const v = RT.applyVoice(base, [RT.VOICE_SAMPLE.actions[0]]);
+  const mark = PM.liveWorkerTotals(v, "w-mark"), luis = PM.liveWorkerTotals(v, "w-luis");
+  t(mark.hours === 57 && mark.accrued === 1710 && mark.owed === 1170 && mark.week === r2(D2.workerTotals("w-mark").week + 9), "Mark after 9 voice hours: 57 h, $1,710 accrued, $1,170 to pay");
+  t(luis.hours === D2.workerTotals("w-luis").hours && luis.owed === D2.workerTotals("w-luis").owed, "another helper is unchanged");
+  t(mark.logged.length === 1 && mark.logged[0].projectId === "p-master", "the recorded entry is listed with its project");
+  t(r2(mark.accrued - D2.workerTotals("w-mark").accrued) === r2(ST.crewSummary(v["p-master"]).cost), "the Team figure and the project's labor cost add the same $270");
+  const fp = read("app/v2/(owner)/finances/page.tsx");
+  t(/liveWorkerTotals\(all, w\.id\)/.test(fp) && !/workerTotals\(w\.id\)/.test(fp), "Payments & Finances › Team uses the visit's hours");
+  t(!/projectMoney|moneyStore/.test(read("lib/v2/portalData.ts")), "the helper's own portal is still built on the server, without the owner's visit data");
+  // b. a voice receipt is a duplicate wherever it is now
+  const r = RT.VOICE_SAMPLE.actions[2];
+  const saved = RT.applyVoice(base, [r]), id = saved["p-kitchen"].receipts.find(x => x.why === "voice log").id;
+  const moved = RT.moveReceipt(saved, "p-kitchen", "p-master", id).list;
+  t(!moved["p-kitchen"].receipts.some(x => x.id === id) && RT.voiceDuplicate(moved, r), "after the receipt was moved to another project, dictating it again is flagged");
+  t(!RT.voiceDuplicate(base, r), "a new receipt is not flagged");
+  const payElsewhere = { ...RT.VOICE_SAMPLE.actions[1], projectId: "p-kitchen" };
+  t(!RT.voiceDuplicate(base, payElsewhere) && RT.voiceDuplicate(base, RT.VOICE_SAMPLE.actions[1]), "payments are still checked in their own project only");
+  const hoursElsewhere = { ...RT.VOICE_SAMPLE.actions[0], projectId: "p-kitchen" };
+  t(RT.voiceDuplicate(RT.applyVoice(base, [RT.VOICE_SAMPLE.actions[0]]), RT.VOICE_SAMPLE.actions[0]) && !RT.voiceDuplicate(RT.applyVoice(base, [RT.VOICE_SAMPLE.actions[0]]), hoursElsewhere), "hours are still checked in their own project only");
+  // c. the signature is visible in every theme
+  const sc = read("components/v2/client/SignoffClient.tsx");
+  t(!/getComputedStyle/.test(sc) && /g\.strokeStyle = PAD_INK/.test(sc) && /background: PAD_PAPER/.test(sc), "fixed paper and ink: the ink no longer depends on the theme at the moment the pad is set up");
+  const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(c => c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  const lum = h => { const [r0, g0, b0] = hex(h); return 0.2126 * r0 + 0.7152 * g0 + 0.0722 * b0; };
+  const ratio = (a0, b0) => { const [x, y] = [lum(a0), lum(b0)].sort((m, k) => k - m); return (x + 0.05) / (y + 0.05); };
+  const grab = n => /export const [^;]*/.exec(sc)[0].match(new RegExp(n + ' = "(#[0-9A-Fa-f]{6})"'))[1];
+  const paper = grab("PAD_PAPER"), ink = grab("PAD_INK"), hint = grab("PAD_HINT");
+  t(ratio(ink, paper) >= 7 && ratio(hint, paper) >= 4.5, `ink ${ratio(ink, paper).toFixed(1)}:1 and hint ${ratio(hint, paper).toFixed(1)}:1 on the pad meet WCAG`);
+}
+
 console.log(`v2 receipts: ${n} checks passed (store import = application's parser to the cent, duplicates at save time, move, batch, voice, mail, decisions, stores, sign-off access)`);

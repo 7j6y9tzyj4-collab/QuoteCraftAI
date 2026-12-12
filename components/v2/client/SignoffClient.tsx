@@ -8,6 +8,9 @@ import { signoffStore } from "@/lib/v2/signoffStore";
 import type { SignoffView } from "@/lib/v2/signoffDemo";
 
 const TODAY = "2026-12-10";
+// The signature pad looks like paper in every theme: a fixed light surface with dark ink, so the signature is
+// always visible, whatever appearance the page starts with or switches to (Codex, PR #17 round 4).
+export const PAD_PAPER = "#FFFFFF", PAD_INK = "#1D1D1F", PAD_HINT = "#6E6E73";
 
 export default function SignoffClient({ view }: { view: SignoffView }) {
   const { t, locale, toast } = useShell();
@@ -23,7 +26,7 @@ export default function SignoffClient({ view }: { view: SignoffView }) {
     const c = canvas.current; if (!c) return;
     const r = c.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
     c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr);
-    const g = c.getContext("2d"); if (g) { g.scale(dpr, dpr); g.lineWidth = 2.5; g.lineCap = "round"; g.strokeStyle = getComputedStyle(c).color; }
+    const g = c.getContext("2d"); if (g) { g.scale(dpr, dpr); g.lineWidth = 2.5; g.lineCap = "round"; g.strokeStyle = PAD_INK; }
   }, [s.status]);
   const pos = (e: React.PointerEvent<HTMLCanvasElement>) => { const r = e.currentTarget.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top] as const; };
   const down = (e: React.PointerEvent<HTMLCanvasElement>) => { drawing.current = true; e.currentTarget.setPointerCapture(e.pointerId); const g = e.currentTarget.getContext("2d"); const [x, y] = pos(e); g?.beginPath(); g?.moveTo(x, y); };
@@ -44,11 +47,11 @@ export default function SignoffClient({ view }: { view: SignoffView }) {
       </> : s.status !== "sent" ? <div className="qm2-empty">{t("Your contractor has not asked for a sign-off yet.")}</div> : <>
         {open > 0 && <p className="qm2-warn"><span>{t("Open items at signing: {count}", { count: open })}. {t("They stay on the list and the contractor still finishes them.")}</span></p>}
         <div className="qm2-caption">{t("Signature")}</div>
-        <div className="qm2-card" style={{ position: "relative" }}>
+        <div className="qm2-card" style={{ position: "relative", background: PAD_PAPER, boxShadow: "inset 0 0 0 1px rgba(60,60,67,0.29)" }}>
           <canvas ref={canvas} aria-label={t("Sign here with your finger")} role="img" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
-            style={{ width: "100%", height: 160, display: "block", touchAction: "none", color: "var(--text)", borderRadius: "var(--r)" }} />
-          {!drawn && <span className="qm2-muted" style={{ position: "absolute", left: 16, bottom: 12, pointerEvents: "none" }}>{t("Sign here with your finger")}</span>}
-          <button className="qm2-icon-btn" style={{ position: "absolute", right: 8, top: 8 }} aria-label={t("Clear")} onClick={clear}><Eraser size={18} /></button>
+            style={{ width: "100%", height: 160, display: "block", touchAction: "none", background: PAD_PAPER, borderRadius: "var(--r)" }} />
+          {!drawn && <span style={{ position: "absolute", left: 16, bottom: 12, pointerEvents: "none", color: PAD_HINT }}>{t("Sign here with your finger")}</span>}
+          <button className="qm2-icon-btn" style={{ position: "absolute", right: 8, top: 8, color: "#0066CC" }} aria-label={t("Clear")} onClick={clear}><Eraser size={18} /></button>
         </div>
         <div className="qm2-space" />
         <div className="qm2-list">

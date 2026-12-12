@@ -4,9 +4,9 @@ import { DollarSign, Package, HardHat, Wrench, CircleDot, Receipt, Clock, FileTe
 import { Avatar, BackBar, Badge, DemoNote, Row, Segmented, fmtDate } from "@/components/v2/ui";
 import { useShell } from "@/components/v2/Shell";
 import { balance, clientById, finance, money, spent, sum, type Period } from "@/lib/v2/demo";
-import { liveProjects } from "@/lib/v2/projectMoney";
+import { liveProjects, liveWorkerTotals } from "@/lib/v2/projectMoney";
 import { useMoney } from "@/components/v2/owner/useMoney";
-import { gpsLabel, shiftLabel, shifts, workers, workerTotals } from "@/lib/v2/demo2";
+import { gpsLabel, shiftLabel, shifts, workers } from "@/lib/v2/demo2";
 
 const CAT = { Materials: { I: Package, bg: "#FF9500" }, Labor: { I: HardHat, bg: "#5856D6" }, Tools: { I: Wrench, bg: "#8E8E93" }, Other: { I: CircleDot, bg: "#8E8E93" } } as const;
 type Tab = "overview" | "transactions" | "team";
@@ -118,6 +118,9 @@ export default function Finances() {
               <Row key={x.id} icon={x.kind === "income" ? <DollarSign size={18} /> : <Receipt size={18} />} iconBg={x.kind === "income" ? "#34C759" : "#FF9500"} title={x.title}
                 sub={`${fmtDate(x.date, locale)} · ${x.sub}`} end={<span className="qm2-num" style={{ color: x.amount > 0 ? "var(--green)" : "var(--text)" }}>{x.amount > 0 ? "+" : "−"}{money(Math.abs(x.amount), true)}</span>} chevron={false} />
             ))}
+            {workers.flatMap(w => liveWorkerTotals(all, w.id).logged.map(e => (
+              <Row key={e.id} wrap icon={<MapPin size={18} />} iconBg="#FF2D55" title={`${w.name} · ${e.hours} h`}
+                sub={<>{fmtDate(e.date, locale)} · {projects.find(p => p.id === e.projectId)?.title}<br /><Badge tone="gray">{t("voice log")}</Badge></>} chevron={false} />)))}
           </div>
         </>
       )}
@@ -126,7 +129,7 @@ export default function Finances() {
         <>
           <div className="qm2-caption">{t("Workers")}</div>
           <div className="qm2-list">
-            {workers.map(w => { const tt = workerTotals(w.id); return (
+            {workers.map(w => { const tt = liveWorkerTotals(all, w.id); return (
               <Row key={w.id} icon={<Avatar name={w.name} />} iconBg="transparent" title={w.name} sub={`${t(w.role)} · ${tt.hours} h · ${t("Accrued")} ${money(tt.accrued)}`}
                 end={<span style={{ textAlign: "right" }}><span className="qm2-num" style={{ display: "block", color: "var(--text)", fontWeight: 600 }}>{money(tt.owed)}</span><span style={{ fontSize: 12 }}>{t("To pay")}</span></span>} onClick={() => toast(t("Opens settle-up with the worker"))} />
             ); })}

@@ -148,7 +148,9 @@ export function voiceDuplicate(list: Projects, a: VoiceAction): boolean {
   const s = list[a.projectId];
   if (!s) return false;
   if (a.type === "payment") return !!findDuplicatePayment(s, a);
-  if (a.type === "receipt") return !!findDuplicate({ store: a.store, date: a.date, amount: a.amount }, s.receipts);
+  // a receipt is looked for in every project of the company (it may have been moved), as import and mail do;
+  // payments and hours belong to one project and are checked there
+  if (a.type === "receipt") return Object.values(list).some(x => !!findDuplicate({ store: a.store, date: a.date, amount: a.amount }, x.receipts || []));
   return (s.workLog || []).some(w => w.workerId === a.workerId && normDate(w.date) === normDate(a.date) && Number(w.hours) === a.hours);
 }
 export function applyVoice(list: Projects, actions: VoiceAction[]): Projects {
