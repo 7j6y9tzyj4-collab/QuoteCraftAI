@@ -24,6 +24,15 @@ export const storeFromFileName = (name: string, chosen: string) => (/lowe/i.test
 /** The current import's default sales tax when the file has no tax column (Cook County, IL). */
 export const DEFAULT_TAX_PCT = 10.25;
 
+/** The sales-tax field's text as a percentage (0–20: a sanity range added in 2.0; the current import takes any number), or null while it is not one yet
+ *  ("", "8.", "abc", "25") — the field keeps the text, the rate stays as it was. */
+export function taxPct(text: string): number | null {
+  const s = text.trim().replace(",", ".");
+  if (!/^\d+(\.\d+)?$/.test(s)) return null;
+  const n = Number(s);
+  return n >= 0 && n <= 20 ? n : null;
+}
+
 export type ImportPreview = { rows: ImportRow[]; problem?: string; hasTax: boolean; placed: Placed[]; pick: Record<string, string> };
 /** Reads a table with the application's parser and places each receipt with the application's placeRows. As in the
  *  current import: a duplicate starts as "skip", a receipt whose Job Name matches a project starts in that project. */
@@ -68,7 +77,14 @@ export function moveReceipt(list: Projects, fromId: string, toId: string, receip
   const from = list[fromId], to = list[toId], r = from?.receipts.find(x => x.id === receiptId);
   if (!from || !to || !r) return { list, error: "missing" };
   if (findDuplicate({ store: r.store, date: r.date, amount: r.amount, receiptNo: r.receiptNo, hash: r.hash }, to.receipts)) return { list, error: "duplicate" };
-  return { list: { ...list, [fromId]: { ...from, receipts: from.receipts.filter(x => x.id !== receiptId) }, [toId]: { ...to, receipts: [...to.receipts, { ...r, why: L("moved by hand") }] } } };
+  // a receipt a helper paid for keeps its reimbursement: the helper comes along into the target's crew (with the same
+  // id and rate), because the application's crewSummary counts reimbursements only for people in the project's crew
+  const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+  const payer = r.paidBy && r.paidBy !== "biz" ? (from.crew || []).find(c => !c.self && same(c.name, r.paidBy!)) : undefined;
+  const crew = payer && !(to.crew || []).some(c => same(c.name, payer.name)) ? [...(to.crew || []), { ...payer }] : to.crew;
+  // the moved receipt keeps its id unless the target already uses it
+  const id = to.receipts.some(x => x.id === r.id) ? "r-" + crypto.randomUUID() : r.id;
+  return { list: { ...list, [fromId]: { ...from, receipts: from.receipts.filter(x => x.id !== receiptId) }, [toId]: { ...to, crew, receipts: [...to.receipts, { ...r, id, why: L("moved by hand") }] } } };
 }
 
 // ---------- P24: "Where did I buy this?" ----------
@@ -137,9 +153,9 @@ export function voiceDuplicate(list: Projects, a: VoiceAction): boolean {
 }
 export function applyVoice(list: Projects, actions: VoiceAction[]): Projects {
   const next: Projects = { ...list };
-  actions.forEach((a, i) => {
+  actions.forEach(a => {
     const s = next[a.projectId]; if (!s) return;
-    const id = `voice-${i}-${a.date}`;
+    const id = "voice-" + crypto.randomUUID();     // a fresh id for every accepted entry, even a repeated one
     if (a.type === "payment") next[a.projectId] = { ...s, payments: [...s.payments, { id, date: a.date, amount: r2(a.amount), method: a.method } as Payment] };
     else if (a.type === "receipt") next[a.projectId] = { ...s, receipts: [...s.receipts, { id, date: a.date, store: a.store, items: a.items, amount: r2(a.amount), why: L("voice log") }] };
     else next[a.projectId] = { ...s, workLog: [...(s.workLog || []), { id, date: a.date, workerId: a.workerId, hours: a.hours } as WorkEntry] };

@@ -200,4 +200,39 @@ for (const f of ["app/v2/(owner)/tools/receipts/page.tsx", "app/v2/(owner)/tools
   t(/retaxImport\(prev, table, store, v, all\)/.test(read("app/v2/(owner)/tools/receipts/import/page.tsx")), "the import screen recalculates tax with retaxImport");
 }
 
+// ---------- 10. Codex review, PR #17, round 2 ----------
+{
+  const D = await import("../../lib/v2/demo.ts");
+  // a. voice hours reach the project's hours and costs
+  const base = fresh(), master = D.projects.find(p => p.id === "p-master"), other = master.expenses.filter(x => x.category !== "Materials");
+  const [h] = RT.VOICE_SAMPLE.actions;
+  const v = RT.applyVoice(base, [h]);
+  t(PM.loggedHours(v["p-master"]).hours === 9 && PM.loggedHours(v["p-master"]).rows[0].name === "Mark Nowak" && PM.loggedHours(base["p-master"]).hours === 0, "voice hours are listed with the person's name");
+  t(PM.projectExpenses(v["p-master"], other) === r2(D.spent(master) + 9 * 30), "9 voice hours at $30 add $270 to the card's expenses (crewSummary's cost)");
+  const pd = read("components/v2/owner/ProjectDetails.tsx");
+  t(/p\.hours \+ logged\.hours/.test(pd) && /logged\.rows\.map/.test(pd), "the Labor & Hours row and sheet show the recorded hours");
+  // b. every accepted voice entry gets its own id; moving one never removes the other
+  const r = RT.VOICE_SAMPLE.actions[2];
+  const twice = RT.applyVoice(RT.applyVoice(base, [r]), [r]);
+  const ids = twice["p-kitchen"].receipts.filter(x => x.why === "voice log").map(x => x.id);
+  t(ids.length === 2 && ids[0] !== ids[1], "the same receipt accepted twice gets two ids");
+  const mv = RT.moveReceipt(twice, "p-kitchen", "p-stairs", ids[0]);
+  t(!mv.error && mv.list["p-kitchen"].receipts.some(x => x.id === ids[1]) && mv.list["p-stairs"].receipts.some(x => x.id === ids[0]), "moving one of them leaves the other in place");
+  // c. moving a helper-paid receipt keeps the reimbursement
+  const reimb = l => r2(Object.values(l).reduce((a, s) => a + ST.crewSummary(s).rows.reduce((b, x) => b + x.reimb, 0), 0));
+  const m2 = RT.moveReceipt(base, "p-master", "p-shower", "e2");
+  t(reimb(base) === 912.4 && reimb(m2.list) === 912.4, "the helper's $912.40 is still to reimburse after the move");
+  t(PM.moneySummary(m2.list["p-shower"], "2026-12-10").reimburse.map(x => x.name + x.amount).join() === "Luis Ortega912.4" && PM.moneySummary(m2.list["p-master"], "2026-12-10").reimburse.length === 0, "the reimbursement moves with the receipt");
+  t(m2.list["p-shower"].crew.find(c => c.name === "Luis Ortega").rate === 34 && ST.crewSummary(m2.list["p-shower"]).cost === 0, "the helper joins the target crew with his rate and no hours (no cost added)");
+  const back = RT.moveReceipt(m2.list, "p-shower", "p-master", "e2");
+  t(reimb(back.list) === 912.4 && back.list["p-master"].crew.filter(c => c.name === "Luis Ortega").length === 1, "moving it back does not duplicate the crew member");
+  const dupId = { ...base, "p-stairs": { ...base["p-stairs"], receipts: [{ id: "e1", date: "2026-01-01", store: "Other", items: "", amount: 5 }] } };
+  const m3 = RT.moveReceipt(dupId, "p-master", "p-stairs", "e1");
+  t(m3.list["p-stairs"].receipts.length === 2 && new Set(m3.list["p-stairs"].receipts.map(x => x.id)).size === 2, "a moved receipt gets a new id when the target already uses its id");
+  // d. tax field text
+  for (const [txt, want] of [["8.5", 8.5], ["8,5", 8.5], ["8.", null], ["", null], ["abc", null], ["25", null], ["0", 0], ["10.25", 10.25], [" 7 ", 7]]) t(RT.taxPct(txt) === want, `tax field "${txt}" → ${want}`);
+  const ip = read("app/v2/(owner)/tools/receipts/import/page.tsx");
+  t(/value=\{taxText\}/.test(ip) && /const n = taxPct\(e\.target\.value\); if \(n !== null\) retax\(n\);/.test(ip), "the tax field keeps the typed text and changes the rate only for a valid percentage");
+}
+
 console.log(`v2 receipts: ${n} checks passed (store import = application's parser to the cent, duplicates at save time, move, batch, voice, mail, decisions, stores, sign-off access)`);

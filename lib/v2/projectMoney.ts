@@ -133,10 +133,17 @@ export function materialsView(st: Statement) {
   return { t, plan, spent, diff, pct, over: plan > 0 && spent > plan };
 }
 
-/** The project's expenses for the card: the statement's receipts (as statementTotals counts them) plus the sample's
- *  other expenses (helper hours, tools), so an imported, moved or dictated receipt changes the card too. */
+/** The project's expenses for the card: the statement's receipts (as statementTotals counts them), the helpers'
+ *  hours recorded in the statement (crewSummary's cost — e.g. hours added by voice) and the sample's other expenses,
+ *  so an imported, moved or dictated entry changes the card too. */
 export function projectExpenses(st: Statement, other: { amount: number }[]) {
-  return r2(statementTotals(st).receipts + other.reduce((a, x) => a + (Number(x.amount) || 0), 0));
+  return r2(statementTotals(st).receipts + crewSummary(st).cost + other.reduce((a, x) => a + (Number(x.amount) || 0), 0));
+}
+/** Hours recorded in the statement (by voice, in the preview), per entry with the person's name. */
+export function loggedHours(st: Statement) {
+  const crew = st.crew || [];
+  const rows = (st.workLog || []).map(w => ({ id: w.id, date: w.date, hours: Number(w.hours) || 0, name: crew.find(c => c.id === w.workerId)?.name || "" }));
+  return { rows, hours: r2(rows.reduce((a, x) => a + x.hours, 0)) };
 }
 
 /** Everything the project's money screens show, from the application's functions. */

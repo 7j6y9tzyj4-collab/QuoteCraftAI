@@ -7,7 +7,7 @@ import { useMoney } from "@/components/v2/owner/useMoney";
 import { moneyStore } from "@/lib/v2/moneyStore";
 import { money } from "@/lib/v2/demo";
 import { readTable, importAmount } from "@/lib/storeImport";
-import { DEFAULT_TAX_PCT, IMPORT_STORES, applyImport, previewImport, retaxImport, storeFromFileName, type ImportPreview } from "@/lib/v2/receiptTools";
+import { DEFAULT_TAX_PCT, IMPORT_STORES, applyImport, previewImport, retaxImport, storeFromFileName, taxPct, type ImportPreview } from "@/lib/v2/receiptTools";
 import { SAMPLE_EXPORTS } from "@/lib/v2/sampleExports";
 
 // P23: purchases from a store export → receipts in projects, without duplicates. The file is read in the browser
@@ -17,6 +17,8 @@ export default function ImportPurchases() {
   const all = useMoney();
   const [store, setStore] = useState("Home Depot");
   const [tax, setTax] = useState(DEFAULT_TAX_PCT);
+  // the field keeps the text being typed ("8.", "8.5"); the rate changes only when the text is a valid percentage
+  const [taxText, setTaxText] = useState(String(DEFAULT_TAX_PCT));
   const [file, setFile] = useState("");
   const [table, setTable] = useState<string[][] | null>(null);
   const [prev, setPrev] = useState<ImportPreview | null>(null);
@@ -57,7 +59,7 @@ export default function ImportPurchases() {
         <div className="qm2-caption">{file}</div>
         {prev.problem && <p className="qm2-warn" role="alert"><AlertTriangle size={16} /><span>{prev.problem}</span></p>}
         {!prev.hasTax && prev.rows.length > 0 && <div className="qm2-list"><label className="qm2-field"><span className="qm2-flabel">{t("Sales tax, % (the file has no tax column)")}</span>
-          <input inputMode="decimal" value={tax} onChange={e => { const n = Number(e.target.value.replace(",", ".")); if (Number.isFinite(n) && n >= 0 && n <= 20) retax(n); }} /></label></div>}
+          <input inputMode="decimal" value={taxText} aria-invalid={taxPct(taxText) === null} onChange={e => { setTaxText(e.target.value); const n = taxPct(e.target.value); if (n !== null) retax(n); }} onBlur={() => setTaxText(String(tax))} /></label></div>}
         <div className="qm2-list" style={{ marginTop: 8 }}>{prev.placed.map(p => {
           const pick = prev.pick[p.row.key] || "";
           return (

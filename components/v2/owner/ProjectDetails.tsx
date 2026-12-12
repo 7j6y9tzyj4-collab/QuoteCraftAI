@@ -4,7 +4,7 @@ import { Phone, MessageCircle, Navigation, Share, FileText, DollarSign, Package,
 import { BackBar, Badge, DemoNote, Row, Sheet, fmtDate, maps, sms, tel } from "@/components/v2/ui";
 import { useShell } from "@/components/v2/Shell";
 import { clientById, estimates, estimateStatus, money, projectById, projectStatus, today } from "@/lib/v2/demo";
-import { moneySummary, projectExpenses } from "@/lib/v2/projectMoney";
+import { loggedHours, moneySummary, projectExpenses } from "@/lib/v2/projectMoney";
 import { moneyStore } from "@/lib/v2/moneyStore";
 import { useMoney } from "@/components/v2/owner/useMoney";
 import { MaterialsMoney, PaymentsMoney } from "@/components/v2/owner/ProjectMoney";
@@ -24,6 +24,7 @@ export default function ProjectDetails({ id }: { id: string }) {
   if (!p || !stm) return <div className="qm2-page"><BackBar href="/v2/projects" label={t("Projects")} /><div className="qm2-empty">{t("Nothing here yet.")}</div></div>;
   const c = clientById(p.clientId)!, st = projectStatus[p.status];
   const other = p.expenses.filter(x => x.category !== "Materials");
+  const logged = loggedHours(stm);
   const m = moneySummary(stm, today.date), exp = projectExpenses(stm, other), profit = Math.round((m.t.total - exp) * 100) / 100;
   const myShifts = shifts.filter(s => s.projectId === p.id);
   const share = async () => {
@@ -68,7 +69,7 @@ export default function ProjectDetails({ id }: { id: string }) {
             <Row onClick={() => setSec("docs")} icon={<FileText size={18} />} title={t("Estimates & Invoices")} end={p.estimates} />
             <Row onClick={() => setSec("payments")} icon={<DollarSign size={18} />} iconBg="#34C759" title={t("Payments")} sub={m.due.now > 0 ? t("Collect now") + " " + money(m.due.now) : undefined} end={stm.payments.length} />
             <Row onClick={() => setSec("expenses")} icon={<Package size={18} />} iconBg="#FF9500" title={t("Materials & Expenses")} end={money(exp)} />
-            <Row onClick={() => setSec("labor")} icon={<HardHat size={18} />} iconBg="#5856D6" title={t("Labor & Hours")} end={`${p.hours} h`} />
+            <Row onClick={() => setSec("labor")} icon={<HardHat size={18} />} iconBg="#5856D6" title={t("Labor & Hours")} end={`${Math.round((p.hours + logged.hours) * 100) / 100} h`} />
           </div>
         </div>
         <div>
@@ -98,8 +99,9 @@ export default function ProjectDetails({ id }: { id: string }) {
         )}
         {sec === "payments" && <PaymentsMoney st={stm} today={today.date} onChange={setStm} />}
         {sec === "expenses" && <MaterialsMoney projectId={p.id} st={stm} other={other} onChange={setStm} />}
-        {sec === "labor" && <div className="qm2-list">{myShifts.length === 0 ? <div className="qm2-empty">{t("Nothing here yet.")}</div> : myShifts.map(s => (
-          <Row key={s.id} icon={<HardHat size={18} />} iconBg="#5856D6" title={workerById(s.workerId)?.name} sub={`${fmtDate(s.date, locale)} · ${s.start} – ${s.end}`} end={`${s.hours} h`} chevron={false} />))}</div>}
+        {sec === "labor" && <div className="qm2-list">{myShifts.length + logged.rows.length === 0 ? <div className="qm2-empty">{t("Nothing here yet.")}</div> : <>{myShifts.map(s => (
+          <Row key={s.id} icon={<HardHat size={18} />} iconBg="#5856D6" title={workerById(s.workerId)?.name} sub={`${fmtDate(s.date, locale)} · ${s.start} – ${s.end}`} end={`${s.hours} h`} chevron={false} />))}
+          {logged.rows.map(w => <Row key={w.id} icon={<HardHat size={18} />} iconBg="#FF2D55" title={w.name} sub={`${fmtDate(w.date, locale)} · ${t("voice log")}`} end={`${w.hours} h`} chevron={false} />)}</>}</div>}
         {sec === "docs" && <div className="qm2-list">{estimates.filter(e => e.clientId === p.clientId).map(e => (
           <Row key={e.id} href="/v2/estimates/new?demo=result" icon={<FileText size={18} />} title={e.title} sub={`#${e.id.slice(2)} · ${money(e.total)}`} end={<Badge tone={estimateStatus[e.status].tone}>{t(estimateStatus[e.status].label)}</Badge>} />))}</div>}
         {sec === "tasks" && <div className="qm2-list">{(workerTasks[p.id] || []).length === 0 ? <div className="qm2-empty">{t("Nothing here yet.")}</div> : (workerTasks[p.id] || []).map(x => <Row key={x} title={x} chevron={false} />)}</div>}
