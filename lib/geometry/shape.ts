@@ -230,6 +230,15 @@ export function sideSpan(s: Shape, side: string): { a: P; b: P; length: number; 
   return { a: seg[0], b: seg[1], length: Math.hypot(seg[1][0] - seg[0][0], seg[1][1] - seg[0][1]), wallId: side };
 }
 
+/** How much wall side A–D has for doors and windows: on a drawn room the outline's wall on that side; on a length ×
+ *  width room the wall left between its cut corners (a cut corner takes part of the wall away — Codex, PR #29). */
+export function openingSpan(s: Shape, r: Room, side: string): number {
+  if (s.drawn) return sideSpan(s, side).length;
+  const k = ["A", "B", "C", "D"].indexOf(side);
+  if (k < 0) return sideSpan(s, side).length;
+  return Math.max(0, rectParts(r, s.box.x1 - s.box.x0, s.box.y1 - s.box.y0).free(k).free);
+}
+
 /** Shift the corners so the smallest x and y are 0; the shift is returned so the room's place on the floor moves with
  *  it (the floor plan's own rule). Exact. */
 export function normalize(pts: P[]): { pts: P[]; dx: number; dy: number } {

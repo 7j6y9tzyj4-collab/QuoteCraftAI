@@ -11,7 +11,7 @@ import type { InnerWall, Opening, Part, Room, Survey } from "../survey";
 import { setEdgeLen, moveVertex, type Lock as FloorLock } from "../floorGeo";
 import { fitRoom, isDestructive, MIN_PARTITION, type Change } from "./fit";
 import { ensureIds } from "./model";
-import { autoLock, clipSegment, isRect, normalize, rectParts, shapeOf, sideSpan, validOutline, type Lock, type P, type Shape } from "./shape";
+import { autoLock, clipSegment, isRect, normalize, openingSpan, rectParts, shapeOf, validOutline, type Lock, type P, type Shape } from "./shape";
 import { MAX_LENGTH, parseLength, same, storeLength, validLength, type Inches } from "./units";
 
 export type Op =
@@ -97,6 +97,7 @@ function step(r: Room, s: Shape | null, op: Op): { room: Room; explicit?: Change
       if (!s) return { error: "no-size" };
       if (!s.drawn) return { error: "draw-the-room-first" };
       if (!Number.isInteger(op.index) || op.index < 0 || op.index >= s.pts.length || !finiteP(op.to)) return { error: "no-such-corner" };
+      if (same(s.pts[op.index]![0], op.to[0], 1e-12) && same(s.pts[op.index]![1], op.to[1], 1e-12)) return { room: r };   // where it already is
       const g = moveVertex({ pts: s.pts, locks: s.locks as FloorLock[], pos: [0, 0] }, op.index, op.to);
       if (!locksOk(g.pts, s.locks)) return { error: "shape-cannot-close" };
       const e = validOutline(g.pts); if (e) return { error: e };
@@ -106,6 +107,8 @@ function step(r: Room, s: Shape | null, op: Op): { room: Room; explicit?: Change
       if (!Array.isArray(op.pts) || !op.pts.every(finiteP)) return { error: "not-a-number" };
       const e = validOutline(op.pts); if (e) return { error: e };
       const n = normalize(op.pts), xs = n.pts.map(p => p[0]), ys = n.pts.map(p => p[1]);
+      // the outline the room already has (same corners, same order): nothing changes
+      if (s?.drawn && s.pts.length === n.pts.length && s.pts.every((p, i) => same(p[0], n.pts[i]![0], 1e-12) && same(p[1], n.pts[i]![1], 1e-12)) && (!op.locks || op.locks.every((l, i) => l === s.locks[i]))) return { room: r };
       if (Math.max(...xs) > MAX_LENGTH || Math.max(...ys) > MAX_LENGTH) return { error: "not-a-length" };
       const locks = op.locks && op.locks.length === op.pts.length ? op.locks : op.pts.map((p, i) => autoLock(p, op.pts[(i + 1) % op.pts.length]!));
       if (!locksOk(op.pts, locks)) return { error: "shape-cannot-close" };
@@ -188,7 +191,7 @@ function checkOpening(o: Opening, room: Room, s: Shape | null): string[] {
   const sideOk = SIDES.includes(o.wall ?? "A");
   if (!sideOk) errs.push("no-such-wall");
   if (o.t !== undefined && (typeof o.t !== "number" || !Number.isFinite(o.t) || o.t < 0 || o.t > 1)) errs.push("not-a-position");
-  if (s && sideOk && w * (countOk ? o.count ?? 1 : 1) > sideSpan(s, o.wall ?? "A").length + 1e-9) errs.push("wider-than-wall");
+  if (s && sideOk && w * (countOk ? o.count ?? 1 : 1) > openingSpan(s, room, o.wall ?? "A") + 1e-9) errs.push("wider-than-wall");
   if (H !== null && h > H + 1e-9) errs.push("taller-than-room");
   return errs;
 }
@@ -258,6 +261,10 @@ export function apply(room: Room, op: Op, opts: ApplyOptions = {}): Result {
   if (s3) { const e = validOutline(s3.boundary); if (e) return bad(e === "walls-cross" ? "parts-overlap" : e); }
   const changes = st.explicit ? [st.explicit, ...fitted.changes] : fitted.changes;
   if (changes.some(isDestructive) && !opts.confirm) return { ok: false, reason: "needs-confirm", preview: fitted.room, changes };
+  // nothing really changed (the same value again, an edit to what it already was): the room given is returned as it is
+  // — the same object, without the IDs ensureIds would add to an old project — so callers keep their state, the work
+  // plan stays and no Undo step is recorded (Codex, PR #29)
+  if (!changes.length && JSON.stringify(fitted.room) === JSON.stringify(r)) return { ok: true, room, changes };
   return { ok: true, room: fitted.room, changes };
 }
 
@@ -281,8 +288,9 @@ export function applyToSurvey(survey: Survey, roomId: string, op: Op | Op[], opt
   if (i < 0) return { ok: false, reason: "invalid", error: "no-such-room" };
   const res = Array.isArray(op) ? applyAll(survey.rooms[i]!, op, opts) : apply(survey.rooms[i]!, op, opts);
   if (!res.ok) return res;
-  // an operation that changed nothing (the same value committed again) leaves the survey — and the work plan — as is
-  if (res.room === survey.rooms[i] || JSON.stringify(res.room) === JSON.stringify(survey.rooms[i])) return { ok: true, changes: res.changes, survey };
+  // an operation that changed nothing (the same value committed again) leaves the survey — and the work plan — as is:
+  // apply() then returns the very room it was given, so there is no new state and no extra Undo step
+  if (res.room === survey.rooms[i]) return { ok: true, changes: res.changes, survey };
   const room: Room = { ...res.room, plan: undefined };
   return { ok: true, changes: res.changes, survey: { ...survey, ...(opts.now ? { updatedAt: opts.now } : {}), rooms: survey.rooms.map((r, k) => (k === i ? room : r)) } };
 }

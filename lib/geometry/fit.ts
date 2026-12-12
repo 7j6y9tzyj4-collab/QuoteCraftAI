@@ -2,14 +2,14 @@
 // One check, run by the engine after a committed change to a room's size or shape (never while a size is being
 // typed): every partition, door, window, niche and cut corner is compared with the room's new shape.
 //   partition   cut to the stretch still inside the room; removed when less than 6" is left;
-//   door/window narrowed so all of them (count × width) fit their wall, lowered to the room's height (its place `t`
+//   door/window narrowed so all of them (count × width) fit the wall left between cut corners, lowered to the room's height (its place `t`
 //               is a share of the free length, so it always fits);
 //   niche       shortened to the free part of its wall; cut corner shortened to 1" less than its walls (as the sketch
 //               draws them). Partitions are checked against the room's real floor: cut corners out, niche bays in.
 // Every adjustment is returned as a change, so nothing is altered silently: the engine asks for confirmation before
 // it keeps a removal or a resize, and Undo puts the whole room back. Exact: no rounding.
 import type { InnerWall, Opening, Part, Room } from "../survey";
-import { clipSegment, rectParts, shapeOf, sideSpan, type Shape } from "./shape";
+import { clipSegment, openingSpan, rectParts, shapeOf, type Shape } from "./shape";
 import { parseLength, storeLength, same } from "./units";
 
 export type ChangeKind = "partition" | "opening" | "niche" | "cut" | "outline";
@@ -63,7 +63,8 @@ export function fitRoom(room: Room, s: Shape): { room: Room; changes: Change[] }
       parts.push(p);
     }
   }
-  const boundary = s.drawn ? s.boundary : (shapeOf({ ...room, parts }) ?? s).boundary;
+  const fittedParts: Room = { ...room, parts };
+  const boundary = s.drawn ? s.boundary : (shapeOf(fittedParts) ?? s).boundary;
 
   // 2. partitions against the real floor (cut corners excluded, niche bays included)
   const walls: InnerWall[] = [];
@@ -88,7 +89,7 @@ export function fitRoom(room: Room, s: Shape): { room: Room; changes: Change[] }
 
   // 3. doors and windows: all of them (count × width) fit their wall, and none is taller than the room
   const openings: Opening[] = (room.openings ?? []).map(o => {
-    const span = sideSpan(s, o.wall ?? "A").length, w = parseLength(o.w), h = parseLength(o.h);
+    const span = openingSpan(s, fittedParts, o.wall ?? "A"), w = parseLength(o.w), h = parseLength(o.h);
     let next = o;
     // an old project's count that is not a whole number from 1 would add wall area: corrected to 1, with confirmation
     if (o.count !== undefined && !(Number.isInteger(o.count) && o.count >= 1 && o.count <= 99)) {

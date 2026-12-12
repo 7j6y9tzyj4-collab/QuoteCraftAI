@@ -34,7 +34,6 @@ const int = (lo, hi) => lo + Math.floor(R() * (hi - lo + 1));
 const pick = a => a[Math.floor(R() * a.length)];
 const sixteenth = (lo, hi) => int(lo * 16, hi * 16) / 16;
 const deepFreeze = o => { if (o && typeof o === "object" && !Object.isFrozen(o)) { Object.freeze(o); for (const v of Object.values(o)) deepFreeze(v); } return o; };
-const clone = o => JSON.parse(JSON.stringify(o));
 const near = (a, b, tol = 1e-9) => Math.abs(a - b) <= tol * Math.max(1, Math.abs(a), Math.abs(b));
 
 // =====================================================================================================================
@@ -189,8 +188,8 @@ for (let i = 0; i < 3000; i++) {
   eq(new Set(ids).size, ids.length, "ensureIds makes every element's ID unique");
   eq(fixed.openings[1].id, "x", "an element that already had a unique ID keeps it");
   eq(ensureIds(fixed), fixed, "ensureIds is idempotent (same object when nothing is missing)");
-  eq({ ...fixed, openings: fixed.openings.map(({ id, ...o }) => o), walls: fixed.walls.map(({ id, ...o }) => o), parts: fixed.parts.map(({ id, ...o }) => o) },
-    { ...old, openings: old.openings.map(({ id, ...o }) => o), walls: old.walls.map(({ id, ...o }) => o), parts: old.parts.map(({ id, ...o }) => o) }, "ensureIds changes nothing but IDs");
+  eq({ ...fixed, openings: fixed.openings.map(({ id: _id, ...o }) => o), walls: fixed.walls.map(({ id: _id, ...o }) => o), parts: fixed.parts.map(({ id: _id, ...o }) => o) },
+    { ...old, openings: old.openings.map(({ id: _id, ...o }) => o), walls: old.walls.map(({ id: _id, ...o }) => o), parts: old.parts.map(({ id: _id, ...o }) => o) }, "ensureIds changes nothing but IDs");
   eq(roomAreas(fixed), legacy.roomAreas(old), "an old room measures as before");
   const res = apply(old, { type: "setSize", dim: "height", value: 100 });
   ok(res.ok && res.room.height === "100", "an old room without IDs can be edited"); }
@@ -225,7 +224,7 @@ function randomOp(r) {
     default: return { type: "removePart", id: someId(r.parts) };
   }
 }
-let scenarios = 0, refused = 0, confirmed = 0, plain = 0;
+let scenarios = 0, refused = 0, confirmed = 0, plain = 0, noops = 0;
 for (let seq = 0; seq < 2500; seq++) {
   let room = ensureIds(furnish(randomRoom()));
   const states = [room];
@@ -263,7 +262,8 @@ for (let seq = 0; seq < 2500; seq++) {
     eq(gone, listed, "every removal is listed (nothing is removed silently)");
     if (s?.drawn && shapeOf(before)?.drawn && s.pts.length === shapeOf(before).pts.length && op.type !== "setOutline") eq(s.walls.map(w => w.id), shapeOf(ensureIds(before)).walls.map(w => w.id), "outline walls keep their IDs");
     eq(after.name, before.name, "typed names are never touched"); eq(after.notes, before.notes, "typed notes are never touched");
-    room = after; states.push(room);
+    // an operation that changes nothing returns the same room, so it adds no Undo step
+    if (after !== room) { room = after; states.push(room); } else noops++;
   }
   // undo all the way back, then redo all the way forward: every state exactly as it was
   let h = H.start(states[0]); for (const st of states.slice(1)) h = H.commit(h, st);
@@ -495,6 +495,65 @@ const survey = rooms => ({ id: "sv", date: "", title: "", rooms, notes: "", crea
   const wide = apply(old, { type: "updateOpening", id: "od", patch: { w: "500" } });
   ok(!wide.ok && wide.reason === "invalid" && wide.error === "wider-than-wall", "a new problem the edit causes is still refused, even next to old ones"); }
 
+// ---- Codex findings on PR #29 (round 3, fixed in the owner-approved 4th round) and the self-check ----
+{ // doors and windows fit the wall left between cut corners
+  const r = deepFreeze({ ...base(), walls: [], openings: [], parts: [{ id: "cq", name: "Cut", kind: "cut", length: "96", depth: "24", wall: "AB" }] });
+  const res = apply(r, { type: "addOpening", opening: { id: "dq", name: "Door", w: "32", h: "80", count: 1, wall: "A" } });
+  ok(!res.ok && res.error === "wider-than-wall", "#29: a 32\" door does not fit the 24\" left of wall A");
+  ok(apply(r, { type: "addOpening", opening: { id: "dq", name: "Door", w: "24", h: "80", count: 1, wall: "A" } }).ok, "a 24\" door does");
+  const withDoor = deepFreeze({ ...base(), walls: [], parts: [] });
+  const cut = apply(withDoor, { type: "addPart", part: { id: "cq", name: "Cut", kind: "cut", length: "100", depth: "24", wall: "AB" } });
+  ok(!cut.ok && cut.reason === "needs-confirm" && cut.changes.some(c => c.id === "door" && c.action === "narrowed"), "#29: a cut that leaves less wall than the door narrows it — after confirmation");
+  ok(consistent(apply(withDoor, { type: "addPart", part: { id: "cq", name: "Cut", kind: "cut", length: "100", depth: "24", wall: "AB" } }, { confirm: true }).room), "and the result is consistent");
+  ok(!consistent({ ...withDoor, parts: [{ id: "cq", name: "Cut", kind: "cut", length: "100", depth: "24", wall: "AB" }] }), "#29: consistent() sees a door wider than what is left of its wall");
+  // a niche does not take wall away from doors (the bay opens off the wall): openings and niches together
+  const both = apply({ ...base(), walls: [], openings: [], parts: [{ id: "nn", name: "Niche", kind: "add", length: "48", depth: "12", wall: "A" }, { id: "cc", name: "Cut", kind: "cut", length: "20", depth: "20", wall: "DA" }] },
+    { type: "addOpening", opening: { id: "dd", name: "Door", w: "32", h: "80", count: 3, wall: "A" } });
+  ok(both.ok, "three 32\" doors fit the 100\" left of wall A next to its niche and cut corner");
+  ok(!apply(both.room, { type: "updateOpening", id: "dd", patch: { count: 4 } }).ok, "four do not"); }
+{ // the same value again: no geometry change, the work plan stays, no extra Undo step — also for old projects
+  const legacy = deepFreeze({ ...base(), walls: [], parts: [], openings: [{ name: "Door", w: "32", h: "80", count: 1, wall: "A" }], outline: { pts: [[0, 0], [72, 0], [72, 36], [120, 36], [120, 96], [0, 96]] } });
+  for (const op of [{ type: "setSize", dim: "height", value: 96 }, { type: "setSize", dim: "length", value: 120 }, { type: "setWall", wall: "w0", value: 72 }, { type: "moveCorner", index: 1, to: [72, 0] }, { type: "setOutline", pts: [[0, 0], [72, 0], [72, 36], [120, 36], [120, 96], [0, 96]] }]) {
+    const res = apply(legacy, op);
+    ok(res.ok && res.room === legacy && res.changes.length === 0, `#29: ${op.type} with the value it already has returns the same room (old project, no IDs)`);
+    const sv = survey([legacy]), out = applyToSurvey(sv, "c", op);
+    ok(out.ok && out.survey === sv && sv.rooms[0].plan, `#29: ${op.type} again keeps the survey and the work plan`);
+    let h = H.start(sv); if (out.ok) h = H.commit(h, out.survey);
+    ok(!H.canUndo(h), `#29: ${op.type} again adds no Undo step`);
+  }
+  const sv0 = survey([base()]);
+  const sameDoor = applyToSurvey(sv0, "c", { type: "updateOpening", id: "door", patch: { w: "32", h: "80" } });
+  ok(sameDoor.ok && sameDoor.survey === sv0, "an edit to what the door already is changes nothing");
+  const d = commitDraft(sv0, begin("c", { dim: "width" }, "8 ft"));
+  ok(d.ok && d.survey === sv0, "a draft committing the same size in other units (8 ft = 96\") changes nothing");
+  const real = apply(legacy, { type: "setSize", dim: "height", value: 100 });
+  ok(real.ok && real.room.outline.ids && real.room.openings[0].id, "a real change to an old project gives it IDs"); }
+{ // rooms still being measured keep what is known
+  const part = (id, length, width) => ({ id, name: id, length, width, height: "96", openings: [], photos: [], notes: "" });
+  const rooms = [part("a", "240", ""), part("b", "", "96"), part("c", "100", "80")], lay = layout(rooms);
+  eq(lay.get("b"), [276, 0], "#29: the room after a 240\" room with no width yet starts at 240 + 36");
+  eq(lay.get("c"), [276 + 120 + 36, 0], "a room with only a width counts as 120\" long, as the floor plan always did");
+  const moved = moveRoom(survey(rooms), "c", [1000, 500]);
+  eq(moved.survey.rooms.map(r => r.floorPos), [{ x: 0, y: 0 }, { x: 276, y: 0 }, { x: 1000, y: 500 }], "moving one room saves the others where they were shown");
+  // saved places are stable: changing one room's size never moves another
+  const grown = applyToSurvey(moved.survey, "a", { type: "setSize", dim: "width", value: 120 });
+  ok(grown.ok && grown.survey.rooms[1].floorPos.x === 276 && grown.survey.rooms[2].floorPos.x === 1000, "a saved place does not move when another room changes");
+  ok(applyToSurvey(survey(rooms), "a", { type: "addOpening", opening: { id: "x", name: "Door", w: "32", h: "80", count: 1, wall: "A" } }).ok, "a door can be added before the width is known");
+  ok(!apply(rooms[0], { type: "addPartition", partition: { id: "y", x1: 10, y1: 10, x2: 10, y2: 50 } }).ok, "a partition waits for both sizes");
+  eq(measureRoom(rooms[0]).floorSqft, null, "no floor area is invented for a room without a width"); }
+{ // undo / redo across a whole survey: every room, every element, every place comes back
+  let sv = ensureSurveyIds(survey([furnish(randomRoom(false)), furnish(randomRoom(true)), furnish(randomRoom(false))])), h = H.start(sv);
+  const seen = [sv];
+  for (let i = 0; i < 300; i++) {
+    const r = pick(sv.rooms);
+    const res = R() < 0.1 ? moveRoom(sv, r.id, [R() * 900, R() * 900]) : applyToSurvey(sv, r.id, randomOp(r), { confirm: true });
+    if (res.ok && res.survey !== sv) { sv = res.survey; h = H.commit(h, sv); seen.push(sv); }
+  }
+  const last = seen.length - 1, keep = Math.min(last, H.LIMIT);
+  for (let k = last; k >= last - keep; k--) { eq(h.present, seen[k], "undo brings back the whole survey"); h = H.undo(h); }
+  for (let k = last - keep; k <= last; k++) { eq(h.present, seen[k], "redo brings it forward again"); h = H.redo(h); }
+  ok(JSON.stringify(h.present) === JSON.stringify(seen[last]), "nothing was lost on the way"); }
+
 // deletions and big resizes of elements need confirmation; refused operations keep the state
 { const r0 = deepFreeze(base());
   for (const op of [{ type: "removeOpening", id: "door" }, { type: "removePartition", id: "p1" }, { type: "removePart", id: "n1" }]) {
@@ -531,4 +590,4 @@ ok(polyArea([[0, 0], [4, 0], [4, 3], [0, 3]]) === 12, "polyArea");
   ok(h.past.length === H.LIMIT && tot.rooms === 200, "history keeps the last 100 steps");
   console.log(`  performance: 2000 ops ${Math.round(t1 - t0)} ms, measure ${Math.round(t2 - t1)} ms, 200 moves ${Math.round(t3 - t2)} ms`); }
 
-console.log(`geometry engine: ${scenarios} random scenarios (${refused} refused, ${confirmed} confirmed, ${plain} plain); ${n} checks passed`);
+console.log(`geometry engine: ${scenarios} random scenarios (${refused} refused, ${confirmed} confirmed, ${plain} plain, ${noops} changing nothing); ${n} checks passed`);
