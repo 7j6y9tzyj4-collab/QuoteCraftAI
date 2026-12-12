@@ -1,14 +1,18 @@
-# CI: typecheck + lint + unit/regression tests + production build on every push and pull request.
+# CI: typecheck + lint + unit/regression tests + production build.
 # Never deploys and needs no secrets (build uses placeholder env values).
+#
+# Runs once per change, not twice: a pull request is checked by the pull_request event (the merge result is what
+# gets tested); a push is checked only on the long-lived branches. Before this, a push to a branch with an open
+# pull request started two identical runs. A newer push to the same pull request or branch cancels the older run.
 name: CI
 on:
   push:
-    branches: ["**"]
+    branches: [main, redesign-v2]
   pull_request:
 permissions:
   contents: read
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
   web:
@@ -51,6 +55,7 @@ jobs:
           cd demo-site && npm run build
           test -f out/v2/index.html && test -f out/v2/worker/index.html && test -f out/v2/client/index.html
           ! grep -rIl -i "supabase" out
+          cd .. && node scripts/v2-export-check.mjs
         env:
           NEXT_TELEMETRY_DISABLED: "1"
   sql:
@@ -90,3 +95,19 @@ jobs:
       - run: npm ci
       - name: Typecheck (iOS wrapper)
         run: npx tsc --noEmit -p .
+
+  # Secret scan of the whole history on every run (pinned gitleaks release, checksum verified, no token needed).
+  # Replaces GitHub's free secret scanning, which is not available for a private repository on this plan.
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Install gitleaks 8.28.0 (checksum verified)
+        run: |
+          curl -sSfL -o /tmp/gitleaks.tgz https://github.com/gitleaks/gitleaks/releases/download/v8.28.0/gitleaks_8.28.0_linux_x64.tar.gz
+          echo "a65b5253807a68ac0cafa4414031fd740aeb55f54fb7e55f386acb52e6a840eb  /tmp/gitleaks.tgz" | sha256sum -c -
+          tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
+      - name: Scan the full git history
+        run: /tmp/gitleaks git --redact --no-banner --log-opts="--all" .

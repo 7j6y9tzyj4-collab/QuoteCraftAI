@@ -2,10 +2,11 @@
 import { Image as ImageIcon } from "lucide-react";
 import PortalHeader from "@/components/v2/client/Header";
 import { useShell } from "@/components/v2/Shell";
-import { portalPhotos } from "@/lib/v2/demo2";
+import { useClientData } from "@/components/v2/client/ClientShell";
 
 export default function ClientPhotos() {
   const { t } = useShell();
+  const { photos: portalPhotos } = useClientData();
   return (
     <div className="qm2-page">
       <PortalHeader />

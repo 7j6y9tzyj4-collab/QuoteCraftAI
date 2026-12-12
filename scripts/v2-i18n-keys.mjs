@@ -9,7 +9,7 @@ const un = s => JSON.parse('"' + s + '"');
 for (const f of files) {
   const src = fs.readFileSync(f, "utf8");
   for (const m of src.matchAll(/\b(?:t|d|L)\(\s*"((?:[^"\\]|\\.)*)"/g)) keys.add(un(m[1]));
-  if (/layout\.tsx$/.test(f)) for (const m of src.matchAll(/label:\s*"((?:[^"\\]|\\.)*)"/g)) keys.add(un(m[1]));
+  if (/(layout|Shell)\.tsx$/.test(f)) for (const m of src.matchAll(/label:\s*"((?:[^"\\]|\\.)*)"/g)) keys.add(un(m[1]));
 }
 export const KEYS = [...keys].sort((a, b) => a.localeCompare(b));
 if (process.argv[1] && process.argv[1].endsWith("v2-i18n-keys.mjs")) console.log(KEYS.join("\n"));

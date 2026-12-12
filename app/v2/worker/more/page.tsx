@@ -3,12 +3,12 @@ import { useState } from "react";
 import { Bell, LifeBuoy } from "lucide-react";
 import { AppearanceCard, Avatar, DemoBadge, LanguageList, Row } from "@/components/v2/ui";
 import { useShell } from "@/components/v2/Shell";
-import { ME, portal, workerById } from "@/lib/v2/demo2";
+import { useWorkerData } from "@/components/v2/worker/WorkerShell";
 
 export default function WorkerMore() {
   const { toast, t } = useShell();
   const [push, setPush] = useState(true);
-  const me = workerById(ME)!;
+  const { me, company } = useWorkerData();
   return (
     <div className="qm2-page">
       <div className="qm2-top"><span /><DemoBadge /></div>
@@ -17,11 +17,12 @@ export default function WorkerMore() {
       <div className="qm2-list">
         <div className="qm2-row" style={{ minHeight: 72 }}>
           <Avatar name={me.name} />
-          <span className="qm2-row-main"><span className="qm2-row-title" style={{ display: "block", fontWeight: 600 }}>{me.name}</span><span className="qm2-row-sub" style={{ display: "block" }}>{t(me.role)} · {portal.company.name}</span></span>
+          <span className="qm2-row-main"><span className="qm2-row-title" style={{ display: "block", fontWeight: 600 }}>{me.name}</span><span className="qm2-row-sub" style={{ display: "block" }}>{t(me.role)} · {company.name}</span></span>
         </div>
       </div>
       <div className="qm2-caption">{t("Language")}</div>
       <LanguageList />
+        <p className="qm2-sub" style={{ margin: "8px 4px 0", fontSize: 13 }}>{t("Documents (PDF), AI answers and push notifications are not translated yet — they stay in the language they were created in.")}</p>
       <div className="qm2-caption">{t("Appearance")}</div>
       <AppearanceCard />
       <div className="qm2-caption">{t("Settings")}</div>
