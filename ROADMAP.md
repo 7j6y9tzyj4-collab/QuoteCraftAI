@@ -35,7 +35,7 @@ rather than written again, and proven server logic is not rewritten without need
 
 1. Native Apple pass over every existing screen (master spec, section 4).
 2. (Estimate block done, PR #14 and #15; E15 and E20 are still menu rows. Project money: P06, P07, P12, P14 in PR #16;
-   P04, P05, P16, P19, P23, P24, P25, P27 in the second PR. Team block in small PRs: W13 hours calendar (PR #18) and W08 shopping list (PR #19) merged; W15 on-site card (PR #20) merged. Links and account block in small PRs: S12 new version (PR #21) and S11 feedback (PR #22) merged; S02 first-run set-up (PR #23) merged; S05 AI usage (PR #24) merged; C04 client link (demo) in review; S05 AI usage, C04 links (demo screens) and S01 sign-in (demo screens) next, each its own PR.)
+   P04, P05, P16, P19, P23, P24, P25, P27 in the second PR. Team block in small PRs: W13 hours calendar (PR #18) and W08 shopping list (PR #19) merged; W15 on-site card (PR #20) merged. Links and account block in small PRs: S12 new version (PR #21) and S11 feedback (PR #22) merged; S02 first-run set-up (PR #23) merged; S05 AI usage (PR #24) merged; C04 client link (PR #25) merged; S01 sign-in (demo) in review — the account block is then complete; S05 AI usage, C04 links (demo screens) and S01 sign-in (demo screens) next, each its own PR.)
    A designed place for each of the 29 functions that had none, and a full screen for each of the 21 that are only
    a menu row (`FEATURE_INVENTORY.md`, "Plan" tables). Suggested order: estimate (E04, E05, E07, E10, E14–E16, E20)
    → project money (P04–P07, P12, P14, P16, P19, P23–P25, P27) → team (W08, W13, W15) → links and account (C04,
@@ -260,6 +260,23 @@ Later, each its own approval: buying extra credits (Stripe, one-time; monthly al
 after; expiry) and moving to a bigger plan. Reuse: the credits rules in `lib/aiCredits/core.ts` name no business,
 so a later separate cleaning-company app can bring its own catalog and reuse them; that app is not built in this
 repository.
+
+## S01 sign-in — production-ready conditions (12 December 2026)
+
+The demo screen is **Demo Ready** only. Authorization is a protected area: every step needs the owner's approval.
+
+1. The screen calls the existing sign-in unchanged — `supabase.auth.signInWithPassword`, `signInWithOtp` (existing
+   accounts only), `resetPasswordForEmail`, `signUp`, `signInWithOAuth` on the web and `NativeOAuthController`
+   (Authorization Code + PKCE) in the iPhone app; no new sign-in code, no token handling in the screen.
+2. Apple and Google buttons use the providers' official button artwork and wording (the demo shows plain text).
+3. In the iPhone app the Apple and Google buttons show only in builds with the PKCE bridge (today's rule).
+4. The new password rule is the sign-in service's own setting, not the demo's 8 characters.
+5. The e-mail link for an unknown e-mail: today's server answers with an error, which tells that the e-mail has no
+   account. Keep it or answer the same way for every e-mail — owner's decision.
+6. Errors in the four languages from the service's answers; rate limits and a closed account have their own words.
+7. Face ID / password manager fill keeps working; e-mail links, password reset and returning from Apple / Google
+   go to quotemaister.com (redirect list unchanged).
+8. Device tests: sign in, sign out, Apple, Google, cancel half-way, no internet, e-mail link, reset (iPhone and web).
 
 ## Technical debt
 

@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Info, Wallet, CalendarDays, HardHat, Receipt, FileBarChart, Sparkles, Mic, Languages, Calculator, Tags, Box, ScanLine, FileSignature, ShoppingCart, Ruler, Inbox, Star, DatabaseBackup,
-  Building2, CreditCard, Bell, ShieldCheck, RefreshCw, SunMoon, LifeBuoy, FileLock2, ScrollText, LogOut, ChevronRight, Smartphone, Users, Brain, Wand2, UserPlus, Undo2 } from "lucide-react";
+  Building2, CreditCard, Bell, ShieldCheck, RefreshCw, SunMoon, LifeBuoy, FileLock2, ScrollText, LogOut, ChevronRight, Smartphone, Users, Brain, Wand2, UserPlus, Undo2, LogIn } from "lucide-react";
 import { AppearanceCard, Avatar, DemoBadge, LanguageList, Row, Sheet } from "@/components/v2/ui";
 import { useShell } from "@/components/v2/Shell";
 import { LANGS } from "@/lib/v2/i18n";
@@ -91,6 +91,7 @@ export default function More() {
           <div className="qm2-list">
             <Row href="/v2/worker" icon={<Smartphone size={18} />} iconBg="#5856D6" title={t("Worker Portal")} sub={t("What a helper sees")} />
             <Row href="/v2/client" icon={<Users size={18} />} iconBg="#30B0C7" title={t("Client Portal")} sub={t("What the client sees")} />
+            <Row href="/v2/sign-in" icon={<LogIn size={18} />} iconBg="#007AFF" title={t("Sign-in screen")} sub={t("E-mail, Apple, Google, e-mail link, new account")} />
             {acct === SAMPLE_ACCOUNT
               ? <Row onClick={newAccount} icon={<UserPlus size={18} />} iconBg="#34C759" title={t("New demo account")} sub={t("Starts empty; the set-up opens by itself")} />
               : <Row onClick={sample} icon={<Undo2 size={18} />} iconBg="#8E8E93" title={t("Back to the sample company")} sub={t("Clears the new demo account in this browser")} />}
