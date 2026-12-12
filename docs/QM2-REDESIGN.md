@@ -200,3 +200,21 @@ names for that module, and nothing else.
 - Week / month grid, previous / next, filter by worker; switching the view keeps the selected day in the grid.
 - **Tests:** `tests/unit/v2_team_calendar.test.mjs`.
 
+## Team: the helper's shopping list (inventory W08)
+
+Owner approval, 11 December 2026: `lib/v2/dto.ts` and `lib/v2/portalData.ts` are changed only for this list.
+
+- **DTO.** `WorkerPortalData.shopping` is built on the server by `toWorkerShopLists()` from the helper's own jobs
+  (already limited by `toWorkerProject`) and the items of the session's company. Each item carries `id`, `text`,
+  `done`, `by` only; the source record's office fields (estimated cost, supplier note) are never copied. A client,
+  another company or an empty company id gets no lists.
+- **Shared list for the visit** (`lib/v2/shopStore.ts`): text, ticked, who added — no money — so the helper's and the
+  owner's screens show the same list. An item already open is not added again (same words, any case or punctuation).
+- **Splitting** (`splitShopText`): one item per line, comma or semicolon; a decimal comma between digits stays. In the
+  app the dictated text is split by AI on the server (`lib/shop.ts`); the function keeps the same shape so the AI can
+  replace it.
+- **Screens.** Worker › Jobs: a "Shopping list" row on each job opens the list (tick, add, clear bought, add a receipt).
+  Owner › Project › Shopping list: the same component.
+- **Tests:** `tests/unit/v2_worker_shopping.test.mjs`; `v2-export-check` keeps unassigned projects' items and office
+  fields out of the helper's pages and the list out of the client's.
+

@@ -1,18 +1,20 @@
 "use client";
 import { useState } from "react";
-import { Phone, MessageCircle, Navigation, Share, FileText, DollarSign, Package, HardHat, CalendarDays, Image as ImageIcon, ListTodo, FolderOpen, Plus, Receipt, MessagesSquare, PenLine, Store } from "lucide-react";
+import { Phone, MessageCircle, Navigation, Share, FileText, DollarSign, Package, HardHat, CalendarDays, Image as ImageIcon, ListTodo, FolderOpen, Plus, Receipt, MessagesSquare, PenLine, Store, ShoppingCart } from "lucide-react";
 import { BackBar, Badge, DemoNote, Row, Sheet, fmtDate, maps, sms, tel } from "@/components/v2/ui";
 import { useShell } from "@/components/v2/Shell";
 import { clientById, estimates, estimateStatus, money, projectById, projectStatus, today } from "@/lib/v2/demo";
-import { loggedHours, moneySummary, projectExpenses } from "@/lib/v2/projectMoney";
+import { DEMO_OWNER_CTX, loggedHours, moneySummary, projectExpenses } from "@/lib/v2/projectMoney";
 import { entrySource } from "@/lib/v2/hoursCalendar";
 import { moneyStore } from "@/lib/v2/moneyStore";
 import { useMoney } from "@/components/v2/owner/useMoney";
 import { MaterialsMoney, PaymentsMoney } from "@/components/v2/owner/ProjectMoney";
 import { DecisionsSheet, SignoffSheet, StoresSheet } from "@/components/v2/owner/ProjectTools";
+import ShopList from "@/components/v2/ShopList";
+import { ownerShopItems } from "@/lib/v2/shopDemo";
 import { shifts, workerById, workerTasks } from "@/lib/v2/demo2";
 
-type Sec = "" | "docs" | "payments" | "expenses" | "labor" | "schedule" | "photos" | "tasks" | "files" | "add" | "decisions" | "signoff" | "stores";
+type Sec = "" | "docs" | "payments" | "expenses" | "labor" | "schedule" | "photos" | "tasks" | "files" | "add" | "decisions" | "signoff" | "stores" | "shop";
 
 export default function ProjectDetails({ id }: { id: string }) {
   const { toast, t, locale } = useShell();
@@ -35,7 +37,7 @@ export default function ProjectDetails({ id }: { id: string }) {
   const titles: Record<Exclude<Sec, "">, string> = {
     docs: t("Estimates & Invoices"), payments: t("Payments"), expenses: t("Materials & Expenses"), labor: t("Labor & Hours"),
     schedule: t("Schedule"), photos: t("Project Photos"), tasks: t("Tasks & Notes"), files: t("Documents"), add: t("Add Payment or Expense"),
-    decisions: t("Client decisions"), signoff: t("Job sign-off"), stores: t("Nearest stores"),
+    decisions: t("Client decisions"), signoff: t("Job sign-off"), stores: t("Nearest stores"), shop: t("Shopping list"),
   };
   return (
     <div className="qm2-page">
@@ -83,6 +85,7 @@ export default function ProjectDetails({ id }: { id: string }) {
             <Row onClick={() => setSec("decisions")} icon={<MessagesSquare size={18} />} iconBg="#AF52DE" title={t("Client decisions")} end={(stm.decisions || []).length || undefined} />
             <Row onClick={() => setSec("signoff")} icon={<PenLine size={18} />} iconBg="#007AFF" title={t("Job sign-off")} />
             <Row onClick={() => setSec("stores")} icon={<Store size={18} />} iconBg="#FF9500" title={t("Nearest stores")} />
+            <Row onClick={() => setSec("shop")} icon={<ShoppingCart size={18} />} iconBg="#34C759" title={t("Shopping list")} />
           </div>
         </div>
       </div>
@@ -111,6 +114,7 @@ export default function ProjectDetails({ id }: { id: string }) {
         {sec === "decisions" && <DecisionsSheet st={stm} today={today.date} onChange={setStm} />}
         {sec === "signoff" && <SignoffSheet projectId={p.id} />}
         {sec === "stores" && <StoresSheet address={`${p.address}, ${p.city}`} />}
+        {sec === "shop" && <ShopList projectId={p.id} initial={ownerShopItems(DEMO_OWNER_CTX, p.id) || []} by={t("Office")} />}
         {sec !== "" && sec !== "add" && <DemoNote>{t("Sample content. In the app this opens the existing screen with your data.")}</DemoNote>}
       </Sheet>
     </div>

@@ -59,6 +59,22 @@ export function toClientProject(ctx: AccessCtx, p: SourceProject): ClientProject
 // ---- Whole-portal payloads (everything a portal page may render) ----
 export type CompanyCard = { name: string; mark: string; person: string; phone: string; email: string; city: string };
 export type WorkerShiftDTO = { id: string; date: string; start: string; end: string; hours: number; gps: GpsState; status: ShiftStatus; projectTitle: string };
+// ---- Worker: shopping lists of the projects assigned to the helper (inventory W08) ----
+// Text, ticked or not, and who added it. No cost, price, supplier or any other office field.
+export type WorkerShopItemDTO = { id: string; text: string; done: boolean; by: string };
+export type WorkerShopListDTO = { projectId: string; projectTitle: string; items: WorkerShopItemDTO[] };
+export const WORKER_SHOP_LIST_FIELDS = ["projectId", "projectTitle", "items"] as const;
+export const WORKER_SHOP_ITEM_FIELDS = ["id", "text", "done", "by"] as const;
+export type SourceShopItemRef = { id: string; tenantId: string; projectId: string; text: string; done: boolean; by: string };
+/** The helper's lists: only for projects he may see (toWorkerProject passed), only items of the session's company. */
+export function toWorkerShopLists(ctx: AccessCtx, jobs: Pick<WorkerProjectDTO, "id" | "title">[], items: SourceShopItemRef[]): WorkerShopListDTO[] {
+  if (ctx.role !== "worker" || !ctx.tenantId || !ctx.workerId) return [];
+  return jobs.map(j => ({
+    projectId: j.id, projectTitle: j.title,
+    items: items.filter(i => i.tenantId === ctx.tenantId && i.projectId === j.id).map(i => ({ id: i.id, text: i.text, done: !!i.done, by: i.by })),
+  }));
+}
+
 export type WorkerPortalData = {
   company: Pick<CompanyCard, "name" | "phone"> & { contactFirstName: string };
   me: { id: string; name: string; role: string };
@@ -68,6 +84,7 @@ export type WorkerPortalData = {
   shifts: WorkerShiftDTO[];
   receipts: { id: string; date: string; vendor: string; amount: number; status: ReceiptStatus; projectTitle: string }[];
   activity: { id: string; date: string; text: string; detail: string; status: ShiftStatus }[];
+  shopping: WorkerShopListDTO[];
 };
 // ---- Client: an estimate with a choice (Good / Better / Best, optional items) and a deposit ----
 // The estimate as the contractor built it: lines with his labor and material rates, complexity, multipliers. It is
