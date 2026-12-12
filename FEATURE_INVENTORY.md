@@ -46,9 +46,9 @@ A row is done only when its "Done when" holds **and** every listed test is recor
 | Estimates | 13 | 4 | 4 | 0 | 1 | 0 | 22 |
 | Payments and project money | 18 | 5 | 5 | 0 | 0 | 0 | 28 |
 | Team and helpers | 10 | 5 | 1 | 0 | 0 | 2 | 18 |
-| Clients, site survey, tools | 5 | 0 | 6 | 0 | 0 | 0 | 11 |
+| Clients, site survey, tools | 6 | 0 | 5 | 0 | 0 | 0 | 11 |
 | Account, settings, platform | 5 | 0 | 6 | 0 | 2 | 5 | 18 |
-| **All** | **51** | **14** | **22** | **0** | **3** | **7** | **97** |
+| **All** | **52** | **14** | **21** | **0** | **3** | **7** | **97** |
 
 ## Readiness (owner's decision, 12 December 2026)
 
@@ -66,7 +66,7 @@ The 7 `server` rows have no screen of their own; they stay as they are in the cu
 
 | | |
 |---|---|
-| Demo Ready (30) | Estimates: E04, E05, E07, E08, E10, E14, E16, E21. Money: P04, P05, P06, P07, P12, P14, P16, P19, P23, P24, P25, P27. Team: W08, W13, W15. Clients: C04, C05. Account: S01, S02, S05, S11, S12. |
+| Demo Ready (31) | Estimates: E04, E05, E07, E08, E10, E14, E16, E21. Money: P04, P05, P06, P07, P12, P14, P16, P19, P23, P24, P25, P27. Team: W08, W13, W15. Clients: C04, C05, C06. Account: S01, S02, S05, S11, S12. |
 | Backend Connected | none yet |
 | Production Ready | none yet |
 
@@ -75,9 +75,9 @@ The 7 `server` rows have no screen of their own; they stay as they are in the cu
 | Estimates | 22 | 14 | 8 | 0 | 0 |
 | Payments and project money | 28 | 18 | 12 | 0 | 0 |
 | Team and helpers | 16 | 10 | 3 | 0 | 0 |
-| Clients, site survey, tools | 11 | 5 | 2 | 0 | 0 |
+| Clients, site survey, tools | 11 | 6 | 3 | 0 | 0 |
 | Account, settings, platform | 13 | 7 | 5 | 0 | 0 |
-| **All** | **90** | **54** | **30** | **0** | **0** |
+| **All** | **90** | **55** | **31** | **0** | **0** |
 
 ## Estimates
 
@@ -262,7 +262,7 @@ The 7 `server` rows have no screen of their own; they stay as they are in the cu
 | C03 | One link for all of a client's estimates and documents (client portal) | `lib/clientPortal.ts`; `/q/[token]` | `screen` | `/v2/client` — new layout |
 | C04 | Switch a client link off or replace it with a new one | `api/share-link` | `screen` | Client profile › Client link: a clear status (works / switched off / replaced / expired) and the end date; copy; New link (the old one stops at once) and Switch off, each after a confirmation that can be cancelled; earlier links with a "Try" check that shows the old address no longer opens; Create link when none works. Same opening rule as the current server (not switched off and not past its end date — `app/q/[token]`, `api/quote-view`, `api/quote-accept`, `api/pay`) and the same replace as `api/share-link` (new link for 365 days, the old one switched off at the same moment) — compared by test (`lib/v2/clientLinks.ts`). *Demo — needs real integration:* calls to `api/share-link`, real tokens, extending the end date (the server already has it), links of helpers. |
 | C05 | Site survey: rooms, measurements, photos, notes → AI work plan | `SurveyEditor`; `api/room-plan` | `screen` | More › 3D Scans & Room Plans › Site survey (`/v2/tools/survey`): rooms (add, choose, delete after a confirmation), sizes in feet and inches with fractions, doors and windows on walls A–D, the exact areas (floor, walls without doors and windows, ceiling, perimeter), up to 24 JPEG / PNG / WebP photos kept on the device, notes, and a work plan in the RoomPlan shape with quantities from the areas, missing sizes, photos and notes as questions. Shape and areas are the current `lib/survey.ts` (reused unchanged, compared by test); the photo limits are those of `api/room-plan`. *Demo — needs real integration:* the AI plan through `api/room-plan` (1 AI credit), saving surveys, photo upload, the link from a project or client, the plan to estimate step. |
-| C06 | Room drawing by finger, sketch from sizes, floor plan of all rooms, edit the plan in words | `RoomDraw`, `RoomSketch`, `FloorDraft`; `api/plan-edit` | `entry` | Same row |
+| C06 | Room drawing by finger, sketch from sizes, floor plan of all rooms, edit the plan in words | `RoomDraw`, `RoomSketch`, `FloorDraft`; `api/plan-edit` | `screen` | More › 3D Scans & Room Plans › Room plan (`/v2/tools/plan`): one room or the floor plan, drawn to scale with wall lengths and walls A–D; draw by finger (one closed line → straight walls at 90°, type the lengths, the rest is solved, cut corners kept); set any wall's exact length; add doors, windows, partitions and niches on a chosen wall; move rooms on the floor plan; pinch / wheel / button zoom, pan, fit; undo (50 steps); edit in words (demo phrases in four languages). The geometry is the current app's: `lib/outline.ts` (RoomDraw) and `lib/floorGeo.ts` — FloorDraft's helpers moved there unchanged, so both screens share one implementation. One survey for C05, C06 and the new estimate (`lib/v2/surveyStore.ts`): sizes are entered once; the estimate starts from the current `surveyToPrompt`. *Demo — needs real integration:* saving with the survey, AI edits through `api/plan-edit` (1 credit), RoomSketch's wall elevations, tile layout, fixtures and 45° corners, dragging corners and wall locks on the floor plan. |
 | C07 | 3D room, modern fixtures, photoreal render, 3D view on the client link | `Room3D`, `Modern3D`; `api/render`; `/q` `Room3DView` | `entry` | Same row |
 | C08 | LiDAR scan from the iPhone (pairing code, upload, textured scan) | `api/scan-*`; `TexturedScan` | `entry` | Same row |
 | C09 | Meeting recorder → summary, scope, questions, tasks, message to the client | `MeetingRecorder`; `api/meeting` | `entry` | Row and quick action (toast) |
@@ -278,7 +278,7 @@ The 7 `server` rows have no screen of their own; they stay as they are in the cu
 | C03 | Client portal (`/v2/client`) behind the existing link | Personal links | an existing client link opens the new portal with only that client's documents | A I L |
 | C04 | Client profile › Client link (switch off, new link) | Personal links | through `api/share-link` without changing it: the old link stops at once, the new one works, a confirmation before both; owner of the client only (two-account test) | A L I |
 | C05 | More › 3D Scans & Room Plans › Site survey; later also from Project / Client | — | rooms, sizes, photos and notes are saved and produce the work plan through `api/room-plan` (1 AI credit) with the current `lib/survey.ts` areas; photos uploaded as today; the plan opens an estimate | A P D |
-| C06 | Site survey › Room plan editor | — | drawing, sizes and edits in words work as today | P D |
+| C06 | More › 3D Scans & Room Plans › Room plan; Site survey › "Draw or adjust on the plan" | — | everything RoomDraw, RoomSketch and FloorDraft do today works here on the saved survey (drawing with 45° corners, wall elevations, tiles, fixtures, corner dragging and wall locks), edits in words through `api/plan-edit`; sizes flow to 3D, scan and estimate without retyping | P D |
 | C07 | Site survey › 3D view; Client › Document › 3D | — | the model opens for the owner and on the client link | P L D |
 | C08 | Site survey › Scan with iPhone | API keys and secrets | pairing code, upload and the textured scan work as today | A D |
 | C09 | Home quick action "Meeting"; More › Meeting Recorder | — | a recording gives summary, scope, questions, tasks and a client message | A P D |

@@ -20,10 +20,10 @@ Nothing below is connected to the server or to real data yet: **Backend Connecte
 
 | Level | Functions |
 |---|---:|
-| Demo Ready | 30 |
+| Demo Ready | 31 |
 | UI Ready | 24 |
 | Partly designed | 14 |
-| Menu row only | 22 |
+| Menu row only | 21 |
 | Not started | 0 |
 | Server only | 7 |
 | **All** | **97** |
@@ -35,7 +35,7 @@ Nothing below is connected to the server or to real data yet: **Backend Connecte
 | Estimates | 8 | 6 | 4 | 4 | 0 | 0 | 22 |
 | Payments and project money | 12 | 6 | 5 | 5 | 0 | 0 | 28 |
 | Team and helpers | 3 | 7 | 5 | 1 | 0 | 2 | 18 |
-| Clients, site survey, tools | 2 | 3 | 0 | 6 | 0 | 0 | 11 |
+| Clients, site survey, tools | 3 | 3 | 0 | 5 | 0 | 0 | 11 |
 | Account, settings, platform | 5 | 2 | 0 | 6 | 0 | 5 | 18 |
 
 ## Every function
@@ -115,7 +115,7 @@ Nothing below is connected to the server or to real data yet: **Backend Connecte
 | C03 | One link for all of a client's estimates and documents (client portal) | UI Ready |
 | C04 | Switch a client link off or replace it with a new one | Demo Ready |
 | C05 | Site survey: rooms, measurements, photos, notes → AI work plan | Demo Ready |
-| C06 | Room drawing by finger, sketch from sizes, floor plan of all rooms, edit the plan in words | Menu row only |
+| C06 | Room drawing by finger, sketch from sizes, floor plan of all rooms, edit the plan in words | Demo Ready |
 | C07 | 3D room, modern fixtures, photoreal render, 3D view on the client link | Menu row only |
 | C08 | LiDAR scan from the iPhone (pairing code, upload, textured scan) | Menu row only |
 | C09 | Meeting recorder → summary, scope, questions, tasks, message to the client | Menu row only |
@@ -140,7 +140,7 @@ Nothing below is connected to the server or to real data yet: **Backend Connecte
 | S17 | Saving with conflict protection (revision compare-and-swap, three-way merge) | Server only |
 | S18 | "Home screen" icon for a helper / client link opens that link | Server only |
 
-## Phase 1 — what is left (36 functions plus the cross-cutting items)
+## Phase 1 — what is left (35 functions plus the cross-cutting items)
 
 Phase 1 ends when every row has a 2.0 screen, ChatGPT's design review has no open P0 / P1 and the owner approves the screens (ROADMAP › Phase 1).
 
@@ -172,7 +172,6 @@ Phase 1 ends when every row has a 2.0 screen, ChatGPT's design review has no ope
 | W11 | Team per project: hours by day, rate, accrued / paid / owed, payouts | Partly designed | Project › Labor & Hours; Finances › Team | Financial formulas |
 | W12 | What I owe helpers across all projects (labor and receipts from their card) | Partly designed | Finances › Team | Financial formulas |
 | W14 | Jobs schedule: planned jobs, where work already happened, free days | Partly designed | More › Schedule; Home › Today | — |
-| C06 | Room drawing by finger, sketch from sizes, floor plan of all rooms, edit the plan in words | Menu row only | Site survey › Room plan editor | — |
 | C07 | 3D room, modern fixtures, photoreal render, 3D view on the client link | Menu row only | Site survey › 3D view; Client › Document › 3D | — |
 | C08 | LiDAR scan from the iPhone (pairing code, upload, textured scan) | Menu row only | Site survey › Scan with iPhone | API keys and secrets |
 | C09 | Meeting recorder → summary, scope, questions, tasks, message to the client | Menu row only | Home quick action "Meeting"; More › Meeting Recorder | — |

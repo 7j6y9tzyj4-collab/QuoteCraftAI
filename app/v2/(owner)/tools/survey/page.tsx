@@ -3,23 +3,25 @@
 // walls A–D, photos and notes, the exact areas, and the work plan. Measurements are the current app's own
 // (lib/survey.ts); the plan here is a sample built from those areas — in the app AI writes it (api/room-plan).
 // Demo: this visit only; photos stay on this device and are never uploaded; no AI call.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { Camera, ClipboardList, DoorOpen, Loader2, Plus, RectangleHorizontal, Trash2, X } from "lucide-react";
 import { BackBar, DemoNote, Sheet } from "@/components/v2/ui";
 import { useShell } from "@/components/v2/Shell";
-import { fmtInches, parseInches, type Room, type RoomPlan, type Survey } from "@/lib/survey";
-import { MAX_PHOTOS, PHOTO_TYPES, PLAN_FEATURE, WALLS, areasOf, emptyRoom, opening, samplePlan, sampleSurvey } from "@/lib/v2/survey";
+import { fmtInches, parseInches, type Room, type Survey } from "@/lib/survey";
+import { MAX_PHOTOS, PHOTO_TYPES, PLAN_FEATURE, WALLS, areasOf, emptyRoom, opening, samplePlan } from "@/lib/v2/survey";
+import { surveyStore } from "@/lib/v2/surveyStore";
 
 type Photo = { id: string; url: string; name: string };
 const DELAY = 900;
 
 export default function SiteSurvey() {
   const { t, locale } = useShell();
-  const [survey, setSurvey] = useState<Survey>(() => sampleSurvey());
-  const [sel, setSel] = useState(survey.rooms[0]!.id);
+  // the survey is shared with the room plan, 3D and scan tools and the new estimate: sizes are entered once
+  const survey = useSyncExternalStore(surveyStore.subscribe, surveyStore.get, surveyStore.get);
+  const setSurvey = (f: (s: Survey) => Survey) => surveyStore.set(f(surveyStore.get()));
+  const [sel, setSel] = useState(() => surveyStore.get().rooms[0]!.id);
   const [photos, setPhotos] = useState<Record<string, Photo[]>>({});
-  const [plans, setPlans] = useState<Record<string, RoomPlan>>({});
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [del, setDel] = useState(false);
@@ -35,15 +37,15 @@ export default function SiteSurvey() {
   const room = survey.rooms.find(r => r.id === sel) ?? survey.rooms[0]!;
   const a = areasOf(room);
   const pics = photos[room.id] ?? [];
-  const plan = plans[room.id];
+  const plan = room.plan;                     // kept on the room (Room.plan), so the estimate can read it
   const nf = (n: number | null, unit: string) => (n === null ? "—" : `${n.toLocaleString(locale)} ${unit}`);
   // a pending plan is cancelled by any change, so a plan never shows numbers from sizes that changed meanwhile (Codex, PR #27)
   const cancelPending = () => { if (timer.current) { window.clearTimeout(timer.current); timer.current = null; setBusy(false); } };
   const setRoom = (patch: Partial<Room>) => {
     cancelPending();
-    setSurvey(s => ({ ...s, rooms: s.rooms.map(r => (r.id === room.id ? { ...r, ...patch } : r)) }));
-    // sizes or doors / windows changed: the plan no longer matches the areas
-    if (["length", "width", "height", "openings"].some(k => k in patch)) setPlans(p => { if (!p[room.id]) return p; const n = { ...p }; delete n[room.id]; return n; });
+    // sizes, outline, doors / windows, niches or partitions changed: the plan no longer matches the areas
+    const stale = ["length", "width", "height", "openings", "outline", "parts", "walls"].some(k => k in patch);
+    setSurvey(s => ({ ...s, rooms: s.rooms.map(r => (r.id === room.id ? { ...r, ...patch, ...(stale ? { plan: undefined } : {}) } : r)) }));
     setErr("");
   };
   const addRoom = () => { cancelPending(); const r = emptyRoom(t("Room {number}", { number: survey.rooms.length + 1 })); setTyped(s => new Set(s).add(`${r.id}:name`).add(`${r.id}:notes`)); setSurvey(s => ({ ...s, rooms: [...s.rooms, r] })); setSel(r.id); setErr(""); };
@@ -69,7 +71,7 @@ export default function SiteSurvey() {
     if (!p) { setErr(t("Length and width are needed for the floor and wall areas.")); return; }
     setErr(""); setBusy(true);
     const rid = room.id;
-    timer.current = window.setTimeout(() => { timer.current = null; setPlans(x => ({ ...x, [rid]: p })); setBusy(false); }, DELAY);
+    timer.current = window.setTimeout(() => { timer.current = null; surveyStore.patchRoom(rid, { plan: p }); setBusy(false); }, DELAY);
   };
   const sizeField = (key: "length" | "width" | "height", label: string) => {
     const v = room[key], bad = v.trim() !== "" && parseInches(v) === null;
@@ -94,7 +96,7 @@ export default function SiteSurvey() {
           <button key={r.id} role="option" aria-selected={r.id === room.id} className="qm2-row qm2-radio noicon" onClick={() => { cancelPending(); setSel(r.id); setErr(""); }}>
             <span className="qm2-radio-dot" aria-hidden />
             <span className="qm2-row-main"><span className="qm2-row-title">{r.name ? shown(r, "name") : t("Untitled room")}</span>
-              <span className="qm2-row-sub" style={{ display: "block" }}>{ar.floorSqft === null ? t("Sizes missing") : t("Floor {area}", { area: nf(ar.floorSqft, "sq ft") })}{plans[r.id] ? " · " + t("Plan ready") : ""}</span></span>
+              <span className="qm2-row-sub" style={{ display: "block" }}>{ar.floorSqft === null ? t("Sizes missing") : t("Floor {area}", { area: nf(ar.floorSqft, "sq ft") })}{r.plan ? " · " + t("Plan ready") : ""}</span></span>
           </button>); })}
         <button className="qm2-row" onClick={addRoom}><span className="qm2-row-ico" style={{ background: "#34C759" }}><Plus size={18} /></span><span className="qm2-row-main"><span className="qm2-row-title">{t("Add room")}</span></span></button>
       </div>
@@ -114,6 +116,8 @@ export default function SiteSurvey() {
             <div key={k} data-area={k}><div className="qm2-sub" style={{ fontSize: 13 }}>{k}</div><div style={{ fontWeight: 600 }}>{v}</div></div>))}
         </div>
       </div>
+
+      <Link href="/v2/tools/plan" className="qm2-secondary" style={{ display: "flex", justifyContent: "center", marginTop: 8 }} data-to-plan>{t("Draw or adjust on the plan")}</Link>
 
       <div className="qm2-caption">{t("Doors and windows")}</div>
       <div className="qm2-list">
@@ -171,7 +175,7 @@ export default function SiteSurvey() {
             <div className="qm2-caption">{t("Questions")}</div>
             <ul style={{ margin: 0, paddingLeft: 20 }}>{plan.questions.map(q => <li key={q} className="qm2-sub">{t(q)}</li>)}</ul>
           </>}
-          <Link className="qm2-secondary" href="/v2/estimates/new" style={{ display: "flex", justifyContent: "center", marginTop: 12 }}>{t("Create estimate from the plan")}</Link>
+          <Link className="qm2-secondary" href="/v2/estimates/new?from=survey" style={{ display: "flex", justifyContent: "center", marginTop: 12 }}>{t("Create estimate from the plan")}</Link>
         </div>)}
 
       {survey.rooms.length > 1 && <button className="qm2-ghost qm2-danger-text" style={{ marginTop: 14 }} onClick={() => setDel(true)}><Trash2 size={16} aria-hidden /> {t("Delete this room")}</button>}

@@ -1,0 +1,26 @@
+// QuoteMaister 2.0 — the survey shared by the site-survey tools for this visit (inventory C05–C08 and the estimate):
+// sizes, doors, windows, partitions, niches and room outlines are entered once and read by the survey, the room plan,
+// the 3D view, the iPhone scan and the new estimate — nothing is typed twice. In memory only; a reload starts again
+// from the sample survey. In the app the saved survey (SurveyEditor) plays this part.
+import type { Room, Survey } from "../survey";
+import { sampleSurvey } from "./survey";
+
+export const GEOMETRY = ["length", "width", "height", "openings", "outline", "locks", "parts", "walls"] as const;
+type Listener = () => void;
+let state: Survey | null = null;
+const listeners = new Set<Listener>();
+const emit = () => listeners.forEach(f => f());
+
+export const surveyStore = {
+  get(): Survey { if (!state) state = sampleSurvey(); return state; },
+  set(next: Survey) { state = next; emit(); },
+  /** change one room; the survey's updatedAt moves on */
+  patchRoom(id: string, patch: Partial<Room>, now = new Date().toISOString()) {
+    const s = surveyStore.get();
+    // a change to the shape, doors / windows, niches or partitions makes the room's work plan out of date
+    const stale = GEOMETRY.some(k => k in patch);
+    state = { ...s, updatedAt: now, rooms: s.rooms.map(r => (r.id === id ? { ...r, ...patch, ...(stale && !("plan" in patch) ? { plan: undefined } : {}) } : r)) }; emit();
+  },
+  subscribe(f: Listener) { listeners.add(f); return () => { listeners.delete(f); }; },
+  reset() { state = null; emit(); },
+};

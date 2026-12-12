@@ -336,3 +336,19 @@ are not changed or imported.
 - `lib/v2/survey.ts` builds a sample plan in the RoomPlan shape, quantities from the exact areas, missing sizes,
   photos and notes as questions, no prices (as the server). In the app AI writes it (`api/room-plan`, 1 credit, shown).
 - **Tests:** `tests/unit/v2_site_survey.test.mjs`.
+
+## Tools: room plan (inventory C06)
+
+- `/v2/tools/plan` (More › 3D Scans & Room Plans › Room plan; also "Draw or adjust on the plan" in the survey): Room
+  and Floor plan views drawn to scale in SVG — wall lengths, walls A–D, doors (orange), windows (blue), partitions,
+  niches (dashed). Pinch, wheel and buttons zoom; drag the empty space to pan; fit to screen. Undo keeps 50 steps.
+- Draw by finger: one closed line on a canvas → `strokeToEdges` (lib/outline.ts) → type the lengths → `solve` fills
+  the rest → saved as RoomDraw saves it (main rectangle, cut corners, outline). Save stays off until the shape closes.
+- Wall lengths use `setEdgeLen` / `toPatch`, the floor layout and moving rooms use `roomGeo` — FloorDraft's helpers,
+  moved unchanged into `lib/floorGeo.ts` (FloorDraft imports them; a test checks they exist only there).
+- `lib/v2/surveyStore.ts`: one survey for this visit shared by the survey, the plan and the new estimate; a change to
+  the shape, doors, windows, niches or partitions clears the room's work plan. "Create estimate from the plan" opens
+  the estimate with the current `surveyToPrompt` text.
+- Edit in words (demo): length, width, door, window, partition, niche in English, Ukrainian, Polish and Spanish; in the
+  app `api/plan-edit` does it with AI (1 credit, shown).
+- **Tests:** `tests/unit/v2_room_plan.test.mjs`.

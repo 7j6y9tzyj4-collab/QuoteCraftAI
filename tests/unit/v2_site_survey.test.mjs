@@ -45,7 +45,8 @@ const page = read("app/v2/(owner)/tools/survey/page.tsx");
 t(!/fetch\(|supabase|\/api\/|XMLHttpRequest|sendBeacon|FormData|localStorage|sessionStorage/.test(code(page)) && !/fetch\(|supabase|\/api\//.test(code(read("lib/v2/survey.ts"))), "no upload, no AI call, no storage");
 t(page.includes("URL.createObjectURL(f)") && (page.match(/URL\.revokeObjectURL/g) || []).length >= 3, "photos are local previews, released when removed or when the page closes");
 t(page.includes('accept={PHOTO_TYPES.join(",")}') && page.includes("PHOTO_TYPES.includes(f.type)") && page.includes("MAX_PHOTOS - pics.length"), "the photo picker keeps the server's types and limit");
-t(page.includes('["length", "width", "height", "openings"].some(k => k in patch)'), "changing sizes or doors / windows drops the old plan");
+t(page.includes('const stale = ["length", "width", "height", "openings", "outline", "parts", "walls"].some(k => k in patch);') && page.includes("...(stale ? { plan: undefined } : {})"), "changing sizes, the outline, doors / windows, niches or partitions drops the old plan");
+t(page.includes("const plan = room.plan;") && page.includes("surveyStore.patchRoom(rid, { plan: p })"), "the plan is kept on the room in the shared survey (the estimate reads it)");
 t(page.includes('data-confirm="delete" onClick={removeRoom}') && page.includes("survey.rooms.length > 1 &&"), "a room is deleted only after a confirmation, and the last room stays");
 // Codex, PR #27: a pending plan is cancelled by any change; typed names and notes are never translated
 t((page.match(/cancelPending\(\)/g) || []).length >= 6 && page.includes("const cancelPending = () => { if (timer.current) { window.clearTimeout(timer.current); timer.current = null; setBusy(false); } };") && /const setRoom = \(patch: Partial<Room>\) => \{\s+cancelPending\(\);/.test(page), "any change cancels a plan that is still being made");
