@@ -14,9 +14,18 @@ t(F.composeFeedback("problem", "  ab ", "x") === null && F.composeFeedback("idea
 const p = F.composeFeedback("problem", "  Receipt import shows Invalid Date  ", "help");
 t(p.text === "[Problem] Receipt import shows Invalid Date" && p.screen === "help" && Object.keys(p).sort().join() === "screen,text", "the payload is exactly { text, screen }; the kind is a tag at the start of the text");
 t(F.composeFeedback("idea", "Dark mode for PDFs", "").text.startsWith("[Idea] ") && F.composeFeedback("other", "Hello there", "").text.startsWith("[Other] "), "each kind has its tag");
-t(F.composeFeedback("other", "x".repeat(5000), "y".repeat(100)).text.length === 3000 && F.composeFeedback("other", "abc", "y".repeat(100)).screen.length === 30, "text and screen are cut to the endpoint's limits");
+// the kind's tag counts against the endpoint's 3000 characters, and the user's text is never cut (Codex, PR #22)
+for (const k of ["problem", "idea", "other"]) {
+  const max = F.bodyMax(k), tag = F.FEEDBACK_KINDS.find(x => x.value === k).tag;
+  t(max === 3000 - tag.length - 1, `${k}: room for ${max} characters after "${tag} "`);
+  const full = F.composeFeedback(k, "y".repeat(max - 1) + "Z", "");
+  t(full && full.text.length === 3000 && full.text.endsWith("Z"), `${k}: a message of exactly the room left reaches the endpoint whole (3000 with the tag)`);
+  t(F.composeFeedback(k, "y".repeat(max + 1), "") === null && F.textLeft("y".repeat(max + 1), k) === -1, `${k}: one character more is refused, not cut`);
+}
+t(F.composeFeedback("problem", "y".repeat(3000), "") === null, "a 3000-character problem report no longer loses its last characters: it is refused with a counter below zero");
+t(F.composeFeedback("other", "abc", "y".repeat(100)).screen.length === 30, "the screen name is cut to its limit");
 t(F.composeFeedback("problem", "Плитка не шукається", "").text === "[Problem] Плитка не шукається" && F.composeFeedback("idea", "Szukanie po polsku: łódź", "").text.includes("łódź"), "any language is kept as written");
-t(F.textLeft("abc") === 2997 && F.textLeft("x".repeat(3001)) === -1, "characters left");
+t(F.textLeft("abc", "problem") === 2987 && F.textLeft("abc", "idea") === 2990 && F.textLeft("abc", "other") === 2989, "characters left depend on the kind's tag");
 F.feedbackStore.reset();
 t(F.feedbackStore.send("problem", "ab", "", "2026-12-10") === "short", "a short message is refused");
 t(F.feedbackStore.send("problem", "Calendar week starts on Sunday", "help", "2026-12-10") === "ok" && F.feedbackStore.version().length === 1, "a message is kept under Sent");

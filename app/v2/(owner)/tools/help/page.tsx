@@ -16,7 +16,8 @@ export default function HelpSupport() {
   const [kind, setKind] = useState<FeedbackKind>("problem");
   const [text, setText] = useState("");
   const [screen, setScreen] = useState(true);
-  const ok = composeFeedback(kind, text, "") !== null && textLeft(text) >= 0;
+  const left = textLeft(text, kind);
+  const ok = composeFeedback(kind, text, "") !== null;
   const send = () => {
     const r = feedbackStore.send(kind, text, screen ? "help" : "", TODAY);
     if (r === "duplicate") { toast(t("This message was already sent")); return; }
@@ -31,12 +32,12 @@ export default function HelpSupport() {
       <Segmented wrap label={t("Kind of message")} value={kind} onChange={setKind} options={FEEDBACK_KINDS.map(k => ({ value: k.value, label: t(k.label) }))} />
       <div className="qm2-list" style={{ marginTop: 10 }}>
         <label className="qm2-field"><span className="qm2-flabel">{kind === "problem" ? t("What happened, and what did you expect?") : kind === "idea" ? t("What would you like the app to do?") : t("Your message")}</span>
-          <textarea rows={5} value={text} maxLength={TEXT_MAX + 50} onChange={e => setText(e.target.value)} aria-describedby="fb-left" /></label>
+          <textarea rows={5} value={text} maxLength={TEXT_MAX} onChange={e => setText(e.target.value)} aria-describedby="fb-left" /></label>
         <label className="qm2-field qm2-row-flex" style={{ justifyContent: "space-between", gap: 12 }}><span>{t("Include the screen I was on")}</span>
           <input type="checkbox" className="qm2-switch" checked={screen} onChange={e => setScreen(e.target.checked)} /></label>
       </div>
-      <p id="fb-left" className={textLeft(text) < 0 ? "qm2-err" : "qm2-sub"} style={{ margin: "6px 4px 0" }}>
-        {text.trim().length < TEXT_MIN ? t("At least {min} characters", { min: TEXT_MIN }) : t("Characters left: {count}", { count: textLeft(text) })}</p>
+      <p id="fb-left" className={left < 0 ? "qm2-err" : "qm2-sub"} style={{ margin: "6px 4px 0" }}>
+        {text.trim().length < TEXT_MIN ? t("At least {min} characters", { min: TEXT_MIN }) : t("Characters left: {count}", { count: left })}</p>
       <div className="qm2-space" />
       <button className="qm2-primary" disabled={!ok} onClick={send}><Send size={20} />{t("Send")}</button>
       {sent.length > 0 && <>

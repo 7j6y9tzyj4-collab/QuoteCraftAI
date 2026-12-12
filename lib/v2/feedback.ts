@@ -12,15 +12,19 @@ export const FEEDBACK_KINDS: { value: FeedbackKind; label: string; tag: string }
 ];
 export const TEXT_MIN = 3, TEXT_MAX = 3000, SCREEN_MAX = 30;
 
+const tagOf = (kind: FeedbackKind) => FEEDBACK_KINDS.find(k => k.value === kind)?.tag || "[Other]";
+/** How many characters the user may write: the endpoint's limit minus the kind's tag and its space, so an accepted
+ *  message always reaches the endpoint whole. */
+export const bodyMax = (kind: FeedbackKind) => TEXT_MAX - tagOf(kind).length - 1;
 /** The payload the current endpoint accepts. The kind travels as a tag at the start of the text, so the endpoint and
- *  the admin's list need no change; the screen name is cut to its limit. Null when the text is too short. */
+ *  the admin's list need no change; the screen name is cut to its limit. Null when the text is too short or too long —
+ *  the user's text is never cut. */
 export function composeFeedback(kind: FeedbackKind, text: string, screen: string): { text: string; screen: string } | null {
   const body = text.trim();
-  if (body.length < TEXT_MIN) return null;
-  const tag = FEEDBACK_KINDS.find(k => k.value === kind)?.tag || "[Other]";
-  return { text: `${tag} ${body}`.slice(0, TEXT_MAX), screen: screen.slice(0, SCREEN_MAX) };
+  if (body.length < TEXT_MIN || body.length > bodyMax(kind)) return null;
+  return { text: `${tagOf(kind)} ${body}`, screen: screen.slice(0, SCREEN_MAX) };
 }
-export const textLeft = (text: string) => TEXT_MAX - text.trim().length;
+export const textLeft = (text: string, kind: FeedbackKind) => bodyMax(kind) - text.trim().length;
 
 // ---------- what was sent in this visit ----------
 export type SentFeedback = { id: string; kind: FeedbackKind; text: string; screen: string; at: string };
