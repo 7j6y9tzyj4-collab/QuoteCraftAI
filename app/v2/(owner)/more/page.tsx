@@ -58,7 +58,7 @@ export default function More() {
 
           <div className="qm2-caption">{t("Other tools")}</div>
           <div className="qm2-list">
-            <Row onClick={open(t("3D Scans & Room Plans"))} icon={<Box size={18} />} iconBg="#5856D6" title={t("3D Scans & Room Plans")} />
+            <Row href="/v2/tools/scans" icon={<Box size={18} />} iconBg="#5856D6" title={t("3D Scans & Room Plans")} sub={t("Site survey")} />
             <Row onClick={open(t("Document Scanner"))} icon={<ScanLine size={18} />} iconBg="#30B0C7" title={t("Document Scanner")} />
             <Row onClick={open(t("Photo Measurements"))} icon={<Ruler size={18} />} iconBg="#8E8E93" title={t("Photo Measurements")} />
             <Row onClick={open(t("Change Orders"))} icon={<FileSignature size={18} />} iconBg="#007AFF" title={t("Change Orders")} />

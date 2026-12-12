@@ -51,10 +51,15 @@ const walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDi
 // is their only in-repository transitive dependency (a type referenced from lib/statement) and is held to the same
 // rules. lib/storeImport also imports two functions of the npm package "fflate" (unzipping an Excel file in memory);
 // that is the only package any reused module may import, and only those two names.
+// Type-only references a reused module may keep to a module the preview never loads: TypeScript erases them, so no
+// code of the target reaches the preview. lib/survey's Room names lib/tiles' RoomTiles type (lib/tiles itself uses
+// three.js and is NOT reusable); the preview does not use that field.
+const TYPE_ONLY = { "lib/survey": ["lib/tiles"] };
+// lib/survey: the site survey's shape and exact areas (C05; no imports, not a protected area).
 // lib/aiCredits/core: the business-independent AI credits rules (S05; no imports, no money, held to the same rules).
 // lib/company: the company profile's shape and cleanCompany, for the first-run set-up (S02; not a protected area,
 // no imports of its own; held to the same rules).
-const REUSED = ["lib/calcEngine", "lib/tiers", "lib/calcTypes", "lib/types", "lib/statement", "lib/receiptBatch", "lib/changeOrder", "lib/storeImport", "lib/company", "lib/aiCredits/core"];
+const REUSED = ["lib/calcEngine", "lib/tiers", "lib/calcTypes", "lib/types", "lib/statement", "lib/receiptBatch", "lib/changeOrder", "lib/storeImport", "lib/company", "lib/aiCredits/core", "lib/survey"];
 const PACKAGES = { "lib/storeImport": { fflate: ["unzipSync", "strFromU8"] } };
 const files = ["app/v2", "components/v2", "lib/v2"].flatMap(d => walk(path.join(root, d))).filter(f => /\.(tsx?|css)$/.test(f));
 for (const f of files) {
@@ -84,7 +89,7 @@ for (const mod of REUSED) {
   for (const m of src.matchAll(/(\bawait\s+)?\bimport\s*\(\s*([^)]*)\)(\.[A-Za-z_]\w*)?/g)) {
     const lit = /^"([^"]+)"$/.exec(m[2].trim());
     const target = lit ? (lit[1].startsWith("@/") ? lit[1].slice(2) : path.relative(root, path.resolve(path.dirname(file), lit[1])).split(path.sep).join("/")) : "";
-    assert.ok(!m[1] && !!m[3] && REUSED.includes(target), `${mod}: import(...) is only a type reference to an allowed module (found ${m[0]})`);
+    assert.ok(!m[1] && !!m[3] && (REUSED.includes(target) || TYPE_ONLY[mod]?.includes(target)), `${mod}: import(...) is only a type reference to an allowed module (found ${m[0]})`);
   }
   // every import statement is accounted for below (static `from "..."` only; side-effect imports are not allowed)
   assert.ok((src.match(/^\s*import\b/gm) || []).length === (src.match(/from\s+"[^"]+"/g) || []).length && !/^\s*import\s+["']/m.test(src), "allowed calculation module has only plain static imports: " + mod);

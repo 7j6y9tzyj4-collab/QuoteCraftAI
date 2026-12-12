@@ -322,3 +322,17 @@ are not changed or imported.
 - The real sign-in (Supabase, PKCE in the iPhone app, tokens) is not imported or changed (test).
 - Production-ready conditions: ROADMAP › "S01 sign-in — production-ready conditions".
 - **Tests:** `tests/unit/v2_sign_in.test.mjs`.
+
+## Tools: site survey (inventory C05)
+
+- More › 3D Scans & Room Plans is now a small hub: Site survey works; Room plan, 3D view and Scan with iPhone are shown
+  as "coming next" (not links) until their own pull requests.
+- `/v2/tools/survey`: rooms, sizes in feet and inches with fractions (the current `parseInches` / `fmtInches`),
+  doors and windows on walls A–D with the current default sizes, the exact areas from the current `roomAreas`
+  (`lib/survey.ts`, reused unchanged; added to the reused list with a type-only exception for `lib/tiles`), photos,
+  notes and the work plan. A size, door or window change drops the old plan; deleting a room asks first.
+- Photos: JPEG / PNG / WebP, up to 24 per room — the limits of `api/room-plan`; local previews (`blob:`) released when
+  removed, never uploaded.
+- `lib/v2/survey.ts` builds a sample plan in the RoomPlan shape, quantities from the exact areas, missing sizes,
+  photos and notes as questions, no prices (as the server). In the app AI writes it (`api/room-plan`, 1 credit, shown).
+- **Tests:** `tests/unit/v2_site_survey.test.mjs`.
