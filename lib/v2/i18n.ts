@@ -11,6 +11,7 @@ export const LANGS: { code: Lang; label: string; locale: string }[] = [
   { code: "pl", label: "Polski", locale: "pl" },
   { code: "es", label: "Español", locale: "es-US" },
 ];
+export const isLang = (v: unknown): v is Lang => typeof v === "string" && LANGS.some(l => l.code === v);
 const IDX: Record<Exclude<Lang, "en">, number> = { uk: 0, pl: 1, es: 2 };
 
 // Marker for translatable labels that live in data (statuses, categories): same text, found by the i18n test.

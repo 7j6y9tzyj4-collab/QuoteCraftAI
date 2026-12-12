@@ -306,3 +306,19 @@ are not changed or imported.
 - Demo: sample tokens start with `demo-`, the address is a placeholder (`quotemaister.example`) that opens nothing,
   links are kept for this visit only; no server call.
 - **Tests:** `tests/unit/v2_client_links.test.mjs`.
+
+## Account: sign-in (inventory S01)
+
+- `/v2/sign-in` (More › Sign-in screen): full screen, no tab bar (`Shell` has a `bare` mode). E-mail + password with
+  show / hide, Forgot password, Sign in with Apple, Continue with Google, e-mail link, new company account; language
+  menu at the top. Errors next to the field (`aria-invalid`, announced), a busy state on the working button, the
+  other buttons off meanwhile — one action at a time.
+- `lib/v2/signInDemo.ts` plays the answers of the current sign-in in `QuoteCraftApp` (compared by test): both fields
+  needed, a closed account, the e-mail link only for existing accounts and a minute between links (countdown),
+  password reset and a new account that confirms its e-mail. A wrong e-mail or password, a reset and a new account
+  give the same answer for every e-mail. Demo account `owner@example.com`, fictional.
+- A new company account continues to the first-run set-up (a new demo account; S02 opens by itself). Signing in goes
+  to Home as the sample company.
+- The real sign-in (Supabase, PKCE in the iPhone app, tokens) is not imported or changed (test).
+- Production-ready conditions: ROADMAP › "S01 sign-in — production-ready conditions".
+- **Tests:** `tests/unit/v2_sign_in.test.mjs`.

@@ -7,7 +7,7 @@ import type { Route } from "next";
 import { usePathname } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ComponentType, type ReactNode } from "react";
 import { Check } from "lucide-react";
-import { LANGS, translate, type Lang } from "@/lib/v2/i18n";
+import { LANGS, isLang, translate, type Lang } from "@/lib/v2/i18n";
 import UpdateBanner from "@/components/v2/UpdateBanner";
 
 export type Appearance = "light" | "dark" | "system";
@@ -21,9 +21,9 @@ const ShellCtx = createContext<Ctx>({ scope: "owner", appearance: "system", setA
 export const useShell = () => useContext(ShellCtx);
 
 const A_KEY = "qm2-appearance";
-const isLang = (v: unknown): v is Lang => typeof v === "string" && LANGS.some(l => l.code === v);
 
-export default function Shell({ scope, tabs, brand, footer, children }: { scope: Scope; tabs: TabDef[]; brand: ReactNode; footer?: ReactNode; children: ReactNode }) {
+// `bare`: a full-screen page with no tab bar or side bar (the sign-in screen).
+export default function Shell({ scope, tabs, brand, footer, children, bare }: { scope: Scope; tabs: TabDef[]; brand: ReactNode; footer?: ReactNode; children: ReactNode; bare?: boolean }) {
   const path = (usePathname() || "/v2").replace(/(.)\/$/, "$1");   // static export uses trailing slashes
   const [appearance, setA] = useState<Appearance>("system");
   const [lang, setL] = useState<Lang>("en");
@@ -56,22 +56,22 @@ export default function Shell({ scope, tabs, brand, footer, children }: { scope:
 
   return (
     <ShellCtx.Provider value={ctx}>
-      <div className="qm2" data-theme={appearance} data-scope={scope} lang={locale}>
-        <nav className="qm2-side" aria-label={t("Main")}>
+      <div className="qm2" data-theme={appearance} data-scope={scope} data-bare={bare ? "" : undefined} lang={locale}>
+        {!bare && <nav className="qm2-side" aria-label={t("Main")}>
           <div className="qm2-brand">{brand}</div>
           {tabs.map(tab => (
             <Link key={tab.href} href={tab.href} aria-current={active(tab) ? "page" : undefined}><tab.Icon size={20} strokeWidth={2} />{t(tab.label)}</Link>
           ))}
           {footer && <div className="qm2-side-foot">{footer}</div>}
-        </nav>
+        </nav>}
         <main className="qm2-scroll"><UpdateBanner />{children}{footer && <div className="qm2-foot">{footer}</div>}</main>
-        <nav className="qm2-tabbar" aria-label={t("Main")}>
+        {!bare && <nav className="qm2-tabbar" aria-label={t("Main")}>
           {tabs.map(tab => (
             <Link key={tab.href} href={tab.href} className="qm2-tab" aria-current={active(tab) ? "page" : undefined}>
               <tab.Icon size={24} strokeWidth={active(tab) ? 2.2 : 1.8} /><span>{t(tab.label)}</span>
             </Link>
           ))}
-        </nav>
+        </nav>}
         {msg && <div className="qm2-toast" role="status"><Check size={16} />{msg}</div>}
       </div>
     </ShellCtx.Provider>
