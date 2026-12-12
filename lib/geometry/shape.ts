@@ -16,7 +16,11 @@ export type Shape = { pts: P[]; locks: Lock[]; drawn: boolean; walls: Wall[]; bo
 /** The tolerance (inches) within which a drawn outline still matches the room's length × width (as before). */
 export const OUTLINE_MATCH = 0.2;
 
-export const autoLock = (a: P, b: P): Lock => (Math.abs(a[1] - b[1]) < 0.5 ? "H" : Math.abs(a[0] - b[0]) < 0.5 ? "V" : "");
+/** A wall is locked horizontal / vertical only when it really is (within 1/1000"): a wall drawn or scanned slightly
+ *  off the axis stays free, so the engine never assumes a constraint the outline does not keep (Codex, PR #29). */
+export const autoLock = (a: P, b: P): Lock => (same(a[1], b[1]) ? "H" : same(a[0], b[0]) ? "V" : "");
+/** A stored lock the outline does not actually keep is not a constraint (it is treated as free). */
+const lockHolds = (l: Lock, a: P, b: P) => !l || (l === "H" ? same(a[1], b[1]) : same(a[0], b[0]));
 const boxOf = (pts: P[]) => {
   const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
   return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
@@ -44,7 +48,9 @@ export function shapeOf(r: Room): Shape | null {
   const drawn = outlineCounts(r);
   const pts: P[] = drawn ? r.outline!.pts.map(p => [p[0], p[1]] as P) : [[0, 0], [L, 0], [L, W], [0, W]];
   const n = pts.length;
-  const locks: Lock[] = drawn && r.locks && r.locks.length === n ? r.locks.map(x => (x || "") as Lock) : pts.map((p, i) => autoLock(p, pts[(i + 1) % n]!));
+  const locks: Lock[] = drawn && r.locks && r.locks.length === n
+    ? r.locks.map((x, i) => { const l = (x || "") as Lock; return lockHolds(l, pts[i]!, pts[(i + 1) % n]!) ? l : ""; })
+    : pts.map((p, i) => autoLock(p, pts[(i + 1) % n]!));
   const box = boxOf(pts);
   const ids = drawn ? r.outline!.ids : undefined;
   const walls: Wall[] = pts.map((a, i) => {
@@ -84,9 +90,11 @@ function crosses(a: P, b: P, c: P, d: P): boolean {
   }
   return false;
 }
-/** A usable outline: 3+ corners, finite, no zero-length wall, no wall crossing another, a real area. */
+/** A usable outline: 4+ corners (a room has at least four walls; the area formulas and the floor plan read an outline
+ *  only from four corners — Codex, PR #29), finite, no zero-length wall, no wall crossing another, a real area. */
+export const MIN_CORNERS = 4;
 export function validOutline(pts: P[]): string | null {
-  if (pts.length < 3) return "too-few-corners";
+  if (pts.length < MIN_CORNERS) return "too-few-corners";
   if (pts.some(p => !Number.isFinite(p[0]) || !Number.isFinite(p[1]))) return "not-a-number";
   const n = pts.length;
   for (let i = 0; i < n; i++) { const a = pts[i]!, b = pts[(i + 1) % n]!; if (Math.hypot(b[0] - a[0], b[1] - a[1]) < EPS) return "zero-wall"; }

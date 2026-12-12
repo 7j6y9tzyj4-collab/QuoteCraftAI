@@ -107,6 +107,9 @@ function furnish(room) {
     const x = s.box.x0 + R() * (s.box.x1 - s.box.x0), y0 = s.box.y0 + R() * (s.box.y1 - s.box.y0), len = sixteenth(12, 120);
     const vertical = R() < 0.5;
     const w = vertical ? { id: uid("p"), x1: x, y1: y0, x2: x, y2: y0 + len, th: 4.5 } : { id: uid("p"), x1: y0 % (s.box.x1 || 1), y1: x % (s.box.y1 || 1), x2: y0 % (s.box.x1 || 1) + len, y2: x % (s.box.y1 || 1), th: 4.5 };
+    const plen = Math.hypot(w.x2 - w.x1, w.y2 - w.y1);
+    if (R() < 0.3 && plen > 30) w.door = { at: sixteenth(0, plen - 26), w: 24, h: 80 };
+    if (R() < 0.2 && plen > 20) w.niche = { at: sixteenth(0, plen - 14), w: 12, h: 30, y: 30, side: 1 };
     const res = apply(r, { type: "addPartition", partition: w });
     if (res.ok) r = res.room;
   }
@@ -381,6 +384,54 @@ const survey = rooms => ({ id: "sv", date: "", title: "", rooms, notes: "", crea
   const res2 = apply(rect, { type: "setSize", dim: "length", value: 130 });
   ok(res2.ok && parseLength(res2.room.length) === 130 && !res2.room.outline, "a drawn plain rectangle just takes the new length (nothing is lost)"); }
 
+// ---- Codex findings on PR #29 (round 1) ----
+{ // three-corner outlines are refused (the area formulas and the plan read outlines from four corners)
+  const r = deepFreeze(base());
+  const res = apply(r, { type: "setOutline", pts: [[0, 0], [120, 0], [0, 96]] });
+  ok(!res.ok && res.error === "too-few-corners", "#29: a triangle outline is refused, not measured as a rectangle"); }
+{ // moving the outline's origin keeps partitions in place (they move with the normalization)
+  const r = { ...base(), parts: [], walls: [{ id: "px", x1: 110, y1: 10, x2: 110, y2: 80, th: 4.5 }], floorPos: { x: 500, y: 200 }, outline: { pts: [[0, 0], [120, 0], [120, 96], [0, 96]] } };
+  const res = apply(r, { type: "moveCorner", index: 0, to: [24, 0] }, { confirm: true });
+  ok(res.ok, "moving corner 0 inward works");
+  const w = res.room.walls.find(x => x.id === "px");
+  ok(w && res.room.floorPos.x + w.x1 === 500 + 110, "#29: the partition keeps its place on the floor after the origin moves (not removed)");
+  const out = apply(r, { type: "moveCorner", index: 0, to: [-24, 0] }, { confirm: true });
+  ok(out.ok && out.room.floorPos.x + out.room.walls[0].x1 === 610, "#29: expanding to the left does not move existing partitions on the floor"); }
+{ // a new element cannot take an ID used by another kind of element
+  const r = deepFreeze(base());
+  const res = apply(r, { type: "addOpening", opening: { id: "p1", name: "Window", w: "24", h: "36", count: 1, wall: "B" } });
+  ok(!res.ok && res.error === "id-taken", "#29: an opening with a partition's ID is refused");
+  ok(!apply(r, { type: "addPart", part: { id: "door", name: "Niche", kind: "add", length: "12", depth: "6", wall: "A" } }).ok, "#29: a niche with a door's ID is refused");
+  ok(!apply(r, { type: "addPartition", partition: { id: "n1", x1: 20, y1: 10, x2: 20, y2: 50 } }).ok, "#29: a partition with a niche's ID is refused");
+  const upd = apply(r, { type: "updatePartition", id: "p1", patch: { y2: 50 } });
+  ok(upd.ok && upd.room.walls[0].id === "p1", "the existing partition keeps its ID and can still be edited"); }
+{ // outlines a little off the axis load: inferred locks only where a wall really is horizontal / vertical
+  const r = deepFreeze(base());
+  const res = apply(r, { type: "setOutline", pts: [[0, 0], [120, 0.25], [120, 96], [0, 96]] }, { confirm: true });
+  ok(res.ok, "#29: a closed outline with a wall 1/4\" off the axis is accepted");
+  eq(res.room.locks, ["", "V", "H", "V"], "the slightly angled wall stays free");
+  const stale = { ...res.room, locks: ["H", "V", "H", "V"] };
+  eq(shapeOf(stale).locks, ["", "V", "H", "V"], "a stored lock the outline does not keep is not treated as a constraint");
+  ok(apply(stale, { type: "setWall", wall: shapeOf(stale).walls[2].id, value: 110 }, { confirm: true }).ok, "and its other walls can still be changed"); }
+{ // a door or niche in a clipped partition is fitted to what is left of the partition, and listed
+  const r = deepFreeze({ ...base(), parts: [], walls: [{ id: "pd", x1: 60, y1: 0, x2: 60, y2: 60, th: 4.5, door: { at: 20, w: 32, h: 80 }, niche: { at: 4, w: 12, h: 30, y: 30, side: 1 } }] });
+  const res = apply(r, { type: "setSize", dim: "width", value: 24 });
+  ok(!res.ok && res.reason === "needs-confirm" && res.changes.some(c => c.id === "pd:door" && c.action === "narrowed"), "#29: the partition's door is part of what is confirmed");
+  const yes = apply(r, { type: "setSize", dim: "width", value: 24 }, { confirm: true });
+  const w = yes.room.walls[0];
+  ok(yes.ok && w.y2 === 24 && w.door.at === 0 && w.door.w === 24 && w.niche.at === 4 && w.niche.w === 12, "#29: the door is narrowed to the 24\" left, the niche that fits stays");
+  ok(consistent(yes.room), "consistent");
+  ok(Math.abs(measureRoom(yes.room).innerWallsSqft - Math.max(0, 2 * 24 * 96 - 2 * 24 * 80 - 4.5 * 96 * 2) / 144) < 1e-9 && measureRoom({ ...yes.room, walls: [{ ...w, door: { ...w.door, w: 12 } }] }).innerWallsSqft === (2 * 24 * 96 - 2 * 12 * 80 - 4.5 * 96 * 2) / 144, "the measured door is the fitted one");
+  // a clipped start: the door keeps its place in the room
+  const r2 = { ...base(), parts: [], outline: { pts: [[0, 0], [120, 0], [120, 96], [0, 96]] }, walls: [{ id: "pe", x1: 60, y1: 0, x2: 60, y2: 90, th: 4.5, door: { at: 40, w: 30, h: 80 } }] };
+  const moved = apply(r2, { type: "moveCorner", index: 0, to: [0, 20] }, { confirm: true });
+  ok(moved.ok, "moving the top wall down works");
+  const pe = moved.room.walls.find(x => x.id === "pe");
+  ok(pe && pe.y1 === 0 && pe.y2 === 70 && pe.door.at === 20 && pe.door.w === 30 && consistent(moved.room), "#29: the cut start moves the door's offset so the door stays where it was in the room");
+  const door = apply({ ...base(), parts: [], walls: [{ id: "pf", x1: 60, y1: 10, x2: 60, y2: 50, door: { at: 30, w: 30, h: 80 } }] }, { type: "setSize", dim: "height", value: 97 });
+  ok(!door.ok || door.room.walls[0].door.at + door.room.walls[0].door.w <= 40 + 1e-9, "an old door sticking out of its partition is put back inside");
+  ok(!apply(base(), { type: "addPartition", partition: { id: "pg", x1: 30, y1: 10, x2: 30, y2: 40, door: { at: 20, w: 32, h: 80 } } }).ok, "a new partition with a door longer than itself is refused"); }
+
 // deletions and big resizes of elements need confirmation; refused operations keep the state
 { const r0 = deepFreeze(base());
   for (const op of [{ type: "removeOpening", id: "door" }, { type: "removePartition", id: "p1" }, { type: "removePart", id: "n1" }]) {
@@ -391,11 +442,15 @@ const survey = rooms => ({ id: "sv", date: "", title: "", rooms, notes: "", crea
 // the bow-tie outline is refused as crossing walls
 eq(validOutline([[0, 0], [10, 10], [10, 0], [0, 10]]), "walls-cross");
 ok(polyArea([[0, 0], [4, 0], [4, 3], [0, 3]]) === 12, "polyArea");
-// fitting: openings slid back onto their wall (not destructive), niches and cuts shortened (destructive)
+// a door's place on its wall (t) is a share of the free length, as the sketch draws it: it always fits, so shrinking
+// the room never moves it; only a door wider than its wall is narrowed (and that is confirmed)
 { const r = { ...base(), openings: [{ id: "d", name: "Door", w: "32", h: "80", count: 1, wall: "A", t: 0.99 }] };
   const f = fitRoom(r, shapeOf(r));
-  ok(f.changes.length === 1 && f.changes[0].action === "moved" && near(f.room.openings[0].t, 1 - 16 / 120), "a door past the corner slides back onto its wall");
-  ok(apply(r, { type: "setSize", dim: "height", value: 97 }).ok, "sliding a door does not need confirmation"); }
+  ok(f.changes.length === 0, "a door near the corner is where the owner put it");
+  const res = apply(r, { type: "setSize", dim: "length", value: 40 }, { confirm: true });
+  ok(res.ok && res.room.openings[0].t === 0.99 && res.room.openings[0].w === "32", "a smaller room keeps the door's place");
+  const tiny = apply(r, { type: "setSize", dim: "length", value: 24 });
+  ok(!tiny.ok && tiny.reason === "needs-confirm" && tiny.changes.some(c => c.id === "d" && c.action === "narrowed"), "a door wider than the new wall is narrowed only after confirmation"); }
 
 // =====================================================================================================================
 // 6. Performance: a large floor plan

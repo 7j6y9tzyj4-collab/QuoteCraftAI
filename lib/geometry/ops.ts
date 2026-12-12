@@ -45,12 +45,23 @@ const bad = (error: string): Result => ({ ok: false, reason: "invalid", error })
 const finiteP = (p: unknown): p is P => Array.isArray(p) && p.length === 2 && p.every(v => typeof v === "number" && Number.isFinite(v));
 
 /** The room with a new outline (normalized to start at 0,0; the room's place on the floor moves by the same shift). */
+/** The room with an edited outline, normalized to start at 0,0. Everything placed by coordinates moves with the
+ *  shift — partitions and the tray ceiling keep their place in the room, and the room keeps its place on the floor —
+ *  so changing the origin never moves or removes anything (Codex, PR #29). */
 function withOutline(r: Room, pts: P[], locks: Lock[], ids: string[]): Room {
   const n = normalize(pts);
   const xs = n.pts.map(p => p[0]), ys = n.pts.map(p => p[1]);
-  const pos = r.floorPos ? { x: r.floorPos.x + n.dx, y: r.floorPos.y + n.dy } : r.floorPos;
-  return { ...r, outline: { pts: n.pts, ids }, locks, length: storeLength(Math.max(...xs)), width: storeLength(Math.max(...ys)), ...(pos ? { floorPos: pos } : {}) };
+  const out: Room = { ...r, outline: { pts: n.pts, ids }, locks, length: storeLength(Math.max(...xs)), width: storeLength(Math.max(...ys)) };
+  if (n.dx || n.dy) {
+    if (r.floorPos) out.floorPos = { x: r.floorPos.x + n.dx, y: r.floorPos.y + n.dy };
+    if (r.walls) out.walls = r.walls.map(w => ({ ...w, x1: w.x1 - n.dx, y1: w.y1 - n.dy, x2: w.x2 - n.dx, y2: w.y2 - n.dy }));
+    if (r.ceiling) out.ceiling = { ...r.ceiling, cx: r.ceiling.cx - n.dx, cy: r.ceiling.cy - n.dy };
+  }
+  return out;
 }
+/** Is this ID used by any element of the room (doors / windows, partitions, niches / cuts, fixtures)? IDs are unique
+ *  across all of them, so a new element can never take over an existing one's ID (Codex, PR #29). */
+const idTaken = (r: Room, id: string) => [...(r.openings ?? []), ...(r.walls ?? []), ...(r.parts ?? []), ...(r.fixtures ?? [])].some(x => x.id === id);
 const outlineIds = (r: Room, n: number): string[] => (r.outline?.ids && r.outline.ids.length === n ? [...r.outline.ids] : Array.from({ length: n }, (_, i) => `w${i}`));
 const locksOk = (pts: P[], locks: Lock[]) => locks.every((l, i) => { const a = pts[i]!, b = pts[(i + 1) % pts.length]!; return !l || (l === "H" ? same(a[1], b[1]) : same(a[0], b[0])); });
 
@@ -94,9 +105,9 @@ function step(r: Room, s: Shape | null, op: Op): { room: Room; explicit?: Change
       if (Math.max(...xs) > MAX_LENGTH || Math.max(...ys) > MAX_LENGTH) return { error: "not-a-length" };
       const locks = op.locks && op.locks.length === op.pts.length ? op.locks : op.pts.map((p, i) => autoLock(p, op.pts[(i + 1) % op.pts.length]!));
       if (!locksOk(op.pts, locks)) return { error: "shape-cannot-close" };
-      // a new drawing keeps the room's place on the floor (the drawing's own offset is not a move)
-      const room = withOutline(r, op.pts, locks, op.pts.map((_, i) => `w${i}`));
-      return { room: r.floorPos ? { ...room, floorPos: r.floorPos } : room };
+      // a new drawing replaces the shape in the room's own coordinates: its offset on the drawing canvas is not a move,
+      // so the room's place on the floor and its partitions stay as they are
+      return { room: { ...r, outline: { pts: n.pts, ids: op.pts.map((_, i) => `w${i}`) }, locks, length: storeLength(Math.max(...xs)), width: storeLength(Math.max(...ys)) } };
     }
     case "clearOutline":
       if (!r.outline) return { error: "nothing-to-clear" };
@@ -104,7 +115,7 @@ function step(r: Room, s: Shape | null, op: Op): { room: Room; explicit?: Change
     case "addOpening": {
       const o = op.opening;
       if (!o || typeof o.id !== "string" || !o.id) return { error: "no-id" };
-      if ((r.openings ?? []).some(x => x.id === o.id)) return { error: "id-taken" };
+      if (idTaken(r, o.id)) return { error: "id-taken" };
       const e = checkOpening(o, s); if (e) return { error: e };
       return { room: { ...r, openings: [...(r.openings ?? []), { ...o }] } };
     }
@@ -121,7 +132,7 @@ function step(r: Room, s: Shape | null, op: Op): { room: Room; explicit?: Change
     case "addPartition": {
       const w = op.partition;
       if (!w || typeof w.id !== "string" || !w.id) return { error: "no-id" };
-      if ((r.walls ?? []).some(x => x.id === w.id)) return { error: "id-taken" };
+      if (idTaken(r, w.id)) return { error: "id-taken" };
       const e = checkPartition(w, s); if (e) return { error: e };
       return { room: { ...r, walls: [...(r.walls ?? []), { ...w }] } };
     }
@@ -138,7 +149,7 @@ function step(r: Room, s: Shape | null, op: Op): { room: Room; explicit?: Change
     case "addPart": {
       const p = op.part;
       if (!p || typeof p.id !== "string" || !p.id) return { error: "no-id" };
-      if ((r.parts ?? []).some(x => x.id === p.id)) return { error: "id-taken" };
+      if (idTaken(r, p.id)) return { error: "id-taken" };
       const e = checkPart(p, s); if (e) return { error: e };
       return { room: { ...r, parts: [...(r.parts ?? []), { ...p }] } };
     }
@@ -170,6 +181,12 @@ function checkPartition(w: InnerWall, s: Shape | null): string | null {
   if (Math.hypot(w.x2 - w.x1, w.y2 - w.y1) < MIN_PARTITION) return "too-short";
   if (w.th !== undefined && !(w.th > 0 && w.th < 48)) return "not-a-length";
   if (!s) return "no-size";
+  const len = Math.hypot(w.x2 - w.x1, w.y2 - w.y1);
+  for (const e of [w.door, w.niche]) {
+    if (!e) continue;
+    if (![e.at, e.w, e.h].every(v => typeof v === "number" && Number.isFinite(v)) || e.w <= 0 || e.h <= 0) return "not-a-length";
+    if (e.at < 0 || e.at + e.w > len + 1e-9) return "longer-than-wall";
+  }
   const c = clipSegment(s.pts, [w.x1, w.y1], [w.x2, w.y2]);
   if (!c || !same(c[0][0], w.x1, 1e-6) || !same(c[0][1], w.y1, 1e-6) || !same(c[1][0], w.x2, 1e-6) || !same(c[1][1], w.y2, 1e-6)) return "outside-the-room";
   return null;
