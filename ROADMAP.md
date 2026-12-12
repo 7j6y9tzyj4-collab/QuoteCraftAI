@@ -35,7 +35,7 @@ rather than written again, and proven server logic is not rewritten without need
 
 1. Native Apple pass over every existing screen (master spec, section 4).
 2. (Estimate block done, PR #14 and #15; E15 and E20 are still menu rows. Project money: P06, P07, P12, P14 in PR #16;
-   P04, P05, P16, P19, P23, P24, P25, P27 in the second PR. Team block in small PRs: W13 hours calendar (PR #18) and W08 shopping list (PR #19) merged; W15 on-site card (PR #20) merged. Links and account block in small PRs: S12 new version (PR #21) and S11 feedback (PR #22) merged; S02 first-run set-up (PR #23) merged; S05 AI usage (PR #24) merged; C04 client link (PR #25) merged; S01 sign-in (demo) in review — the account block is then complete; S05 AI usage, C04 links (demo screens) and S01 sign-in (demo screens) next, each its own PR.)
+   P04, P05, P16, P19, P23, P24, P25, P27 in the second PR. Team block in small PRs: W13 hours calendar (PR #18) and W08 shopping list (PR #19) merged; W15 on-site card (PR #20) merged. Links and account block in small PRs: S12 new version (PR #21) and S11 feedback (PR #22) merged; S02 first-run set-up (PR #23) merged; S05 AI usage (PR #24) merged; C04 client link (PR #25) merged; S01 sign-in (PR #26) merged — the account block is complete. Complex tools, one PR each: C05 site survey in review; C06 room plan, C07 3D, C08 iPhone scan, C09 meeting recorder, C10 translator, C11 website leads next; S05 AI usage, C04 links (demo screens) and S01 sign-in (demo screens) next, each its own PR.)
    A designed place for each of the 29 functions that had none, and a full screen for each of the 21 that are only
    a menu row (`FEATURE_INVENTORY.md`, "Plan" tables). Suggested order: estimate (E04, E05, E07, E10, E14–E16, E20)
    → project money (P04–P07, P12, P14, P16, P19, P23–P25, P27) → team (W08, W13, W15) → links and account (C04,
@@ -271,8 +271,10 @@ The demo screen is **Demo Ready** only. Authorization is a protected area: every
 2. Apple and Google buttons use the providers' official button artwork and wording (the demo shows plain text).
 3. In the iPhone app the Apple and Google buttons show only in builds with the PKCE bridge (today's rule).
 4. The new password rule is the sign-in service's own setting, not the demo's 8 characters.
-5. The e-mail link for an unknown e-mail: today's server answers with an error, which tells that the e-mail has no
-   account. Keep it or answer the same way for every e-mail — owner's decision.
+5. The e-mail link gives **the same answer for every e-mail**, registered or not (owner, 12 Dec 2026). Today the
+   server asks with `shouldCreateUser: false` and shows the error for an unknown e-mail, which tells that it has no
+   account; the connected screen must show one neutral answer ("if this e-mail has an account, a link is on its
+   way"). The server code is not changed until this step is approved.
 6. Errors in the four languages from the service's answers; rate limits and a closed account have their own words.
 7. Face ID / password manager fill keeps working; e-mail links, password reset and returning from Apple / Google
    go to quotemaister.com (redirect list unchanged).
