@@ -3,8 +3,8 @@ import { useState } from "react";
 import { Phone, MessageCircle, Navigation, Share, FileText, DollarSign, Package, HardHat, CalendarDays, Image as ImageIcon, ListTodo, FolderOpen, Plus, Receipt, MessagesSquare, PenLine, Store } from "lucide-react";
 import { BackBar, Badge, DemoNote, Row, Sheet, fmtDate, maps, sms, tel } from "@/components/v2/ui";
 import { useShell } from "@/components/v2/Shell";
-import { clientById, estimates, estimateStatus, money, projectById, projectStatus, spent, today } from "@/lib/v2/demo";
-import { moneySummary } from "@/lib/v2/projectMoney";
+import { clientById, estimates, estimateStatus, money, projectById, projectStatus, today } from "@/lib/v2/demo";
+import { moneySummary, projectExpenses } from "@/lib/v2/projectMoney";
 import { moneyStore } from "@/lib/v2/moneyStore";
 import { useMoney } from "@/components/v2/owner/useMoney";
 import { MaterialsMoney, PaymentsMoney } from "@/components/v2/owner/ProjectMoney";
@@ -23,7 +23,8 @@ export default function ProjectDetails({ id }: { id: string }) {
   const setStm = (s: NonNullable<typeof stm>) => moneyStore.set(id, s);
   if (!p || !stm) return <div className="qm2-page"><BackBar href="/v2/projects" label={t("Projects")} /><div className="qm2-empty">{t("Nothing here yet.")}</div></div>;
   const c = clientById(p.clientId)!, st = projectStatus[p.status];
-  const m = moneySummary(stm, today.date), exp = spent(p), profit = Math.round((m.t.total - exp) * 100) / 100;
+  const other = p.expenses.filter(x => x.category !== "Materials");
+  const m = moneySummary(stm, today.date), exp = projectExpenses(stm, other), profit = Math.round((m.t.total - exp) * 100) / 100;
   const myShifts = shifts.filter(s => s.projectId === p.id);
   const share = async () => {
     try { if (navigator.share) { await navigator.share({ title: p.title, text: `${p.title} — ${c.name}` }); return; } } catch { return; }
@@ -96,7 +97,7 @@ export default function ProjectDetails({ id }: { id: string }) {
           </div>
         )}
         {sec === "payments" && <PaymentsMoney st={stm} today={today.date} onChange={setStm} />}
-        {sec === "expenses" && <MaterialsMoney projectId={p.id} st={stm} other={p.expenses.filter(x => x.category !== "Materials")} onChange={setStm} />}
+        {sec === "expenses" && <MaterialsMoney projectId={p.id} st={stm} other={other} onChange={setStm} />}
         {sec === "labor" && <div className="qm2-list">{myShifts.length === 0 ? <div className="qm2-empty">{t("Nothing here yet.")}</div> : myShifts.map(s => (
           <Row key={s.id} icon={<HardHat size={18} />} iconBg="#5856D6" title={workerById(s.workerId)?.name} sub={`${fmtDate(s.date, locale)} · ${s.start} – ${s.end}`} end={`${s.hours} h`} chevron={false} />))}</div>}
         {sec === "docs" && <div className="qm2-list">{estimates.filter(e => e.clientId === p.clientId).map(e => (

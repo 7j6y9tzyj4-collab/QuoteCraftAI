@@ -523,6 +523,7 @@
  "that_project_already_has_this_receip.5df9bb": "That project already has this receipt",
  "the_adjustment_cannot_be_100_or_lowe.477ec5": "The adjustment cannot be −100% or lower.",
  "the_ai_suggests_a_project_for_each_r.309add": "The AI suggests a project for each receipt; you confirm.",
+ "the_client_of_this_project_opens_it.17b519": "The client of this project opens it from the link on their phone.",
  "the_client_pays_exactly_what_the_rec.be420a": "The client pays exactly what the receipts show: {amount}.",
  "the_client_pays_only_the_work_price.c41746": "The client pays only the work price {labor}; materials are in it. Receipts ({receipts}) are your cost.",
  "the_client_pays_the_estimated_if_rec.edaa07": "The client pays the estimated {plan}. If receipts stay at {receipts}, {keep} is yours.",

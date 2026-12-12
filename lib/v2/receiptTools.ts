@@ -35,6 +35,15 @@ export function previewImport(table: string[][], storeName: string, taxPct: numb
   return { rows: r.rows, problem: r.problem, hasTax: r.hasTax, placed, pick };
 }
 
+/** Recalculates a preview for another sales tax. The owner's choices stay: a receipt that is still not a duplicate
+ *  keeps the project or "Do not add" chosen before; only a receipt that has become a duplicate turns to "skip". */
+export function retaxImport(prev: ImportPreview, table: string[][], storeName: string, taxPct: number, list: Projects): ImportPreview {
+  const next = previewImport(table, storeName, taxPct, list);
+  const pick: Record<string, string> = {};
+  for (const x of next.placed) pick[x.row.key] = x.dup ? "skip" : (x.row.key in prev.pick ? prev.pick[x.row.key]! : next.pick[x.row.key]!);
+  return { ...next, pick };
+}
+
 /** Saves the chosen receipts. Each one is checked again against every project at the moment of saving, so a file
  *  imported twice, a double tap or a receipt added meanwhile never becomes a second copy. */
 export function applyImport(list: Projects, prev: ImportPreview, taxPct: number) {
@@ -83,6 +92,14 @@ export function findPurchases(list: Projects, query: string): Found[] {
 // ---------- P25: client decisions ----------
 /** The current application's rule (components/ClientDecisions.tsx): an answer that changes moves the old answer into
  *  the history with its date; an empty answer means "waiting for the client". */
+/** A new question's id: random, as in the current screen (crypto.randomUUID), and never one already in the list —
+ *  an id built from the list length could repeat after a deletion and overwrite another question. */
+export function newDecisionId(list: Decision[]): string {
+  let id = "";
+  do id = "d-" + crypto.randomUUID(); while (list.some(d => d.id === id));
+  return id;
+}
+
 export function saveDecision(list: Decision[], d: Decision, today: string): Decision[] {
   const prev = list.find(x => x.id === d.id);
   const history = prev && prev.answer.trim() && prev.answer.trim() !== d.answer.trim() ? [...(prev.history || []), { answer: prev.answer, date: prev.date }] : (prev?.history || d.history);

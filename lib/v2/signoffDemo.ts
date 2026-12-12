@@ -11,7 +11,7 @@ import type { OwnerCtx } from "./projectMoney";
 import type { SignoffState } from "./signoffStore";
 
 export type SignoffItem = { text: string; done: boolean };
-export type SignoffView = { projectId: string; project: string; items: SignoffItem[]; initial: SignoffState };
+export type SignoffView = { projectId: string; project: string; items: SignoffItem[]; initial: SignoffState; clientPreview: boolean };
 
 const ITEMS: Record<string, SignoffItem[]> = {
   "p-master": [
@@ -28,7 +28,8 @@ const ITEMS: Record<string, SignoffItem[]> = {
 const INITIAL: Record<string, SignoffState> = { "p-master": { status: "sent" }, "p-fire": { status: "signed", name: "Michael Turner", at: "2026-10-30", open: 0 } };
 
 function view(projectId: string, title: string): SignoffView {
-  return { projectId, project: title, items: (ITEMS[projectId] || []).map(i => ({ ...i })), initial: { ...(INITIAL[projectId] || { status: "none" }) } };
+  // the preview's client portal shows one client's project; only that project can be opened "as the client"
+  return { projectId, project: title, items: (ITEMS[projectId] || []).map(i => ({ ...i })), initial: { ...(INITIAL[projectId] || { status: "none" }) }, clientPreview: projectId === portal.projectId };
 }
 export function getOwnerSignoff(ctx: OwnerCtx | AccessCtx, projectId: string): SignoffView | null {
   const p = projects.find(x => x.id === projectId);

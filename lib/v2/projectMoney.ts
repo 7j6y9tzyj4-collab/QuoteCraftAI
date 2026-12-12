@@ -133,6 +133,12 @@ export function materialsView(st: Statement) {
   return { t, plan, spent, diff, pct, over: plan > 0 && spent > plan };
 }
 
+/** The project's expenses for the card: the statement's receipts (as statementTotals counts them) plus the sample's
+ *  other expenses (helper hours, tools), so an imported, moved or dictated receipt changes the card too. */
+export function projectExpenses(st: Statement, other: { amount: number }[]) {
+  return r2(statementTotals(st).receipts + other.reduce((a, x) => a + (Number(x.amount) || 0), 0));
+}
+
 /** Everything the project's money screens show, from the application's functions. */
 export function moneySummary(st: Statement, today: string) {
   const t = statementTotals(st);

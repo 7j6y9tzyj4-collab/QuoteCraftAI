@@ -158,4 +158,46 @@ for (const f of ["app/v2/(owner)/tools/receipts/page.tsx", "app/v2/(owner)/tools
   t(!/findDuplicate|placeRows|statementTotals|\.amount\s*[*+-]/.test(src), "no duplicate rule or money formula in " + f);
 }
 
+// ---------- 9. Codex review, PR #17, round 1 ----------
+{
+  const D = await import("../../lib/v2/demo.ts");
+  // a. decision ids: add, add, delete the first, add — nothing is overwritten
+  let list = [];
+  const q1 = { id: RT.newDecisionId(list), question: "One", answer: "", date: "" }; list = RT.saveDecision(list, q1, "2026-12-11");
+  const q2 = { id: RT.newDecisionId(list), question: "Two", answer: "", date: "" }; list = RT.saveDecision(list, q2, "2026-12-11");
+  list = list.filter(d => d.id !== q1.id);
+  const q3 = { id: RT.newDecisionId(list), question: "Three", answer: "", date: "" }; list = RT.saveDecision(list, q3, "2026-12-11");
+  t(list.map(d => d.question).join() === "Two,Three" && new Set(list.map(d => d.id)).size === 2, "add, add, delete, add: the surviving question is not overwritten");
+  const many = []; for (let i = 0; i < 200; i++) many.push({ id: RT.newDecisionId(many), question: "q", answer: "", date: "" });
+  t(new Set(many.map(d => d.id)).size === 200, "new ids never repeat");
+  t(/id: newDecisionId\(list\)/.test(read("components/v2/owner/ProjectTools.tsx")) && !/list\.length \+ 1/.test(read("components/v2/owner/ProjectTools.tsx")), "the decisions screen takes its ids from newDecisionId");
+  // b. the project card's expenses follow the money store
+  const base = fresh();
+  for (const p of D.projects) t(PM.projectExpenses(base[p.id], p.expenses.filter(x => x.category !== "Materials")) === D.spent(p), "card expenses equal the sample at the start: " + p.id);
+  const kitchen = D.projects.find(p => p.id === "p-kitchen"), other = kitchen.expenses.filter(x => x.category !== "Materials");
+  const mailed = RT.applyMailed(base).list;
+  t(PM.projectExpenses(mailed["p-kitchen"], other) === r2(D.spent(kitchen) + 251.49) && PM.projectExpenses(mailed["p-kitchen"], other) === 1873.89, "a mailed receipt raises the kitchen's expenses on the card (1,622.40 → 1,873.89)");
+  const moved = RT.moveReceipt(base, "p-master", "p-kitchen", "e1").list;
+  t(PM.projectExpenses(moved["p-kitchen"], other) === r2(D.spent(kitchen) + 1844.12), "a moved receipt counts in the project it moved to");
+  const pd = read("components/v2/owner/ProjectDetails.tsx");
+  t(/exp = projectExpenses\(stm, other\)/.test(pd) && !/spent\(p\)/.test(pd) && /profit = Math\.round\(\(m\.t\.total - exp\) \* 100\) \/ 100/.test(pd), "the card's expenses and profit come from the money store");
+  // c. "open as the client" only for the demo client's own project
+  t(SD.getOwnerSignoff(PM.DEMO_OWNER_CTX, "p-master").clientPreview === true && SD.getOwnerSignoff(PM.DEMO_OWNER_CTX, "p-kitchen").clientPreview === false && SD.getOwnerSignoff(PM.DEMO_OWNER_CTX, "p-fire").clientPreview === false, "only the portal client's project can be opened as the client");
+  t(/v\.clientPreview \? <a className="qm2-secondary" href="\/v2\/client\/signoff"/.test(read("components/v2/owner/ProjectTools.tsx")), "the owner's link to the client preview depends on clientPreview");
+  // d. changing the tax keeps the owner's choices
+  const lst = fresh(), tb = await table("Menards");
+  let pv = RT.previewImport(tb, "Menards", 10.25, lst);
+  const k = pv.placed[0].row.key;
+  pv = { ...pv, pick: { ...pv.pick, [k]: "p-master" } };
+  t(RT.retaxImport(pv, tb, "Menards", 0, lst).pick[k] === "p-master" && SI.importAmount(RT.retaxImport(pv, tb, "Menards", 0, lst).placed[0].row, 0) === 75.15, "a project chosen by hand stays after the tax changes");
+  pv = { ...pv, pick: { ...pv.pick, [k]: "skip" } };
+  t(RT.retaxImport(pv, tb, "Menards", 7, lst).pick[k] === "skip", "'Do not add' stays after the tax changes");
+  const hdT = await table("Home Depot"); let hp = RT.previewImport(hdT, "Home Depot", 10.25, lst);
+  const kitKey = hp.placed.find(p => p.row.receiptNo === "HD-1207-5520").row.key;
+  hp = { ...hp, pick: { ...hp.pick, [kitKey]: "p-master" } };
+  const withMail = RT.applyMailed(lst).list;     // the receipt arrives by mail meanwhile → it becomes a duplicate
+  t(RT.retaxImport(hp, hdT, "Home Depot", 10.25, withMail).pick[kitKey] === "skip", "a receipt that has become a duplicate turns to 'skip'");
+  t(/retaxImport\(prev, table, store, v, all\)/.test(read("app/v2/(owner)/tools/receipts/import/page.tsx")), "the import screen recalculates tax with retaxImport");
+}
+
 console.log(`v2 receipts: ${n} checks passed (store import = application's parser to the cent, duplicates at save time, move, batch, voice, mail, decisions, stores, sign-off access)`);

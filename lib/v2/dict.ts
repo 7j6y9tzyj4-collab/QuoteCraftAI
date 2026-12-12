@@ -599,4 +599,5 @@ export const DICT: Record<string, [string, string, string]> = {
   "Write down what the client decided: colour, tile, where the lights go.": ["Записуй, що вирішив клієнт: колір, плитка, де світильники.", "Zapisuj, co zdecydował klient: kolor, płytki, gdzie lampy.", "Anota lo que decidió el cliente: color, azulejo, dónde van las luces."],
   "Your contractor has not asked for a sign-off yet.": ["Підрядник ще не надіслав здачу на підпис.", "Wykonawca nie poprosił jeszcze o podpis odbioru.", "Tu contratista aún no ha pedido la firma de entrega."],
   "Your name": ["Ваше ім'я", "Twoje imię i nazwisko", "Tu nombre"],
+  "The client of this project opens it from the link on their phone.": ["Клієнт цього проєкту відкриває її за посиланням на своєму телефоні.", "Klient tego projektu otwiera go z linku na swoim telefonie.", "El cliente de este proyecto lo abre desde el enlace en su teléfono."],
 };

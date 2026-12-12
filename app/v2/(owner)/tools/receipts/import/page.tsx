@@ -7,7 +7,7 @@ import { useMoney } from "@/components/v2/owner/useMoney";
 import { moneyStore } from "@/lib/v2/moneyStore";
 import { money } from "@/lib/v2/demo";
 import { readTable, importAmount } from "@/lib/storeImport";
-import { DEFAULT_TAX_PCT, IMPORT_STORES, applyImport, previewImport, storeFromFileName, type ImportPreview } from "@/lib/v2/receiptTools";
+import { DEFAULT_TAX_PCT, IMPORT_STORES, applyImport, previewImport, retaxImport, storeFromFileName, type ImportPreview } from "@/lib/v2/receiptTools";
 import { SAMPLE_EXPORTS } from "@/lib/v2/sampleExports";
 
 // P23: purchases from a store export → receipts in projects, without duplicates. The file is read in the browser
@@ -28,7 +28,7 @@ export default function ImportPurchases() {
       setStore(st); setFile(f.name); setTable(tb); setPrev(previewImport(tb, st, tax, all));
     } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
   };
-  const retax = (v: number) => { setTax(v); if (table) setPrev(previewImport(table, store, v, all)); };
+  const retax = (v: number) => { setTax(v); if (table && prev) setPrev(retaxImport(prev, table, store, v, all)); };
   const ready = prev ? prev.placed.filter(p => prev.pick[p.row.key] && prev.pick[p.row.key] !== "skip") : [];
   const save = () => {
     if (!prev) return;

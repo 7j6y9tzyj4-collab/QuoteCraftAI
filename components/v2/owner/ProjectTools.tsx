@@ -5,7 +5,7 @@ import { CheckCircle2, Circle, Clock, ExternalLink, Send, Store } from "lucide-r
 import { Badge, Row, fmtDate } from "@/components/v2/ui";
 import { useShell } from "@/components/v2/Shell";
 import type { Decision, Statement } from "@/lib/statement";
-import { NEAR_STORES, saveDecision, storeHref } from "@/lib/v2/receiptTools";
+import { NEAR_STORES, newDecisionId, saveDecision, storeHref } from "@/lib/v2/receiptTools";
 import { getOwnerSignoff } from "@/lib/v2/signoffDemo";
 import { signoffStore } from "@/lib/v2/signoffStore";
 import { DEMO_OWNER_CTX } from "@/lib/v2/projectMoney";
@@ -48,7 +48,7 @@ export function DecisionsSheet({ st, today, onChange }: { st: Statement; today: 
         ))}
       </div>
       <div className="qm2-space" />
-      <button className="qm2-primary" onClick={() => setEdit({ id: "d-new-" + (list.length + 1), question: "", answer: "", date: "" })}>{t("Add question")}</button>
+      <button className="qm2-primary" onClick={() => setEdit({ id: newDecisionId(list), question: "", answer: "", date: "" })}>{t("Add question")}</button>
     </>
   );
 }
@@ -71,7 +71,9 @@ export function SignoffSheet({ projectId }: { projectId: string }) {
         : s.status === "sent" ? <>
           <p className="qm2-sub" role="status"><Badge tone="blue">{t("Sent")}</Badge> {t("The client signs with a finger on the link.")}</p>
           <div className="qm2-space" />
-          <a className="qm2-secondary" href="/v2/client/signoff" style={{ display: "flex", justifyContent: "center", gap: 8 }}><ExternalLink size={18} />{t("Open as the client")}</a>
+          {/* the client preview shows the demo client's own project only; another project's client opens their own link */}
+          {v.clientPreview ? <a className="qm2-secondary" href="/v2/client/signoff" style={{ display: "flex", justifyContent: "center", gap: 8 }}><ExternalLink size={18} />{t("Open as the client")}</a>
+            : <p className="qm2-sub">{t("The client of this project opens it from the link on their phone.")}</p>}
         </>
           : <button className="qm2-primary" onClick={() => signoffStore.send(projectId, v.initial)}><Send size={20} />{t("Create sign-off link")}</button>}
     </>
