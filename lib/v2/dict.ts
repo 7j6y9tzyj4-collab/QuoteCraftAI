@@ -966,4 +966,9 @@ export const DICT: Record<string, [string, string, string]> = {
   "Zoom out": ["Зменшити", "Pomniejsz", "Alejar"],
   "On a drawn shape, draw the niche as part of the outline.": ["На намальованій формі малюй нішу як частину контуру.", "Na narysowanym kształcie narysuj niszę jako część obrysu.", "En una forma dibujada, dibuja el nicho como parte del contorno."],
   "No place for a partition across the middle of this shape.": ["На цій формі немає місця для перегородки посередині.", "W tym kształcie nie ma miejsca na ściankę przez środek.", "No hay lugar para un tabique en el medio de esta forma."],
+  "Doors or windows narrowed to fit their wall: {count}.": ["Двері або вікна звужено під їхню стіну: {count}.", "Drzwi lub okna zwężone do ich ściany: {count}.", "Puertas o ventanas estrechadas a su pared: {count}."],
+  "Niches shortened to fit their wall: {count}.": ["Ніші вкорочено під їхню стіну: {count}.", "Nisze skrócone do ich ściany: {count}.", "Nichos acortados a su pared: {count}."],
+  "Partitions removed because they no longer fit inside the room: {count}.": ["Перегородки прибрано, бо вони вже не вміщаються в кімнату: {count}.", "Ścianki usunięte, bo nie mieszczą się już w pomieszczeniu: {count}.", "Tabiques quitados porque ya no caben en la habitación: {count}."],
+  "Partitions shortened to stay inside the room: {count}.": ["Перегородки вкорочено, щоб лишились у кімнаті: {count}.", "Ścianki skrócone, aby zostały w pomieszczeniu: {count}.", "Tabiques acortados para que queden dentro de la habitación: {count}."],
+  "Undo puts everything back.": ["«Скасувати» поверне все як було.", "„Cofnij” przywróci wszystko.", "«Deshacer» lo devuelve todo."],
 };

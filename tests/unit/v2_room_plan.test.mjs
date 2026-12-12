@@ -162,6 +162,55 @@ t(R.EDIT_FEATURE.id === "plan-edit" && read("app/api/plan-edit/route.ts").includ
   t(S.surveyToPrompt(surveyStore.get()).includes(`${area} sq ft`), "the estimate text carries the same floor area");
   surveyStore.reset();
 }
+{ // round 5 (owner's exception): parts stay inside the shape after any size change; the floor plan keeps places
+  const Fit = await import("../../lib/v2/roomFit.ts");
+  const base = { ...S.newRoom("x"), length: "120", width: "96", height: "96" };
+  const pt = R.partition(base), withP = { ...base, walls: [pt] };
+  t(S.roomAreas(withP).wallsSqft === 364.8, "120 × 96 with the default partition: 364.8 sq ft of wall");
+  // shrink so the partition is outside → removed, no extra wall area
+  const shrunk = { ...withP, ...R.wallLength(withP, 0, 48) }, f1 = Fit.fitRoom(shrunk);
+  t(f1.room.walls.length === 0 && f1.notes.length === 1 && /removed/.test(f1.notes[0].said) && S.roomAreas(f1.room).wallsSqft === 192, "wall A to 48 in: the partition is removed (192 sq ft, not 268.8), and it is said");
+  // shrink so the partition is cut
+  const hp = { ...base, walls: [{ id: "h", x1: 0, y1: 40, x2: 120, y2: 40, th: 4.5 }] }, f2 = Fit.fitRoom({ ...hp, length: "80" });
+  t(f2.room.walls[0].x2 === 80 && f2.room.walls[0].x1 === 0 && /shortened/.test(f2.notes[0].said), "length to 80 in: a crossing partition is cut to 80 in");
+  // grow: nothing changes, no note
+  const f3 = Fit.fitRoom({ ...withP, length: "150" }); t(f3.notes.length === 0 && f3.room.walls[0] === pt, "growing the room keeps everything as it was, no note");
+  // doors, windows, niches
+  const o = { ...base, openings: [R.windowOn("B"), R.door("A")], parts: [R.niche("A")] }, f4 = Fit.fitRoom({ ...o, length: "20", width: "24" });
+  t(f4.room.openings[0].w === "24" && f4.room.openings[1].w === "20" && f4.room.parts[0].length === "20" && f4.notes.length === 2, "a 20 × 24 in room: window narrowed to wall B (24), door to wall A (20), niche to 20; two notes");
+  t(S.roomAreas(f4.room).wallsSqft >= 0 && S.roomAreas(f4.room).openingsSqft <= S.roomAreas(f4.room).wallsGrossSqft, "no negative or impossible wall area");
+  // L-shape: a partition in the room stays, one in the cut-out is removed
+  const Lr = { ...S.newRoom("L"), height: "96", ...R.outlineFromDrawing(Lsh, [120, 48, 48, 48, null, null]).patch };
+  const keep = { id: "k", x1: 30, y1: 0, x2: 30, y2: 60, th: 4.5 }, gone = { id: "g", x1: 100, y1: 60, x2: 100, y2: 90, th: 4.5 };
+  const f5 = Fit.fitRoom({ ...Lr, walls: [keep, gone] }); t(f5.room.walls.length === 1 && f5.room.walls[0].id === "k", "L-shape: the partition in the cut-out goes, the one inside stays");
+  t(JSON.stringify(Fit.clipSegment(Lr.outline.pts, [100, 10], [100, 90])) === "[[100,10],[100,48]]", "a partition crossing into the cut-out is cut at the L's inner wall");
+  t(Fit.inside(Lr.outline.pts, 100, 60) === false && Fit.inside(Lr.outline.pts, 30, 60) === true && Fit.inside(Lr.outline.pts, 0, 50) === true, "inside test (edges count as inside)");
+  // limits and wrong sizes
+  { const noLen = { ...withP, length: "" }, bad = { ...withP, length: "abc" };
+    t(Fit.fitRoom(noLen).room === noLen && Fit.fitRoom(noLen).notes.length === 0 && Fit.fitRoom(bad).room === bad, "no size or a wrong size: nothing is fitted or removed (the survey shows the size as missing)"); }
+  const tiny = Fit.fitRoom({ ...withP, ...R.wallLength(withP, 0, 1) }); t(tiny.room.walls.length === 0, "a 1-inch room keeps no partition");
+  // through the shared survey: notes come back, the plan is cleared, the estimate text matches
+  surveyStore.reset(); const s0 = surveyStore.get(), b0 = s0.rooms[0];
+  surveyStore.patchRoom(b0.id, { walls: [{ id: "w", x1: 90, y1: 0, x2: 90, y2: 40, th: 4.5 }] });
+  const notes = surveyStore.patchRoom(b0.id, { length: "60" });
+  const after = surveyStore.get().rooms[0];
+  t(notes.length === 1 && after.walls.length === 0 && after.plan === undefined, "the shared survey fits the room on a size change and returns what it did");
+  t(S.surveyToPrompt(surveyStore.get()).includes(`${S.roomAreas(after).floorSqft} sq ft`) && S.surveyToPrompt(surveyStore.get()).includes(`${S.roomAreas(after).wallsSqft} sq ft`), "the estimate text has the fitted room's areas");
+  surveyStore.reset();
+  // the floor plan: moving one room leaves the others where they are
+  const rA = { ...S.newRoom("A"), length: "120", width: "96" }, rB = { ...S.newRoom("B"), length: "144", width: "42" }, rC = { ...S.newRoom("C"), length: "60", width: "60" };
+  const before = R.floorLayout([rA, rB, rC]);
+  const pat = R.moveOnFloor([rA, rB, rC], rA.id, [200, 0]);
+  const apply = rs => rs.map(r => ({ ...r, ...(pat.find(p => p.id === r.id)?.patch ?? {}) }));
+  const after2 = R.floorLayout(apply([rA, rB, rC]));
+  t(after2.get(rA.id).pos.join() === "200,0" && after2.get(rB.id).pos.join() === before.get(rB.id).pos.join() && after2.get(rC.id).pos.join() === before.get(rC.id).pos.join(), "moving room A to x 200 leaves rooms B and C where they were (Codex's example)");
+  t(pat.length === 3 && R.moveOnFloor(apply([rA, rB, rC]), rB.id, [0, 300]).length === 1, "the first move fixes every place; later moves change only the moved room");
+  const pg = read("app/v2/(owner)/tools/plan/page.tsx");
+  t(pg.includes("const [hist, setHist] = useState<Room[][]>([]);") && pg.includes("surveyStore.patchRooms(patches);") && pg.includes("s.rooms.filter(r => patches.some(p => p.id === r.id))"), "undo puts back every room a move changed");
+  t(pg.includes('notes.length ? t("Undo puts everything back.") : undefined'), "the plan says what was adjusted and that undo puts it back");
+  const sv = read("app/v2/(owner)/tools/survey/page.tsx");
+  t(sv.includes("const notes = surveyStore.patchRoom(room.id, patch);") && sv.includes("onClick={undoFit}"), "the survey says what was adjusted, with Undo");
+}
 { // 3. the plan opens on the room chosen in the survey
   surveyStore.reset(); const hall = surveyStore.get().rooms[1].id;
   t(surveyStore.selected() === surveyStore.get().rooms[0].id, "first room by default");
@@ -191,9 +240,9 @@ t(read("app/v2/(owner)/estimates/new/page.tsx").includes('sp.get("from") === "su
 // ---- the page ----
 const page = read("app/v2/(owner)/tools/plan/page.tsx");
 t(!/fetch\(|supabase|\/api\/|localStorage|sessionStorage|XMLHttpRequest/.test(code(page)) && !/fetch\(|supabase|\/api\//.test(code(read("lib/v2/roomPlan.ts"))), "no AI call, no server, no storage");
-t(page.includes("setHist(h => [...h.slice(-49), before]);") && page.includes("disabled={hist.length === 0}"), "every change can be undone (50 steps)");
+t(page.includes("setHist(h => [...h.slice(-49), [before]]);") && page.includes("disabled={hist.length === 0}"), "every change can be undone (50 steps)");
 t(page.includes('touchAction: "none"') && page.includes("ptrs.current.size === 2") && page.includes("onWheel=") && page.includes('aria-label={t("Zoom in")}') && page.includes('aria-label={t("Fit to screen")}'), "finger drawing, pinch, wheel and button zoom, pan");
-t(page.includes('onMove={mode === "floor" ? (id, pos) => apply(id, movedTo(pos)) : undefined}'), "rooms move only on the floor plan");
+t(page.includes('onMove={mode === "floor" ? moveRoom : undefined}'), "rooms move only on the floor plan");
 t(read("app/v2/(owner)/tools/scans/page.tsx").includes('href="/v2/tools/plan"'), "reachable from 3D Scans & Room Plans");
 
 console.log(`v2 room plan: ${n} checks passed (current geometry moved not copied, drawing, walls, floor plan, shared survey, demo words)`);

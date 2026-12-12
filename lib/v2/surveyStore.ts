@@ -4,6 +4,7 @@
 // from the sample survey. In the app the saved survey (SurveyEditor) plays this part.
 import type { Room, Survey } from "../survey";
 import { sampleSurvey } from "./survey";
+import { fitRoom, type FitNote } from "./roomFit";
 
 export const GEOMETRY = ["length", "width", "height", "openings", "outline", "locks", "parts", "walls"] as const;
 type Listener = () => void;
@@ -17,12 +18,26 @@ const emit = () => listeners.forEach(f => f());
 export const surveyStore = {
   get(): Survey { if (!state) state = sampleSurvey(); return state; },
   set(next: Survey) { state = next; emit(); },
-  /** change one room; the survey's updatedAt moves on */
-  patchRoom(id: string, patch: Partial<Room>, now = new Date().toISOString()) {
+  /** Change one room; the survey's updatedAt moves on. A change to the shape, doors / windows, niches or partitions
+   *  makes the room's work plan out of date, and the room's parts are fitted to its new shape (lib/v2/roomFit.ts):
+   *  the notes say what was adjusted, so the screen can tell the owner and offer undo. */
+  patchRoom(id: string, patch: Partial<Room>, now = new Date().toISOString()): FitNote[] {
     const s = surveyStore.get();
-    // a change to the shape, doors / windows, niches or partitions makes the room's work plan out of date
     const stale = GEOMETRY.some(k => k in patch);
-    state = { ...s, updatedAt: now, rooms: s.rooms.map(r => (r.id === id ? { ...r, ...patch, ...(stale && !("plan" in patch) ? { plan: undefined } : {}) } : r)) }; emit();
+    let notes: FitNote[] = [];
+    state = { ...s, updatedAt: now, rooms: s.rooms.map(r => {
+      if (r.id !== id) return r;
+      let next: Room = { ...r, ...patch, ...(stale && !("plan" in patch) ? { plan: undefined } : {}) };
+      if (stale) { const f = fitRoom(next); next = f.room; notes = f.notes; }
+      return next;
+    }) };
+    emit();
+    return notes;
+  },
+  /** Change several rooms at once (one notification), e.g. fixing every room's place on the floor plan. */
+  patchRooms(patches: { id: string; patch: Partial<Room> }[], now = new Date().toISOString()) {
+    const s = surveyStore.get(), by = new Map(patches.map(p => [p.id, p.patch]));
+    state = { ...s, updatedAt: now, rooms: s.rooms.map(r => (by.has(r.id) ? { ...r, ...by.get(r.id)! } : r)) }; emit();
   },
   /** the room chosen in the survey or the plan, so the next tool opens on the same room (Codex, PR #28) */
   selected(): string { const s = surveyStore.get(); return chosen && s.rooms.some(r => r.id === chosen) ? chosen : s.rooms[0]!.id; },

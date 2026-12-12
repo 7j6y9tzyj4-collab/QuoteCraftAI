@@ -42,13 +42,18 @@ export default function SiteSurvey() {
   const nf = (n: number | null, unit: string) => (n === null ? "—" : `${n.toLocaleString(locale)} ${unit}`);
   // a pending plan is cancelled by any change, so a plan never shows numbers from sizes that changed meanwhile (Codex, PR #27)
   const cancelPending = () => { if (timer.current) { window.clearTimeout(timer.current); timer.current = null; setBusy(false); } };
+  // a change goes through the shared survey: a size, door / window, niche or partition change clears the work plan
+  // and fits the room's partitions, doors, windows and niches to the new shape; what was adjusted is said here with
+  // an Undo (owner, 12 Dec 2026)
+  const [fitted, setFitted] = useState<{ before: Room; text: string } | null>(null);
   const setRoom = (patch: Partial<Room>) => {
     cancelPending();
-    // sizes, outline, doors / windows, niches or partitions changed: the plan no longer matches the areas
-    const stale = ["length", "width", "height", "openings", "outline", "parts", "walls"].some(k => k in patch);
-    setSurvey(s => ({ ...s, rooms: s.rooms.map(r => (r.id === room.id ? { ...r, ...patch, ...(stale ? { plan: undefined } : {}) } : r)) }));
+    const before = surveyStore.get().rooms.find(r => r.id === room.id);
+    const notes = surveyStore.patchRoom(room.id, patch);
+    setFitted(notes.length && before ? { before, text: notes.map(n => t(n.said, n.vars)).join(" ") } : null);
     setErr("");
   };
+  const undoFit = () => { if (!fitted) return; const s = surveyStore.get(); surveyStore.set({ ...s, rooms: s.rooms.map(r => (r.id === fitted.before.id ? fitted.before : r)) }); setFitted(null); };
   const addRoom = () => { cancelPending(); const r = emptyRoom(t("Room {number}", { number: survey.rooms.length + 1 })); surveyStore.markTyped(r.id, "name"); surveyStore.markTyped(r.id, "notes"); setSurvey(s => ({ ...s, rooms: [...s.rooms, r] })); setSel(r.id); setErr(""); };
   const removeRoom = () => {
     cancelPending();
@@ -158,6 +163,8 @@ export default function SiteSurvey() {
       <div className="qm2-list"><div className="qm2-field"><label className="qm2-sr" htmlFor="room-notes">{t("Notes")}</label>
         <textarea id="room-notes" rows={3} value={shown(room, "notes")} onChange={e => typeIn(room, "notes", e.target.value)} placeholder={t("What the client wants, what stays, what to check")} style={{ width: "100%" }} /></div></div>
 
+      {fitted && <p className="qm2-sub" role="status" data-fitted style={{ margin: "10px 4px 0" }}>{fitted.text}{" "}
+        <button className="qm2-link-btn" style={{ padding: "4px 2px" }} onClick={undoFit}>{t("Undo")}</button></p>}
       {err && <p className="qm2-err" role="alert" style={{ marginTop: 10 }}>{err}</p>}
       <button className="qm2-primary" style={{ marginTop: 14 }} onClick={makePlan} disabled={busy} aria-busy={busy}>
         {busy ? <Loader2 size={18} className="qm2-spin" aria-hidden /> : <ClipboardList size={18} aria-hidden />} {busy ? t("Making the plan…") : plan ? t("Make the plan again") : t("Make work plan")}</button>

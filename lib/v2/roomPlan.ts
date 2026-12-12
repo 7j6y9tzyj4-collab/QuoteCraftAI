@@ -90,6 +90,14 @@ export function floorLayout(rooms: Room[]): Map<string, Geo> {
   return m;
 }
 export const movedTo = (pos: P): Partial<Room> => ({ floorPos: { x: r16(pos[0]), y: r16(pos[1]) } });
+/** Moving one room on the floor plan: the first move also fixes every other room's current place (rooms without a
+ *  saved place are laid out in a row from the rooms before them), so moving one room never moves another (Codex,
+ *  PR #28 round 5). Returns the patches for all rooms that change. */
+export function moveOnFloor(rooms: Room[], id: string, pos: P): { id: string; patch: Partial<Room> }[] {
+  const lay = floorLayout(rooms);
+  const fix = rooms.filter(r => !r.floorPos && r.id !== id).map(r => ({ id: r.id, patch: movedTo(lay.get(r.id)!.pos) }));
+  return [...fix, { id, patch: movedTo(pos) }];
+}
 
 export function door(wall: string): Opening { return { id: uid("op"), name: L("Door"), w: DOOR.w, h: DOOR.h, count: 1, wall, t: 0.5, swing: "in" }; }
 export function windowOn(wall: string): Opening { return { id: uid("op"), name: L("Window"), w: WINDOW.w, h: WINDOW.h, count: 1, wall, t: 0.5 }; }

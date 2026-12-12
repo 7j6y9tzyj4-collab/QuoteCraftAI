@@ -11,7 +11,7 @@ import { strokeToEdges, type Edge, type Pt } from "@/lib/outline";
 import { edgeLen, type Geo, type P } from "@/lib/floorGeo";
 import { fmtInches, parseInches, roomAreas, type Room } from "@/lib/survey";
 import { surveyStore } from "@/lib/v2/surveyStore";
-import { EDIT_FEATURE, addNiche, door, edgeSide, editInWords, floorLayout, geoOf, movedTo, outlineFromDrawing, partition, sideSegment, wallLength, windowOn } from "@/lib/v2/roomPlan";
+import { EDIT_FEATURE, addNiche, door, edgeSide, editInWords, floorLayout, geoOf, moveOnFloor, outlineFromDrawing, partition, sideSegment, wallLength, windowOn } from "@/lib/v2/roomPlan";
 
 const VB_W = 360, VB_H = 300, PAD = 28;
 const ARROW: Record<Edge["dir"], string> = { R: "→", D: "↓", L: "←", U: "↑" };
@@ -25,22 +25,32 @@ export default function RoomPlan() {
   const [sel, setSelState] = useState(() => surveyStore.selected());
   const setSel = (id: string) => { surveyStore.select(id); setSelState(id); };
   const room = survey.rooms.find(r => r.id === sel) ?? survey.rooms[0]!;
-  const [hist, setHist] = useState<Room[]>([]);
+  const [hist, setHist] = useState<Room[][]>([]);   // each step keeps every room it changed, as it was
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [words, setWords] = useState("");
   const [drawOpen, setDrawOpen] = useState(false);
   const [wall, setWall] = useState("A");
 
-  // every change is undoable: the room as it was is kept first
-  const apply = (id: string, patch: Partial<Room>) => {
+  // every change is undoable: the room as it was is kept first. After a size change the room's partitions, doors,
+  // windows and niches are fitted to the new shape (surveyStore → lib/v2/roomFit.ts); what was adjusted is said, and
+  // Undo puts all of it back.
+  const apply = (id: string, patch: Partial<Room>, text?: string) => {
     const before = surveyStore.get().rooms.find(r => r.id === id); if (!before) return;
-    setHist(h => [...h.slice(-49), before]);
-    surveyStore.patchRoom(id, patch);
+    setHist(h => [...h.slice(-49), [before]]);
+    const notes = surveyStore.patchRoom(id, patch);
+    const parts = [text, ...notes.map(n => t(n.said, n.vars)), notes.length ? t("Undo puts everything back.") : undefined].filter(Boolean);
+    if (parts.length) setMsg({ text: parts.join(" "), ok: true });
+  };
+  // the first move on the floor plan fixes every room's current place, so moving one room never moves the others
+  const moveRoom = (id: string, pos: P) => {
+    const s = surveyStore.get(), patches = moveOnFloor(s.rooms, id, pos);
+    setHist(h => [...h.slice(-49), s.rooms.filter(r => patches.some(p => p.id === r.id))]);
+    surveyStore.patchRooms(patches);
   };
   const undo = () => {
     const last = hist[hist.length - 1]; if (!last) return;
-    const s = surveyStore.get();
-    surveyStore.set({ ...s, rooms: s.rooms.map(r => (r.id === last.id ? last : r)) });
+    const s = surveyStore.get(), by = new Map(last.map(r => [r.id, r]));
+    surveyStore.set({ ...s, rooms: s.rooms.map(r => by.get(r.id) ?? r) });
     setHist(h => h.slice(0, -1)); setMsg({ text: t("Last change undone."), ok: true });
   };
 
@@ -52,10 +62,10 @@ export default function RoomPlan() {
 
   const runWords = () => {
     const r = editInWords(room, words);
-    if (r.patch) { apply(room.id, r.patch); setWords(""); }
-    setMsg({ text: r.msgs.map(m => t(m.said, m.vars)).join(" "), ok: !!r.patch });
+    const text = r.msgs.map(m => t(m.said, m.vars)).join(" ");
+    if (r.patch) { apply(room.id, r.patch, text); setWords(""); } else setMsg({ text, ok: false });
   };
-  const addPartition = () => { const p = partition(room); if (!p) { setMsg({ text: parseInches(room.length) && parseInches(room.width) ? t("No place for a partition across the middle of this shape.") : t("Enter the length and width first."), ok: false }); return; } apply(room.id, { walls: [...(room.walls ?? []), p] }); setMsg({ text: t("Partition added."), ok: true }); };
+  const addPartition = () => { const p = partition(room); if (!p) { setMsg({ text: parseInches(room.length) && parseInches(room.width) ? t("No place for a partition across the middle of this shape.") : t("Enter the length and width first."), ok: false }); return; } apply(room.id, { walls: [...(room.walls ?? []), p] }, t("Partition added.")); };
 
   return (
     <div className="qm2-page">
@@ -79,7 +89,7 @@ export default function RoomPlan() {
         selected={room.id}
         labelOf={r => (r.name ? surveyStore.shown(r, "name", t) : t("Untitled room"))}
         onSelect={id => setSel(id)}
-        onMove={mode === "floor" ? (id, pos) => apply(id, movedTo(pos)) : undefined}
+        onMove={mode === "floor" ? moveRoom : undefined}
         t={t}
       />
 
@@ -94,7 +104,7 @@ export default function RoomPlan() {
         <div className="qm2-caption">{t("Walls")}</div>
         <div className="qm2-list">
           {g.pts.map((_, i) => <WallRow key={`${room.id}-${i}-${g.pts.length}`} index={i} name={(isRect && edgeSide(g, i)) || String(i + 1)} len={edgeLen(g, i)} t={t}
-            onSet={inches => { apply(room.id, wallLength(room, i, inches)); setMsg({ text: t("Wall length changed."), ok: true }); }} />)}
+            onSet={inches => apply(room.id, wallLength(room, i, inches), t("Wall length changed."))} />)}
         </div>
 
         <div className="qm2-caption">{t("Add")}</div>
@@ -104,10 +114,10 @@ export default function RoomPlan() {
         </div>
         <div className="qm2-tools">
           <button className="qm2-secondary" onClick={() => setDrawOpen(true)}><PencilLine size={16} aria-hidden /> {t("Draw by finger")}</button>
-          <button className="qm2-secondary" onClick={() => { apply(room.id, { openings: [...(room.openings ?? []), door(wall)] }); setMsg({ text: t("Door added on wall {wall}.", { wall }), ok: true }); }}><DoorOpen size={16} aria-hidden /> {t("Door")}</button>
-          <button className="qm2-secondary" onClick={() => { apply(room.id, { openings: [...(room.openings ?? []), windowOn(wall)] }); setMsg({ text: t("Window added on wall {wall}.", { wall }), ok: true }); }}><RectangleHorizontal size={16} aria-hidden /> {t("Window")}</button>
+          <button className="qm2-secondary" onClick={() => apply(room.id, { openings: [...(room.openings ?? []), door(wall)] }, t("Door added on wall {wall}.", { wall }))}><DoorOpen size={16} aria-hidden /> {t("Door")}</button>
+          <button className="qm2-secondary" onClick={() => apply(room.id, { openings: [...(room.openings ?? []), windowOn(wall)] }, t("Window added on wall {wall}.", { wall }))}><RectangleHorizontal size={16} aria-hidden /> {t("Window")}</button>
           <button className="qm2-secondary" onClick={addPartition}><SeparatorVertical size={16} aria-hidden /> {t("Partition")}</button>
-          <button className="qm2-secondary" onClick={() => { const r = addNiche(room, wall); if (r.patch) apply(room.id, r.patch); setMsg({ text: t(r.said, r.vars), ok: !!r.patch }); }}><SquareDashed size={16} aria-hidden /> {t("Niche")}</button>
+          <button className="qm2-secondary" onClick={() => { const r = addNiche(room, wall); if (r.patch) apply(room.id, r.patch, t(r.said, r.vars)); else setMsg({ text: t(r.said, r.vars), ok: false }); }}><SquareDashed size={16} aria-hidden /> {t("Niche")}</button>
           <button className="qm2-secondary" onClick={undo} disabled={hist.length === 0} aria-label={t("Undo")}><Undo2 size={16} aria-hidden /> {t("Undo")}</button>
         </div>
 
@@ -132,7 +142,7 @@ export default function RoomPlan() {
       {msg && <p className={msg.ok ? "qm2-sub" : "qm2-err"} role={msg.ok ? "status" : "alert"} style={{ margin: "10px 4px 0" }}>{msg.text}</p>}
 
       <Sheet open={drawOpen} onClose={() => setDrawOpen(false)} title={t("Draw the room by finger")}>
-        <DrawRoom t={t} fi={fi} onSave={patch => { apply(room.id, patch); setDrawOpen(false); setMsg({ text: t("Room shape saved."), ok: true }); }} />
+        <DrawRoom t={t} fi={fi} onSave={patch => { apply(room.id, patch, t("Room shape saved.")); setDrawOpen(false); }} />
       </Sheet>
       <DemoNote>{t("Demo — changes stay for this visit and are shared with the site survey. In the app the plan is saved with the survey.")}</DemoNote>
     </div>
