@@ -12,7 +12,7 @@
 // Owner-only. Helpers and clients never receive these figures: getProjectMoney() returns null for any other role or
 // another company.
 import type { CrewMember, Decision, Receipt, ScheduleStep, Statement } from "../statement";
-import { crewSummary, dueNowOf, payerFor, statementTotals } from "../statement";
+import { crewSummary, dueNowOf, payerFor, recAmt, statementTotals } from "../statement";
 import { normDate } from "../receiptBatch";
 import { parseDraft } from "./numDraft";
 import type { AccessCtx } from "./dto";
@@ -139,6 +139,24 @@ export function materialsView(st: Statement) {
 export function projectExpenses(st: Statement, other: { amount: number }[]) {
   return r2(statementTotals(st).receipts + crewSummary(st).cost + other.reduce((a, x) => a + (Number(x.amount) || 0), 0));
 }
+/** The owner's projects as the finance views read them (Home, Projects, Client, Payments & Finances), rebuilt from
+ *  the visit's statements: payments, receipts (as statementTotals counts them: a deposit is not an expense, a return
+ *  is negative), recorded helper hours at the helper's rate, plus the sample's other expenses; the contract is the
+ *  statement's total. At the start it equals the sample exactly, so nothing changes until the owner changes something. */
+export function liveProjects(all: Record<string, Statement>): DemoProject[] {
+  return projects.map(p => {
+    const st = all[p.id];
+    if (!st) return p;
+    const crew = st.crew || [];
+    const mats = st.receipts.filter(r => r.kind !== "deposit").map(r => ({ id: r.id, date: normDate(r.date) || r.date, amount: recAmt(r), category: "Materials" as const, vendor: r.store }));
+    const labor = (st.workLog || []).map(w => { const c = crew.find(x => x.id === w.workerId); return c && !c.self ? { id: w.id, date: normDate(w.date) || w.date, amount: r2((Number(w.hours) || 0) * (Number(c.rate) || 0) + (Number(w.amount) || 0)), category: "Labor" as const, vendor: c.name } : null; })
+      .filter((x): x is NonNullable<typeof x> => !!x);
+    const notes = new Map(p.payments.map(x => [x.id, x.note]));
+    const payments = st.payments.map(x => ({ id: x.id, date: normDate(x.date) || x.date, amount: x.amount, method: x.method as DemoProject["payments"][number]["method"], note: notes.get(x.id) || "" }));
+    return { ...p, contract: statementTotals(st).total, payments, expenses: [...mats, ...labor, ...p.expenses.filter(e => e.category !== "Materials")] };
+  });
+}
+
 /** Hours recorded in the statement (by voice, in the preview), per entry with the person's name. */
 export function loggedHours(st: Statement) {
   const crew = st.crew || [];

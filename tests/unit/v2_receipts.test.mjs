@@ -183,7 +183,7 @@ for (const f of ["app/v2/(owner)/tools/receipts/page.tsx", "app/v2/(owner)/tools
   t(/exp = projectExpenses\(stm, other\)/.test(pd) && !/spent\(p\)/.test(pd) && /profit = Math\.round\(\(m\.t\.total - exp\) \* 100\) \/ 100/.test(pd), "the card's expenses and profit come from the money store");
   // c. "open as the client" only for the demo client's own project
   t(SD.getOwnerSignoff(PM.DEMO_OWNER_CTX, "p-master").clientPreview === true && SD.getOwnerSignoff(PM.DEMO_OWNER_CTX, "p-kitchen").clientPreview === false && SD.getOwnerSignoff(PM.DEMO_OWNER_CTX, "p-fire").clientPreview === false, "only the portal client's project can be opened as the client");
-  t(/v\.clientPreview \? <a className="qm2-secondary" href="\/v2\/client\/signoff"/.test(read("components/v2/owner/ProjectTools.tsx")), "the owner's link to the client preview depends on clientPreview");
+  t(/v\.clientPreview \? <Link className="qm2-secondary" href="\/v2\/client\/signoff"/.test(read("components/v2/owner/ProjectTools.tsx")), "the owner's link to the client preview depends on clientPreview");
   // d. changing the tax keeps the owner's choices
   const lst = fresh(), tb = await table("Menards");
   let pv = RT.previewImport(tb, "Menards", 10.25, lst);
@@ -233,6 +233,41 @@ for (const f of ["app/v2/(owner)/tools/receipts/page.tsx", "app/v2/(owner)/tools
   for (const [txt, want] of [["8.5", 8.5], ["8,5", 8.5], ["8.", null], ["", null], ["abc", null], ["25", null], ["0", 0], ["10.25", 10.25], [" 7 ", 7]]) t(RT.taxPct(txt) === want, `tax field "${txt}" → ${want}`);
   const ip = read("app/v2/(owner)/tools/receipts/import/page.tsx");
   t(/value=\{taxText\}/.test(ip) && /const n = taxPct\(e\.target\.value\); if \(n !== null\) retax\(n\);/.test(ip), "the tax field keeps the typed text and changes the rate only for a valid percentage");
+}
+
+// ---------- 11. Codex review, PR #17, round 3 ----------
+{
+  const D = await import("../../lib/v2/demo.ts");
+  const base = fresh(), live = PM.liveProjects(base);
+  // a. the finance views read the visit's projects; at the start nothing changes
+  for (const period of ["week", "month", "year"]) {
+    const a0 = D.finance(period), a1 = D.finance(period, live);
+    t(a0.rec === a1.rec && a0.exp === a1.exp && a0.profit === a1.profit && a0.margin === a1.margin && JSON.stringify(a0.bars) === JSON.stringify(a1.bars), "finances at the start equal the sample: " + period);
+  }
+  t(JSON.stringify(D.homeFinance()) === JSON.stringify(D.homeFinance(live)), "home figures at the start equal the sample");
+  for (const p of D.projects) { const q = live.find(x => x.id === p.id); t(D.balance(q) === D.balance(p) && D.received(q) === D.received(p) && D.spent(q) === D.spent(p) && q.contract === p.contract, "project figures at the start equal the sample: " + p.id); }
+  // b. a mailed receipt, a returned item, voice hours and a payment reach the finance views, to the cent
+  const mailed = PM.liveProjects(RT.applyMailed(base).list);
+  t(D.finance("month", mailed).exp === r2(D.finance("month").exp + 251.49) && D.finance("month", mailed).exps.some(e => e.id === "m1" && e.date === "2026-12-08"), "the mailed $251.49 receipt is in the month's expenses and transactions");
+  const kit = mailed.find(p => p.id === "p-kitchen"), other = D.projects.find(p => p.id === "p-kitchen").expenses.filter(x => x.category !== "Materials");
+  t(D.spent(kit) === PM.projectExpenses(RT.applyMailed(base).list["p-kitchen"], other), "the finance view and the project card show the same expenses");
+  const hd = RT.previewImport(await table("Home Depot"), "Home Depot", 10.25, base), imp = RT.applyImport(base, hd, 10.25).list;
+  t(D.finance("month", PM.liveProjects(imp)).exp === r2(D.finance("month").exp + 251.49 - 48.97), "an imported return lowers expenses (store-file dates read correctly)");
+  const voiced = PM.liveProjects(RT.applyVoice(base, [RT.VOICE_SAMPLE.actions[0]]));
+  t(D.finance("month", voiced).exps.some(e => e.category === "Labor" && e.vendor === "Mark Nowak" && e.amount === 270), "voice hours appear as a $270 labor expense");
+  const paid = { ...base, "p-kitchen": { ...base["p-kitchen"], payments: [...base["p-kitchen"].payments, { id: "x1", date: "2026-12-10", amount: 1000, method: "Zelle" }] } };
+  const lp = PM.liveProjects(paid);
+  t(D.finance("week", lp).rec === r2(D.finance("week").rec + 1000) && D.balance(lp.find(p => p.id === "p-kitchen")) === r2(D.balance(D.projects.find(p => p.id === "p-kitchen")) - 1000) && D.homeFinance(lp).outstanding === r2(D.homeFinance().outstanding - 1000), "a recorded payment raises income and lowers the balance everywhere");
+  const est = PM.liveProjects({ ...base, "p-kitchen": PM.withMatMode(base["p-kitchen"], "receipts") });
+  t(est.find(p => p.id === "p-kitchen").contract === 7382.4, "billing materials by receipts changes the contract the finance views use (6,400 + 982.40)");
+  const dep = { ...base, "p-stairs": { ...base["p-stairs"], receipts: [{ id: "dp", date: "2026-12-09", store: "U-Haul", items: "Truck deposit", amount: 100, kind: "deposit" }] } };
+  t(D.finance("month", PM.liveProjects(dep)).exp === D.finance("month").exp, "a refundable deposit is not an expense (as statementTotals)");
+  const src = f => read(f);
+  t(/finance\(period, projects\)/.test(src("app/v2/(owner)/finances/page.tsx")) && /liveProjects\(all\)/.test(src("app/v2/(owner)/finances/page.tsx")) && !/\bprojects, spent/.test(src("app/v2/(owner)/finances/page.tsx")), "Payments & Finances reads the visit's projects");
+  t(/homeFinance\(liveProjects\(useMoney\(\)\)\)/.test(src("app/v2/(owner)/page.tsx")) && /liveProjects\(all\)/.test(src("app/v2/(owner)/projects/page.tsx")) && /liveProjects\(all\)\.filter\(p => p\.clientId === c\.id\)/.test(src("components/v2/owner/ClientProfile.tsx")), "Home, Projects and the client profile read the visit's projects");
+  // c. the client preview keeps the visit (client-side navigation)
+  const pt = src("components/v2/owner/ProjectTools.tsx");
+  t(/<Link className="qm2-secondary" href="\/v2\/client\/signoff"/.test(pt) && !/<a [^>]*href="\/v2\/client\/signoff"/.test(pt), "'Open as the client' is a client-side link, so the visit's state is kept");
 }
 
 console.log(`v2 receipts: ${n} checks passed (store import = application's parser to the cent, duplicates at save time, move, batch, voice, mail, decisions, stores, sign-off access)`);

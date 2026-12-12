@@ -3,7 +3,9 @@ import { useMemo, useState } from "react";
 import { DollarSign, Package, HardHat, Wrench, CircleDot, Receipt, Clock, FileText, Search, MapPin } from "lucide-react";
 import { Avatar, BackBar, Badge, DemoNote, Row, Segmented, fmtDate } from "@/components/v2/ui";
 import { useShell } from "@/components/v2/Shell";
-import { balance, clientById, finance, money, projects, spent, sum, type Period } from "@/lib/v2/demo";
+import { balance, clientById, finance, money, spent, sum, type Period } from "@/lib/v2/demo";
+import { liveProjects } from "@/lib/v2/projectMoney";
+import { useMoney } from "@/components/v2/owner/useMoney";
 import { gpsLabel, shiftLabel, shifts, workers, workerTotals } from "@/lib/v2/demo2";
 
 const CAT = { Materials: { I: Package, bg: "#FF9500" }, Labor: { I: HardHat, bg: "#5856D6" }, Tools: { I: Wrench, bg: "#8E8E93" }, Other: { I: CircleDot, bg: "#8E8E93" } } as const;
@@ -17,7 +19,10 @@ export default function Finances() {
   const [sel, setSel] = useState<number | null>(null);
   const [q, setQ] = useState("");
   const [txf, setTxf] = useState<TxF>("all");
-  const f = finance(period);
+  // the visit's projects: an imported, moved or dictated receipt or a recorded payment shows here too
+  const all = useMoney();
+  const projects = useMemo(() => liveProjects(all), [all]);
+  const f = finance(period, projects);
   const max = Math.max(1, ...f.bars.flatMap(b => [b.rec, b.exp]));
   const open = projects.filter(p => p.status !== "completed" && balance(p) > 0).sort((a, b) => balance(b) - balance(a));
   const byCat = (["Materials", "Labor", "Tools", "Other"] as const).map(k => ({ k, v: sum(f.exps.filter(e => e.category === k).map(e => e.amount)) })).filter(x => x.v > 0);
@@ -27,7 +32,7 @@ export default function Finances() {
     const exp = projects.flatMap(p => p.expenses.map(x => ({ id: x.id, date: x.date, amount: -x.amount, kind: "expenses" as const, title: x.vendor, sub: `${x.category} · ${p.title}`, receipt: x.category === "Materials" })));
     const s = q.trim().toLowerCase();
     return [...inc, ...exp].filter(x => txf === "all" || (txf === "receipts" ? x.receipt : x.kind === txf)).filter(x => !s || (x.title + " " + x.sub).toLowerCase().includes(s)).sort((a, b) => b.date.localeCompare(a.date));
-  }, [q, txf]);
+  }, [q, txf, projects]);
   return (
     <div className="qm2-page">
       <BackBar href="/v2/more" label={t("More")} />

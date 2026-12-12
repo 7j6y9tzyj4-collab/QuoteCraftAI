@@ -180,5 +180,8 @@ names for that module, and nothing else.
 - **Job sign-off (P16).** Owner: punch list, create link, status. Client: a Server Component page with the access
   check passes only the client's own sign-off to the browser; signature with a finger, name and consent; a sent
   sign-off can be signed once. The client's screen imports no owner data.
+- **Finance views follow the visit** (`liveProjects()` in `lib/v2/projectMoney.ts`): Home, Projects, the client
+  profile and Payments & Finances read the visit's statements — payments, receipts as `statementTotals` counts them
+  (a deposit is not an expense, a return is negative), recorded helper hours at the helper's rate, and the sample's
+  other expenses. At the start the figures equal the sample exactly.
 - **Tests:** `tests/unit/v2_receipts.test.mjs`.
-

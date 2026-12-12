@@ -1,5 +1,6 @@
 "use client";
 // Project tools (inventory P16, P25, P27) on sample data, kept in memory for the visit.
+import Link from "next/link";
 import { useState, useSyncExternalStore } from "react";
 import { CheckCircle2, Circle, Clock, ExternalLink, Send, Store } from "lucide-react";
 import { Badge, Row, fmtDate } from "@/components/v2/ui";
@@ -72,7 +73,7 @@ export function SignoffSheet({ projectId }: { projectId: string }) {
           <p className="qm2-sub" role="status"><Badge tone="blue">{t("Sent")}</Badge> {t("The client signs with a finger on the link.")}</p>
           <div className="qm2-space" />
           {/* the client preview shows the demo client's own project only; another project's client opens their own link */}
-          {v.clientPreview ? <a className="qm2-secondary" href="/v2/client/signoff" style={{ display: "flex", justifyContent: "center", gap: 8 }}><ExternalLink size={18} />{t("Open as the client")}</a>
+          {v.clientPreview ? <Link className="qm2-secondary" href="/v2/client/signoff" style={{ display: "flex", justifyContent: "center", gap: 8 }}><ExternalLink size={18} />{t("Open as the client")}</Link>
             : <p className="qm2-sub">{t("The client of this project opens it from the link on their phone.")}</p>}
         </>
           : <button className="qm2-primary" onClick={() => signoffStore.send(projectId, v.initial)}><Send size={20} />{t("Create sign-off link")}</button>}
