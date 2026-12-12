@@ -15,7 +15,7 @@ import { parseLength, storeLength, fmtLength, round1, validLength } from "../../
 import { shapeOf, outlineCounts, validOutline, isRect, inside, polyArea } from "../../lib/geometry/shape.ts";
 import { measureRoom, measureRooms } from "../../lib/geometry/measure.ts";
 import { fitRoom } from "../../lib/geometry/fit.ts";
-import { ensureIds, ensureSurveyIds } from "../../lib/geometry/model.ts";
+import { ensureIds, ensureSurveyIds, repeatedIds, wallIds } from "../../lib/geometry/model.ts";
 import { apply, applyAll, applyToSurvey, consistent } from "../../lib/geometry/ops.ts";
 import * as H from "../../lib/geometry/history.ts";
 import { begin, edit, commitDraft } from "../../lib/geometry/draft.ts";
@@ -186,7 +186,7 @@ for (let i = 0; i < 3000; i++) {
   const fixed = ensureIds(old);
   const ids = [...fixed.openings, ...fixed.walls, ...fixed.parts].map(x => x.id);
   eq(new Set(ids).size, ids.length, "ensureIds makes every element's ID unique");
-  eq(fixed.openings[1].id, "x", "an element that already had a unique ID keeps it");
+  ok(!ids.includes("x"), "an ID that occurs three times (damaged data) belongs to none of them afterwards");
   eq(ensureIds(fixed), fixed, "ensureIds is idempotent (same object when nothing is missing)");
   eq({ ...fixed, openings: fixed.openings.map(({ id: _id, ...o }) => o), walls: fixed.walls.map(({ id: _id, ...o }) => o), parts: fixed.parts.map(({ id: _id, ...o }) => o) },
     { ...old, openings: old.openings.map(({ id: _id, ...o }) => o), walls: old.walls.map(({ id: _id, ...o }) => o), parts: old.parts.map(({ id: _id, ...o }) => o) }, "ensureIds changes nothing but IDs");
@@ -198,7 +198,7 @@ for (let i = 0; i < 3000; i++) {
 { const noLocks = { id: "nl", name: "", length: "120", width: "96", height: "96", outline: { pts: [[0, 0], [120, 0], [120, 96], [0, 96]] }, openings: [], photos: [], notes: "" };
   eq(shapeOf(noLocks).locks, ["H", "V", "H", "V"], "missing locks are derived from the walls (H / V)"); }
 { const sv = ensureSurveyIds({ id: "sv", date: "", title: "", rooms: [{ id: "a", name: "", length: "", width: "", height: "", openings: [], photos: [], notes: "" }, { id: "a", name: "", length: "", width: "", height: "", openings: [], photos: [], notes: "" }, { id: "", name: "", length: "", width: "", height: "", openings: [], photos: [], notes: "" }], notes: "", createdAt: "", updatedAt: "" });
-  eq(new Set(sv.rooms.map(r => r.id)).size, 3, "rooms with repeated or missing IDs get unique ones"); eq(sv.rooms[0].id, "a"); }
+  eq(new Set(sv.rooms.map(r => r.id)).size, 3, "rooms with repeated or missing IDs get unique ones"); ok(!sv.rooms.some(r => r.id === "a"), "a repeated room ID belongs to no room afterwards"); }
 
 // =====================================================================================================================
 // 4. ≥ 10 000 random scenarios: atomic, no mutation, parts inside, confirmation, stable IDs, exact undo / redo
@@ -553,6 +553,87 @@ const survey = rooms => ({ id: "sv", date: "", title: "", rooms, notes: "", crea
   for (let k = last; k >= last - keep; k--) { eq(h.present, seen[k], "undo brings back the whole survey"); h = H.undo(h); }
   for (let k = last - keep; k <= last; k++) { eq(h.present, seen[k], "redo brings it forward again"); h = H.redo(h); }
   ok(JSON.stringify(h.present) === JSON.stringify(seen[last]), "nothing was lost on the way"); }
+
+// ---- IDs on old and damaged data (Codex, PR #29 round 4; fixed in the owner-approved 5th round) ----
+{ // an engine-format ID that already exists is reserved before new IDs are given, whatever the order
+  const op = (id, name) => ({ ...(id === undefined ? {} : { id }), name, w: "24", h: "36", count: 1, wall: "B" });
+  const r = deepFreeze({ ...base(), walls: [], parts: [], openings: [op(undefined, "legacy"), op("op-c-0", "known")] });
+  const f = ensureIds(r);
+  eq(f.openings[1].id, "op-c-0", "#29: the element that holds op-c-0 keeps it");
+  ok(f.openings[0].id !== "op-c-0" && f.openings[0].id, "the element without an ID gets a different one");
+  const upd = apply(r, { type: "updateOpening", id: "op-c-0", patch: { name: "edited" } });
+  ok(upd.ok && upd.room.openings.find(o => o.id === "op-c-0").name === "edited" && upd.room.openings.find(o => o.id !== "op-c-0").name === "legacy", "#29: an edit by op-c-0 changes the right element");
+  const rev = ensureIds({ ...r, openings: [...r.openings].reverse() });
+  eq(rev.openings.find(o => o.name === "known").id, "op-c-0", "the same in the other order"); }
+{ // damaged data: a repeated ID belongs to no element afterwards, and an edit by it is refused as ambiguous
+  const r = deepFreeze({ ...base(), openings: [{ id: "dup", name: "A", w: "24", h: "36", count: 1, wall: "B" }, { id: "dup", name: "B", w: "24", h: "36", count: 1, wall: "D" }], walls: [{ id: "solo", x1: 30, y1: 10, x2: 30, y2: 50 }] });
+  eq([...repeatedIds(r)], ["dup"], "repeated IDs are found");
+  for (const op of [{ type: "updateOpening", id: "dup", patch: { w: "20" } }, { type: "removeOpening", id: "dup" }]) {
+    const res = apply(r, op, { confirm: true }); ok(!res.ok && res.error === "ambiguous-id", `#29: ${op.type} by a repeated ID is refused`); }
+  const f = ensureIds(r);
+  ok(f.openings.every(o => o.id !== "dup") && f.openings[0].id !== f.openings[1].id && f.walls[0].id === "solo", "both get new, different IDs; the unique one stays");
+  ok(apply(r, { type: "updatePartition", id: "solo", patch: { y2: 60 } }).ok, "other elements stay editable");
+  const cross = { ...base(), openings: [{ id: "p1", name: "Clash", w: "24", h: "36", count: 1, wall: "B" }] };   // same ID as the partition
+  ok(!apply(cross, { type: "updatePartition", id: "p1", patch: { y2: 50 } }).ok && apply(cross, { type: "updatePartition", id: "p1", patch: { y2: 50 } }).error === "ambiguous-id", "an ID shared by a door and a partition is ambiguous too");
+  const dupWalls = { ...base(), walls: [], parts: [], outline: { pts: [[0, 0], [120, 0], [120, 96], [0, 96]], ids: ["x", "x", "C", "D"] } };
+  ok(apply(dupWalls, { type: "setWall", wall: "x", value: 100 }).error === "ambiguous-id", "a repeated outline wall ID is ambiguous");
+  ok(apply(dupWalls, { type: "setWall", wall: "C", value: 130 }, { confirm: true }).ok, "a unique outline wall ID still works");
+  const wi = wallIds({ pts: [0, 1, 2, 3], ids: ["w1", undefined, "w1", "w0"] });
+  ok(wi[3] === "w0" && new Set(wi).size === 4 && !wi.slice(0, 3).includes("w0") && !wi.includes("w1"), "outline wall IDs: the unique one kept, the repeated one given to no wall, the rest new");
+  eq(wallIds({ pts: [0, 1, 2, 3], ids: ["w1", undefined, "w1", "w0"] }), wi, "wallIds is deterministic");
+  const sv = survey([{ ...base(), id: "same" }, { ...base(), id: "same" }]);
+  ok(applyToSurvey(sv, "same", { type: "setSize", dim: "height", value: 100 }).error === "ambiguous-room", "a change to a repeated room ID is refused");
+  ok(!moveRoom(sv, "same", [1, 1]).ok, "and so is moving it"); }
+{ // ensureIds is idempotent; add / remove / edit by ID and undo / redo keep every element's identity
+  for (let i = 0; i < 1500; i++) {
+    // random old and new formats: missing IDs, random IDs, engine-format IDs (some colliding with what would be
+    // generated), repeated IDs inside and across lists, in random order
+    const room = furnish(randomRoom());
+    const pool = () => pick([undefined, "", uid("rand"), `op-${room.id}-${int(0, 4)}`, `wall-${room.id}-${int(0, 4)}`, `part-${room.id}-${int(0, 3)}`, "dup", "dup2"]);
+    const scramble = list => (list ?? []).map(x => { const id = R() < 0.5 ? pool() : x.id; const y = { ...x }; if (id === undefined) delete y.id; else y.id = id; return y; }).sort(() => R() - 0.5);
+    const raw = deepFreeze({ ...room, openings: scramble(room.openings), walls: room.walls ? scramble(room.walls) : undefined, parts: room.parts ? scramble(room.parts) : undefined });
+    const counts = new Map(); for (const x of [...raw.openings, ...(raw.walls ?? []), ...(raw.parts ?? [])]) if (x.id) counts.set(x.id, (counts.get(x.id) ?? 0) + 1);
+    const f = ensureIds(raw);
+    const all = [...f.openings, ...(f.walls ?? []), ...(f.parts ?? [])];
+    eq(new Set(all.map(x => x.id)).size, all.length, "every element ends with a unique ID");
+    ["openings", "walls", "parts"].forEach(k => (raw[k] ?? []).forEach((x, j) => {
+      if (x.id && counts.get(x.id) === 1) eq(f[k][j].id, x.id, "an element with a valid unique ID keeps it");
+      if (x.id && counts.get(x.id) > 1) ok(f[k][j].id !== x.id, "an element with a repeated ID gets a new one");
+      eq({ ...f[k][j], id: 0 }, { ...x, id: 0 }, "nothing but the ID changes");
+    }));
+    eq(ensureIds(f), f, "ensureIds again changes nothing (same object)");
+    // edits by ID through the engine on the normalized room: the right element, identity kept through undo / redo
+    let cur = f, h = H.start(cur); const hist = [cur];
+    for (let k = 0; k < 4; k++) {
+      const pickEl = pick([...cur.openings.map(x => ["opening", x]), ...(cur.walls ?? []).map(x => ["partition", x]), ...(cur.parts ?? []).map(x => ["part", x])].concat([["none", null]]));
+      let op;
+      if (pickEl[0] === "opening") op = R() < 0.5 ? { type: "updateOpening", id: pickEl[1].id, patch: { name: "edited " + k } } : { type: "removeOpening", id: pickEl[1].id };
+      else if (pickEl[0] === "partition") op = R() < 0.5 ? { type: "updatePartition", id: pickEl[1].id, patch: { label: "edited " + k } } : { type: "removePartition", id: pickEl[1].id };
+      else if (pickEl[0] === "part") op = R() < 0.5 ? { type: "updatePart", id: pickEl[1].id, patch: { name: "edited " + k } } : { type: "removePart", id: pickEl[1].id };
+      else op = { type: "addOpening", opening: { id: uid("new"), name: "added", w: "12", h: "12", count: 1, wall: "A" } };
+      const res = apply(cur, op, { confirm: true });
+      if (!res.ok) continue;
+      const before = new Map([...cur.openings, ...(cur.walls ?? []), ...(cur.parts ?? [])].map(x => [x.id, x]));
+      for (const x of [...res.room.openings, ...(res.room.walls ?? []), ...(res.room.parts ?? [])]) {
+        if (!before.has(x.id)) continue;
+        if ("id" in op && op.id === x.id) { if (op.type.startsWith("update")) ok(JSON.stringify(x).includes("edited " + k), "the edit went to the element with that ID"); }
+        else if (!res.changes.some(c => c.id === x.id)) eq(x, before.get(x.id), "other elements are untouched");
+      }
+      if (op.type.startsWith("remove")) ok(![...res.room.openings, ...(res.room.walls ?? []), ...(res.room.parts ?? [])].some(x => x.id === op.id), "the removed element is gone, nothing else");
+      cur = res.room; h = H.commit(h, cur); hist.push(cur);
+    }
+    for (let k = hist.length - 1; k >= 0; k--) { eq(h.present, hist[k], "undo restores each element with its ID"); h = H.undo(h); }
+    for (let k = 0; k < hist.length; k++) { eq(h.present, hist[k], "redo too"); if (k < hist.length - 1) h = H.redo(h); }
+  }
+  // the same for rooms in a survey
+  for (let i = 0; i < 300; i++) {
+    const rooms = Array.from({ length: int(1, 5) }, () => ({ ...randomRoom(), id: pick([uid("room"), "room-s-0", "room-s-1", "twin", ""]) }));
+    const c = new Map(); rooms.forEach(r => c.set(r.id, (c.get(r.id) ?? 0) + 1));
+    const sv = ensureSurveyIds(survey(rooms));
+    eq(new Set(sv.rooms.map(r => r.id)).size, rooms.length, "every room ends with a unique ID");
+    rooms.forEach((r, j) => { if (r.id && c.get(r.id) === 1) eq(sv.rooms[j].id, r.id, "a room with a unique ID keeps it"); });
+    eq(ensureSurveyIds(sv), sv, "ensureSurveyIds again changes nothing");
+  } }
 
 // deletions and big resizes of elements need confirmation; refused operations keep the state
 { const r0 = deepFreeze(base());

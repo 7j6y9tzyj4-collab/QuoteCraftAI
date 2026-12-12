@@ -24,6 +24,7 @@ export function layout(rooms: Room[]): Map<string, P> {
 /** Move one room to a new place; every room without a saved place gets its current one. Input is not changed. */
 export function moveRoom(s: Survey, id: string, to: P, now?: string): { ok: true; survey: Survey } | { ok: false; error: string } {
   if (!s.rooms.some(r => r.id === id)) return { ok: false, error: "no-such-room" };
+  if (s.rooms.filter(r => r.id === id).length > 1) return { ok: false, error: "ambiguous-room" };   // damaged data
   if (!Array.isArray(to) || to.length !== 2 || !to.every(v => typeof v === "number" && Number.isFinite(v))) return { ok: false, error: "not-a-number" };
   const lay = layout(s.rooms);
   const rooms = s.rooms.map(r => {

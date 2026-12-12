@@ -6,6 +6,7 @@
 // ids once). Pure: no storage, no network, no rounding.
 import type { Room } from "../survey";
 import { EPS, parseLength, same } from "./units";
+import { wallIds } from "./model";
 
 export type P = [number, number];
 export type Side = "A" | "B" | "C" | "D";
@@ -55,10 +56,10 @@ export function shapeOf(r: Room): Shape | null {
     ? r.locks.map((x, i) => { const l = (x || "") as Lock; return lockHolds(l, pts[i]!, pts[(i + 1) % n]!) ? l : ""; })
     : pts.map((p, i) => autoLock(p, pts[(i + 1) % n]!));
   const box = boxOf(pts);
-  const ids = drawn ? r.outline!.ids : undefined;
+  const ids = drawn ? wallIds(r.outline!) : undefined;
   const walls: Wall[] = pts.map((a, i) => {
     const b = pts[(i + 1) % n]!, side = sideOf(box, a, b);
-    const id = drawn ? (ids && ids.length === n && ids[i] ? ids[i]! : `w${i}`) : (side || `w${i}`);
+    const id = drawn ? ids![i]! : (side || `w${i}`);
     return { id, index: i, a, b, side, length: Math.hypot(b[0] - a[0], b[1] - a[1]) };
   });
   return { pts, locks, drawn, walls, box, boundary: drawn ? pts : rectBoundary(r, L, W) };

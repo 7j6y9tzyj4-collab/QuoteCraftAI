@@ -10,7 +10,7 @@
 import type { InnerWall, Opening, Part, Room, Survey } from "../survey";
 import { setEdgeLen, moveVertex, type Lock as FloorLock } from "../floorGeo";
 import { fitRoom, isDestructive, MIN_PARTITION, type Change } from "./fit";
-import { ensureIds } from "./model";
+import { ensureIds, repeatedIds, repeatedRoomIds } from "./model";
 import { autoLock, clipSegment, isRect, normalize, openingSpan, rectParts, shapeOf, validOutline, type Lock, type P, type Shape } from "./shape";
 import { MAX_LENGTH, parseLength, same, storeLength, validLength, type Inches } from "./units";
 
@@ -246,6 +246,10 @@ const added = (now: string[], before: string[]) => now.find(e => !before.include
 
 /** Apply one operation. The input room is never changed; on refusal or pending confirmation it stays the state. */
 export function apply(room: Room, op: Op, opts: ApplyOptions = {}): Result {
+  // damaged data: an element ID (or outline wall ID) that occurs more than once names no single element, so an edit
+  // by it is refused rather than applied to one of them at random (Codex, PR #29)
+  const target = op && "id" in op ? op.id : op?.type === "setWall" ? op.wall : null;
+  if (target !== null && (op.type === "setWall" ? (room.outline?.ids ?? []).filter(x => x === target).length > 1 : repeatedIds(room).has(target))) return bad("ambiguous-id");
   const r = ensureIds(room);
   const s = shapeOf(r);
   let st: ReturnType<typeof step>;
@@ -284,6 +288,7 @@ export function applyAll(room: Room, ops: Op[], opts: ApplyOptions = {}): Result
  *  plan computed for the old sizes reaches the estimate); other rooms are untouched (same objects). */
 export function applyToSurvey(survey: Survey, roomId: string, op: Op | Op[], opts: ApplyOptions & { now?: string } = {}):
   { ok: true; survey: Survey; changes: Change[] } | Exclude<Result, { ok: true }> {
+  if (repeatedRoomIds(survey).has(roomId)) return { ok: false, reason: "invalid", error: "ambiguous-room" };
   const i = survey.rooms.findIndex(r => r.id === roomId);
   if (i < 0) return { ok: false, reason: "invalid", error: "no-such-room" };
   const res = Array.isArray(op) ? applyAll(survey.rooms[i]!, op, opts) : apply(survey.rooms[i]!, op, opts);
