@@ -5,7 +5,7 @@ import { BackBar, Badge, DemoNote, Row, Sheet, fmtDate, maps, sms, tel } from "@
 import { useShell } from "@/components/v2/Shell";
 import { clientById, estimates, estimateStatus, money, projectById, projectStatus, today } from "@/lib/v2/demo";
 import { DEMO_OWNER_CTX, loggedHours, moneySummary, projectExpenses } from "@/lib/v2/projectMoney";
-import { entrySource } from "@/lib/v2/hoursCalendar";
+import { sourceLabel } from "@/lib/v2/hoursCalendar";
 import { moneyStore } from "@/lib/v2/moneyStore";
 import { useMoney } from "@/components/v2/owner/useMoney";
 import { MaterialsMoney, PaymentsMoney } from "@/components/v2/owner/ProjectMoney";
@@ -105,7 +105,7 @@ export default function ProjectDetails({ id }: { id: string }) {
         {sec === "expenses" && <MaterialsMoney projectId={p.id} st={stm} other={other} onChange={setStm} />}
         {sec === "labor" && <div className="qm2-list">{myShifts.length + logged.rows.length === 0 ? <div className="qm2-empty">{t("Nothing here yet.")}</div> : <>{myShifts.map(s => (
           <Row key={s.id} icon={<HardHat size={18} />} iconBg="#5856D6" title={workerById(s.workerId)?.name} sub={`${fmtDate(s.date, locale)} · ${s.start} – ${s.end}`} end={`${s.hours} h`} chevron={false} />))}
-          {logged.rows.map(w => <Row key={w.id} icon={<HardHat size={18} />} iconBg="#FF2D55" title={w.name} sub={`${fmtDate(w.date, locale)} · ${t(entrySource(w.id) === "calendar" ? "Hours calendar" : "voice log")}`} end={`${w.hours} h`} chevron={false} />)}</>}</div>}
+          {logged.rows.map(w => <Row key={w.id} icon={<HardHat size={18} />} iconBg="#FF2D55" title={w.name} sub={`${fmtDate(w.date, locale)} · ${t(sourceLabel(w.id))}`} end={`${w.hours} h`} chevron={false} />)}</>}</div>}
         {sec === "docs" && <div className="qm2-list">{estimates.filter(e => e.clientId === p.clientId).map(e => (
           <Row key={e.id} href="/v2/estimates/new?demo=result" icon={<FileText size={18} />} title={e.title} sub={`#${e.id.slice(2)} · ${money(e.total)}`} end={<Badge tone={estimateStatus[e.status].tone}>{t(estimateStatus[e.status].label)}</Badge>} />))}</div>}
         {sec === "tasks" && <div className="qm2-list">{(workerTasks[p.id] || []).length === 0 ? <div className="qm2-empty">{t("Nothing here yet.")}</div> : (workerTasks[p.id] || []).map(x => <Row key={x} title={x} chevron={false} />)}</div>}

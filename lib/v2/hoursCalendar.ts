@@ -8,6 +8,7 @@ import { normDate } from "../receiptBatch";
 import { projects, today } from "./demo";
 import { payouts as samplePayouts, shifts, workers } from "./demo2";
 import type { Projects } from "./moneyStore";
+import { L } from "./i18n";
 
 export type CalEntry =
   | { kind: "shift"; id: string; date: string; workerId: string; projectId: string; hours: number; status: string; gps: string }
@@ -16,7 +17,12 @@ export type CalEntry =
   | { kind: "job"; id: string; date: string; projectId: string; title: string; time?: string };
 
 const r2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
-const rateOf = (workerId: string) => workers.find(w => w.id === workerId)?.rate || 0;
+/** The owner himself, as he appears in a project's crew: his own hours count, but cost nothing (self, as in the
+ *  current application's crewSummary). */
+export const OWNER_SELF = { id: "me", name: "Alex", rate: 0 } as const;
+/** Everyone whose hours the calendar can hold: the helpers and the owner. */
+export const personOf = (id: string) => (id === OWNER_SELF.id ? OWNER_SELF : workers.find(w => w.id === id) || null);
+const rateOf = (workerId: string) => personOf(workerId)?.rate || 0;
 
 /** Every entry of the company's calendar for this visit. */
 export function calendarEntries(all: Projects): CalEntry[] {
@@ -67,12 +73,12 @@ export const addMonths = (iso: string, n: number) => { const [y, m] = iso.split(
 // ---------- recording, as the current calendar does: into the project's statement ----------
 /** Hours for a helper on a day in a project. Positive hours only; a person not in the project's crew joins it with the
  *  sample rate (the current calendar adds them to the crew too). */
-export function addHours(all: Projects, projectId: string, workerId: string, date: string, hours: number): Projects | null {
-  const st = all[projectId], w = workers.find(x => x.id === workerId);
+export function addHours(all: Projects, projectId: string, workerId: string, date: string, hours: number, source: "cal" | "site" = "cal"): Projects | null {
+  const st = all[projectId], w = personOf(workerId);
   const h = r2(hours), day = normDate(date);
   if (!st || !w || !(h > 0) || h > 24 || !day) return null;
-  const crew = (st.crew || []).some(c => c.id === w.id) ? st.crew : [...(st.crew || []), { id: w.id, name: w.name, rate: w.rate }];
-  const entry: WorkEntry = { id: "cal-" + crypto.randomUUID(), date: day, workerId: w.id, hours: h };
+  const crew = (st.crew || []).some(c => c.id === w.id) ? st.crew : [...(st.crew || []), { id: w.id, name: w.name, rate: w.rate, ...(w.id === OWNER_SELF.id ? { self: true } : {}) }];
+  const entry: WorkEntry = { id: source + "-" + crypto.randomUUID(), date: day, workerId: w.id, hours: h };
   return { ...all, [projectId]: { ...st, crew, workLog: [...(st.workLog || []), entry] } };
 }
 /** A payout to a helper, recorded in a project (as the current calendar does). Positive amounts only. */
@@ -96,4 +102,6 @@ export function duplicatePayout(entries: CalEntry[], workerId: string, date: str
   return entries.some(e => e.kind === "payout" && e.workerId === workerId && e.date === day && r2(e.amount) === a);
 }
 /** Where a recorded work entry came from, for its label. */
-export const entrySource = (id: string): "voice" | "calendar" | "other" => (id.startsWith("voice-") ? "voice" : id.startsWith("cal-") ? "calendar" : "other");
+export const entrySource = (id: string): "voice" | "calendar" | "site" | "other" => (id.startsWith("voice-") ? "voice" : id.startsWith("cal-") ? "calendar" : id.startsWith("site-") ? "site" : "other");
+/** The label of a recorded work entry (an English key, translated by the screen). */
+export const sourceLabel = (id: string) => ({ voice: L("voice log"), calendar: L("Hours calendar"), site: L("On site"), other: L("Recorded") })[entrySource(id)];

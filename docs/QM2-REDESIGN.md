@@ -218,3 +218,18 @@ Owner approval, 11 December 2026: `lib/v2/dto.ts` and `lib/v2/portalData.ts` are
 - **Tests:** `tests/unit/v2_worker_shopping.test.mjs`; `v2-export-check` keeps unassigned projects' items and office
   fields out of the helper's pages and the list out of the client's.
 
+## Team: "On site" card (inventory W15)
+
+Owner approval, 11 December 2026: sample data only; the GPS code, geofences, background tracking and iOS permissions
+are not changed or imported.
+
+- `lib/v2/onSite.ts`: sample sessions (owner and helper) with arrival, departure and GPS status, and the current
+  card's rules (`components/OnSiteCard.tsx`, compared by test): shown while on site or after a stay of 20+ minutes;
+  suggested hours = time on site rounded to a quarter, at least 0.25; an edited value is rounded to a quarter, 0.25–16 h.
+- Recording: the button opens a confirmation; on Confirm the hours go through `hoursCalendar.addHours` (source
+  "site") into the project's statement and the session leaves the card, so it cannot be recorded twice. The same
+  hours for the same person, day and project already in the calendar need a second confirmation.
+- The owner appears in a crew as himself (`self`): his hours are listed in the calendar but cost nothing, as in the
+  current application's `crewSummary`. A helper's hours add to Team, pay, the project's labor cost and the finances.
+- **Tests:** `tests/unit/v2_onsite.test.mjs`.
+
