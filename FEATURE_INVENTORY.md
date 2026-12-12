@@ -47,8 +47,8 @@ A row is done only when its "Done when" holds **and** every listed test is recor
 | Payments and project money | 18 | 5 | 5 | 0 | 0 | 0 | 28 |
 | Team and helpers | 10 | 5 | 1 | 0 | 0 | 2 | 18 |
 | Clients, site survey, tools | 3 | 0 | 7 | 1 | 0 | 0 | 11 |
-| Account, settings, platform | 3 | 0 | 6 | 2 | 2 | 5 | 18 |
-| **All** | **47** | **14** | **23** | **3** | **3** | **7** | **97** |
+| Account, settings, platform | 4 | 0 | 6 | 1 | 2 | 5 | 18 |
+| **All** | **48** | **14** | **23** | **2** | **3** | **7** | **97** |
 
 ## Readiness (owner's decision, 12 December 2026)
 
@@ -66,7 +66,7 @@ The 7 `server` rows have no screen of their own; they stay as they are in the cu
 
 | | |
 |---|---|
-| Demo Ready (26) | Estimates: E04, E05, E07, E08, E10, E14, E16, E21. Money: P04, P05, P06, P07, P12, P14, P16, P19, P23, P24, P25, P27. Team: W08, W13, W15. Account: S02, S11, S12. |
+| Demo Ready (27) | Estimates: E04, E05, E07, E08, E10, E14, E16, E21. Money: P04, P05, P06, P07, P12, P14, P16, P19, P23, P24, P25, P27. Team: W08, W13, W15. Account: S02, S05, S11, S12. |
 | Backend Connected | none yet |
 | Production Ready | none yet |
 
@@ -76,8 +76,8 @@ The 7 `server` rows have no screen of their own; they stay as they are in the cu
 | Payments and project money | 28 | 18 | 12 | 0 | 0 |
 | Team and helpers | 16 | 10 | 3 | 0 | 0 |
 | Clients, site survey, tools | 11 | 3 | 0 | 0 | 0 |
-| Account, settings, platform | 13 | 5 | 3 | 0 | 0 |
-| **All** | **90** | **50** | **26** | **0** | **0** |
+| Account, settings, platform | 13 | 6 | 4 | 0 | 0 |
+| **All** | **90** | **51** | **27** | **0** | **0** |
 
 ## Estimates
 
@@ -295,7 +295,7 @@ The 7 `server` rows have no screen of their own; they stay as they are in the cu
 | S02 | First-run set-up for a new contractor | `Onboarding` | `screen` | More › Set-up assistant (`/v2/welcome`): language and appearance → company (name and first name required, phone, city; cleaned by the current `cleanCompany`) → payments and prices (Zelle optional, labor rate 20–300, minimum price never below 0; defaults 95 and 300, as now) → plan (the proposed Starter / Professional / Business, labelled "not final", free trial placeholder; "Decide later") → done (first estimate). The draft is kept in this browser per demo account and restored after a reload; finishing or skipping clears it and the set-up never opens by itself again. More › New demo account starts empty and the set-up opens by itself once per browser session (no redirect loop); the sample company is never redirected. The rate is marked "not used by the price calculator or estimates yet". The current app also rescales the labor price list to the hourly rate; that formula is not copied. *Demo — needs real integration:* the production-ready conditions in the plan table. |
 | S03 | Company profile: name, signature name, contacts, license, logo, business cards, review link | `CompanyProfile` | `entry` | Row "Company Profile" |
 | S04 | Subscription: state, trial, checkout, manage (Stripe), promo codes | `Subscription`; `api/billing` | `entry` | Row "Subscription & Billing" |
-| S05 | AI usage for the month; admin limits | `AiUsage`; `api/ai-usage` | `absent` |  |
+| S05 | AI usage for the month; admin limits | `AiUsage`; `api/ai-usage` | `screen` | More › AI usage (`/v2/tools/ai-usage`): this month's credits left, used of the monthly allowance, when they start again; warnings at 80 % and 95 %; at 100 % only new paid AI requests stop (sample action shows it), the rest of the app keeps working; credits by feature and by who (owner / team, helpers counted to the company); what uses more than one credit and daily maximums; the three plans. Users see credits only, never dollars. Buy credits and bigger plan are off. Business-independent core `lib/aiCredits/core.ts` (for reuse in a later separate app); QuoteMaister's catalog `lib/v2/aiUsage.ts` lists every feature the current server meters (kept in step by test). Plans, weights and limits preliminary (owner, 12 Dec 2026). *Demo — needs real integration:* the production-ready conditions in ROADMAP › S05. |
 | S06 | Interface language: Ukrainian, with automatic English | `AutoTranslate`; `api/i18n` | `changed` | Approved by the owner on 11 Dec 2026; automatic translation of work content, documents and messages is kept |
 | S07 | Look of the app (Apple / business style) | `ViewSettings` | `changed` | Approved by the owner on 11 Dec 2026: Light / Dark / System, native Apple style |
 | S08 | Push notifications on this phone (web push and iPhone app) | `PushSetup`; `api/push` | `entry` | Row and a switch; nothing is registered |
@@ -318,7 +318,7 @@ The 7 `server` rows have no screen of their own; they stay as they are in the cu
 | S02 | First-run flow after sign-in | Financial formulas; Authorization (sign-up) | **Production ready only when all hold (owner, 12 Dec 2026):** 1) company settings are saved on the server; 2) one source of the company's financial parameters (rate, minimum price, markup…); 3) S02, the price calculator, the price list and estimates read that same source — no separate copies; 4) the price list is rescaled only after the user confirms, with a preview of the changes; 5) one shared module for the financial formulas, no duplicates; 6) prices the user set by hand in the price list are protected from rescaling; 7) estimates created earlier keep their historical prices; 8) the set-up opens by itself after a real user signs up. A new account then reaches its first estimate without help | U A I P D |
 | S03 | More › Company Profile | — | every field is saved and appears on documents | A P |
 | S04 | More › Subscription & Billing | Subscriptions | state, trial, checkout, manage and promo code work in test mode | A |
-| S05 | More › Subscription & Billing › AI usage; limits in Super Admin | Admin rights | the month's usage is shown; a limit stops further AI calls | A I |
+| S05 | More › AI usage (credits); limits, real cost in dollars, tokens, models and profit per company and plan in Super Admin | Admin rights; AI cost control (`lib/aiGuard.ts`) | all 13 production-ready conditions in ROADMAP › S05 hold; the month's credits are shown; at 100 % only new paid AI requests stop | U A I D |
 | S06 | More › Language (per portal) | — | all four languages are complete; work content, documents and messages are still translated automatically | U V |
 | S07 | More › Appearance | — | Light, Dark and System work on every screen | V D |
 | S08 | More › Notifications | Authorization | web push and iPhone push register for the signed-in account only | A D |

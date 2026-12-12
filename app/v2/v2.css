@@ -425,3 +425,5 @@
 .qm2-radio:disabled { opacity: 0.6; }
 /* segmented control whose labels are phrases: labels wrap onto two lines instead of being cut */
 .qm2-seg.wrap button { white-space: normal; text-overflow: clip; line-height: 1.2; min-height: 44px; padding: 4px 6px; overflow-wrap: anywhere; hyphens: auto; }
+/* a row that cannot be used right now (e.g. AI paused, payment later) */
+.qm2-row:disabled { opacity: 0.55; cursor: default; }

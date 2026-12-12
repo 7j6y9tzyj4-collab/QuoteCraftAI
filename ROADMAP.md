@@ -35,7 +35,7 @@ rather than written again, and proven server logic is not rewritten without need
 
 1. Native Apple pass over every existing screen (master spec, section 4).
 2. (Estimate block done, PR #14 and #15; E15 and E20 are still menu rows. Project money: P06, P07, P12, P14 in PR #16;
-   P04, P05, P16, P19, P23, P24, P25, P27 in the second PR. Team block in small PRs: W13 hours calendar (PR #18) and W08 shopping list (PR #19) merged; W15 on-site card (PR #20) merged. Links and account block in small PRs: S12 new version (PR #21) and S11 feedback (PR #22) merged; S02 first-run set-up (demo: draft in the browser, opens by itself for a new demo account) in review; S05 AI usage, C04 links (demo screens) and S01 sign-in (demo screens) next, each its own PR.)
+   P04, P05, P16, P19, P23, P24, P25, P27 in the second PR. Team block in small PRs: W13 hours calendar (PR #18) and W08 shopping list (PR #19) merged; W15 on-site card (PR #20) merged. Links and account block in small PRs: S12 new version (PR #21) and S11 feedback (PR #22) merged; S02 first-run set-up (PR #23) merged; S05 AI usage (demo, credits) in review; S05 AI usage, C04 links (demo screens) and S01 sign-in (demo screens) next, each its own PR.)
    A designed place for each of the 29 functions that had none, and a full screen for each of the 21 that are only
    a menu row (`FEATURE_INVENTORY.md`, "Plan" tables). Suggested order: estimate (E04, E05, E07, E10, E14–E16, E20)
    → project money (P04–P07, P12, P14, P16, P19, P23–P25, P27) → team (W08, W13, W15) → links and account (C04,
@@ -181,7 +181,9 @@ Recorded for this console by the owner on 11 December 2026 (the user's side of e
   the text), status new / done, a push to the admin for each new message — today `FeedbackAdmin` and
   `GET / PATCH api/feedback`.
 - **AI usage (S05):** usage of every company for the month and per-company monthly limits; a limit stops further AI
-  calls — today `AiUsage` (admin view) and `api/ai-usage`.
+  calls — today `AiUsage` (admin view) and `api/ai-usage`. Owner, 12 Dec 2026: the admin sees the **real** provider
+  cost in dollars, tokens and the models used, and the profitability of each company and each plan (users see
+  credits only).
 
 ### App Store
 
@@ -223,6 +225,41 @@ Phase 3–4 and touch protected areas (financial formulas, authorization), so ea
 
 Progress is tracked with the readiness levels in `FEATURE_INVENTORY.md` (UI Ready → Demo Ready → Backend Connected →
 Production Ready).
+
+## S05 AI usage — production-ready conditions (owner, 12 December 2026)
+
+The demo screen is **Demo Ready** only. Plans (Starter $19.99 / 100 credits / AI budget $2.50, Professional $39.99 /
+250 / $5, Business $69.99 / 500 / $10), credits per feature and warnings are **preliminary**, not the final
+commercial model. Users see credits; the platform admin sees dollars. Today's server (`lib/aiGuard.ts`) meters every
+paid AI route with a fixed estimated dollar cost per call and a monthly dollar limit per account; it is a protected
+area and is not changed by the demo.
+
+Production Ready only when all hold (each step needs the owner's approval — AI cost control, database, admin rights):
+
+1. The real provider cost of every AI request is recorded (tokens in / out, audio seconds, images, model) from the
+   provider's response — not an estimate fixed in code.
+2. A versioned catalog of model prices; each recorded cost names the catalog version it was priced with.
+3. Credits are reserved atomically together with the limit check (one database operation), then settled with the
+   actual amount after the reply.
+4. No double charge and no double run of a repeated request: each request carries an id; a retry with the same id
+   reuses the first result or reservation.
+5. Stuck reservations (a request that never finished) are released automatically after a time limit.
+6. The platform's cost and the user's credits are kept apart. A request that failed for the user may still have cost
+   the platform money: returning the user's credits never deletes the record of the platform's real cost.
+7. Limits on tokens per reply, file size per upload and length of voice sessions, per feature.
+8. Daily maximums for the expensive features (picture of the finished room, live translator).
+9. A total monthly AI budget for the platform and a server-side AI kill switch (stops every paid AI call at once).
+10. The admin is notified of unusual usage (a company far above its normal rate, a sudden spike, repeated failures).
+11. Protection against overspending even when the accounting system is unavailable: expensive features fail closed;
+    cheap ones run only under a small per-account allowance held in a second store. The provider's own budget alerts
+    are a last warning only, never the mechanism that stops spending.
+12. An append-only journal of every credit operation (grant, reserve, settle, release, refund, purchase, expiry).
+13. Company data isolation: usage, credits and costs of one company are never visible to another (two-account tests).
+
+Later, each its own approval: buying extra credits (Stripe, one-time; monthly allowance used first, bought credits
+after; expiry) and moving to a bigger plan. Reuse: the credits rules in `lib/aiCredits/core.ts` name no business,
+so a later separate cleaning-company app can bring its own catalog and reuse them; that app is not built in this
+repository.
 
 ## Technical debt
 
