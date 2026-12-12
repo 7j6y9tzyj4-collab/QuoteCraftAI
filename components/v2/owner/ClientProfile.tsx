@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import ClientLinkCard from "./ClientLinkCard";
 import { Phone, MessageCircle, Mail, Navigation, Plus, FileText, DollarSign, Globe, StickyNote, Contact } from "lucide-react";
 import { Avatar, BackBar, Badge, Row, fmtDate, maps, sms, tel } from "@/components/v2/ui";
 import { useShell } from "@/components/v2/Shell";
@@ -60,6 +61,8 @@ export default function ClientProfile({ id }: { id: string }) {
               <Row key={x.id} icon={<DollarSign size={18} />} iconBg="#34C759" title={money(x.amount)} sub={`${fmtDate(x.date, locale, { month: "short", day: "numeric", year: "numeric" })} · ${x.method} · ${x.project}`} chevron={false} />
             ))}
           </div>
+          <div className="qm2-caption">{t("Client link")}</div>
+          <ClientLinkCard clientId={c.id} clientName={c.name} />
           <div className="qm2-caption">{t("More")}</div>
           <div className="qm2-list">
             <Row href="/v2/client" icon={<Globe size={18} />} iconBg="#5856D6" title={t("Client Portal")} sub={t("What the client sees")} />

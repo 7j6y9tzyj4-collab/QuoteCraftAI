@@ -427,3 +427,7 @@
 .qm2-seg.wrap button { white-space: normal; text-overflow: clip; line-height: 1.2; min-height: 44px; padding: 4px 6px; overflow-wrap: anywhere; hyphens: auto; }
 /* a row that cannot be used right now (e.g. AI paused, payment later) */
 .qm2-row:disabled { opacity: 0.55; cursor: default; }
+/* client link (C04): small text button in a row, and destructive actions (red text on a red tint: 4.5:1 in both themes) */
+.qm2-link-btn { background: none; border: 0; color: var(--accent-text); font: inherit; font-size: 15px; padding: 6px 8px; min-height: 36px; cursor: pointer; }
+.qm2-danger { background: var(--tint-red) !important; color: var(--red-text) !important; }
+.qm2-danger-text { color: var(--red-text) !important; }
