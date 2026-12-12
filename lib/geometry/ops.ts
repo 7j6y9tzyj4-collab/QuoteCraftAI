@@ -11,7 +11,7 @@ import type { InnerWall, Opening, Part, Room, Survey } from "../survey";
 import { setEdgeLen, moveVertex, type Lock as FloorLock } from "../floorGeo";
 import { fitRoom, isDestructive, MIN_PARTITION, type Change } from "./fit";
 import { ensureIds, repeatedIds, repeatedRoomIds } from "./model";
-import { autoLock, clipSegment, isRect, normalize, openingSpan, rectParts, shapeOf, validOutline, type Lock, type P, type Shape } from "./shape";
+import { autoLock, clipSegment, isRect, normalize, openingTrouble, openingWall, partWall, rectParts, removeKeepingWalls, shapeOf, validOutline, type Lock, type P, type Shape } from "./shape";
 import { MAX_LENGTH, parseLength, same, storeLength, validLength, type Inches } from "./units";
 
 export type Op =
@@ -135,8 +135,8 @@ function step(r: Room, s: Shape | null, op: Op): { room: Room; explicit?: Change
       return { room };
     }
     case "removeOpening": {
-      const o = (r.openings ?? []).find(x => x.id === op.id); if (!o) return { error: "no-such-element" };
-      return { room: { ...r, openings: r.openings.filter(x => x.id !== op.id) }, explicit: { kind: "opening", id: op.id, action: "removed", before: o } };
+      const i = (r.openings ?? []).findIndex(x => x.id === op.id); if (i < 0) return { error: "no-such-element" };
+      return { room: { ...r, openings: removeKeepingWalls(r.openings, i, openingWall) }, explicit: { kind: "opening", id: op.id, action: "removed", before: r.openings[i] } };
     }
     case "addPartition": {
       const w = op.partition;
@@ -171,8 +171,9 @@ function step(r: Room, s: Shape | null, op: Op): { room: Room; explicit?: Change
       return { room };
     }
     case "removePart": {
-      const p = (r.parts ?? []).find(x => x.id === op.id); if (!p) return { error: "no-such-element" };
-      return { room: { ...r, parts: (r.parts ?? []).filter(x => x.id !== op.id) }, explicit: { kind: p.kind === "cut" ? "cut" : "niche", id: op.id, action: "removed", before: p } };
+      const list = r.parts ?? [], i = list.findIndex(x => x.id === op.id); if (i < 0) return { error: "no-such-element" };
+      const p = list[i]!;
+      return { room: { ...r, parts: removeKeepingWalls(list, i, partWall) }, explicit: { kind: p.kind === "cut" ? "cut" : "niche", id: op.id, action: "removed", before: p } };
     }
     default:
       return { error: "unknown-operation" };
@@ -188,10 +189,17 @@ function checkOpening(o: Opening, room: Room, s: Shape | null): string[] {
   // how many identical doors / windows: a whole number from 1 (a negative or endless count would add wall area)
   const countOk = o.count === undefined || (Number.isInteger(o.count) && o.count >= 1 && o.count <= 99);
   if (!countOk) errs.push("not-a-count");
-  const sideOk = SIDES.includes(o.wall ?? "A");
+  // the wall: the saved one, else the one the sketch gives it by its place in the list
+  const index = (room.openings ?? []).findIndex(x => x.id === o.id), side = openingWall(o, Math.max(0, index));
+  const sideOk = SIDES.includes(side);
   if (!sideOk) errs.push("no-such-wall");
   if (o.t !== undefined && (typeof o.t !== "number" || !Number.isFinite(o.t) || o.t < 0 || o.t > 1)) errs.push("not-a-position");
-  if (s && sideOk && w * (countOk ? o.count ?? 1 : 1) > openingSpan(s, room, o.wall ?? "A") + 1e-9) errs.push("wider-than-wall");
+  // all doors and windows of that wall together, where the sketch puts them: they must fit and must not overlap
+  if (s && sideOk) {                       // (an invalid count is read as 1, as the layout reads it)
+    const t = openingTrouble(s, room);
+    if (t.tooLong.has(side)) errs.push("wider-than-wall");
+    else if (t.overlap.has(side)) errs.push("openings-overlap");
+  }
   if (H !== null && h > H + 1e-9) errs.push("taller-than-room");
   return errs;
 }
@@ -222,15 +230,17 @@ function checkPart(p: Part, room: Room, s: Shape | null): string[] {
   const errs: string[] = [];
   const L = s.box.x1 - s.box.x0, W = s.box.y1 - s.box.y0;
   if (p.kind === "add") {
-    if (!SIDES.includes(p.wall ?? "")) return ["no-such-wall"];
+    const side = partWall(p, Math.max(0, (room.parts ?? []).findIndex(x => x.id === p.id)));
+    if (!SIDES.includes(side)) return ["no-such-wall"];
     if (p.pos !== undefined && !["start", "middle", "end"].includes(p.pos)) errs.push("not-a-position");
     // the free part of the wall, between its cut corners — what the sketch can draw
-    if (a > rectParts(room, L, W).free(SIDES.indexOf(p.wall!)).free + 1e-9) errs.push("longer-than-wall");
+    if (a > rectParts(room, L, W).free(SIDES.indexOf(side)).free + 1e-9) errs.push("longer-than-wall");
     return errs;
   }
-  const k = CORNERS.indexOf(p.wall ?? ""); if (k < 0) return ["no-such-corner"];
+  const list = room.parts ?? [], corner = partWall(p, Math.max(0, list.findIndex(x => x.id === p.id)));
+  const k = CORNERS.indexOf(corner); if (k < 0) return ["no-such-corner"];
   // one cut per corner: the sketch draws only the first, so a second would be counted but never drawn
-  if ((room.parts ?? []).some(x => x.kind === "cut" && x.wall === p.wall && x.id !== p.id)) errs.push("corner-taken");
+  if (list.some((x, i) => x.kind === "cut" && partWall(x, i) === corner && x.id !== p.id)) errs.push("corner-taken");
   const la = k % 2 === 0 ? L : W, ld = k % 2 === 0 ? W : L;
   if (a > la - 1 || d > ld - 1) errs.push("larger-than-room");
   return errs;

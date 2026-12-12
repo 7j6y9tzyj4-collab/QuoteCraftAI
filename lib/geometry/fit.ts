@@ -9,7 +9,7 @@
 // Every adjustment is returned as a change, so nothing is altered silently: the engine asks for confirmation before
 // it keeps a removal or a resize, and Undo puts the whole room back. Exact: no rounding.
 import type { InnerWall, Opening, Part, Room } from "../survey";
-import { clipSegment, openingSpan, rectParts, shapeOf, type Shape } from "./shape";
+import { clipSegment, openingLayout, openingTrouble, partWall, rectParts, shapeOf, type Shape } from "./shape";
 import { parseLength, storeLength, same } from "./units";
 
 export type ChangeKind = "partition" | "opening" | "niche" | "cut" | "outline";
@@ -39,9 +39,9 @@ export function fitRoom(room: Room, s: Shape): { room: Room; changes: Change[] }
   const len = [L, W, L, W], cutAt: (number | undefined)[] = [];
   let parts: Part[] | undefined = room.parts;
   if (room.parts && !s.drawn) {
-    const fitted = room.parts.map(p => {
+    const fitted = room.parts.map((p, i) => {
       if (p.kind !== "cut") return p;
-      const k = ["AB", "BC", "CD", "DA"].indexOf(p.wall ?? ""), a = parseLength(p.length), d = parseLength(p.depth);
+      const k = ["AB", "BC", "CD", "DA"].indexOf(partWall(p, i)), a = parseLength(p.length), d = parseLength(p.depth);
       if (k < 0 || a === null || d === null || cutAt[k] !== undefined) return p;
       cutAt[k] = 1;
       const maxA = len[k]! - 1, maxD = len[(k + 1) % 4]! - 1;
@@ -53,12 +53,17 @@ export function fitRoom(room: Room, s: Shape): { room: Room; changes: Change[] }
     // a niche fits the free part of its wall (between the cut corners), as the sketch draws it
     const { free } = rectParts({ ...room, parts: fitted }, L, W);
     parts = [];
-    for (const p of fitted) {
+    for (const [i, p] of fitted.entries()) {
       if (p.kind !== "add") { parts.push(p); continue; }
-      const k = ["A", "B", "C", "D"].indexOf(p.wall ?? ""), a = parseLength(p.length);
+      const k = ["A", "B", "C", "D"].indexOf(partWall(p, i)), a = parseLength(p.length);
       if (k < 0 || a === null) { parts.push(p); continue; }
       const f = free(k).free;
-      if (f < 1) { changes.push({ kind: "niche", id: p.id, action: "removed", before: p }); continue; }
+      if (f < 1) {
+        changes.push({ kind: "niche", id: p.id, action: "removed", before: p });
+        // later parts without a saved wall keep the wall they had (it came from their place in the list)
+        for (let j = i + 1; j < fitted.length; j++) if (!fitted[j]!.wall) fitted[j] = { ...fitted[j]!, wall: partWall(fitted[j]!, j) };
+        continue;
+      }
       if (a > f) { const next = { ...p, length: storeLength(f) }; changes.push({ kind: "niche", id: p.id, action: "shortened", before: p, after: next }); parts.push(next); continue; }
       parts.push(p);
     }
@@ -87,9 +92,9 @@ export function fitRoom(room: Room, s: Shape): { room: Room; changes: Change[] }
     walls.push(after);
   }
 
-  // 3. doors and windows: all of them (count × width) fit their wall, and none is taller than the room
-  const openings: Opening[] = (room.openings ?? []).map(o => {
-    const span = openingSpan(s, fittedParts, o.wall ?? "A"), w = parseLength(o.w), h = parseLength(o.h);
+  // 3. doors and windows, each on its own: a whole-number count, a place on the wall, no taller than the room
+  let openings: Opening[] = (room.openings ?? []).map(o => {
+    const h = parseLength(o.h);
     let next = o;
     // an old project's count that is not a whole number from 1 would add wall area: corrected to 1, with confirmation
     if (o.count !== undefined && !(Number.isInteger(o.count) && o.count >= 1 && o.count <= 99)) {
@@ -102,11 +107,6 @@ export function fitRoom(room: Room, s: Shape): { room: Room; changes: Change[] }
       changes.push({ kind: "opening", id: o.id, action: "moved", before: next, after: moved });
       next = moved;
     }
-    const count = next.count ?? 1;
-    if (w !== null && w * count > span) {
-      next = { ...next, w: storeLength(span / count) };
-      changes.push({ kind: "opening", id: o.id, action: "narrowed", before: o, after: next });
-    }
     if (h !== null && H !== null && h > H) {
       const lower = { ...next, h: storeLength(H) };
       changes.push({ kind: "opening", id: o.id, action: "shortened", before: next, after: lower });
@@ -114,6 +114,31 @@ export function fitRoom(room: Room, s: Shape): { room: Room; changes: Change[] }
     }
     return next;
   });
+  // 4. doors and windows together, wall by wall (Codex, PR #29): all of them must fit the wall — if not, each is
+  //    narrowed in proportion (a resize: confirmed) — and none may overlap another — if they do, the ones placed by
+  //    hand are spread evenly along the wall instead (a move), as the sketch spreads openings without a place
+  const withOpenings = (list: Opening[]): Room => ({ ...fittedParts, openings: list });
+  for (const [side, { span, spots }] of openingLayout(s, withOpenings(openings))) {
+    const total = spots.reduce((x, p) => x + (p.end - p.start), 0);
+    if (total > span + 1e-9 && total > 0) {
+      const f = span / total, ids = new Set(spots.map(p => p.index));
+      openings = openings.map((o, i) => {
+        if (!ids.has(i)) return o;
+        const next = { ...o, w: storeLength((parseLength(o.w) ?? 0) * f) };
+        changes.push({ kind: "opening", id: o.id, action: "narrowed", before: o, after: next });
+        return next;
+      });
+    }
+    if (openingTrouble(s, withOpenings(openings)).overlap.has(side)) {
+      const ids = new Set(spots.map(p => p.index));
+      openings = openings.map((o, i) => {
+        if (!ids.has(i) || typeof o.t !== "number") return o;
+        const next = { ...o }; delete next.t;
+        changes.push({ kind: "opening", id: o.id, action: "moved", before: o, after: next });
+        return next;
+      });
+    }
+  }
 
   if (!changes.length) return { room, changes };
   const out: Room = { ...room, openings };

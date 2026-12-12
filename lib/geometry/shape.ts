@@ -65,24 +65,31 @@ export function shapeOf(r: Room): Shape | null {
   return { pts, locks, drawn, walls, box, boundary: drawn ? pts : rectBoundary(r, L, W) };
 }
 
-const CORNER_KEYS = ["AB", "BC", "CD", "DA"];
+const CORNER_KEYS = ["AB", "BC", "CD", "DA"], SIDE_KEYS = ["A", "B", "C", "D"];
+// Where an element without a saved wall goes: the room sketch and the 3D view (RoomSketch, lib/roomGeom.ts) take it
+// from the element's place in its list — doors / windows and niches A, B, C, D in turn, cut corners AB, BC, CD, DA —
+// and a niche without a position sits at the end of its wall. The engine reads old data by the same rule, so what
+// the plan shows is what the engine checks. (The survey's dropdowns and roomAreas' per-wall list assume wall A
+// instead; that contradiction is recorded in docs/QM2-GEOMETRY-COMPAT.md and not copied here.)
+export const openingWall = (o: { wall?: string }, i: number): string => o.wall || SIDE_KEYS[i % 4]!;
+export const partWall = (p: { wall?: string; kind: string }, i: number): string => p.wall || (p.kind === "cut" ? CORNER_KEYS[i % 4]! : SIDE_KEYS[i % 4]!);
 /** The cut corners and niche bays of a length × width room as the sketch reads them: the first cut on each corner
  *  (a along the corner's first wall, d along the second, each at most the wall less 1"), niches at start / middle /
  *  end of the free part of their wall and never longer than it. */
 export function rectParts(r: Room, L: number, W: number) {
   const len = [L, W, L, W];
   const cut: ({ a: number; d: number } | undefined)[] = [undefined, undefined, undefined, undefined];
-  for (const p of r.parts ?? []) {
+  for (const [i, p] of (r.parts ?? []).entries()) {
     if (p.kind !== "cut") continue;
-    const k = CORNER_KEYS.indexOf(p.wall ?? ""), a = parseLength(p.length), d = parseLength(p.depth);
+    const k = CORNER_KEYS.indexOf(partWall(p, i)), a = parseLength(p.length), d = parseLength(p.depth);
     if (k < 0 || !a || !d || cut[k]) continue;
     cut[k] = { a: Math.min(a, len[k]! - 1), d: Math.min(d, len[(k + 1) % 4]! - 1) };
   }
   const free = (k: number) => { const s0 = cut[(k + 3) % 4]?.d ?? 0, e0 = cut[k]?.a ?? 0; return { s0, e0, free: len[k]! - s0 - e0 }; };
   const bays: { k: number; t: number; a: number; d: number }[] = [];
-  for (const p of r.parts ?? []) {
+  for (const [i, p] of (r.parts ?? []).entries()) {
     if (p.kind !== "add") continue;
-    const k = ["A", "B", "C", "D"].indexOf(p.wall ?? ""), a0 = parseLength(p.length), d = parseLength(p.depth);
+    const k = SIDE_KEYS.indexOf(partWall(p, i)), a0 = parseLength(p.length), d = parseLength(p.depth);
     if (k < 0 || !a0 || !d) continue;
     const f = free(k), a = Math.min(a0, f.free), pos = p.pos ?? "end";
     bays.push({ k, a, d, t: pos === "start" ? f.s0 : pos === "middle" ? f.s0 + (f.free - a) / 2 : len[k]! - f.e0 - a });
@@ -238,6 +245,45 @@ export function openingSpan(s: Shape, r: Room, side: string): number {
   const k = ["A", "B", "C", "D"].indexOf(side);
   if (k < 0) return sideSpan(s, side).length;
   return Math.max(0, rectParts(r, s.box.x1 - s.box.x0, s.box.y1 - s.box.y0).free(k).free);
+}
+
+/** Remove one element from a list whose elements may take their wall from their place in the list: every element
+ *  after it that has no saved wall gets the wall it had, so removing one never moves another to a different wall. */
+export function removeKeepingWalls<T extends { wall?: string }>(list: T[], at: number, wallOf: (x: T, i: number) => string): T[] {
+  return list.filter((_, i) => i !== at).map((x, j) => (j >= at && !x.wall ? { ...x, wall: wallOf(x, j + 1) } : x));
+}
+
+export type OpeningSpot = { id: string; index: number; copy: number; start: number; end: number };
+/** Where every door and window sits on its wall, placed exactly as the room sketch places them: an opening with a
+ *  place t starts at t × (wall − width); the others (and further copies of a counted one) follow in order with equal
+ *  gaps. The wall is the one doors and windows can use (openingSpan). Lengths along the wall from its start. */
+export function openingLayout(s: Shape, r: Room): Map<string, { span: number; spots: OpeningSpot[] }> {
+  const m = new Map<string, { span: number; spots: OpeningSpot[] }>();
+  const list = (r.openings ?? []).map((o, index) => ({ o, index, side: openingWall(o, index), w: parseLength(o.w) ?? 0, n: Number.isInteger(o.count) && o.count >= 1 ? o.count : 1 }));
+  for (const side of SIDE_KEYS) {
+    const on = list.filter(x => x.side === side);
+    if (!on.length) continue;
+    const span = openingSpan(s, r, side), total = on.reduce((a, x) => a + x.w * x.n, 0);
+    const gap = Math.max(0, (span - total) / (on.length + 1));
+    let cur = gap; const spots: OpeningSpot[] = [];
+    for (const x of on) for (let c = 0; c < x.n; c++) {
+      const start = typeof x.o.t === "number" && c === 0 ? Math.max(0, Math.min(span - x.w, x.o.t * (span - x.w))) : cur;
+      spots.push({ id: x.o.id, index: x.index, copy: c, start, end: start + x.w });
+      cur = start + x.w + gap;
+    }
+    m.set(side, { span, spots });
+  }
+  return m;
+}
+/** The sides where two doors / windows overlap, or where they do not all fit. */
+export function openingTrouble(s: Shape, r: Room): { overlap: Set<string>; tooLong: Set<string> } {
+  const overlap = new Set<string>(), tooLong = new Set<string>();
+  for (const [side, { span, spots }] of openingLayout(s, r)) {
+    if (spots.reduce((a, x) => a + (x.end - x.start), 0) > span + 1e-9) tooLong.add(side);
+    const sorted = [...spots].sort((a, b) => a.start - b.start);
+    for (let i = 1; i < sorted.length; i++) if (sorted[i]!.start < sorted[i - 1]!.end - 1e-9) { overlap.add(side); break; }
+  }
+  return { overlap, tooLong };
 }
 
 /** Shift the corners so the smallest x and y are 0; the shift is returned so the room's place on the floor moves with

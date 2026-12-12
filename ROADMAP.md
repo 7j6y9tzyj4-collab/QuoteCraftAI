@@ -241,6 +241,9 @@ Rules the core keeps (tested in `tests/unit/geometry_engine.test.mjs`):
   furniture (`room.fixtures` keeps IDs and its wall), wall elevations and tile layout (each wall has an ID, side,
   length and its openings), material calculator and AI estimates (exact areas per wall and per room).
 
+Compatibility with the current app — what is read the same way, the contradictions inside the current app that the
+core records instead of copying, and what is not covered yet — is in `docs/QM2-GEOMETRY-COMPAT.md`.
+
 **Two formula sets still differ — to unify later, not changed now (owner):** `lib/bathroomGeometry.ts`, used by the
 server estimate parser (`app/api/parse-calculator-estimate`), computes bathroom areas from free text with its own
 rules: a fixed 20 sq ft door, paint area that includes the ceiling, shower walls as (short side + 2 × depth) × height,
