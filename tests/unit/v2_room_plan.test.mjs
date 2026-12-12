@@ -93,6 +93,23 @@ t(R.EDIT_FEATURE.id === "plan-edit" && read("app/api/plan-edit/route.ts").includ
   const pr = R.partition(ring); t(pr.y1 >= 90 && pr.y2 <= 96, "a U-shape: the partition goes only where the line is inside");
   t(read("app/v2/(owner)/tools/plan/page.tsx").includes('t("No place for a partition across the middle of this shape.")'), "no inside place: refused with the reason");
 }
+{ // round 3: several instructions at once; typed names stay as typed in every tool
+  const rr = { ...S.newRoom("x"), length: "102", width: "60" };
+  const both = R.editInWords(rr, "length 10 ft, add a window on wall B");
+  t(both.patch.length === "120" && both.patch.openings.at(-1).wall === "B" && both.msgs.length === 2, "the input's own example applies both edits");
+  const three = R.editInWords(rr, "довжина 9 футів і додай двері на стіну c; width 70 in");
+  t(three.patch.length === "108", "Ukrainian joined with і: 9 футів = 108 in");
+  t(three.patch.width === "70" && three.patch.openings.at(-1).wall === "C" && three.msgs.length === 3, "three edits joined with і and ;");
+  const half = R.editInWords(rr, "length 10 ft and paint it blue"); t(half.patch === null && half.msgs.length === 1, "one part not understood: nothing changes (the text is kept)");
+  surveyStore.reset(); const s1 = surveyStore.get(), hall = s1.rooms[1];
+  const tr = x => ({ Hallway: "Коридор" })[x] ?? x;
+  t(surveyStore.shown(hall, "name", tr) === "Коридор", "a sample name is shown in the interface language");
+  surveyStore.patchRoom(hall.id, { name: "Hallway" }); surveyStore.markTyped(hall.id, "name");
+  t(surveyStore.shown(surveyStore.get().rooms[1], "name", tr) === "Hallway", "a name the owner typed — even \"Hallway\" — stays as typed");
+  surveyStore.reset(); t(!surveyStore.isTyped(hall.id, "name"), "a new visit starts again");
+  const pg = read("app/v2/(owner)/tools/plan/page.tsx");
+  t(!/\bt\(r\.name\)|\bt\(room\.name\)/.test(pg) && (pg.match(/surveyStore\.shown\(/g) || []).length >= 3 && pg.includes('r.msgs.map(m => t(m.said, m.vars)).join(" ")'), "the plan shows names through the shared rule and reports every edit");
+}
 { // 3. the plan opens on the room chosen in the survey
   surveyStore.reset(); const hall = surveyStore.get().rooms[1].id;
   t(surveyStore.selected() === surveyStore.get().rooms[0].id, "first room by default");

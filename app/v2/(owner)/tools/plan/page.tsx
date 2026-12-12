@@ -53,7 +53,7 @@ export default function RoomPlan() {
   const runWords = () => {
     const r = editInWords(room, words);
     if (r.patch) { apply(room.id, r.patch); setWords(""); }
-    setMsg({ text: t(r.said, r.vars), ok: !!r.patch });
+    setMsg({ text: r.msgs.map(m => t(m.said, m.vars)).join(" "), ok: !!r.patch });
   };
   const addPartition = () => { const p = partition(room); if (!p) { setMsg({ text: parseInches(room.length) && parseInches(room.width) ? t("No place for a partition across the middle of this shape.") : t("Enter the length and width first."), ok: false }); return; } apply(room.id, { walls: [...(room.walls ?? []), p] }); setMsg({ text: t("Partition added."), ok: true }); };
 
@@ -68,16 +68,16 @@ export default function RoomPlan() {
         <div className="qm2-caption">{t("Room")}</div>
         <div role="radiogroup" aria-label={t("Room")} style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {survey.rooms.map(r => (
-            <button key={r.id} role="radio" aria-checked={r.id === room.id} className="qm2-chip" onClick={() => { setSel(r.id); setMsg(null); }}>{r.name ? t(r.name) : t("Untitled room")}</button>))}
+            <button key={r.id} role="radio" aria-checked={r.id === room.id} className="qm2-chip" onClick={() => { setSel(r.id); setMsg(null); }}>{r.name ? surveyStore.shown(r, "name", t) : t("Untitled room")}</button>))}
         </div>
       </>}
 
       <PlanCanvas
         key={mode}
-        label={mode === "room" ? t("Plan of {name}", { name: room.name ? t(room.name) : t("Untitled room") }) : t("Floor plan")}
+        label={mode === "room" ? t("Plan of {name}", { name: room.name ? surveyStore.shown(room, "name", t) : t("Untitled room") }) : t("Floor plan")}
         shapes={mode === "room" ? [{ room, geo: { ...g, pos: [0, 0] } }] : survey.rooms.map(r => ({ room: r, geo: layout.get(r.id)! }))}
         selected={room.id}
-        labelOf={r => (r.name ? t(r.name) : t("Untitled room"))}
+        labelOf={r => (r.name ? surveyStore.shown(r, "name", t) : t("Untitled room"))}
         onSelect={id => setSel(id)}
         onMove={mode === "floor" ? (id, pos) => apply(id, movedTo(pos)) : undefined}
         t={t}

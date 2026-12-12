@@ -9,6 +9,8 @@ export const GEOMETRY = ["length", "width", "height", "openings", "outline", "lo
 type Listener = () => void;
 let state: Survey | null = null;
 let chosen: string | null = null;           // the room the owner is working on, kept when moving between tools
+// names and notes the owner typed: shown exactly as typed in every tool; sample text is shown in the interface language
+const typedFields = new Set<string>();
 const listeners = new Set<Listener>();
 const emit = () => listeners.forEach(f => f());
 
@@ -25,6 +27,10 @@ export const surveyStore = {
   /** the room chosen in the survey or the plan, so the next tool opens on the same room (Codex, PR #28) */
   selected(): string { const s = surveyStore.get(); return chosen && s.rooms.some(r => r.id === chosen) ? chosen : s.rooms[0]!.id; },
   select(id: string) { chosen = id; },
+  markTyped(id: string, field: "name" | "notes") { typedFields.add(`${id}:${field}`); },
+  isTyped(id: string, field: "name" | "notes") { return typedFields.has(`${id}:${field}`); },
+  /** what to show for a room's name or notes: typed text as typed, sample text translated (Codex, PR #27 / #28) */
+  shown(r: Room, field: "name" | "notes", t: (s: string) => string) { return typedFields.has(`${r.id}:${field}`) ? r[field] : t(r[field]); },
   subscribe(f: Listener) { listeners.add(f); return () => { listeners.delete(f); }; },
-  reset() { state = null; chosen = null; emit(); },
+  reset() { state = null; chosen = null; typedFields.clear(); emit(); },
 };

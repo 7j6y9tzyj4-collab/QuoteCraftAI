@@ -29,9 +29,9 @@ export default function SiteSurvey() {
   const urls = useRef<string[]>([]);
   // sample names and notes are shown in the interface language until the user edits them; what the user types is
   // kept and shown exactly as typed (Codex, PR #27)
-  const [typed, setTyped] = useState<Set<string>>(() => new Set());
-  const shown = (r: Room, f: "name" | "notes") => (typed.has(`${r.id}:${f}`) ? r[f] : t(r[f]));
-  const typeIn = (r: Room, f: "name" | "notes", v: string) => { setTyped(s => new Set(s).add(`${r.id}:${f}`)); setRoom({ [f]: v } as Partial<Room>); };
+  // which fields were typed is kept in the shared survey, so every tool shows typed text as typed (Codex, PR #28)
+  const shown = (r: Room, f: "name" | "notes") => surveyStore.shown(r, f, t);
+  const typeIn = (r: Room, f: "name" | "notes", v: string) => { surveyStore.markTyped(r.id, f); setRoom({ [f]: v } as Partial<Room>); };
   const timer = useRef<number | null>(null);
   useEffect(() => () => { urls.current.forEach(u => URL.revokeObjectURL(u)); if (timer.current) window.clearTimeout(timer.current); }, []);
 
@@ -49,7 +49,7 @@ export default function SiteSurvey() {
     setSurvey(s => ({ ...s, rooms: s.rooms.map(r => (r.id === room.id ? { ...r, ...patch, ...(stale ? { plan: undefined } : {}) } : r)) }));
     setErr("");
   };
-  const addRoom = () => { cancelPending(); const r = emptyRoom(t("Room {number}", { number: survey.rooms.length + 1 })); setTyped(s => new Set(s).add(`${r.id}:name`).add(`${r.id}:notes`)); setSurvey(s => ({ ...s, rooms: [...s.rooms, r] })); setSel(r.id); setErr(""); };
+  const addRoom = () => { cancelPending(); const r = emptyRoom(t("Room {number}", { number: survey.rooms.length + 1 })); surveyStore.markTyped(r.id, "name"); surveyStore.markTyped(r.id, "notes"); setSurvey(s => ({ ...s, rooms: [...s.rooms, r] })); setSel(r.id); setErr(""); };
   const removeRoom = () => {
     cancelPending();
     (photos[room.id] ?? []).forEach(p => URL.revokeObjectURL(p.url));

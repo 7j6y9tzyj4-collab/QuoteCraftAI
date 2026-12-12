@@ -135,9 +135,8 @@ function sizeIn(s: string): number | null {
 const wallIn = (s: string) => (/(?:^|[^\p{L}])(?:wall|стін\p{L}*|ścian\p{L}*|pared)\s*([abcd])(?![\p{L}\d])/iu.exec(s)?.[1]?.toUpperCase()) || "A";
 
 /** The demo's "edit in words": length, width, a door, a window, a partition, a niche. Anything else is not understood. */
-export function editInWords(r: Room, text: string): WordsResult {
-  const s = text.toLowerCase().trim();
-  if (!s) return { patch: null, said: L("Type what to change, e.g. \"length 10 ft\" or \"add a window on wall B\".") };
+/** One instruction: length, width, a door, a window, a partition, a niche. */
+function oneEdit(r: Room, s: string): WordsResult {
   if (has(s, "window")) { const w = wallIn(s); return { patch: { openings: [...(r.openings ?? []), windowOn(w)] }, said: L("Window added on wall {wall}."), vars: { wall: w } }; }
   if (has(s, "door")) { const w = wallIn(s); return { patch: { openings: [...(r.openings ?? []), door(w)] }, said: L("Door added on wall {wall}."), vars: { wall: w } }; }
   if (has(s, "partition")) { const p = partition(r); return p ? { patch: { walls: [...(r.walls ?? []), p] }, said: L("Partition added.") } : { patch: null, said: parseInches(r.length) && parseInches(r.width) ? L("No place for a partition across the middle of this shape.") : L("Enter the length and width first.") }; }
@@ -149,4 +148,20 @@ export function editInWords(r: Room, text: string): WordsResult {
     return { patch: { [key]: num(v), outline: undefined, locks: undefined }, said: key === "length" ? L("Length changed.") : L("Width changed.") };
   }
   return { patch: null, said: L("Not understood in the demo. Try length, width, door, window, partition or niche.") };
+}
+/** The demo's "edit in words". Several instructions may be joined with commas, ";" or "and" (in the four languages):
+ *  all of them are applied together, in order — or, if one is not understood, none, and the text stays (Codex, PR #28). */
+export function editInWords(r: Room, text: string): WordsResult & { msgs: { said: string; vars?: Record<string, string> }[] } {
+  const s = text.toLowerCase().trim();
+  if (!s) { const said = L("Type what to change, e.g. \"length 10 ft\" or \"add a window on wall B\"."); return { patch: null, said, msgs: [{ said }] }; }
+  const parts = s.split(/\s*[,;]\s*|\s+(?:and|then|і|та|й|oraz|i|y|luego)\s+/u).map(x => x.trim()).filter(Boolean);
+  let cur: Room = r, patch: Partial<Room> = {};
+  const msgs: { said: string; vars?: Record<string, string> }[] = [];
+  for (const part of parts) {
+    const one = oneEdit(cur, part);
+    if (!one.patch) return { patch: null, said: one.said, vars: one.vars, msgs: [{ said: one.said, vars: one.vars }] };
+    patch = { ...patch, ...one.patch }; cur = { ...cur, ...one.patch };
+    msgs.push({ said: one.said, vars: one.vars });
+  }
+  return { patch, said: msgs[0]!.said, vars: msgs[0]!.vars, msgs };
 }
