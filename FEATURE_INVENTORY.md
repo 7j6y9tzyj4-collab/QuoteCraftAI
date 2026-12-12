@@ -47,8 +47,8 @@ A row is done only when its "Done when" holds **and** every listed test is recor
 | Payments and project money | 18 | 5 | 5 | 0 | 0 | 0 | 28 |
 | Team and helpers | 10 | 5 | 1 | 0 | 0 | 2 | 18 |
 | Clients, site survey, tools | 3 | 0 | 7 | 1 | 0 | 0 | 11 |
-| Account, settings, platform | 1 | 0 | 6 | 4 | 2 | 5 | 18 |
-| **All** | **45** | **14** | **23** | **5** | **3** | **7** | **97** |
+| Account, settings, platform | 2 | 0 | 6 | 3 | 2 | 5 | 18 |
+| **All** | **46** | **14** | **23** | **4** | **3** | **7** | **97** |
 
 ## Estimates
 
@@ -272,7 +272,7 @@ A row is done only when its "Done when" holds **and** every listed test is recor
 | S08 | Push notifications on this phone (web push and iPhone app) | `PushSetup`; `api/push` | `entry` | Row and a switch; nothing is registered |
 | S09 | Backups: daily automatic copy; download everything as one file | `api/cron/backup`; `BackupPanel` | `entry` | Row "Backups" |
 | S10 | Help for every function, search, "Ask" (AI answers from the help) | `HelpPanel`; `api/help-ask` | `entry` | Row "Help & Support" |
-| S11 | Send feedback or a problem; admin list | `api/feedback`; `FeedbackAdmin` | `absent` |  |
+| S11 | Send feedback or a problem; admin list | `api/feedback`; `FeedbackAdmin` | `screen` | More › Help & Support: a problem, an idea or something else; the current endpoint's limits (3–3000 characters, screen name 30) and a payload it accepts unchanged (`{ text, screen }`, the kind as a tag at the start of the text); the same message is not sent twice. *Demo — needs real integration:* sending to `api/feedback`; the admin's list is in ROADMAP › Super Admin |
 | S12 | "Update" button when a new version is out | `UpdateButton`; `api/version` | `screen` | "New version" banner in every portal and More › About QuoteMaister (version, build, check for updates, what's new, Reload), with the current button's rule (first version seen = running; a later different answer = new; offline changes nothing; in the iPhone app only when new). *Demo — needs real integration:* the check against `api/version` (every 5 minutes and when the app opens); the preview's sample server can publish the next version |
 | S13 | Privacy Policy and Terms pages | `/privacy`, `/terms` | `entry` | Rows in More |
 | S14 | Admin tools: translate new interface strings, new-user notice | `api/i18n-build`, `api/welcome` | `server` |  |
