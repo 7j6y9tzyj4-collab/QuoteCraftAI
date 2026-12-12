@@ -243,3 +243,14 @@ are not changed or imported.
 - The preview makes no network call: its sample server can publish the next version from About ("Demo").
 - **Tests:** `tests/unit/v2_app_update.test.mjs`.
 
+## Account: feedback (inventory S11)
+
+- `lib/v2/feedback.ts`: three kinds (something is not working / an idea / something else). The payload is exactly what
+  the current `api/feedback` accepts — `{ text, screen }` with 3–3000 characters of text and 30 of screen name
+  (compared with the endpoint by test); the kind travels as a tag (`[Problem]`, `[Idea]`, `[Other]`) at the start of
+  the text, so neither the endpoint nor the admin's list needs a change.
+- More › Help & Support: kind, message, "include the screen I was on", characters left, Send; sent messages are listed
+  for the visit. The same text is not sent twice (a double tap). Nothing is sent from the preview.
+- The admin's list of messages is recorded in ROADMAP › Super Admin.
+- **Tests:** `tests/unit/v2_feedback.test.mjs`.
+
