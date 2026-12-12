@@ -35,7 +35,7 @@ rather than written again, and proven server logic is not rewritten without need
 
 1. Native Apple pass over every existing screen (master spec, section 4).
 2. (Estimate block done, PR #14 and #15; E15 and E20 are still menu rows. Project money: P06, P07, P12, P14 in PR #16;
-   P04, P05, P16, P19, P23, P24, P25, P27 in the second PR. Team block in small PRs: W13 hours calendar (PR #18) and W08 shopping list (PR #19) merged; W15 on-site card in review.)
+   P04, P05, P16, P19, P23, P24, P25, P27 in the second PR. Team block in small PRs: W13 hours calendar (PR #18) and W08 shopping list (PR #19) merged; W15 on-site card (PR #20) merged. Links and account block in small PRs: S12 new version in review; S11 feedback, S02 first-run set-up, S05 AI usage next; C04 links and S01 sign-in wait for the owner's approval of the protected areas.)
    A designed place for each of the 29 functions that had none, and a full screen for each of the 21 that are only
    a menu row (`FEATURE_INVENTORY.md`, "Plan" tables). Suggested order: estimate (E04, E05, E07, E10, E14–E16, E20)
    → project money (P04–P07, P12, P14, P16, P19, P23–P25, P27) → team (W08, W13, W15) → links and account (C04,

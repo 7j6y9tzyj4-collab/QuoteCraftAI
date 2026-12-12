@@ -47,8 +47,8 @@ A row is done only when its "Done when" holds **and** every listed test is recor
 | Payments and project money | 18 | 5 | 5 | 0 | 0 | 0 | 28 |
 | Team and helpers | 10 | 5 | 1 | 0 | 0 | 2 | 18 |
 | Clients, site survey, tools | 3 | 0 | 7 | 1 | 0 | 0 | 11 |
-| Account, settings, platform | 0 | 0 | 6 | 5 | 2 | 5 | 18 |
-| **All** | **44** | **14** | **23** | **6** | **3** | **7** | **97** |
+| Account, settings, platform | 1 | 0 | 6 | 4 | 2 | 5 | 18 |
+| **All** | **45** | **14** | **23** | **5** | **3** | **7** | **97** |
 
 ## Estimates
 
@@ -273,7 +273,7 @@ A row is done only when its "Done when" holds **and** every listed test is recor
 | S09 | Backups: daily automatic copy; download everything as one file | `api/cron/backup`; `BackupPanel` | `entry` | Row "Backups" |
 | S10 | Help for every function, search, "Ask" (AI answers from the help) | `HelpPanel`; `api/help-ask` | `entry` | Row "Help & Support" |
 | S11 | Send feedback or a problem; admin list | `api/feedback`; `FeedbackAdmin` | `absent` |  |
-| S12 | "Update" button when a new version is out | `UpdateButton`; `api/version` | `absent` |  |
+| S12 | "Update" button when a new version is out | `UpdateButton`; `api/version` | `screen` | "New version" banner in every portal and More › About QuoteMaister (version, build, check for updates, what's new, Reload), with the current button's rule (first version seen = running; a later different answer = new; offline changes nothing; in the iPhone app only when new). *Demo — needs real integration:* the check against `api/version` (every 5 minutes and when the app opens); the preview's sample server can publish the next version |
 | S13 | Privacy Policy and Terms pages | `/privacy`, `/terms` | `entry` | Rows in More |
 | S14 | Admin tools: translate new interface strings, new-user notice | `api/i18n-build`, `api/welcome` | `server` |  |
 | S15 | Another account on the same phone never sees the previous account's cached data | `lib/cacheOwner.ts` | `server` | Must be kept when real data is connected |

@@ -1,14 +1,16 @@
 "use client";
 import { useState } from "react";
-import { Wallet, CalendarDays, HardHat, Receipt, FileBarChart, Sparkles, Mic, Languages, Calculator, Tags, Box, ScanLine, FileSignature, ShoppingCart, Ruler, Inbox, Star, DatabaseBackup,
+import { Info, Wallet, CalendarDays, HardHat, Receipt, FileBarChart, Sparkles, Mic, Languages, Calculator, Tags, Box, ScanLine, FileSignature, ShoppingCart, Ruler, Inbox, Star, DatabaseBackup,
   Building2, CreditCard, Bell, ShieldCheck, RefreshCw, SunMoon, LifeBuoy, FileLock2, ScrollText, LogOut, ChevronRight, Smartphone, Users, Brain } from "lucide-react";
 import { AppearanceCard, Avatar, DemoBadge, LanguageList, Row, Sheet } from "@/components/v2/ui";
 import { useShell } from "@/components/v2/Shell";
 import { LANGS } from "@/lib/v2/i18n";
+import AboutCard from "@/components/v2/AboutCard";
+import { RUNNING } from "@/lib/v2/appVersion";
 
 export default function More() {
   const { toast, t, lang, appearance } = useShell();
-  const [sheet, setSheet] = useState<"" | "lang" | "look">("");
+  const [sheet, setSheet] = useState<"" | "lang" | "look" | "about">("");
   const open = (name: string) => () => toast(`${name} — ${t("opens the existing screen")}`);
   const appLabel = appearance === "light" ? t("Light") : appearance === "dark" ? t("Dark") : t("System");
   return (
@@ -71,6 +73,7 @@ export default function More() {
             <Row onClick={open(t("Help & Support"))} icon={<LifeBuoy size={18} />} iconBg="#FF9500" title={t("Help & Support")} />
             <Row onClick={open(t("Privacy Policy"))} icon={<FileLock2 size={18} />} iconBg="#8E8E93" title={t("Privacy Policy")} />
             <Row onClick={open(t("Terms of Service"))} icon={<ScrollText size={18} />} iconBg="#8E8E93" title={t("Terms of Service")} />
+            <Row onClick={() => setSheet("about")} icon={<Info size={18} />} iconBg="#8E8E93" title={t("About QuoteMaister")} end={RUNNING.version} />
           </div>
 
           <div className="qm2-caption">{t("Demo portals")}</div>
@@ -88,6 +91,7 @@ export default function More() {
       <Sheet open={sheet === "lang"} onClose={() => setSheet("")} title={t("Language")}><LanguageList />
         <p className="qm2-sub" style={{ margin: "8px 4px 0", fontSize: 13 }}>{t("Documents (PDF), AI answers and push notifications are not translated yet — they stay in the language they were created in.")}</p></Sheet>
       <Sheet open={sheet === "look"} onClose={() => setSheet("")} title={t("Appearance")}><AppearanceCard /></Sheet>
+      <Sheet open={sheet === "about"} onClose={() => setSheet("")} title={t("About QuoteMaister")}><AboutCard /></Sheet>
     </div>
   );
 }
