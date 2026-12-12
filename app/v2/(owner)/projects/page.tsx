@@ -4,18 +4,22 @@ import { useMemo, useState } from "react";
 import { Plus, Search, SlidersHorizontal, MapPin } from "lucide-react";
 import { Badge, DemoBadge, Segmented } from "@/components/v2/ui";
 import { useShell } from "@/components/v2/Shell";
-import { balance, clientById, money, projectStatus, projects, received, type Status } from "@/lib/v2/demo";
+import { balance, clientById, money, projectStatus, received, type Status } from "@/lib/v2/demo";
+import { liveProjects } from "@/lib/v2/projectMoney";
+import { useMoney } from "@/components/v2/owner/useMoney";
 
 export default function Projects() {
   const { toast, t } = useShell();
   const [tab, setTab] = useState<Status>("active");
   const [q, setQ] = useState("");
+  const all = useMoney();
+  const projects = useMemo(() => liveProjects(all), [all]);   // received / balance follow the visit's changes
   const counts = { active: 0, upcoming: 0, completed: 0 } as Record<Status, number>;
   projects.forEach(p => { counts[p.status]++; });
   const list = useMemo(() => {
     const s = q.trim().toLowerCase();
     return projects.filter(p => p.status === tab).filter(p => !s || [p.title, p.city, p.address, clientById(p.clientId)?.name || ""].some(x => x.toLowerCase().includes(s)));
-  }, [tab, q]);
+  }, [tab, q, projects]);
   return (
     <div className="qm2-page">
       <div className="qm2-top"><DemoBadge /><div className="qm2-top-actions"><button className="qm2-icon-btn" aria-label={t("Add project")} onClick={() => toast(t("Opens the new project form"))}><Plus size={26} /></button></div></div>

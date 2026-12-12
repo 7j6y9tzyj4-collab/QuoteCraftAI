@@ -11,13 +11,13 @@
 //
 // Owner-only. Helpers and clients never receive these figures: getProjectMoney() returns null for any other role or
 // another company.
-import type { CrewMember, Receipt, ScheduleStep, Statement } from "../statement";
-import { crewSummary, dueNowOf, payerFor, statementTotals } from "../statement";
+import type { CrewMember, Decision, Receipt, ScheduleStep, Statement } from "../statement";
+import { crewSummary, dueNowOf, payerFor, recAmt, statementTotals } from "../statement";
 import { normDate } from "../receiptBatch";
 import { parseDraft } from "./numDraft";
 import type { AccessCtx } from "./dto";
 import { DEMO_TENANT, clientById, projects, type DemoProject } from "./demo";
-import { workers } from "./demo2";
+import { workers, workerTotals } from "./demo2";
 
 export type OwnerCtx = { role: "owner"; tenantId: string };
 export const DEMO_OWNER_CTX: OwnerCtx = { role: "owner", tenantId: DEMO_TENANT };
@@ -25,8 +25,8 @@ export const DEMO_OWNER_CTX: OwnerCtx = { role: "owner", tenantId: DEMO_TENANT }
 /** Last four digits of the sample company's business cards (More › Company Profile › Business cards). */
 export const BUSINESS_CARDS = ["4417"];
 
-type SampleReceipt = { card?: string; by?: string; receiptNo: string; items: string };
-type Sample = { matPlan?: number; schedule?: ScheduleStep[]; dueNow?: Statement["dueNow"]; receipts?: Record<string, SampleReceipt> };
+type SampleReceipt = { card?: string; by?: string; receiptNo: string; items: string; codes?: string; full?: string };
+type Sample = { matPlan?: number; schedule?: ScheduleStep[]; dueNow?: Statement["dueNow"]; receipts?: Record<string, SampleReceipt>; decisions?: Decision[] };
 const SAMPLE: Record<string, Sample> = {
   "p-master": {
     matPlan: 3200,
@@ -38,9 +38,14 @@ const SAMPLE: Record<string, Sample> = {
     ],
     dueNow: { amount: 6200, base: 12400, at: "2026-12-10" },
     receipts: {
-      e1: { card: "4417", receiptNo: "HD-0612-4471", items: "Thinset, cement board, screws" },
-      e2: { card: "0932", by: "Luis Ortega", receiptNo: "FD-118270", items: "Porcelain tile 12x24, bullnose trim" },
+      e1: { card: "4417", receiptNo: "HD-0612-4471", items: "Thinset, cement board, screws", codes: "202536721 100318454 204825381", full: "VersaBond thinset 50 lb x6; Durock cement board 3x5 x12; Rock-On screws 1-1/4 in" },
+      e2: { card: "0932", by: "Luis Ortega", receiptNo: "FD-118270", items: "Porcelain tile 12x24, bullnose trim", codes: "101147299 100988411", full: "Porcelain tile 12x24 Slate Grey 186 sq ft; Bullnose trim Slate Grey x14" },
     },
+    decisions: [
+      { id: "d1", question: "Niche tile", answer: "Same as the wall, vertical", date: "2026-12-04", history: [{ answer: "Accent mosaic", date: "2026-11-29" }] },
+      { id: "d2", question: "Vanity light height", answer: "", date: "" },
+      { id: "d3", question: "Grout colour", answer: "Warm grey", date: "2026-12-02" },
+    ],
   },
   "p-kitchen": {
     matPlan: 900,
@@ -48,7 +53,7 @@ const SAMPLE: Record<string, Sample> = {
       { id: "sc1", label: "Deposit", amount: 1600, due: "2026-12-07" },
       { id: "sc2", label: "Final payment", amount: 4800, due: "2026-12-12" },
     ],
-    receipts: { e4: { card: "7781", receiptNo: "HD-0731-0083", items: "Floor tile, thinset, grout" } },
+    receipts: { e4: { card: "7781", receiptNo: "HD-0731-0083", items: "Floor tile, thinset, grout", codes: "315998421 202536721 100404312", full: "Porcelain floor tile 12x24 x24 boxes; VersaBond thinset 50 lb x8; Polyblend grout Delorean Gray" } },
   },
   "p-shower": {
     schedule: [
@@ -85,7 +90,7 @@ export function toStatement(p: DemoProject): Statement {
     const r = s.receipts?.[e.id];
     // who paid: the application's own rule (business card → "biz"; a helper's own card → the helper; unknown → "")
     const paidBy = payerFor(r?.card, r?.by, BUSINESS_CARDS);
-    return { id: e.id, date: e.date, store: e.vendor, items: r?.items || "", amount: e.amount, receiptNo: r?.receiptNo, card: r?.card, by: r?.by, paidBy };
+    return { id: e.id, date: e.date, store: e.vendor, items: r?.items || "", amount: e.amount, receiptNo: r?.receiptNo, card: r?.card, by: r?.by, paidBy, codes: r?.codes, full: r?.full };
   });
   return {
     id: p.id, clientId: p.clientId, client: clientById(p.clientId)?.name || "", project: p.title,
@@ -94,6 +99,7 @@ export function toStatement(p: DemoProject): Statement {
     notes: "", updatedAt: "2026-12-10T12:00:00Z",
     matMode: "included", matPlan: s.matPlan, schedule: s.schedule ? s.schedule.map(x => ({ ...x })) : undefined,
     dueNow: s.dueNow ? { ...s.dueNow } : undefined, crew,
+    decisions: s.decisions ? s.decisions.map(d => ({ ...d, history: d.history?.map(h => ({ ...h })) })) : undefined,
   };
 }
 
@@ -125,6 +131,49 @@ export function materialsView(st: Statement) {
   const spent = t.receipts, diff = Math.round((spent - plan) * 100) / 100;
   const pct = plan > 0 ? Math.min(100, Math.round(spent / plan * 100)) : 100;
   return { t, plan, spent, diff, pct, over: plan > 0 && spent > plan };
+}
+
+/** The project's expenses for the card: the statement's receipts (as statementTotals counts them), the helpers'
+ *  hours recorded in the statement (crewSummary's cost — e.g. hours added by voice) and the sample's other expenses,
+ *  so an imported, moved or dictated entry changes the card too. */
+export function projectExpenses(st: Statement, other: { amount: number }[]) {
+  return r2(statementTotals(st).receipts + crewSummary(st).cost + other.reduce((a, x) => a + (Number(x.amount) || 0), 0));
+}
+/** The owner's projects as the finance views read them (Home, Projects, Client, Payments & Finances), rebuilt from
+ *  the visit's statements: payments, receipts (as statementTotals counts them: a deposit is not an expense, a return
+ *  is negative), recorded helper hours at the helper's rate, plus the sample's other expenses; the contract is the
+ *  statement's total. At the start it equals the sample exactly, so nothing changes until the owner changes something. */
+export function liveProjects(all: Record<string, Statement>): DemoProject[] {
+  return projects.map(p => {
+    const st = all[p.id];
+    if (!st) return p;
+    const crew = st.crew || [];
+    const mats = st.receipts.filter(r => r.kind !== "deposit").map(r => ({ id: r.id, date: normDate(r.date) || r.date, amount: recAmt(r), category: "Materials" as const, vendor: r.store }));
+    const labor = (st.workLog || []).map(w => { const c = crew.find(x => x.id === w.workerId); return c && !c.self ? { id: w.id, date: normDate(w.date) || w.date, amount: r2((Number(w.hours) || 0) * (Number(c.rate) || 0) + (Number(w.amount) || 0)), category: "Labor" as const, vendor: c.name } : null; })
+      .filter((x): x is NonNullable<typeof x> => !!x);
+    const notes = new Map(p.payments.map(x => [x.id, x.note]));
+    const payments = st.payments.map(x => ({ id: x.id, date: normDate(x.date) || x.date, amount: x.amount, method: x.method as DemoProject["payments"][number]["method"], note: notes.get(x.id) || "" }));
+    return { ...p, contract: statementTotals(st).total, payments, expenses: [...mats, ...labor, ...p.expenses.filter(e => e.category !== "Materials")] };
+  });
+}
+
+/** A helper's totals for the owner's Team section: the sample shifts (workerTotals) plus the hours the visit recorded
+ *  in any project of the company (by voice, in the preview), at the helper's rate. Recorded hours are not paid yet, so
+ *  they add to what is owed. Owner-only: the helper's own portal is built on the server from the sample. */
+export function liveWorkerTotals(all: Record<string, Statement>, workerId: string) {
+  const base = workerTotals(workerId), w = workers.find(x => x.id === workerId);
+  const entries = Object.values(all).flatMap(s => (s.workLog || []).filter(e => e.workerId === workerId).map(e => ({ ...e, projectId: s.id })));
+  const hours = r2(entries.reduce((a, e) => a + (Number(e.hours) || 0), 0));
+  const week = r2(entries.filter(e => (normDate(e.date) || e.date) >= "2026-12-07").reduce((a, e) => a + (Number(e.hours) || 0), 0));
+  const accrued = r2(entries.reduce((a, e) => a + (Number(e.hours) || 0) * (w?.rate || 0) + (Number(e.amount) || 0), 0));
+  return { ...base, hours: r2(base.hours + hours), week: r2(base.week + week), month: r2(base.month + hours), accrued: r2(base.accrued + accrued), owed: r2(base.owed + accrued), logged: entries };
+}
+
+/** Hours recorded in the statement (by voice, in the preview), per entry with the person's name. */
+export function loggedHours(st: Statement) {
+  const crew = st.crew || [];
+  const rows = (st.workLog || []).map(w => ({ id: w.id, date: w.date, hours: Number(w.hours) || 0, name: crew.find(c => c.id === w.workerId)?.name || "" }));
+  return { rows, hours: r2(rows.reduce((a, x) => a + x.hours, 0)) };
 }
 
 /** Everything the project's money screens show, from the application's functions. */

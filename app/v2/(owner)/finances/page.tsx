@@ -3,8 +3,10 @@ import { useMemo, useState } from "react";
 import { DollarSign, Package, HardHat, Wrench, CircleDot, Receipt, Clock, FileText, Search, MapPin } from "lucide-react";
 import { Avatar, BackBar, Badge, DemoNote, Row, Segmented, fmtDate } from "@/components/v2/ui";
 import { useShell } from "@/components/v2/Shell";
-import { balance, clientById, finance, money, projects, spent, sum, type Period } from "@/lib/v2/demo";
-import { gpsLabel, shiftLabel, shifts, workers, workerTotals } from "@/lib/v2/demo2";
+import { balance, clientById, finance, money, spent, sum, type Period } from "@/lib/v2/demo";
+import { liveProjects, liveWorkerTotals } from "@/lib/v2/projectMoney";
+import { useMoney } from "@/components/v2/owner/useMoney";
+import { gpsLabel, shiftLabel, shifts, workers } from "@/lib/v2/demo2";
 
 const CAT = { Materials: { I: Package, bg: "#FF9500" }, Labor: { I: HardHat, bg: "#5856D6" }, Tools: { I: Wrench, bg: "#8E8E93" }, Other: { I: CircleDot, bg: "#8E8E93" } } as const;
 type Tab = "overview" | "transactions" | "team";
@@ -17,7 +19,10 @@ export default function Finances() {
   const [sel, setSel] = useState<number | null>(null);
   const [q, setQ] = useState("");
   const [txf, setTxf] = useState<TxF>("all");
-  const f = finance(period);
+  // the visit's projects: an imported, moved or dictated receipt or a recorded payment shows here too
+  const all = useMoney();
+  const projects = useMemo(() => liveProjects(all), [all]);
+  const f = finance(period, projects);
   const max = Math.max(1, ...f.bars.flatMap(b => [b.rec, b.exp]));
   const open = projects.filter(p => p.status !== "completed" && balance(p) > 0).sort((a, b) => balance(b) - balance(a));
   const byCat = (["Materials", "Labor", "Tools", "Other"] as const).map(k => ({ k, v: sum(f.exps.filter(e => e.category === k).map(e => e.amount)) })).filter(x => x.v > 0);
@@ -27,7 +32,7 @@ export default function Finances() {
     const exp = projects.flatMap(p => p.expenses.map(x => ({ id: x.id, date: x.date, amount: -x.amount, kind: "expenses" as const, title: x.vendor, sub: `${x.category} · ${p.title}`, receipt: x.category === "Materials" })));
     const s = q.trim().toLowerCase();
     return [...inc, ...exp].filter(x => txf === "all" || (txf === "receipts" ? x.receipt : x.kind === txf)).filter(x => !s || (x.title + " " + x.sub).toLowerCase().includes(s)).sort((a, b) => b.date.localeCompare(a.date));
-  }, [q, txf]);
+  }, [q, txf, projects]);
   return (
     <div className="qm2-page">
       <BackBar href="/v2/more" label={t("More")} />
@@ -121,7 +126,7 @@ export default function Finances() {
         <>
           <div className="qm2-caption">{t("Workers")}</div>
           <div className="qm2-list">
-            {workers.map(w => { const tt = workerTotals(w.id); return (
+            {workers.map(w => { const tt = liveWorkerTotals(all, w.id); return (
               <Row key={w.id} icon={<Avatar name={w.name} />} iconBg="transparent" title={w.name} sub={`${t(w.role)} · ${tt.hours} h · ${t("Accrued")} ${money(tt.accrued)}`}
                 end={<span style={{ textAlign: "right" }}><span className="qm2-num" style={{ display: "block", color: "var(--text)", fontWeight: 600 }}>{money(tt.owed)}</span><span style={{ fontSize: 12 }}>{t("To pay")}</span></span>} onClick={() => toast(t("Opens settle-up with the worker"))} />
             ); })}
@@ -133,6 +138,9 @@ export default function Finances() {
                 title={`${workers.find(w => w.id === s.workerId)?.name} · ${s.hours} h`}
                 sub={<>{fmtDate(s.date, locale)} · {s.start} – {s.end}<br /><Badge tone={gpsLabel[s.gps].tone}>{t(gpsLabel[s.gps].label)}</Badge> <Badge tone={shiftLabel[s.status].tone}>{t(shiftLabel[s.status].label)}</Badge></>} chevron={false} />
             ))}
+            {workers.flatMap(w => liveWorkerTotals(all, w.id).logged.map(e => (
+              <Row key={e.id} wrap icon={<MapPin size={18} />} iconBg="#FF2D55" title={`${w.name} · ${e.hours} h`}
+                sub={<>{fmtDate(e.date, locale)} · {projects.find(p => p.id === e.projectId)?.title}<br /><Badge tone="gray">{t("voice log")}</Badge></>} chevron={false} />)))}
           </div>
         </>
       )}

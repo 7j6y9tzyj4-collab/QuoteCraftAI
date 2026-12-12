@@ -5,6 +5,8 @@ import { Bell, CircleUserRound, Plus, Receipt, Clock, DollarSign, CalendarPlus, 
 import { DemoBadge, Row, fmtDate, maps, sms, tel } from "@/components/v2/ui";
 import { useShell } from "@/components/v2/Shell";
 import { clientById, homeFinance, money, projectById, today } from "@/lib/v2/demo";
+import { liveProjects } from "@/lib/v2/projectMoney";
+import { useMoney } from "@/components/v2/owner/useMoney";
 
 const ATT_ICON = { helper: { I: UserRoundCheck, bg: "#34C759" }, estimate: { I: FileClock, bg: "#FF9500" }, payment: { I: BellRing, bg: "#FF3B30" } } as const;
 
@@ -12,7 +14,7 @@ export default function Home() {
   const { toast, t, locale } = useShell();
   const [greet, setGreet] = useState("Hello");
   useEffect(() => { const h = new Date().getHours(); setGreet(h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening"); }, []);
-  const f = homeFinance();
+  const f = homeFinance(liveProjects(useMoney()));
   const greeting = greet === "Good morning" ? t("Good morning") : greet === "Good afternoon" ? t("Good afternoon") : greet === "Good evening" ? t("Good evening") : t("Hello");
   return (
     <div className="qm2-page">

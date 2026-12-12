@@ -44,11 +44,11 @@ A row is done only when its "Done when" holds **and** every listed test is recor
 | Area | screen | partial | entry | absent | changed | server | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Estimates | 13 | 4 | 4 | 0 | 1 | 0 | 22 |
-| Payments and project money | 10 | 5 | 5 | 8 | 0 | 0 | 28 |
+| Payments and project money | 18 | 5 | 5 | 0 | 0 | 0 | 28 |
 | Team and helpers | 7 | 5 | 1 | 3 | 0 | 2 | 18 |
 | Clients, site survey, tools | 3 | 0 | 7 | 1 | 0 | 0 | 11 |
 | Account, settings, platform | 0 | 0 | 6 | 5 | 2 | 5 | 18 |
-| **All** | **33** | **14** | **23** | **17** | **3** | **7** | **97** |
+| **All** | **41** | **14** | **23** | **9** | **3** | **7** | **97** |
 
 ## Estimates
 
@@ -115,8 +115,8 @@ A row is done only when its "Done when" holds **and** every listed test is recor
 | P01 | Project statement: labor + material receipts − client payments = balance | `PaymentsScreen` | `screen` | Project details card and rows |
 | P02 | Record a client payment (amount, date, method) | Payments | `screen` | "Add Payment or Expense" sheet, local only |
 | P03 | Add a receipt from a photo (AI reads store, date, total); batch of several receipts | `api/parse-receipt`; `ReceiptBatch` | `partial` | Owner: quick action toast. Worker portal has the screen |
-| P04 | Receipts from Gmail automatically (one-time script set-up) | `MailReceiptsSetup`; `api/receipts-mail` | `absent` |  |
-| P05 | Move a receipt to another project; AI assigns a batch across a client's projects | `api/receipt-assign` | `absent` |  |
+| P04 | Receipts from Gmail automatically (one-time script set-up) | `MailReceiptsSetup`; `api/receipts-mail` | `screen` | More › Receipts & Expenses › Receipts from e-mail: the set-up steps and a sample of found receipts; one already in a project is shown as such (`findDuplicate`), a new one goes by Job Name (`matchStatementByName`). *Demo — needs real integration:* the Apps Script, its key and the mail check in the owner's Google account |
+| P05 | Move a receipt to another project; AI assigns a batch across a client's projects | `api/receipt-assign` | `screen` | Project › Materials & Expenses: tap a receipt → Move to project (refused when the target already has it); More › Receipts & Expenses: assign a batch across a client's projects with a reason per receipt, duplicates skipped. *Demo — needs real integration:* the AI assignment (`api/receipt-assign`) and saving |
 | P06 | Who paid for a receipt: business card or helper (to reimburse), read from the last 4 digits | Payments; company profile cards | `screen` | Project › Materials & Expenses: each receipt shows "Business card ··4417", "{helper} — to reimburse" or "Ask who paid" by the application's `payerFor`; the helper's receipts appear under "To reimburse" (`crewSummary`). *Demo — needs real integration:* sample cards, the Company Profile card list and saving the answer |
 | P07 | Materials: estimate → actual; bill the client by receipts or by the estimate | `MaterialsCompare` | `screen` | Project › Materials & Expenses: estimate vs receipts, billing mode (by receipts / by estimate / included), client total by `statementTotals`. *Demo — needs real integration:* the materials amount comes from the sample, not from the linked estimate; changes live in memory |
 | P08 | Profit per project with a warning when helpers take over 75 % of the labor; hours budget | `ProfitCard`; `HoursBudget` | `partial` | "Estimated project profit" card; no warning, no hours budget |
@@ -127,18 +127,18 @@ A row is done only when its "Done when" holds **and** every listed test is recor
 | P13 | "Awaiting payment" on Home with a ready SMS | `PaymentsDue` | `screen` | Unpaid balances and a reminder row |
 | P14 | "How much to collect now" | Payments | `screen` | Project › Payments top card and the Payments row: "Collect now" by `dueNowOf`; recording a payment warns about a possible duplicate (same amount, same day). *Demo — needs real integration:* the "Request payment" action and Finances › Unpaid |
 | P15 | Punch list by voice; helper ticks items | Payments; worker link | `partial` | "Tasks & Notes" row; worker task checkboxes |
-| P16 | Job sign-off: the client signs with a finger on a link | `SignoffBox`; `/e/[token]`; `api/signoff-sign` | `absent` |  |
+| P16 | Job sign-off: the client signs with a finger on a link | `SignoffBox`; `/e/[token]`; `api/signoff-sign` | `screen` | Project › Job sign-off (punch list, create link, status); Client › Job sign-off: signature with a finger, name, consent; a sent sign-off can be signed once, open items are kept. *Demo — needs real integration:* the link and token (`lib/signoffLink.ts`), saving the signature and the copy for the contractor |
 | P17 | Ask for a Google review (ready SMS, remembers the date) | `ReviewAsk` | `entry` | Row "Review Requests" |
 | P18 | Shopping list per project by voice, shared with the helper | `ShopList`; `api/shop` | `entry` | Row "Shopping List & Materials" |
-| P19 | Voice log: hours, payments and receipts without a photo, by voice | `VoiceLog`; `api/voice-log` | `absent` |  |
+| P19 | Voice log: hours, payments and receipts without a photo, by voice | `VoiceLog`; `api/voice-log` | `screen` | More › Receipts & Expenses › Voice log: a sample recording becomes hours, a payment and a receipt for the owner to check; an entry that would duplicate an existing one starts switched off. *Demo — needs real integration:* recording, speech-to-text and `api/voice-log` |
 | P20 | Own expenses (tools, own materials) | Payments | `entry` | Row "Receipts & Expenses" |
 | P21 | Receipts for a month as one ZIP (photos by project + table + PDF) | `MonthReceiptsButton` | `entry` | Row "Reports & Export" |
 | P22 | Year report; CSV for the accountant / QuickBooks | `YearReport` | `entry` | Row "Reports & Export" |
-| P23 | Import purchases from a store export (Home Depot, Lowe's, Menards) | `StoreImport` | `absent` |  |
-| P24 | "Where did I buy this?" — photo of leftover material → the receipt it was on | `FindPurchase`; `api/find-purchase` | `absent` |  |
-| P25 | Client decisions log (question → last answer → date) | `ClientDecisions` | `absent` |  |
+| P23 | Import purchases from a store export (Home Depot, Lowe's, Menards) | `StoreImport` | `screen` | More › Receipts & Expenses › Import purchases: Home Depot, Lowe's, Menards, Floor & Decor, other store; CSV and Excel read by the application's own `lib/storeImport.ts`; tax column or percentage; duplicates skipped, checked again at save; project by Job Name. *Demo — needs real integration:* saving to the projects |
+| P24 | "Where did I buy this?" — photo of leftover material → the receipt it was on | `FindPurchase`; `api/find-purchase` | `screen` | More › Receipts & Expenses › Where did I buy this?: search by name or product code over every project's receipts. *Demo — needs real integration:* reading the product from a photo (`api/find-purchase`) |
+| P25 | Client decisions log (question → last answer → date) | `ClientDecisions` | `screen` | Project › Client decisions: question → last answer → date, old answers kept in the history (the current screen's rule). *Demo — needs real integration:* saving |
 | P26 | Project photos from the owner and helpers | `StatementPhotos` | `screen` | Project photos row; client Photos |
-| P27 | Nearest stores to the job address | `StoreLinks` | `absent` |  |
+| P27 | Nearest stores to the job address | `StoreLinks` | `screen` | Project › Nearest stores: the current list (Home Depot, Menards, Lowe's, Sherwin-Williams, Floor & Decor) and its map search near the job address. Works as it is; *needs real integration* only for the project's real address |
 | P28 | Earned by labor this month | `MonthEarnings` | `screen` | Finances |
 
 ### Plan

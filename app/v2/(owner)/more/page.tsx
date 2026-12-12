@@ -31,7 +31,7 @@ export default function More() {
             <Row href="/v2/finances" icon={<Wallet size={18} />} iconBg="#34C759" title={t("Payments & Finances")} />
             <Row onClick={open(t("Schedule"))} icon={<CalendarDays size={18} />} iconBg="#FF3B30" title={t("Schedule")} />
             <Row href="/v2/finances" icon={<HardHat size={18} />} iconBg="#5856D6" title={t("Team & Workers")} sub={t("Hours, GPS shifts, payouts")} />
-            <Row onClick={open(t("Receipts & Expenses"))} icon={<Receipt size={18} />} iconBg="#FF9500" title={t("Receipts & Expenses")} />
+            <Row href="/v2/tools/receipts" icon={<Receipt size={18} />} iconBg="#FF9500" title={t("Receipts & Expenses")} sub={t("Import, e-mail, voice, where did I buy this")} />
             <Row onClick={open(t("Reports & Export"))} icon={<FileBarChart size={18} />} iconBg="#007AFF" title={t("Reports & Export")} />
           </div>
 

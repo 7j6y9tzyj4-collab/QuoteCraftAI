@@ -100,18 +100,18 @@ export const projectsOf = (clientId: string) => projects.filter(p => p.clientId 
 
 export const THIS_MONTH = "2026-12";
 
-export function homeFinance() {
-  const pays = projects.flatMap(p => p.payments);
+export function homeFinance(list: DemoProject[] = projects) {
+  const pays = list.flatMap(p => p.payments);
   const receivedMonth = sum(pays.filter(p => monthOf(p.date) === THIS_MONTH).map(p => p.amount));
-  const outstanding = sum(projects.filter(p => p.status !== "completed").map(balance));
+  const outstanding = sum(list.filter(p => p.status !== "completed").map(balance));
   const dueNow = 3200; // demo: progress payment requested on the active kitchen job
   return { receivedMonth, outstanding, dueNow };
 }
 
 // Finances by period (demo data aggregated by week buckets / months)
 export type Period = "week" | "month" | "year";
-export function finance(period: Period) {
-  const pays = projects.flatMap(p => p.payments), exps = projects.flatMap(p => p.expenses);
+export function finance(period: Period, list: DemoProject[] = projects) {
+  const pays = list.flatMap(p => p.payments), exps = list.flatMap(p => p.expenses);
   const inRange = (d: string) => period === "week" ? d >= "2026-12-04" && d <= "2026-12-10" : period === "month" ? monthOf(d) === THIS_MONTH : d.startsWith("2026");
   const rec = sum(pays.filter(p => inRange(p.date)).map(p => p.amount));
   const exp = sum(exps.filter(e => inRange(e.date)).map(e => e.amount));

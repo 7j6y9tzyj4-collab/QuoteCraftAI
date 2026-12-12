@@ -135,5 +135,9 @@ export function LanguageList() {
 export const tel = (phone: string) => `tel:${phone}`;
 export const sms = (phone: string) => `sms:${phone}`;
 export const maps = (addr: string) => `https://maps.apple.com/?q=${encodeURIComponent(addr)}`;
-export const fmtDate = (d: string, locale: string, opts: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" }) =>
-  new Date(d.length === 7 ? d + "-15T12:00:00" : d + "T12:00:00").toLocaleDateString(locale, opts);
+// Dates come as YYYY-MM-DD, YYYY-MM, or — in receipts saved by the current application and store files — MM/DD/YYYY.
+const isoDay = (d: string) => { const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(d.trim()); return m ? `${m[3]}-${m[1]!.padStart(2, "0")}-${m[2]!.padStart(2, "0")}` : d; };
+export const fmtDate = (d: string, locale: string, opts: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" }) => {
+  const x = isoDay(d);
+  return new Date(x.length === 7 ? x + "-15T12:00:00" : x + "T12:00:00").toLocaleDateString(locale, opts);
+};

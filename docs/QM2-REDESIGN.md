@@ -157,3 +157,31 @@ rules as the estimate files: no Supabase, network, environment, storage or globa
   "Technical debt"); the unit test compares them with the originals.
 - **Tests:** `tests/unit/v2_project_money.test.mjs`.
 
+## Project money, second part (inventory P04, P05, P16, P19, P23, P24, P25, P27)
+
+Owner approval, 11 December 2026: `lib/storeImport.ts` is reused unchanged. It imports two functions of the npm
+package `fflate` (unzipping an Excel file in memory); the isolation test allows exactly that package and those two
+names for that module, and nothing else.
+
+- **One store for the visit** (`lib/v2/moneyStore.ts`): the owner's projects as `getProjectMoney()` gives them, so a
+  receipt imported, moved or dictated on one screen shows up in the project on another. In memory only.
+- **Import purchases (P23).** The same stores, file types, default tax and file-name rule as the current import; the
+  file is read in the browser by `readTable` / `parseStoreExport` and placed by `placeRows`. New protection: every
+  receipt is checked again against every project at the moment of saving, so a double tap or the same file twice
+  never adds a second copy. Sample files for Home Depot (comma, tax column), Lowe's and Menards (semicolon, no tax).
+- **Move (P05).** Tap a receipt → Move to project; refused when the target already has it. Batch assignment across
+  a client's projects: suggestions with reasons, confirmed by the owner, duplicates skipped.
+- **Where did I buy this? (P24).** Search by name or product code over every project's receipts; the photo step
+  (AI) is not in the preview.
+- **Client decisions (P25).** The current screen's rule: a changed answer keeps the old one with its date.
+- **Nearest stores (P27).** The current list and map search.
+- **Voice log (P19).** A sample recording becomes entries to check; a would-be duplicate starts switched off.
+- **Receipts from e-mail (P04).** Set-up steps and a sample of found receipts; no script, key or connection.
+- **Job sign-off (P16).** Owner: punch list, create link, status. Client: a Server Component page with the access
+  check passes only the client's own sign-off to the browser; signature with a finger, name and consent; a sent
+  sign-off can be signed once. The client's screen imports no owner data.
+- **Finance views follow the visit** (`liveProjects()` in `lib/v2/projectMoney.ts`): Home, Projects, the client
+  profile and Payments & Finances read the visit's statements — payments, receipts as `statementTotals` counts them
+  (a deposit is not an expense, a return is negative), recorded helper hours at the helper's rate, and the sample's
+  other expenses. At the start the figures equal the sample exactly.
+- **Tests:** `tests/unit/v2_receipts.test.mjs`.
