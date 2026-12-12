@@ -24,6 +24,11 @@ export default function SiteSurvey() {
   const [err, setErr] = useState("");
   const [del, setDel] = useState(false);
   const urls = useRef<string[]>([]);
+  // sample names and notes are shown in the interface language until the user edits them; what the user types is
+  // kept and shown exactly as typed (Codex, PR #27)
+  const [typed, setTyped] = useState<Set<string>>(() => new Set());
+  const shown = (r: Room, f: "name" | "notes") => (typed.has(`${r.id}:${f}`) ? r[f] : t(r[f]));
+  const typeIn = (r: Room, f: "name" | "notes", v: string) => { setTyped(s => new Set(s).add(`${r.id}:${f}`)); setRoom({ [f]: v } as Partial<Room>); };
   const timer = useRef<number | null>(null);
   useEffect(() => () => { urls.current.forEach(u => URL.revokeObjectURL(u)); if (timer.current) window.clearTimeout(timer.current); }, []);
 
@@ -32,34 +37,39 @@ export default function SiteSurvey() {
   const pics = photos[room.id] ?? [];
   const plan = plans[room.id];
   const nf = (n: number | null, unit: string) => (n === null ? "—" : `${n.toLocaleString(locale)} ${unit}`);
+  // a pending plan is cancelled by any change, so a plan never shows numbers from sizes that changed meanwhile (Codex, PR #27)
+  const cancelPending = () => { if (timer.current) { window.clearTimeout(timer.current); timer.current = null; setBusy(false); } };
   const setRoom = (patch: Partial<Room>) => {
+    cancelPending();
     setSurvey(s => ({ ...s, rooms: s.rooms.map(r => (r.id === room.id ? { ...r, ...patch } : r)) }));
     // sizes or doors / windows changed: the plan no longer matches the areas
     if (["length", "width", "height", "openings"].some(k => k in patch)) setPlans(p => { if (!p[room.id]) return p; const n = { ...p }; delete n[room.id]; return n; });
     setErr("");
   };
-  const addRoom = () => { const r = emptyRoom(t("Room {number}", { number: survey.rooms.length + 1 })); setSurvey(s => ({ ...s, rooms: [...s.rooms, r] })); setSel(r.id); setErr(""); };
+  const addRoom = () => { cancelPending(); const r = emptyRoom(t("Room {number}", { number: survey.rooms.length + 1 })); setTyped(s => new Set(s).add(`${r.id}:name`).add(`${r.id}:notes`)); setSurvey(s => ({ ...s, rooms: [...s.rooms, r] })); setSel(r.id); setErr(""); };
   const removeRoom = () => {
+    cancelPending();
     (photos[room.id] ?? []).forEach(p => URL.revokeObjectURL(p.url));
     const rest = survey.rooms.filter(r => r.id !== room.id);
     setSurvey(s => ({ ...s, rooms: rest })); setSel(rest[0]!.id); setDel(false);
   };
   const addPhotos = (files: FileList | null) => {
     if (!files) return;
+    cancelPending();
     const ok = Array.from(files).filter(f => PHOTO_TYPES.includes(f.type)).slice(0, Math.max(0, MAX_PHOTOS - pics.length));
     const skipped = files.length - ok.length;
     const add = ok.map(f => { const url = URL.createObjectURL(f); urls.current.push(url); return { id: `${f.name}-${f.size}-${Math.random().toString(36).slice(2, 7)}`, url, name: f.name }; });
     setPhotos(p => ({ ...p, [room.id]: [...(p[room.id] ?? []), ...add] }));
     setErr(skipped > 0 ? t("Some files were not added: JPEG, PNG or WebP only, up to {max} photos per room.", { max: MAX_PHOTOS }) : "");
   };
-  const removePhoto = (ph: Photo) => { URL.revokeObjectURL(ph.url); setPhotos(p => ({ ...p, [room.id]: (p[room.id] ?? []).filter(x => x.id !== ph.id) })); };
+  const removePhoto = (ph: Photo) => { cancelPending(); URL.revokeObjectURL(ph.url); setPhotos(p => ({ ...p, [room.id]: (p[room.id] ?? []).filter(x => x.id !== ph.id) })); };
   const makePlan = () => {
     if (busy) return;
     const p = samplePlan(room, pics.length, new Date().toISOString());
     if (!p) { setErr(t("Length and width are needed for the floor and wall areas.")); return; }
     setErr(""); setBusy(true);
     const rid = room.id;
-    timer.current = window.setTimeout(() => { setPlans(x => ({ ...x, [rid]: p })); setBusy(false); }, DELAY);
+    timer.current = window.setTimeout(() => { timer.current = null; setPlans(x => ({ ...x, [rid]: p })); setBusy(false); }, DELAY);
   };
   const sizeField = (key: "length" | "width" | "height", label: string) => {
     const v = room[key], bad = v.trim() !== "" && parseInches(v) === null;
@@ -81,9 +91,9 @@ export default function SiteSurvey() {
       <div className="qm2-caption">{t("Rooms")}</div>
       <div className="qm2-list" role="listbox" aria-label={t("Rooms")}>
         {survey.rooms.map(r => { const ar = areasOf(r); return (
-          <button key={r.id} role="option" aria-selected={r.id === room.id} className="qm2-row qm2-radio noicon" onClick={() => { setSel(r.id); setErr(""); }}>
+          <button key={r.id} role="option" aria-selected={r.id === room.id} className="qm2-row qm2-radio noicon" onClick={() => { cancelPending(); setSel(r.id); setErr(""); }}>
             <span className="qm2-radio-dot" aria-hidden />
-            <span className="qm2-row-main"><span className="qm2-row-title">{r.name ? t(r.name) : t("Untitled room")}</span>
+            <span className="qm2-row-main"><span className="qm2-row-title">{r.name ? shown(r, "name") : t("Untitled room")}</span>
               <span className="qm2-row-sub" style={{ display: "block" }}>{ar.floorSqft === null ? t("Sizes missing") : t("Floor {area}", { area: nf(ar.floorSqft, "sq ft") })}{plans[r.id] ? " · " + t("Plan ready") : ""}</span></span>
           </button>); })}
         <button className="qm2-row" onClick={addRoom}><span className="qm2-row-ico" style={{ background: "#34C759" }}><Plus size={18} /></span><span className="qm2-row-main"><span className="qm2-row-title">{t("Add room")}</span></span></button>
@@ -91,7 +101,7 @@ export default function SiteSurvey() {
 
       <div className="qm2-caption">{t("Room")}</div>
       <div className="qm2-list">
-        <label className="qm2-field"><span className="qm2-flabel">{t("Name")}</span><input value={t(room.name)} onChange={e => setRoom({ name: e.target.value })} /></label>
+        <label className="qm2-field"><span className="qm2-flabel">{t("Name")}</span><input value={shown(room, "name")} onChange={e => typeIn(room, "name", e.target.value)} /></label>
         {sizeField("length", t("Length"))}
         {sizeField("width", t("Width"))}
         {sizeField("height", t("Ceiling height"))}
@@ -141,7 +151,7 @@ export default function SiteSurvey() {
 
       <div className="qm2-caption">{t("Notes")}</div>
       <div className="qm2-list"><div className="qm2-field"><label className="qm2-sr" htmlFor="room-notes">{t("Notes")}</label>
-        <textarea id="room-notes" rows={3} value={t(room.notes)} onChange={e => setRoom({ notes: e.target.value })} placeholder={t("What the client wants, what stays, what to check")} style={{ width: "100%" }} /></div></div>
+        <textarea id="room-notes" rows={3} value={shown(room, "notes")} onChange={e => typeIn(room, "notes", e.target.value)} placeholder={t("What the client wants, what stays, what to check")} style={{ width: "100%" }} /></div></div>
 
       {err && <p className="qm2-err" role="alert" style={{ marginTop: 10 }}>{err}</p>}
       <button className="qm2-primary" style={{ marginTop: 14 }} onClick={makePlan} disabled={busy} aria-busy={busy}>
@@ -150,7 +160,7 @@ export default function SiteSurvey() {
 
       {plan && (
         <div className="qm2-card qm2-pad" style={{ marginTop: 12 }} role="region" aria-label={t("Work plan")} data-plan>
-          <div className="qm2-row-title" style={{ fontWeight: 600 }}>{t("Work plan")} · {room.name ? t(room.name) : t("Untitled room")}</div>
+          <div className="qm2-row-title" style={{ fontWeight: 600 }}>{t("Work plan")} · {room.name ? shown(room, "name") : t("Untitled room")}</div>
           <p className="qm2-sub" style={{ margin: "4px 0 0" }}>{t(plan.summary)} {t(plan.condition)}</p>
           <div className="qm2-list" style={{ marginTop: 10 }}>
             {plan.tasks.map(tk => (
@@ -165,7 +175,7 @@ export default function SiteSurvey() {
         </div>)}
 
       {survey.rooms.length > 1 && <button className="qm2-ghost qm2-danger-text" style={{ marginTop: 14 }} onClick={() => setDel(true)}><Trash2 size={16} aria-hidden /> {t("Delete this room")}</button>}
-      <Sheet open={del} onClose={() => setDel(false)} title={t("Delete {name}?", { name: room.name ? t(room.name) : t("Untitled room") })}>
+      <Sheet open={del} onClose={() => setDel(false)} title={t("Delete {name}?", { name: room.name ? shown(room, "name") : t("Untitled room") })}>
         <p style={{ margin: "4px 0 14px" }}>{t("Its sizes, photos, notes and plan will be removed from this survey.")}</p>
         <div style={{ display: "grid", gap: 8 }}>
           <button className="qm2-secondary qm2-danger" data-confirm="delete" onClick={removeRoom}>{t("Delete")}</button>

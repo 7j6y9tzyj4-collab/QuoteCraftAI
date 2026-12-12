@@ -47,6 +47,9 @@ t(page.includes("URL.createObjectURL(f)") && (page.match(/URL\.revokeObjectURL/g
 t(page.includes('accept={PHOTO_TYPES.join(",")}') && page.includes("PHOTO_TYPES.includes(f.type)") && page.includes("MAX_PHOTOS - pics.length"), "the photo picker keeps the server's types and limit");
 t(page.includes('["length", "width", "height", "openings"].some(k => k in patch)'), "changing sizes or doors / windows drops the old plan");
 t(page.includes('data-confirm="delete" onClick={removeRoom}') && page.includes("survey.rooms.length > 1 &&"), "a room is deleted only after a confirmation, and the last room stays");
+// Codex, PR #27: a pending plan is cancelled by any change; typed names and notes are never translated
+t((page.match(/cancelPending\(\)/g) || []).length >= 6 && page.includes("const cancelPending = () => { if (timer.current) { window.clearTimeout(timer.current); timer.current = null; setBusy(false); } };") && /const setRoom = \(patch: Partial<Room>\) => \{\s+cancelPending\(\);/.test(page), "any change cancels a plan that is still being made");
+t(page.includes('const shown = (r: Room, f: "name" | "notes") => (typed.has(`${r.id}:${f}`) ? r[f] : t(r[f]));') && page.includes('value={shown(room, "name")} onChange={e => typeIn(room, "name", e.target.value)}') && page.includes('value={shown(room, "notes")} onChange={e => typeIn(room, "notes", e.target.value)}') && !page.includes("value={t(room."), "what the user types is shown as typed, never translated");
 t(read("app/v2/(owner)/more/page.tsx").includes('href="/v2/tools/scans"') && read("app/v2/(owner)/tools/scans/page.tsx").includes('href="/v2/tools/survey"'), "More › 3D Scans & Room Plans › Site survey");
 t(!/href=/.test(read("app/v2/(owner)/tools/scans/page.tsx").split("Coming next")[1]), "the tools still to come are not links");
 t(!read("lib/survey.ts").includes("v2"), "lib/survey.ts is not changed for the preview");
