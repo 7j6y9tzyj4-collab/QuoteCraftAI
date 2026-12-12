@@ -51,6 +51,8 @@ const walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDi
 // is their only in-repository transitive dependency (a type referenced from lib/statement) and is held to the same
 // rules. lib/storeImport also imports two functions of the npm package "fflate" (unzipping an Excel file in memory);
 // that is the only package any reused module may import, and only those two names.
+// lib/outline (finger drawing → walls, RoomDraw) and lib/floorGeo (floor-plan geometry, moved out of FloorDraft
+// unchanged): the room plan (C06); no imports but lib/survey, not protected areas.
 // Type-only references a reused module may keep to a module the preview never loads: TypeScript erases them, so no
 // code of the target reaches the preview. lib/survey's Room names lib/tiles' RoomTiles type (lib/tiles itself uses
 // three.js and is NOT reusable); the preview does not use that field.
@@ -59,7 +61,7 @@ const TYPE_ONLY = { "lib/survey": ["lib/tiles"] };
 // lib/aiCredits/core: the business-independent AI credits rules (S05; no imports, no money, held to the same rules).
 // lib/company: the company profile's shape and cleanCompany, for the first-run set-up (S02; not a protected area,
 // no imports of its own; held to the same rules).
-const REUSED = ["lib/calcEngine", "lib/tiers", "lib/calcTypes", "lib/types", "lib/statement", "lib/receiptBatch", "lib/changeOrder", "lib/storeImport", "lib/company", "lib/aiCredits/core", "lib/survey"];
+const REUSED = ["lib/calcEngine", "lib/tiers", "lib/calcTypes", "lib/types", "lib/statement", "lib/receiptBatch", "lib/changeOrder", "lib/storeImport", "lib/company", "lib/aiCredits/core", "lib/survey", "lib/outline", "lib/floorGeo"];
 const PACKAGES = { "lib/storeImport": { fflate: ["unzipSync", "strFromU8"] } };
 const files = ["app/v2", "components/v2", "lib/v2"].flatMap(d => walk(path.join(root, d))).filter(f => /\.(tsx?|css)$/.test(f));
 for (const f of files) {

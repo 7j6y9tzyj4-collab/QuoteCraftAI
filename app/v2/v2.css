@@ -415,7 +415,7 @@
 .qm2-eline input:focus-visible, .qm2-eline select:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; border-radius: 8px; }
 .qm2-chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .qm2-chip { min-height: 44px; padding: 0 14px; border-radius: 99px; background: var(--card-2); color: var(--text-2); font-size: 14px; font-weight: 500; }
-.qm2-chip[aria-pressed="true"] { background: var(--tint-blue); color: var(--accent-text); }
+.qm2-chip[aria-pressed="true"], .qm2-chip[aria-checked="true"] { background: var(--tint-blue); color: var(--accent-text); }
 
 /* Client estimate: choosing one of the options */
 .qm2-radio { width: 100%; text-align: left; }
@@ -446,3 +446,8 @@
 .qm2-btn-google { background: #fff; color: #1F1F1F; border: 1px solid #747775; }
 .qm2-btn-apple:disabled, .qm2-btn-google:disabled { opacity: 0.6; cursor: default; }
 .qm2-primary .qm2-spin, .qm2-secondary .qm2-spin { margin-right: 6px; vertical-align: -3px; }
+/* room plan (C06) */
+.qm2-tools { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.qm2-tools .qm2-secondary { min-height: 48px; display: flex; align-items: center; justify-content: center; gap: 6px; }
+.qm2-tools .qm2-secondary:disabled { opacity: 0.45; }
+.qm2-float { background: var(--card) !important; box-shadow: var(--shadow); border-radius: 999px !important; width: 40px; height: 40px; display: grid; place-items: center; }

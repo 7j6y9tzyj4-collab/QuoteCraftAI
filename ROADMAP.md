@@ -35,7 +35,7 @@ rather than written again, and proven server logic is not rewritten without need
 
 1. Native Apple pass over every existing screen (master spec, section 4).
 2. (Estimate block done, PR #14 and #15; E15 and E20 are still menu rows. Project money: P06, P07, P12, P14 in PR #16;
-   P04, P05, P16, P19, P23, P24, P25, P27 in the second PR. Team block in small PRs: W13 hours calendar (PR #18) and W08 shopping list (PR #19) merged; W15 on-site card (PR #20) merged. Links and account block in small PRs: S12 new version (PR #21) and S11 feedback (PR #22) merged; S02 first-run set-up (PR #23) merged; S05 AI usage (PR #24) merged; C04 client link (PR #25) merged; S01 sign-in (PR #26) merged — the account block is complete. Complex tools, one PR each: C05 site survey in review; C06 room plan, C07 3D, C08 iPhone scan, C09 meeting recorder, C10 translator, C11 website leads next; S05 AI usage, C04 links (demo screens) and S01 sign-in (demo screens) next, each its own PR.)
+   P04, P05, P16, P19, P23, P24, P25, P27 in the second PR. Team block in small PRs: W13 hours calendar (PR #18) and W08 shopping list (PR #19) merged; W15 on-site card (PR #20) merged. Links and account block in small PRs: S12 new version (PR #21) and S11 feedback (PR #22) merged; S02 first-run set-up (PR #23) merged; S05 AI usage (PR #24) merged; C04 client link (PR #25) merged; S01 sign-in (PR #26) merged — the account block is complete. Complex tools, one PR each: C05 site survey (PR #27) merged; C06 room plan in review (one survey shared by the tools and the estimate; still to bring over and kept: wall elevations, tile layout, fixtures, 45° corners, corner dragging and wall locks); C07 3D, C08 iPhone scan, C09 meeting recorder, C10 translator, C11 website leads next; S05 AI usage, C04 links (demo screens) and S01 sign-in (demo screens) next, each its own PR.)
    A designed place for each of the 29 functions that had none, and a full screen for each of the 21 that are only
    a menu row (`FEATURE_INVENTORY.md`, "Plan" tables). Suggested order: estimate (E04, E05, E07, E10, E14–E16, E20)
    → project money (P04–P07, P12, P14, P16, P19, P23–P25, P27) → team (W08, W13, W15) → links and account (C04,
@@ -206,6 +206,15 @@ App Store and TestFlight releases are a protected area: the owner approves each 
 A licensed market price source for the Regional Price Calculator, chosen by the owner
 (`docs/QM2-PRICE-SOURCES-UK.md`). Until then: company prices only.
 
+## One source of geometry (owner, 12 December 2026)
+
+The site survey, room plan, 3D view, LiDAR scan, material quantities and the estimate use **one** source of room
+geometry: the survey's rooms (`Survey` / `Room` in `lib/survey.ts` — sizes, outline, doors, windows, niches,
+partitions), with areas always from `roomAreas`. A size changed in one tool changes the dependent numbers in the
+others; nothing keeps its own copy. In the 2.0 preview this source is `lib/v2/surveyStore.ts` (one survey per visit;
+a geometry change clears the room's work plan); in the app it is the saved survey. Geometry never depends on the
+order or direction a room was drawn in (tests for rectangles and L-shapes from every corner, both directions).
+
 ## S02 first-run set-up — production-ready conditions (owner, 12 December 2026)
 
 The demo screen (PR #23) is **Demo Ready** only. It becomes Production Ready when all of these hold; most belong to
@@ -300,6 +309,9 @@ The demo screen is **Demo Ready** only. Authorization is a protected area: every
    store-from-file-name rule (`components/StoreImport.tsx`) live in screen components; `lib/v2/receiptTools.ts`
    copies them and `tests/unit/v2_receipts.test.mjs` checks the originals still contain the same lines. Move them
    into `lib/` with item 2.
+5. **Room-plan helpers still inside components.** FloorDraft's geometry moved to `lib/floorGeo.ts` (C06). RoomDraw's
+   save step and RoomSketch's resize keeping openings in place are still inside their components; move them the same
+   way (unchanged, with tests) when the 2.0 plan takes over those parts.
 4. **The labor price-list rescale lives in a screen component.** `components/Onboarding.tsx` scales every labor rate
    by "rate / 95" when it saves (once, only if no price list exists). Before S02 is connected, move it into the shared
    formulas module (item 1) with confirmation, preview and protection of hand-set prices (S02 conditions 4–6). Needs

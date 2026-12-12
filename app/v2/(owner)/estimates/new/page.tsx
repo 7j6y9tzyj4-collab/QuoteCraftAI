@@ -1,5 +1,7 @@
 "use client";
 import { Suspense, useState } from "react";
+import { surveyToPrompt } from "@/lib/survey";
+import { surveyStore } from "@/lib/v2/surveyStore";
 import { useSearchParams } from "next/navigation";
 import { Mic, Camera, Type, Sparkles, Paperclip, Save, Calculator, X } from "lucide-react";
 import Link from "next/link";
@@ -21,7 +23,9 @@ function NewEstimateInner() {
   const [mode, setMode] = useState<Mode>("text");
   const [clientId, setClientId] = useState("c-brooks");
   const [address, setAddress] = useState(clientById("c-brooks")!.address + ", " + clientById("c-brooks")!.city);
-  const [scope, setScope] = useState("Kitchen floor, about 280 sq ft. Remove old vinyl, repair a soft spot in the subfloor, install uncoupling membrane and 12×24 porcelain tile, grout and seal.");
+  // from the site survey: the current app's survey text (lib/survey.ts surveyToPrompt) — rooms, sizes, areas and the
+  // plan, so nothing is typed again
+  const [scope, setScope] = useState(() => sp.get("from") === "survey" ? surveyToPrompt(surveyStore.get()) : "Kitchen floor, about 280 sq ft. Remove old vinyl, repair a soft spot in the subfloor, install uncoupling membrane and 12×24 porcelain tile, grout and seal.");
   const [withMat, setWithMat] = useState(true);
   const [docLang, setDocLang] = useState<Lang>("en");      // language of the finished document — independent of the input / interface language
   const { photos, add: addPhotos, remove: removePhoto } = usePhotoUrls(12);   // previews stay valid when more photos are added
