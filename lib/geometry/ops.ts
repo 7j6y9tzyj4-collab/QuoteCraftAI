@@ -1,0 +1,242 @@
+// QuoteMaister Geometry Engine — the one way to change a room (owner, 12 December 2026).
+// Every tool (site survey, room plan, 3D, scan, material calculator, AI estimate) changes geometry only through apply():
+//   1. the operation is checked (a real length, an existing wall / element, a usable outline) — a bad one is refused;
+//   2. it is applied to a copy of the room — the input is never changed;
+//   3. the room's parts are fitted to the new shape (fit.ts) and every adjustment is listed;
+//   4. removing an element, or any adjustment that removes or resizes one, waits for the owner's confirmation:
+//      without { confirm: true } the result is a preview and the room stays as it was.
+// So an operation either succeeds as a whole or leaves the previous state untouched (atomic), and applyAll() does the
+// same for several operations together (the words editor's "set wall A to 12 ft; add a door"). Exact: no rounding.
+import type { InnerWall, Opening, Part, Room, Survey } from "../survey";
+import { setEdgeLen, moveVertex, type Lock as FloorLock } from "../floorGeo";
+import { fitRoom, isDestructive, MIN_PARTITION, type Change } from "./fit";
+import { ensureIds } from "./model";
+import { autoLock, clipSegment, isRect, normalize, shapeOf, sideSpan, validOutline, type Lock, type P, type Shape } from "./shape";
+import { MAX_LENGTH, parseLength, same, storeLength, validLength, type Inches } from "./units";
+
+export type Op =
+  | { type: "setSize"; dim: "length" | "width" | "height"; value: Inches }
+  | { type: "setWall"; wall: string; value: Inches }
+  | { type: "moveCorner"; index: number; to: P }
+  | { type: "setOutline"; pts: P[]; locks?: Lock[] }
+  | { type: "clearOutline" }
+  | { type: "addOpening"; opening: Opening }
+  | { type: "updateOpening"; id: string; patch: Partial<Omit<Opening, "id">> }
+  | { type: "removeOpening"; id: string }
+  | { type: "addPartition"; partition: InnerWall }
+  | { type: "updatePartition"; id: string; patch: Partial<Omit<InnerWall, "id">> }
+  | { type: "removePartition"; id: string }
+  | { type: "addPart"; part: Part }
+  | { type: "updatePart"; id: string; patch: Partial<Omit<Part, "id">> }
+  | { type: "removePart"; id: string };
+
+export type ApplyOptions = { confirm?: boolean };
+export type Result =
+  | { ok: true; room: Room; changes: Change[] }
+  | { ok: false; reason: "needs-confirm"; preview: Room; changes: Change[] }
+  | { ok: false; reason: "invalid"; error: string };
+
+/** The operations that change the room's size or shape (and so make a room's work plan out of date). */
+export const GEOMETRY_OPS: Op["type"][] = ["setSize", "setWall", "moveCorner", "setOutline", "clearOutline", "addOpening", "updateOpening", "removeOpening", "addPartition", "updatePartition", "removePartition", "addPart", "updatePart", "removePart"];
+
+const SIDES = ["A", "B", "C", "D"];
+const CORNERS = ["AB", "BC", "CD", "DA"];
+const bad = (error: string): Result => ({ ok: false, reason: "invalid", error });
+const finiteP = (p: unknown): p is P => Array.isArray(p) && p.length === 2 && p.every(v => typeof v === "number" && Number.isFinite(v));
+
+/** The room with a new outline (normalized to start at 0,0; the room's place on the floor moves by the same shift). */
+function withOutline(r: Room, pts: P[], locks: Lock[], ids: string[]): Room {
+  const n = normalize(pts);
+  const xs = n.pts.map(p => p[0]), ys = n.pts.map(p => p[1]);
+  const pos = r.floorPos ? { x: r.floorPos.x + n.dx, y: r.floorPos.y + n.dy } : r.floorPos;
+  return { ...r, outline: { pts: n.pts, ids }, locks, length: storeLength(Math.max(...xs)), width: storeLength(Math.max(...ys)), ...(pos ? { floorPos: pos } : {}) };
+}
+const outlineIds = (r: Room, n: number): string[] => (r.outline?.ids && r.outline.ids.length === n ? [...r.outline.ids] : Array.from({ length: n }, (_, i) => `w${i}`));
+const locksOk = (pts: P[], locks: Lock[]) => locks.every((l, i) => { const a = pts[i]!, b = pts[(i + 1) % pts.length]!; return !l || (l === "H" ? same(a[1], b[1]) : same(a[0], b[0])); });
+
+/** Step 1 + 2: the operation on a copy of the room, or the reason it is refused. */
+function step(r: Room, s: Shape | null, op: Op): { room: Room; explicit?: Change } | { error: string } {
+  switch (op.type) {
+    case "setSize": {
+      if (!validLength(op.value)) return { error: "not-a-length" };
+      if (op.dim === "height") return { room: { ...r, height: storeLength(op.value) } };
+      const next = { ...r, [op.dim]: storeLength(op.value) } as Room;
+      // a drawn shape no longer matches a new length / width: it becomes a rectangle, and the owner is asked first
+      // (a drawn plain rectangle loses nothing: it simply becomes length × width)
+      if (s?.drawn && !isRect(s)) return { room: { ...next, outline: undefined, locks: undefined }, explicit: { kind: "outline", id: "outline", action: "removed", before: r.outline } };
+      if (s?.drawn) return { room: { ...next, outline: undefined, locks: undefined } };
+      return { room: next };
+    }
+    case "setWall": {
+      if (!s) return { error: "no-size" };
+      if (!validLength(op.value)) return { error: "not-a-length" };
+      const w = s.walls.find(x => x.id === op.wall);
+      if (!w) return { error: "no-such-wall" };
+      if (!s.drawn) return { room: { ...r, [w.side === "A" || w.side === "C" ? "length" : "width"]: storeLength(op.value) } as Room };
+      const g = setEdgeLen({ pts: s.pts, locks: s.locks as FloorLock[], pos: [0, 0] }, w.index, op.value);
+      if (!locksOk(g.pts, s.locks)) return { error: "shape-cannot-close" };
+      const e = validOutline(g.pts); if (e) return { error: e };
+      return { room: withOutline(r, g.pts, s.locks, outlineIds(r, g.pts.length)) };
+    }
+    case "moveCorner": {
+      if (!s) return { error: "no-size" };
+      if (!s.drawn) return { error: "draw-the-room-first" };
+      if (!Number.isInteger(op.index) || op.index < 0 || op.index >= s.pts.length || !finiteP(op.to)) return { error: "no-such-corner" };
+      const g = moveVertex({ pts: s.pts, locks: s.locks as FloorLock[], pos: [0, 0] }, op.index, op.to);
+      if (!locksOk(g.pts, s.locks)) return { error: "shape-cannot-close" };
+      const e = validOutline(g.pts); if (e) return { error: e };
+      return { room: withOutline(r, g.pts, s.locks, outlineIds(r, g.pts.length)) };
+    }
+    case "setOutline": {
+      if (!Array.isArray(op.pts) || !op.pts.every(finiteP)) return { error: "not-a-number" };
+      const e = validOutline(op.pts); if (e) return { error: e };
+      const n = normalize(op.pts), xs = n.pts.map(p => p[0]), ys = n.pts.map(p => p[1]);
+      if (Math.max(...xs) > MAX_LENGTH || Math.max(...ys) > MAX_LENGTH) return { error: "not-a-length" };
+      const locks = op.locks && op.locks.length === op.pts.length ? op.locks : op.pts.map((p, i) => autoLock(p, op.pts[(i + 1) % op.pts.length]!));
+      if (!locksOk(op.pts, locks)) return { error: "shape-cannot-close" };
+      // a new drawing keeps the room's place on the floor (the drawing's own offset is not a move)
+      const room = withOutline(r, op.pts, locks, op.pts.map((_, i) => `w${i}`));
+      return { room: r.floorPos ? { ...room, floorPos: r.floorPos } : room };
+    }
+    case "clearOutline":
+      if (!r.outline) return { error: "nothing-to-clear" };
+      return { room: { ...r, outline: undefined, locks: undefined }, explicit: { kind: "outline", id: "outline", action: "removed", before: r.outline } };
+    case "addOpening": {
+      const o = op.opening;
+      if (!o || typeof o.id !== "string" || !o.id) return { error: "no-id" };
+      if ((r.openings ?? []).some(x => x.id === o.id)) return { error: "id-taken" };
+      const e = checkOpening(o, s); if (e) return { error: e };
+      return { room: { ...r, openings: [...(r.openings ?? []), { ...o }] } };
+    }
+    case "updateOpening": {
+      const i = (r.openings ?? []).findIndex(x => x.id === op.id); if (i < 0) return { error: "no-such-element" };
+      const o = { ...r.openings[i]!, ...op.patch, id: op.id };
+      const e = checkOpening(o, s); if (e) return { error: e };
+      return { room: { ...r, openings: r.openings.map((x, k) => (k === i ? o : x)) } };
+    }
+    case "removeOpening": {
+      const o = (r.openings ?? []).find(x => x.id === op.id); if (!o) return { error: "no-such-element" };
+      return { room: { ...r, openings: r.openings.filter(x => x.id !== op.id) }, explicit: { kind: "opening", id: op.id, action: "removed", before: o } };
+    }
+    case "addPartition": {
+      const w = op.partition;
+      if (!w || typeof w.id !== "string" || !w.id) return { error: "no-id" };
+      if ((r.walls ?? []).some(x => x.id === w.id)) return { error: "id-taken" };
+      const e = checkPartition(w, s); if (e) return { error: e };
+      return { room: { ...r, walls: [...(r.walls ?? []), { ...w }] } };
+    }
+    case "updatePartition": {
+      const list = r.walls ?? [], i = list.findIndex(x => x.id === op.id); if (i < 0) return { error: "no-such-element" };
+      const w = { ...list[i]!, ...op.patch, id: op.id };
+      const e = checkPartition(w, s); if (e) return { error: e };
+      return { room: { ...r, walls: list.map((x, k) => (k === i ? w : x)) } };
+    }
+    case "removePartition": {
+      const w = (r.walls ?? []).find(x => x.id === op.id); if (!w) return { error: "no-such-element" };
+      return { room: { ...r, walls: (r.walls ?? []).filter(x => x.id !== op.id) }, explicit: { kind: "partition", id: op.id, action: "removed", before: w } };
+    }
+    case "addPart": {
+      const p = op.part;
+      if (!p || typeof p.id !== "string" || !p.id) return { error: "no-id" };
+      if ((r.parts ?? []).some(x => x.id === p.id)) return { error: "id-taken" };
+      const e = checkPart(p, s); if (e) return { error: e };
+      return { room: { ...r, parts: [...(r.parts ?? []), { ...p }] } };
+    }
+    case "updatePart": {
+      const list = r.parts ?? [], i = list.findIndex(x => x.id === op.id); if (i < 0) return { error: "no-such-element" };
+      const p = { ...list[i]!, ...op.patch, id: op.id };
+      const e = checkPart(p, s); if (e) return { error: e };
+      return { room: { ...r, parts: list.map((x, k) => (k === i ? p : x)) } };
+    }
+    case "removePart": {
+      const p = (r.parts ?? []).find(x => x.id === op.id); if (!p) return { error: "no-such-element" };
+      return { room: { ...r, parts: (r.parts ?? []).filter(x => x.id !== op.id) }, explicit: { kind: p.kind === "cut" ? "cut" : "niche", id: op.id, action: "removed", before: p } };
+    }
+    default:
+      return { error: "unknown-operation" };
+  }
+}
+
+function checkOpening(o: Opening, s: Shape | null): string | null {
+  const w = parseLength(o.w), h = parseLength(o.h);
+  if (!validLength(w) || !validLength(h)) return "not-a-length";
+  if (!SIDES.includes(o.wall ?? "A")) return "no-such-wall";
+  if (o.t !== undefined && (typeof o.t !== "number" || !Number.isFinite(o.t) || o.t < 0 || o.t > 1)) return "not-a-position";
+  if (s && w > sideSpan(s, o.wall ?? "A").length + 1e-9) return "wider-than-wall";
+  return null;
+}
+function checkPartition(w: InnerWall, s: Shape | null): string | null {
+  if (![w.x1, w.y1, w.x2, w.y2].every(v => typeof v === "number" && Number.isFinite(v))) return "not-a-number";
+  if (Math.hypot(w.x2 - w.x1, w.y2 - w.y1) < MIN_PARTITION) return "too-short";
+  if (w.th !== undefined && !(w.th > 0 && w.th < 48)) return "not-a-length";
+  if (!s) return "no-size";
+  const c = clipSegment(s.pts, [w.x1, w.y1], [w.x2, w.y2]);
+  if (!c || !same(c[0][0], w.x1, 1e-6) || !same(c[0][1], w.y1, 1e-6) || !same(c[1][0], w.x2, 1e-6) || !same(c[1][1], w.y2, 1e-6)) return "outside-the-room";
+  return null;
+}
+function checkPart(p: Part, s: Shape | null): string | null {
+  const a = parseLength(p.length), d = parseLength(p.depth);
+  if (!validLength(a) || !validLength(d)) return "not-a-length";
+  if (p.kind !== "add" && p.kind !== "cut") return "unknown-kind";
+  if (!s) return "no-size";
+  if (s.drawn) return "draw-in-outline";      // on a drawn shape a niche or cut belongs in the outline itself
+  const L = s.box.x1 - s.box.x0, W = s.box.y1 - s.box.y0;
+  if (p.kind === "add") {
+    if (!SIDES.includes(p.wall ?? "")) return "no-such-wall";
+    if (a > ((p.wall === "A" || p.wall === "C") ? L : W)) return "longer-than-wall";
+    return null;
+  }
+  const k = CORNERS.indexOf(p.wall ?? ""); if (k < 0) return "no-such-corner";
+  const la = k % 2 === 0 ? L : W, ld = k % 2 === 0 ? W : L;
+  if (a > la - 1 || d > ld - 1) return "larger-than-room";
+  return null;
+}
+
+/** Apply one operation. The input room is never changed; on refusal or pending confirmation it stays the state. */
+export function apply(room: Room, op: Op, opts: ApplyOptions = {}): Result {
+  const r = ensureIds(room);
+  const s = shapeOf(r);
+  let st: ReturnType<typeof step>;
+  try { st = step(r, s, op); } catch { return bad("unknown-operation"); }
+  if ("error" in st) return bad(st.error);
+  const s2 = shapeOf(st.room);
+  if (s2) { const e = validOutline(s2.pts); if (e) return bad(e); }
+  if (s2 && (s2.box.x1 - s2.box.x0 > MAX_LENGTH || s2.box.y1 - s2.box.y0 > MAX_LENGTH)) return bad("not-a-length");
+  const fitted = s2 ? fitRoom(st.room, s2) : { room: st.room, changes: [] as Change[] };
+  const changes = st.explicit ? [st.explicit, ...fitted.changes] : fitted.changes;
+  if (changes.some(isDestructive) && !opts.confirm) return { ok: false, reason: "needs-confirm", preview: fitted.room, changes };
+  return { ok: true, room: fitted.room, changes };
+}
+
+/** Several operations as one: all succeed (each fitted in turn) or none is kept. Confirmation covers them together. */
+export function applyAll(room: Room, ops: Op[], opts: ApplyOptions = {}): Result {
+  let cur = room; const all: Change[] = [];
+  for (const op of ops) {
+    const res = apply(cur, op, { confirm: true });
+    if (!res.ok) return res;
+    cur = res.room; all.push(...res.changes);
+  }
+  if (all.some(isDestructive) && !opts.confirm) return { ok: false, reason: "needs-confirm", preview: cur, changes: all };
+  return { ok: true, room: cur, changes: all };
+}
+
+/** Apply to one room of a survey. A geometry change makes that room's work plan out of date (it is cleared, so no
+ *  plan computed for the old sizes reaches the estimate); other rooms are untouched (same objects). */
+export function applyToSurvey(survey: Survey, roomId: string, op: Op | Op[], opts: ApplyOptions & { now?: string } = {}):
+  { ok: true; survey: Survey; changes: Change[] } | Exclude<Result, { ok: true }> {
+  const i = survey.rooms.findIndex(r => r.id === roomId);
+  if (i < 0) return { ok: false, reason: "invalid", error: "no-such-room" };
+  const res = Array.isArray(op) ? applyAll(survey.rooms[i]!, op, opts) : apply(survey.rooms[i]!, op, opts);
+  if (!res.ok) return res;
+  const room: Room = { ...res.room, plan: undefined };
+  return { ok: true, changes: res.changes, survey: { ...survey, ...(opts.now ? { updatedAt: opts.now } : {}), rooms: survey.rooms.map((r, k) => (k === i ? room : r)) } };
+}
+
+/** True when the room is in a state the engine can produce: parts fitted, outline usable. */
+export function consistent(room: Room): boolean {
+  const s = shapeOf(room);
+  if (!s) return true;
+  if (validOutline(s.pts)) return false;
+  return fitRoom(room, s).changes.length === 0;
+}
+export { isRect };

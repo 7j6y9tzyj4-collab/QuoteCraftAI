@@ -56,12 +56,14 @@ const walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDi
 // Type-only references a reused module may keep to a module the preview never loads: TypeScript erases them, so no
 // code of the target reaches the preview. lib/survey's Room names lib/tiles' RoomTiles type (lib/tiles itself uses
 // three.js and is NOT reusable); the preview does not use that field.
+// lib/geometry/*: the QuoteMaister Geometry Engine (owner, 12 December 2026) — one source of geometry for the survey,
+// the plan, 3D, scans and the estimate; pure (no imports but each other, lib/survey and lib/floorGeo).
 const TYPE_ONLY = { "lib/survey": ["lib/tiles"] };
 // lib/survey: the site survey's shape and exact areas (C05; no imports, not a protected area).
 // lib/aiCredits/core: the business-independent AI credits rules (S05; no imports, no money, held to the same rules).
 // lib/company: the company profile's shape and cleanCompany, for the first-run set-up (S02; not a protected area,
 // no imports of its own; held to the same rules).
-const REUSED = ["lib/calcEngine", "lib/tiers", "lib/calcTypes", "lib/types", "lib/statement", "lib/receiptBatch", "lib/changeOrder", "lib/storeImport", "lib/company", "lib/aiCredits/core", "lib/survey", "lib/outline", "lib/floorGeo"];
+const REUSED = ["lib/calcEngine", "lib/tiers", "lib/calcTypes", "lib/types", "lib/statement", "lib/receiptBatch", "lib/changeOrder", "lib/storeImport", "lib/company", "lib/aiCredits/core", "lib/survey", "lib/outline", "lib/floorGeo", "lib/geometry/units", "lib/geometry/shape", "lib/geometry/measure", "lib/geometry/fit", "lib/geometry/model", "lib/geometry/ops", "lib/geometry/history", "lib/geometry/draft", "lib/geometry/floor"];
 const PACKAGES = { "lib/storeImport": { fflate: ["unzipSync", "strFromU8"] } };
 const files = ["app/v2", "components/v2", "lib/v2"].flatMap(d => walk(path.join(root, d))).filter(f => /\.(tsx?|css)$/.test(f));
 for (const f of files) {

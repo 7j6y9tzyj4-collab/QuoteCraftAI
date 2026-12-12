@@ -49,6 +49,9 @@ Receipts, More. Client — Overview, Documents, Document, Payments, Photos.
    more than the number means ("gross profit", not "net profit", while overhead and taxes are not included).
 7. **Nothing invented is shown as real.** Sample prices are labelled as samples; no market price source is connected
    without the owner's approval and a licence (`docs/QM2-PRICING-ENGINE-SPEC.md`, `docs/QM2-PRICE-SOURCES-UK.md`).
+8. **One source of geometry.** Every room size, outline, door, window, partition, niche and area comes from the
+   QuoteMaister Geometry Engine (`lib/geometry/`, `ROADMAP.md`): exact inches, rounding only for display, one Undo /
+   Redo, confirmation before anything is removed or resized. No tool keeps its own geometry or area formula.
 
 ## 3a. Owner's decisions (11 December 2026)
 

@@ -206,14 +206,47 @@ App Store and TestFlight releases are a protected area: the owner approves each 
 A licensed market price source for the Regional Price Calculator, chosen by the owner
 (`docs/QM2-PRICE-SOURCES-UK.md`). Until then: company prices only.
 
-## One source of geometry (owner, 12 December 2026)
+## QuoteMaister Geometry Engine — the mandatory foundation of 2.0 (owner, 12 December 2026)
 
-The site survey, room plan, 3D view, LiDAR scan, material quantities and the estimate use **one** source of room
-geometry: the survey's rooms (`Survey` / `Room` in `lib/survey.ts` — sizes, outline, doors, windows, niches,
-partitions), with areas always from `roomAreas`. A size changed in one tool changes the dependent numbers in the
-others; nothing keeps its own copy. In the 2.0 preview this source is `lib/v2/surveyStore.ts` (one survey per visit;
-a geometry change clears the room's work plan); in the app it is the saved survey. Geometry never depends on the
-order or direction a room was drawn in (tests for rectangles and L-shapes from every corner, both directions).
+Every tool that reads or changes a room — site survey (C05), room plan (C06), 3D (C07), LiDAR / RoomPlan (C08),
+material calculator, tile layout and AI estimates — uses **one** geometry core, `lib/geometry/`. No tool keeps its own
+copy of sizes or its own area formula; a size changed in one tool changes the dependent numbers in all of them.
+Architecture approved by the owner on 12 December 2026 after the five Codex rounds on PR #28. Order of work:
+**PR A** (core and tests) → **PR B** (C05 and C06 moved onto the core) → final full check of PR #28 → only then C07.
+
+| Module | What it holds |
+|---|---|
+| `units.ts` | one internal unit: inches as unrounded numbers; the length grammar (fractions, ft / in, decimal comma); rounding for display only |
+| `shape.ts` | a room's shape (length × width or drawn outline), walls with stable IDs, polygon maths, outline validation |
+| `measure.ts` | the one set of area formulas: floor, ceiling, perimeter, gross and net walls, openings, partitions, volume, each wall A–D |
+| `fit.ts` | the one check that keeps partitions, doors, windows, niches and cut corners inside the shape, listing every adjustment |
+| `ops.ts` | the one way to change a room: validated, atomic, never mutating, confirmation before removing or resizing anything |
+| `model.ts` | stable, unique IDs for rooms, outline walls and every element (old projects get them once) |
+| `history.ts` | one Undo / Redo for all tools, as full snapshots of the survey |
+| `draft.ts` | typing a size is a draft; geometry changes only when the entry is committed |
+| `floor.ts` | rooms on the shared floor plan; moving one never moves another |
+
+Rules the core keeps (tested in `tests/unit/geometry_engine.test.mjs`):
+- **Accuracy.** Lengths are held exactly (sixteenths never drift; thirds are not cut to 4 decimals). Rounding is for
+  display only. Gross and net wall area, floor, ceiling, perimeter and volume are separate values; doors, windows,
+  niches, cut corners, partitions and drawn outlines are counted.
+- **Data protection.** Stable unique IDs; an invalid operation leaves the previous state untouched (the same object);
+  removing an element, or any adjustment that removes or resizes one, needs confirmation and shows a preview first;
+  Undo / Redo restore the full state including every dependent element; saved projects load and measure exactly as
+  before (`roomAreas` is the core's result rounded as it always was — compared on thousands of rooms).
+- **Atomic.** One operation, or several together (`applyAll`), either succeeds completely or nothing is kept.
+- **Pure.** No UI, AI, database, storage or network in `lib/geometry/`; the isolation test enforces it.
+- **Not blocked for later** (not built now): walls at any angle (the shape is a polygon, not a rectangle), 3D (height
+  and volume are in the core), LiDAR / RoomPlan (an outline with stable wall IDs is what a scan produces), fixtures and
+  furniture (`room.fixtures` keeps IDs and its wall), wall elevations and tile layout (each wall has an ID, side,
+  length and its openings), material calculator and AI estimates (exact areas per wall and per room).
+
+**Two formula sets still differ — to unify later, not changed now (owner):** `lib/bathroomGeometry.ts`, used by the
+server estimate parser (`app/api/parse-calculator-estimate`), computes bathroom areas from free text with its own
+rules: a fixed 20 sq ft door, paint area that includes the ceiling, shower walls as (short side + 2 × depth) × height,
+sizes guessed as feet or inches from the words, and no partitions, niches or drawn outlines. The core subtracts each
+real door and window, keeps walls and ceiling apart and counts partitions and outlines. Unifying them changes estimate
+numbers, so it needs the owner's approval and a comparison on real past estimates first.
 
 ## S02 first-run set-up — production-ready conditions (owner, 12 December 2026)
 
@@ -309,9 +342,13 @@ The demo screen is **Demo Ready** only. Authorization is a protected area: every
    store-from-file-name rule (`components/StoreImport.tsx`) live in screen components; `lib/v2/receiptTools.ts`
    copies them and `tests/unit/v2_receipts.test.mjs` checks the originals still contain the same lines. Move them
    into `lib/` with item 2.
-5. **Room-plan helpers still inside components.** FloorDraft's geometry moved to `lib/floorGeo.ts` (C06). RoomDraw's
-   save step and RoomSketch's resize keeping openings in place are still inside their components; move them the same
-   way (unchanged, with tests) when the 2.0 plan takes over those parts.
+5. **Room-plan helpers still inside components.** FloorDraft's geometry moved to `lib/floorGeo.ts` (C06) and the area
+   formulas into the geometry core (`lib/geometry/measure.ts`, `roomAreas` now reads them). RoomDraw's save step and
+   RoomSketch's resize keeping openings in place are still inside their components; move them onto the core (with
+   tests) when the 2.0 plan takes over those parts. `lib/v2/roomPlan.ts` and `lib/v2/roomFit.ts` keep their own
+   copies of the shape helpers until PR B moves C05 / C06 onto the core and removes them.
+6. **Bathroom areas in the estimate parser.** `lib/bathroomGeometry.ts` keeps its own formulas (see "QuoteMaister
+   Geometry Engine" above). Unify with the core only with the owner's approval.
 4. **The labor price-list rescale lives in a screen component.** `components/Onboarding.tsx` scales every labor rate
    by "rate / 95" when it saves (once, only if no price list exists). Before S02 is connected, move it into the shared
    formulas module (item 1) with confirmation, preview and protection of hand-set prices (S02 conditions 4–6). Needs

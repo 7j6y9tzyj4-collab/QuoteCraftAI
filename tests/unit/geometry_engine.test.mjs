@@ -1,0 +1,416 @@
+// QuoteMaister Geometry Engine (lib/geometry) — PR A: the core and its tests (owner, 12 December 2026).
+// What is checked here:
+//   1. units: exact fractional inches, decimal commas, ft / in, display rounding only;
+//   2. compatibility: the engine-backed parseInches / fmtInches / roomAreas equal the frozen pre-engine copies on
+//      thousands of rooms (saved projects read exactly as before), old data without IDs loads and gets stable IDs;
+//   3. independent reference maths: areas of drawn rooms by a scan-line count (not the shoelace formula the engine
+//      uses), rectangles + niches − cuts by hand, perimeter, walls, volume;
+//   4. ≥ 10 000 reproducible random scenarios (seeded): every operation is atomic, never mutates its input, keeps every
+//      part inside the room, never removes or resizes anything without confirmation, keeps IDs stable, and Undo / Redo
+//      restore every state exactly;
+//   5. the Codex findings of PR #27 and PR #28 (14), each as a regression test on the engine;
+//   6. performance on a large floor plan.
+import assert from "node:assert/strict";
+import { parseLength, storeLength, fmtLength, round1, validLength } from "../../lib/geometry/units.ts";
+import { shapeOf, outlineCounts, validOutline, isRect, inside, polyArea } from "../../lib/geometry/shape.ts";
+import { measureRoom, measureRooms } from "../../lib/geometry/measure.ts";
+import { fitRoom } from "../../lib/geometry/fit.ts";
+import { ensureIds, ensureSurveyIds } from "../../lib/geometry/model.ts";
+import { apply, applyAll, applyToSurvey, consistent } from "../../lib/geometry/ops.ts";
+import * as H from "../../lib/geometry/history.ts";
+import { begin, edit, commitDraft } from "../../lib/geometry/draft.ts";
+import { layout, moveRoom } from "../../lib/geometry/floor.ts";
+import { parseInches, fmtInches, roomAreas } from "../../lib/survey.ts";
+import * as legacy from "./geometry/legacySurvey.ts";
+
+let n = 0;
+const ok = (c, m) => { assert.ok(c, m); n++; };
+const eq = (a, b, m) => { assert.deepStrictEqual(a, b, m); n++; };
+
+// ---- seeded random numbers (mulberry32): every run sees the same scenarios ----
+function rng(seed) { let a = seed >>> 0; return () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+const R = rng(20261212);
+const int = (lo, hi) => lo + Math.floor(R() * (hi - lo + 1));
+const pick = a => a[Math.floor(R() * a.length)];
+const sixteenth = (lo, hi) => int(lo * 16, hi * 16) / 16;
+const deepFreeze = o => { if (o && typeof o === "object" && !Object.isFrozen(o)) { Object.freeze(o); for (const v of Object.values(o)) deepFreeze(v); } return o; };
+const clone = o => JSON.parse(JSON.stringify(o));
+const near = (a, b, tol = 1e-9) => Math.abs(a - b) <= tol * Math.max(1, Math.abs(a), Math.abs(b));
+
+// =====================================================================================================================
+// 1. Units
+// =====================================================================================================================
+eq(parseLength("7 3/4"), 7.75); eq(parseLength("7-3/4"), 7.75); eq(parseLength("70,5"), 70.5); eq(parseLength("70.5"), 70.5);
+eq(parseLength("5' 3 1/2\""), 63.5); eq(parseLength("10 ft"), 120); eq(parseLength("120 in"), 120); eq(parseLength("120\""), 120);
+eq(parseLength("10 1/3"), 10 + 1 / 3, "thirds are kept exactly, not cut to 4 decimals");
+eq(parseLength(""), null); eq(parseLength("abc"), null); eq(parseLength("0"), null); eq(parseLength("-5"), null);
+eq(fmtLength(63.5), "5' 3 1/2\""); eq(fmtLength(7.75), "7 3/4\""); eq(fmtLength(null), "");
+ok(!validLength(NaN) && !validLength(-1) && !validLength(0) && !validLength(12001) && !validLength("12") && validLength(0.0625), "validLength");
+// sixteenths are binary fractions: adding 1/16 a thousand times is exact (no drift)
+{ let x = 120; for (let i = 0; i < 1000; i++) x = parseLength(storeLength(x + 1 / 16)); eq(x, 120 + 1000 / 16, "1/16 steps never drift"); }
+// any stored length reads back exactly
+for (let i = 0; i < 2000; i++) { const x = R() * 5000 + 0.001; eq(parseLength(storeLength(x)), x, "storeLength round-trips " + x); }
+// parseInches (lib/survey) = the engine's exact value rounded as before; fmtInches unchanged
+const forms = () => { const w = int(0, 400), a = int(1, 15), b = pick([2, 4, 8, 16, 3]), f = int(0, 30);
+  return pick([`${w}`, `${w} ${a}/${b}`, `${w}-${a}/${b}`, `${w}.${int(0, 9999)}`, `${w},${int(0, 99)}`, `${f}' ${w % 12} ${a}/${b}"`, `${f} ft`, `${w} in`, `${w}"`, `${f}'`, ` ${w} `, `${a}/${b}`, "x", ""]); };
+for (let i = 0; i < 3000; i++) { const t = forms(); eq(parseInches(t), legacy.parseInches(t), `parseInches unchanged for "${t}"`); }
+for (let i = 0; i < 2000; i++) { const x = R() < 0.1 ? null : R() * 2000; eq(fmtInches(x), legacy.fmtInches(x), "fmtInches unchanged"); eq(fmtLength(x), legacy.fmtInches(x), "fmtLength = the app's display"); }
+
+// =====================================================================================================================
+// Random rooms
+// =====================================================================================================================
+let uidN = 0; const uid = p => `${p}${++uidN}`;
+/** A random rectilinear room outline on the 1/16" grid: a rectangle with 0–4 corner notches and maybe a notch in the
+ *  middle of a side (L, T, U, plus shapes), starting at any corner and running in either direction. */
+function randomOutline() {
+  const L = sixteenth(48, 360), W = sixteenth(48, 300);
+  const pts = [];
+  const nA = R() < 0.5 ? null : [sixteenth(6, L / 3), sixteenth(6, W / 3)];   // top-left
+  const nB = R() < 0.5 ? null : [sixteenth(6, L / 3), sixteenth(6, W / 3)];   // top-right
+  const nC = R() < 0.5 ? null : [sixteenth(6, L / 3), sixteenth(6, W / 3)];   // bottom-right
+  const nD = R() < 0.5 ? null : [sixteenth(6, L / 3), sixteenth(6, W / 3)];   // bottom-left
+  const mid = R() < 0.3 ? [sixteenth(L * 0.4, L * 0.45), sixteenth(L * 0.55, L * 0.6), sixteenth(6, W / 4)] : null; // U notch on the top
+  if (nA) pts.push([nA[0], 0]); else pts.push([0, 0]);
+  if (mid) { pts.push([mid[0], 0], [mid[0], mid[2]], [mid[1], mid[2]], [mid[1], 0]); }
+  if (nB) pts.push([L - nB[0], 0], [L - nB[0], nB[1]], [L, nB[1]]); else pts.push([L, 0]);
+  if (nC) pts.push([L, W - nC[1]], [L - nC[0], W - nC[1]], [L - nC[0], W]); else pts.push([L, W]);
+  if (nD) pts.push([nD[0], W], [nD[0], W - nD[1]], [0, W - nD[1]]); else pts.push([0, W]);
+  if (nA) pts.push([0, nA[1]], [nA[0], nA[1]]);
+  // the box must still be L × W (a notch on every corner keeps it); rotate the start and maybe reverse the direction
+  let out = pts;
+  if (R() < 0.5) out = [...out].reverse();
+  const k = int(0, out.length - 1); out = [...out.slice(k), ...out.slice(0, k)];
+  return { pts: out, L, W };
+}
+function randomRoom(drawn = R() < 0.5) {
+  const id = uid("r");
+  const H = sixteenth(84, 144);
+  if (drawn) {
+    const o = randomOutline();
+    return { id, name: "Room " + id, length: storeLength(o.L), width: storeLength(o.W), height: storeLength(H), outline: { pts: o.pts }, openings: [], photos: [], notes: "typed by the owner" };
+  }
+  const L = sixteenth(48, 360), W = sixteenth(48, 300);
+  const parts = [];
+  if (R() < 0.4) { const wall = pick(["A", "B", "C", "D"]); parts.push({ id: uid("n"), name: "Niche", kind: "add", length: storeLength(sixteenth(6, Math.min(48, (wall === "A" || wall === "C" ? L : W) - 1))), depth: storeLength(sixteenth(4, 24)), wall, pos: "middle" }); }
+  if (R() < 0.3) { const k = int(0, 3), la = k % 2 === 0 ? L : W, ld = k % 2 === 0 ? W : L; parts.push({ id: uid("c"), name: "Cut", kind: "cut", length: storeLength(sixteenth(6, la / 3)), depth: storeLength(sixteenth(6, ld / 3)), wall: ["AB", "BC", "CD", "DA"][k] }); }
+  return { id, name: "Room " + id, length: storeLength(L), width: storeLength(W), height: storeLength(H), openings: [], parts, photos: [], notes: "typed by the owner" };
+}
+/** Fill a room with doors, windows and partitions through the engine itself (refused ones are simply not added). */
+function furnish(room) {
+  let r = room; const s = shapeOf(r);
+  for (let i = 0; i < int(0, 4); i++) {
+    const wall = pick(["A", "B", "C", "D"]);
+    const res = apply(r, { type: "addOpening", opening: { id: uid("o"), name: pick(["Door", "Window"]), w: storeLength(sixteenth(18, 48)), h: storeLength(sixteenth(24, 84)), count: 1, wall, t: R() } });
+    if (res.ok) r = res.room;
+  }
+  for (let i = 0; i < int(0, 3); i++) {
+    const x = s.box.x0 + R() * (s.box.x1 - s.box.x0), y0 = s.box.y0 + R() * (s.box.y1 - s.box.y0), len = sixteenth(12, 120);
+    const vertical = R() < 0.5;
+    const w = vertical ? { id: uid("p"), x1: x, y1: y0, x2: x, y2: y0 + len, th: 4.5 } : { id: uid("p"), x1: y0 % (s.box.x1 || 1), y1: x % (s.box.y1 || 1), x2: y0 % (s.box.x1 || 1) + len, y2: x % (s.box.y1 || 1), th: 4.5 };
+    const res = apply(r, { type: "addPartition", partition: w });
+    if (res.ok) r = res.room;
+  }
+  return r;
+}
+
+// ---- independent reference maths ----
+/** Area of a rectilinear polygon by horizontal strips: in each strip between two corner heights, the vertical walls
+ *  that cross it are sorted and paired (inside between 1st–2nd, 3rd–4th …). No shoelace formula involved. */
+function scanArea(pts) {
+  const ys = [...new Set(pts.map(p => p[1]))].sort((a, b) => a - b);
+  let area = 0;
+  for (let i = 0; i + 1 < ys.length; i++) {
+    const y0 = ys[i], y1 = ys[i + 1], ym = (y0 + y1) / 2, xs = [];
+    for (let k = 0; k < pts.length; k++) { const a = pts[k], b = pts[(k + 1) % pts.length]; if (a[0] === b[0] && Math.min(a[1], b[1]) < ym && Math.max(a[1], b[1]) > ym) xs.push(a[0]); }
+    xs.sort((a, b) => a - b);
+    for (let k = 0; k + 1 < xs.length; k += 2) area += (xs[k + 1] - xs[k]) * (y1 - y0);
+  }
+  return area;
+}
+const manhattan = pts => pts.reduce((s, a, k) => { const b = pts[(k + 1) % pts.length]; return s + Math.abs(b[0] - a[0]) + Math.abs(b[1] - a[1]); }, 0);
+/** Reference floor area (sq in) of a room the engine has produced. */
+function refFloorIn2(r) {
+  const s = shapeOf(r); if (!s) return null;
+  if (s.drawn) return scanArea(s.pts);
+  const L = parseLength(r.length), W = parseLength(r.width);
+  let a = L * W;
+  for (const p of r.parts ?? []) { const x = parseLength(p.length), d = parseLength(p.depth); if (x && d) a = p.kind === "add" ? a + x * d : Math.max(0, a - x * d); }
+  return a;
+}
+function refPerimeterIn(r) {
+  const s = shapeOf(r); if (!s) return null;
+  if (s.drawn) return manhattan(s.pts);
+  let p = 2 * (parseLength(r.length) + parseLength(r.width));
+  for (const x of r.parts ?? []) if (x.kind === "add" && parseLength(x.length) && parseLength(x.depth)) p += 2 * parseLength(x.depth);
+  return p;
+}
+
+// =====================================================================================================================
+// 2 + 3. Compatibility and reference maths on random rooms
+// =====================================================================================================================
+for (let i = 0; i < 3000; i++) {
+  const r = furnish(randomRoom());
+  eq(roomAreas(r), legacy.roomAreas(r), "roomAreas is unchanged for every saved room");
+  const m = measureRoom(r);
+  ok(near(m.floorSqft * 144, refFloorIn2(r), 1e-9), `floor = independent scan-line area (${m.floorSqft * 144} vs ${refFloorIn2(r)})`);
+  ok(near(m.perimeterIn, refPerimeterIn(r), 1e-9), "perimeter = independent reference");
+  const H = parseLength(r.height);
+  ok(near(m.volumeCuft, m.floorSqft * H / 12, 1e-12), "volume = floor × height");
+  ok(near(m.ceilingSqft, m.floorSqft, 0), "ceiling = floor");
+  ok(near(m.wallsGrossSqft - m.innerWallsSqft, m.perimeterIn * H / 144, 1e-9), "gross walls = perimeter × height + partitions");
+  ok(near(m.wallsNetSqft, Math.max(0, m.wallsGrossSqft - m.openingsSqft), 1e-12), "net walls = gross − doors and windows");
+  ok(m.wallsNetSqft <= m.wallsGrossSqft + 1e-12, "net ≤ gross");
+}
+// hand-checked rooms
+{ const r = { id: "h1", name: "", length: "120", width: "96", height: "96", openings: [{ id: "d", name: "Door", w: "32", h: "80", count: 1, wall: "A" }], photos: [], notes: "" };
+  const m = measureRoom(r);
+  eq(m.floorSqft, 80); eq(m.perimeterIn, 432); eq(m.wallsGrossSqft, 288); eq(m.openingsSqft, 32 * 80 / 144); eq(m.volumeCuft, 640);
+  eq(roomAreas(r).wallsSqft, 270.2); }
+{ // L-shape 10' × 8' with a 4' × 3' corner cut away: 80 − 12 = 68 sq ft, perimeter 36'
+  const r = { id: "h2", name: "", length: "120", width: "96", height: "96", outline: { pts: [[0, 0], [72, 0], [72, 36], [120, 36], [120, 96], [0, 96]] }, openings: [], photos: [], notes: "" };
+  eq(measureRoom(r).floorSqft, 68); eq(measureRoom(r).perimeterIn, 432); }
+{ // niche 24" × 12" on a 10' × 8' room: 80 + 2 = 82 sq ft, perimeter + 24"
+  const r = { id: "h3", name: "", length: "120", width: "96", height: "96", parts: [{ id: "n", name: "Niche", kind: "add", length: "24", depth: "12", wall: "A" }], openings: [], photos: [], notes: "" };
+  eq(measureRoom(r).floorSqft, 82); eq(measureRoom(r).perimeterIn, 456); }
+{ // exact thirds: a 10 1/3' wide room is held exactly, the display alone rounds
+  const r = { id: "h4", name: "", length: "124", width: "10' 1/3", height: "96", openings: [], photos: [], notes: "" };
+  eq(measureRoom(r).widthIn, 120 + 1 / 3); eq(measureRoom(r).floorSqft, 124 * (120 + 1 / 3) / 144); eq(round1(measureRoom(r).floorSqft), 103.6); }
+{ // totals over a survey
+  const rooms = [randomRoom(false), randomRoom(true)], t = measureRooms(rooms);
+  ok(near(t.floorSqft, rooms.reduce((s, r) => s + measureRoom(r).floorSqft, 0), 1e-12) && t.rooms === 2, "measureRooms sums the rooms"); }
+
+// old projects: no IDs, repeated IDs, missing arrays, outlines that no longer match, outline without locks
+{ const old = deepFreeze({ id: "", name: "Bath", length: "5' 3 1/2\"", width: "60", height: "8 ft", openings: [{ name: "Door", w: "30", h: "80", count: 1 }, { id: "x", name: "Win", w: "24", h: "36", count: 2, wall: "C" }, { id: "x", name: "Win2", w: "24", h: "36", count: 1, wall: "B" }], walls: [{ id: "x", x1: 20, y1: 0, x2: 20, y2: 30 }], parts: [{ name: "Niche", kind: "add", length: "12", depth: "4", wall: "A" }], photos: [], notes: "" });
+  const fixed = ensureIds(old);
+  const ids = [...fixed.openings, ...fixed.walls, ...fixed.parts].map(x => x.id);
+  eq(new Set(ids).size, ids.length, "ensureIds makes every element's ID unique");
+  eq(fixed.openings[1].id, "x", "an element that already had a unique ID keeps it");
+  eq(ensureIds(fixed), fixed, "ensureIds is idempotent (same object when nothing is missing)");
+  eq({ ...fixed, openings: fixed.openings.map(({ id, ...o }) => o), walls: fixed.walls.map(({ id, ...o }) => o), parts: fixed.parts.map(({ id, ...o }) => o) },
+    { ...old, openings: old.openings.map(({ id, ...o }) => o), walls: old.walls.map(({ id, ...o }) => o), parts: old.parts.map(({ id, ...o }) => o) }, "ensureIds changes nothing but IDs");
+  eq(roomAreas(fixed), legacy.roomAreas(old), "an old room measures as before");
+  const res = apply(old, { type: "setSize", dim: "height", value: 100 });
+  ok(res.ok && res.room.height === "100", "an old room without IDs can be edited"); }
+{ const stale = { id: "s", name: "", length: "130", width: "96", height: "96", outline: { pts: [[0, 0], [120, 0], [120, 96], [0, 96]] }, openings: [], photos: [], notes: "" };
+  ok(!outlineCounts(stale) && !shapeOf(stale).drawn && shapeOf(stale).box.x1 === 130, "an outline that no longer matches length × width is ignored, as before"); }
+{ const noLocks = { id: "nl", name: "", length: "120", width: "96", height: "96", outline: { pts: [[0, 0], [120, 0], [120, 96], [0, 96]] }, openings: [], photos: [], notes: "" };
+  eq(shapeOf(noLocks).locks, ["H", "V", "H", "V"], "missing locks are derived from the walls (H / V)"); }
+{ const sv = ensureSurveyIds({ id: "sv", date: "", title: "", rooms: [{ id: "a", name: "", length: "", width: "", height: "", openings: [], photos: [], notes: "" }, { id: "a", name: "", length: "", width: "", height: "", openings: [], photos: [], notes: "" }, { id: "", name: "", length: "", width: "", height: "", openings: [], photos: [], notes: "" }], notes: "", createdAt: "", updatedAt: "" });
+  eq(new Set(sv.rooms.map(r => r.id)).size, 3, "rooms with repeated or missing IDs get unique ones"); eq(sv.rooms[0].id, "a"); }
+
+// =====================================================================================================================
+// 4. ≥ 10 000 random scenarios: atomic, no mutation, parts inside, confirmation, stable IDs, exact undo / redo
+// =====================================================================================================================
+const elementIds = r => new Map([...(r.openings ?? []).map(x => [x.id, "opening"]), ...(r.walls ?? []).map(x => [x.id, "partition"]), ...(r.parts ?? []).map(x => [x.id, x.kind === "cut" ? "cut" : "niche"])]);
+function randomOp(r) {
+  const s = shapeOf(r);
+  const someId = list => (list?.length ? pick(list).id : "missing");
+  const len = () => (R() < 0.85 ? pick([sixteenth(12, 400), R() * 300 + 6, sixteenth(1, 60)]) : pick([-5, 0, NaN, 1e7]));
+  switch (int(0, 13)) {
+    case 0: return { type: "setSize", dim: pick(["length", "width", "height"]), value: len() };
+    case 1: case 2: return { type: "setWall", wall: s ? pick(s.walls).id : "A", value: len() };
+    case 3: return { type: "moveCorner", index: int(-1, (s?.pts.length ?? 4)), to: s ? [s.pts[0][0] + sixteenth(-24, 24), s.pts[0][1] + sixteenth(-24, 24)] : [0, 0] };
+    case 4: { const o = randomOutline(); return { type: "setOutline", pts: R() < 0.05 ? [[0, 0], [10, 10], [10, 0], [0, 10]] : o.pts }; }
+    case 5: return { type: "addOpening", opening: { id: uid("o"), name: "Door", w: storeLength(len()), h: "80", count: 1, wall: pick(["A", "B", "C", "D", "E"]), t: R() } };
+    case 6: return { type: "updateOpening", id: someId(r.openings), patch: { w: storeLength(len()) } };
+    case 7: return { type: "removeOpening", id: someId(r.openings) };
+    case 8: { const x = s ? s.box.x1 * R() : 10, y = s ? s.box.y1 * R() : 10; return { type: "addPartition", partition: { id: uid("p"), x1: x, y1: y, x2: x, y2: y + sixteenth(-60, 120), th: 4.5 } }; }
+    case 9: return { type: "updatePartition", id: someId(r.walls), patch: { y2: (r.walls?.[0]?.y2 ?? 0) + sixteenth(-40, 40) } };
+    case 10: return { type: "removePartition", id: someId(r.walls) };
+    case 11: return { type: "addPart", part: { id: uid("n"), name: "Niche", kind: pick(["add", "cut"]), length: storeLength(sixteenth(4, 60)), depth: storeLength(sixteenth(4, 30)), wall: pick(["A", "B", "C", "D", "AB", "BC", "CD", "DA"]) } };
+    case 12: return { type: "updatePart", id: someId(r.parts), patch: { length: storeLength(len()) } };
+    default: return { type: "removePart", id: someId(r.parts) };
+  }
+}
+let scenarios = 0, refused = 0, confirmed = 0, plain = 0;
+for (let seq = 0; seq < 2500; seq++) {
+  let room = ensureIds(furnish(randomRoom()));
+  const states = [room];
+  for (let k = 0; k < 5; k++) {
+    const before = deepFreeze(room), snapshot = JSON.stringify(before), op = randomOp(before);
+    const res = apply(before, op);
+    scenarios++;
+    eq(JSON.stringify(before), snapshot, "the input room is never changed");
+    if (!res.ok && res.reason === "invalid") { refused++; ok(typeof res.error === "string", "a refusal says why"); continue; }
+    let after;
+    if (!res.ok) {
+      confirmed++;
+      ok(res.changes.length > 0, "a confirmation lists what would change");
+      const yes = apply(before, op, { confirm: true });
+      ok(yes.ok, "confirming applies the same operation");
+      eq(yes.room, res.preview, "what is confirmed is exactly what was previewed");
+      after = yes.room;
+    } else { plain++; after = res.room; }
+    ok(consistent(after), "after every operation all parts are inside the room and the outline is usable");
+    const s = shapeOf(after);
+    if (s) {
+      ok(!validOutline(s.pts), "outline valid");
+      for (const w of after.walls ?? []) ok(inside(s.pts, (w.x1 + w.x2) / 2, (w.y1 + w.y2) / 2), "partition inside the room");
+      ok(near(measureRoom(after).floorSqft * 144, refFloorIn2(after), 1e-9), "area = independent reference after the change");
+    }
+    // IDs: unique, unchanged for what stays, and nothing disappears without being listed as a removal
+    const B = elementIds(before), A = elementIds(after);
+    const all = [...(after.openings ?? []), ...(after.walls ?? []), ...(after.parts ?? [])].map(x => x.id);
+    eq(new Set(all).size, all.length, "IDs stay unique");
+    for (const [id, kind] of A) if (B.has(id)) eq(B.get(id), kind, "an ID keeps meaning the same element");
+    const gone = [...B.keys()].filter(id => !A.has(id)).sort();
+    const listed = (res.ok ? res.changes : res.changes).filter(c => c.action === "removed" && c.kind !== "outline").map(c => c.id).sort();
+    eq(gone, listed, "every removal is listed (nothing is removed silently)");
+    if (s?.drawn && shapeOf(before)?.drawn && s.pts.length === shapeOf(before).pts.length && op.type !== "setOutline") eq(s.walls.map(w => w.id), shapeOf(ensureIds(before)).walls.map(w => w.id), "outline walls keep their IDs");
+    eq(after.name, before.name, "typed names are never touched"); eq(after.notes, before.notes, "typed notes are never touched");
+    room = after; states.push(room);
+  }
+  // undo all the way back, then redo all the way forward: every state exactly as it was
+  let h = H.start(states[0]); for (const st of states.slice(1)) h = H.commit(h, st);
+  for (let k = states.length - 1; k >= 0; k--) { eq(h.present, states[k], "undo restores the full previous state"); h = H.undo(h); }
+  for (let k = 0; k < states.length; k++) { eq(h.present, states[k], "redo restores the full state"); if (k < states.length - 1) h = H.redo(h); }
+}
+ok(scenarios >= 10000, `at least 10 000 random scenarios (${scenarios})`);
+ok(refused > 1000 && confirmed > 1000 && plain > 3000, `scenarios cover refusals (${refused}), confirmations (${confirmed}) and plain changes (${plain})`);
+
+// many changes in a row, each confirmed: still consistent, still matching the reference, undo back to the start
+for (let i = 0; i < 300; i++) {
+  let r = ensureIds(furnish(randomRoom())); const first = r; let h = H.start(r);
+  for (let k = 0; k < 20; k++) { const res = apply(r, randomOp(r), { confirm: true }); if (res.ok) { r = res.room; h = H.commit(h, r); } }
+  ok(consistent(r), "consistent after 20 changes");
+  while (H.canUndo(h)) h = H.undo(h);
+  eq(h.present, first, "20 undos bring back the starting room exactly");
+}
+
+// =====================================================================================================================
+// Walls changed from any starting corner and in either drawing direction
+// =====================================================================================================================
+for (const reverse of [false, true]) for (let k = 0; k < 4; k++) {
+  let pts = [[0, 0], [120, 0], [120, 96], [0, 96]]; if (reverse) pts = [...pts].reverse(); pts = [...pts.slice(k), ...pts.slice(0, k)];
+  const r = { id: "o" + k + reverse, name: "", length: "120", width: "96", height: "96", outline: { pts }, openings: [], photos: [], notes: "" };
+  const s = shapeOf(r);
+  for (const w of s.walls) {
+    const res = apply(r, { type: "setWall", wall: w.id, value: 150 });
+    ok(res.ok, "setWall works from any start");
+    const horizontal = w.side === "A" || w.side === "C";
+    eq([parseLength(res.room.length), parseLength(res.room.width)], horizontal ? [150, 96] : [120, 150], `wall ${w.side} (start ${k}, ${reverse ? "counter-clockwise" : "clockwise"}) changes the right size`);
+    eq(measureRoom(res.room).floorSqft * 144, horizontal ? 150 * 96 : 120 * 150, "area follows");
+  }
+}
+// L-shapes: every wall, every start, both directions — the wall gets the new length, the shape stays closed and
+// rectilinear, and the area equals the scan-line reference
+for (const reverse of [false, true]) for (let k = 0; k < 6; k++) {
+  let pts = [[0, 0], [72, 0], [72, 36], [120, 36], [120, 96], [0, 96]]; if (reverse) pts = [...pts].reverse(); pts = [...pts.slice(k), ...pts.slice(0, k)];
+  const r = { id: "L" + k + reverse, name: "", length: "120", width: "96", height: "96", outline: { pts }, openings: [], photos: [], notes: "" };
+  for (const w of shapeOf(r).walls) {
+    const res = apply(r, { type: "setWall", wall: w.id, value: w.length + 12 }, { confirm: true });
+    ok(res.ok, `L-shape wall ${w.id} (start ${k}, ${reverse ? "counter-clockwise" : "clockwise"}) can be changed`);
+    const s2 = shapeOf(res.room), w2 = s2.walls.find(x => x.id === w.id);
+    ok(near(w2.length, w.length + 12, 1e-9), `L-shape wall ${w.id} (start ${k}) gets its new length`);
+    ok(s2.pts.every((p, i) => { const q = s2.pts[(i + 1) % s2.pts.length]; return p[0] === q[0] || p[1] === q[1]; }), "walls stay at 90°");
+    ok(near(measureRoom(res.room).floorSqft * 144, scanArea(s2.pts), 1e-9), "area = reference");
+  }
+}
+
+// =====================================================================================================================
+// 5. Codex findings of PR #27 and PR #28 — one regression each
+// =====================================================================================================================
+const base = () => ({ id: "c", name: "Кухня Олі", length: "120", width: "96", height: "96", openings: [{ id: "door", name: "Door", w: "32", h: "80", count: 1, wall: "A", t: 0.5 }], walls: [{ id: "p1", x1: 60, y1: 0, x2: 60, y2: 60, th: 4.5 }], parts: [{ id: "n1", name: "Niche", kind: "add", length: "24", depth: "12", wall: "C" }], photos: [], notes: "Записано як є", plan: { summary: "old", condition: "", tasks: [], questions: [], createdAt: "" } });
+const survey = rooms => ({ id: "sv", date: "", title: "", rooms, notes: "", createdAt: "", updatedAt: "" });
+{ // #27-1 a changed measurement makes the room's work plan out of date
+  const res = applyToSurvey(survey([base()]), "c", { type: "setSize", dim: "height", value: 100 });
+  ok(res.ok && res.survey.rooms[0].plan === undefined, "#27: a plan computed for the old sizes is cleared"); }
+{ // #27-2 / #28-9 text the owner typed is never translated or rewritten by the engine
+  const res = applyAll(base(), [{ type: "setSize", dim: "length", value: 130 }, { type: "setWall", wall: "B", value: 100 }]);
+  ok(res.ok && res.room.name === "Кухня Олі" && res.room.notes === "Записано як є", "#27 / #28: typed names and notes are kept exactly"); }
+{ // #28-1 a niche keeps counting after a wall length change
+  const res = apply(base(), { type: "setWall", wall: "A", value: 132 });
+  ok(res.ok && res.room.parts.length === 1 && measureRoom(res.room).floorSqft === (132 * 96 + 24 * 12) / 144, "#28: niche area kept after editing a wall"); }
+{ // #28-2 doors and windows have a place on a drawn (non-rectangular) room
+  const r = { ...base(), walls: [], parts: [], outline: { pts: [[0, 0], [72, 0], [72, 36], [120, 36], [120, 96], [0, 96]] } };
+  const s = shapeOf(r);
+  ok(s.drawn && !isRect(s), "drawn L-shape");
+  const res = apply(r, { type: "addOpening", opening: { id: "w2", name: "Window", w: "30", h: "40", count: 1, wall: "B", t: 0.5 } });
+  ok(res.ok, "#28: an opening can be placed on a drawn room's wall"); }
+{ // #28-3 the room chosen in one tool is the room the next tool changes
+  const a = base(), b = { ...base(), id: "other", name: "Other" };
+  const res = applyToSurvey(survey([a, b]), "other", { type: "setSize", dim: "length", value: 144 });
+  ok(res.ok && res.survey.rooms[0] === a && parseLength(res.survey.rooms[1].length) === 144, "#28: only the chosen room changes; the others are the same objects"); }
+{ // #28-4 explicit units on a single number
+  eq([parseLength("10 ft"), parseLength("120 in"), parseLength("120\""), parseLength("10'")], [120, 120, 120, 120], "#28: ft / in / ' / \" on one number"); }
+{ // #28-5 a partition added to a drawn room stays inside it
+  const r = { ...base(), walls: [], parts: [], outline: { pts: [[0, 0], [72, 0], [72, 36], [120, 36], [120, 96], [0, 96]] } };
+  const res = apply(r, { type: "addPartition", partition: { id: "pX", x1: 100, y1: 0, x2: 100, y2: 30 } });
+  ok(!res.ok && res.error === "outside-the-room", "#28: a partition outside the drawn room is refused");
+  const res2 = apply(r, { type: "addPartition", partition: { id: "pY", x1: 100, y1: 40, x2: 100, y2: 90 } });
+  ok(res2.ok, "a partition inside is accepted"); }
+{ // #28-6 / #28-8 two edits in one instruction: both applied, or neither
+  const both = applyAll(base(), [{ type: "setWall", wall: "A", value: 144 }, { type: "addOpening", opening: { id: "w9", name: "Window", w: "36", h: "48", count: 1, wall: "B" } }]);
+  ok(both.ok && parseLength(both.room.length) === 144 && both.room.openings.length === 2, "#28: both edits applied");
+  const r0 = deepFreeze(base());
+  const none = applyAll(r0, [{ type: "setWall", wall: "A", value: 144 }, { type: "addOpening", opening: { id: "w9", name: "Window", w: "500", h: "48", count: 1, wall: "B" } }]);
+  ok(!none.ok && none.error === "wider-than-wall", "#28: if one edit is impossible, none is kept"); }
+{ // #28-7 decimal commas
+  eq([parseLength("10,5"), parseLength("120,25"), parseLength("7,75 in")], [10.5, 120.25, 7.75], "#28: decimal comma read as a point"); }
+{ // #28-10 the resized size follows the wall's own direction (covered for every start above)
+  const r = { ...base(), outline: { pts: [[0, 96], [0, 0], [120, 0], [120, 96]] } };
+  const res = apply(r, { type: "setWall", wall: shapeOf(r).walls.find(w => w.side === "D").id, value: 108 }, { confirm: true });
+  ok(res.ok && parseLength(res.room.width) === 108 && parseLength(res.room.length) === 120, "#28: a vertical first wall changes the width"); }
+{ // #28-11 moving one room on the floor never moves another
+  const rooms = [base(), { ...base(), id: "b" }, { ...base(), id: "c2" }], sv = survey(rooms), before = layout(rooms);
+  const res = moveRoom(sv, "b", [500, 300]);
+  const after = layout(res.survey.rooms);
+  ok(res.ok && after.get("c")[0] === before.get("c")[0] && after.get("c2")[0] === before.get("c2")[0] && after.get("b")[0] === 500, "#28: the other rooms stay where they were"); }
+{ // #28-12 partitions are checked again when the room shrinks — and nothing is cut without confirmation
+  const r0 = deepFreeze(base());
+  const res = apply(r0, { type: "setSize", dim: "width", value: 40 });
+  ok(!res.ok && res.reason === "needs-confirm" && res.changes.some(c => c.id === "p1" && c.action === "clipped"), "#28: shrinking asks before cutting the partition");
+  const yes = apply(r0, { type: "setSize", dim: "width", value: 40 }, { confirm: true });
+  ok(yes.ok && yes.room.walls[0].y2 === 40 && consistent(yes.room), "#28: confirmed — the partition ends at the new wall"); }
+{ // #28-13 no fitting while a size is being typed: only the committed value changes the room
+  const sv0 = deepFreeze(survey([base()]));
+  let d = begin("c", { dim: "width" });
+  for (const t of ["4", "40", "4", "", "9", "96", "96 1/2"]) d = edit(d, t);           // typing: the survey is not touched
+  eq(sv0.rooms[0].walls[0].y2, 60, "typing changes nothing");
+  const half = commitDraft(sv0, edit(d, "4"));
+  ok(!half.ok && half.reason === "needs-confirm", "#28: committing a value that would cut a partition asks first");
+  const done = commitDraft(sv0, d);
+  ok(done.ok && parseLength(done.survey.rooms[0].width) === 96.5 && done.survey.rooms[0].walls[0].y2 === 60, "#28: the committed size is applied; nothing was cut on the way");
+  const junk = commitDraft(sv0, edit(d, "abc"));
+  ok(!junk.ok && junk.error === "not-a-length", "a draft that is not a length is refused at commit"); }
+{ // #28-14 (round 5, partitions) a drawn room that is resized by its length becomes a rectangle only after confirmation
+  const r = deepFreeze({ ...base(), walls: [], parts: [], outline: { pts: [[0, 0], [72, 0], [72, 36], [120, 36], [120, 96], [0, 96]] } });
+  const res = apply(r, { type: "setSize", dim: "length", value: 130 });
+  ok(!res.ok && res.reason === "needs-confirm" && res.changes[0].kind === "outline", "a drawn outline is not dropped without asking");
+  const rect = { ...r, outline: { pts: [[0, 0], [120, 0], [120, 96], [0, 96]] } };
+  const res2 = apply(rect, { type: "setSize", dim: "length", value: 130 });
+  ok(res2.ok && parseLength(res2.room.length) === 130 && !res2.room.outline, "a drawn plain rectangle just takes the new length (nothing is lost)"); }
+
+// deletions and big resizes of elements need confirmation; refused operations keep the state
+{ const r0 = deepFreeze(base());
+  for (const op of [{ type: "removeOpening", id: "door" }, { type: "removePartition", id: "p1" }, { type: "removePart", id: "n1" }]) {
+    const res = apply(r0, op); ok(!res.ok && res.reason === "needs-confirm", `${op.type} asks first`);
+    ok(apply(r0, op, { confirm: true }).ok, `${op.type} after confirmation`); }
+  for (const op of [{ type: "setSize", dim: "length", value: -1 }, { type: "setSize", dim: "length", value: NaN }, { type: "setSize", dim: "length", value: 1e9 }, { type: "setWall", wall: "Z", value: 100 }, { type: "removeOpening", id: "nope" }, { type: "moveCorner", index: 0, to: [1, 1] }, { type: "setOutline", pts: [[0, 0], [10, 10], [10, 0], [0, 10]] }, { type: "nonsense" }, { type: "addOpening", opening: { id: "door", name: "x", w: "10", h: "10", count: 1 } }]) {
+    const res = apply(r0, op); ok(!res.ok && res.reason === "invalid", `refused: ${JSON.stringify(op)}`); } }
+// the bow-tie outline is refused as crossing walls
+eq(validOutline([[0, 0], [10, 10], [10, 0], [0, 10]]), "walls-cross");
+ok(polyArea([[0, 0], [4, 0], [4, 3], [0, 3]]) === 12, "polyArea");
+// fitting: openings slid back onto their wall (not destructive), niches and cuts shortened (destructive)
+{ const r = { ...base(), openings: [{ id: "d", name: "Door", w: "32", h: "80", count: 1, wall: "A", t: 0.99 }] };
+  const f = fitRoom(r, shapeOf(r));
+  ok(f.changes.length === 1 && f.changes[0].action === "moved" && near(f.room.openings[0].t, 1 - 16 / 120), "a door past the corner slides back onto its wall");
+  ok(apply(r, { type: "setSize", dim: "height", value: 97 }).ok, "sliding a door does not need confirmation"); }
+
+// =====================================================================================================================
+// 6. Performance: a large floor plan
+// =====================================================================================================================
+{ const rooms = []; for (let i = 0; i < 200; i++) { let r = ensureIds(furnish(randomRoom())); for (let k = 0; k < 15; k++) { const res = apply(r, { type: "addPartition", partition: { id: uid("pp"), x1: 10 + k, y1: 10, x2: 10 + k, y2: 30, th: 2 } }); if (res.ok) r = res.room; } rooms.push(r); }
+  let sv = survey(rooms), h = H.start(sv);
+  const t0 = performance.now();
+  for (let i = 0; i < 2000; i++) { const r = pick(sv.rooms); const res = applyToSurvey(sv, r.id, randomOp(r), { confirm: true }); if (res.ok) { sv = res.survey; h = H.commit(h, sv); } }
+  const t1 = performance.now(); const tot = measureRooms(sv.rooms); const t2 = performance.now();
+  for (let i = 0; i < 200; i++) sv = moveRoom(sv, pick(sv.rooms).id, [R() * 5000, R() * 5000]).survey;
+  const t3 = performance.now();
+  ok(t1 - t0 < 4000, `2 000 operations on a 200-room plan in ${Math.round(t1 - t0)} ms`);
+  ok(t2 - t1 < 500, `measuring 200 rooms in ${Math.round(t2 - t1)} ms`);
+  ok(t3 - t2 < 2000, `200 floor moves in ${Math.round(t3 - t2)} ms`);
+  ok(h.past.length === H.LIMIT && tot.rooms === 200, "history keeps the last 100 steps");
+  console.log(`  performance: 2000 ops ${Math.round(t1 - t0)} ms, measure ${Math.round(t2 - t1)} ms, 200 moves ${Math.round(t3 - t2)} ms`); }
+
+console.log(`geometry engine: ${scenarios} random scenarios (${refused} refused, ${confirmed} confirmed, ${plain} plain); ${n} checks passed`);
