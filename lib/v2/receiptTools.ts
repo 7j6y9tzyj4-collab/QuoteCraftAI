@@ -89,15 +89,19 @@ export function moveReceipt(list: Projects, fromId: string, toId: string, receip
 
 // ---------- P24: "Where did I buy this?" ----------
 export type Found = { sid: string; receipt: Receipt; score: number };
+/** Lower case without accents, for search: NFD, combining marks removed, back to NFC. */
+export const fold = (s: string) => String(s || "").normalize("NFD").replace(/\p{M}+/gu, "").normalize("NFC").toLowerCase();
 /** The current application identifies the product from a photo (AI on the server) and then looks for it in the
  *  receipts. The preview has no AI: it runs the second half — the search over every project's receipts — on text. */
 export function findPurchases(list: Projects, query: string): Found[] {
-  const words = query.toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length >= 2);
+  // words in any of the four languages: Unicode letters and digits; case and accents are ignored ("Плитка" = "плитка",
+  // "camion" = "camión"), but letters that are not accented forms stay distinct (ł ≠ l)
+  const words = fold(query).split(/[^\p{L}\p{N}]+/u).filter(w => w.length >= 2);
   if (!words.length) return [];
   const out: Found[] = [];
   for (const [sid, s] of Object.entries(list)) for (const r of s.receipts) {
-    const codes = (r.codes || "").toLowerCase().split(/\s+/);
-    const hay = [r.items, r.full, r.store, r.receiptNo].join(" ").toLowerCase();
+    const codes = fold(r.codes || "").split(/\s+/);
+    const hay = fold([r.items, r.full, r.store, r.receiptNo].join(" "));
     let score = 0;
     for (const w of words) score += codes.includes(w) ? 10 : hay.includes(w) ? 1 : 0;
     if (score > 0) out.push({ sid, receipt: r, score });

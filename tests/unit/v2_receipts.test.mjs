@@ -306,4 +306,35 @@ for (const f of ["app/v2/(owner)/tools/receipts/page.tsx", "app/v2/(owner)/tools
   t(ratio(ink, paper) >= 7 && ratio(hint, paper) >= 4.5, `ink ${ratio(ink, paper).toFixed(1)}:1 and hint ${ratio(hint, paper).toFixed(1)}:1 on the pad meet WCAG`);
 }
 
+// ---------- 13. Codex review, PR #17, round 5 (owner-approved) + self-check of the money block ----------
+{
+  // a. voice hours are in Team, not in Transactions (whose filters and search they bypassed)
+  const fp = read("app/v2/(owner)/finances/page.tsx");
+  const txStart = fp.indexOf('{tab === "transactions" && ('), teamStart = fp.indexOf('{tab === "team" && (');
+  const txBlock = fp.slice(txStart, teamStart), teamBlock = fp.slice(teamStart);
+  t(txStart > 0 && teamStart > txStart && !/\.logged/.test(txBlock) && /liveWorkerTotals\(all, w\.id\)\.logged\.map/.test(teamBlock), "voice-hour rows render in Team only");
+  t(/tx\.length === 0 \? <div className="qm2-empty">/.test(txBlock) && (txBlock.match(/\.map\(/g) || []).length === 1, "Transactions renders only the filtered list");
+  // b. purchase search in the four languages
+  const base = fresh();
+  const add = (sid, items) => ({ ...base, [sid]: { ...base[sid], receipts: [...base[sid].receipts, { id: "x-" + items.length, date: "2026-12-09", store: "Local store", items, amount: 10 }] } });
+  let l = add("p-master", "Плитка для підлоги 30×60, клей");
+  l = { ...l, "p-kitchen": add("p-kitchen", "Płytki ścienne, fuga")["p-kitchen"] };
+  l = { ...l, "p-shower": add("p-shower", "Azulejo cerámico, lechada")["p-shower"] };
+  const hit = (q, text) => RT.findPurchases(l, q).some(f => f.receipt.items.startsWith(text));
+  t(hit("Плитка", "Плитка") && hit("плитка", "Плитка") && hit("ПЛИТКА", "Плитка") && hit("клей", "Плитка"), "Ukrainian: any case finds the item");
+  t(hit("płytki", "Płytki") && hit("ŚCIENNE", "Płytki") && hit("ścienne fuga", "Płytki"), "Polish letters (ł, ś) are kept and found");
+  t(hit("cerámico", "Azulejo") && hit("ceramico", "Azulejo") && hit("AZULEJO", "Azulejo"), "Spanish: with or without the accent");
+  t(RT.findPurchases(l, "thinset").some(f => f.receipt.id === "e1") && RT.findPurchases(l, "202536721")[0].score >= 10, "English text and product codes still work");
+  t(!hit("plytki", "Płytki"), "ł is a letter of its own, not an accented l (as in Polish)");
+  t(RT.findPurchases(l, "—  ·  ,").length === 0 && RT.findPurchases(l, "п").length === 0, "punctuation alone or a single letter finds nothing");
+  t(RT.fold("Cerámico ŁÓDŹ Плитка") === "ceramico łodz плитка", "fold: lower case, accents removed, ł kept");
+  // c. self-check: ids of new records never come from a counter, so they never repeat across projects (React keys)
+  const pm = read("components/v2/owner/ProjectMoney.tsx");
+  t(/id: "pay-" \+ crypto\.randomUUID\(\)/.test(pm) && !/"new-"/.test(pm), "a recorded payment gets a random id");
+  for (const f of ["components/v2/owner/ProjectMoney.tsx", "components/v2/owner/ProjectTools.tsx", "lib/v2/receiptTools.ts", "lib/v2/projectMoney.ts", "lib/v2/moneyStore.ts", "app/v2/(owner)/tools/receipts/import/page.tsx", "app/v2/(owner)/tools/receipts/voice/page.tsx"])
+    t(!/length \+ 1\)|-\$\{i\}-|`voice-\$\{/.test(read(f)), "no counter-based ids in " + f);
+  // d. self-check: no ASCII-only word matching in the money block
+  for (const f of ["lib/v2/receiptTools.ts", "lib/v2/projectMoney.ts", "lib/v2/portalData.ts"]) t(!/\[\^a-z0-9\]/.test(read(f)), "no ASCII-only tokenizing in " + f);
+}
+
 console.log(`v2 receipts: ${n} checks passed (store import = application's parser to the cent, duplicates at save time, move, batch, voice, mail, decisions, stores, sign-off access)`);

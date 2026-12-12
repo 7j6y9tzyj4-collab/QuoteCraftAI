@@ -118,9 +118,6 @@ export default function Finances() {
               <Row key={x.id} icon={x.kind === "income" ? <DollarSign size={18} /> : <Receipt size={18} />} iconBg={x.kind === "income" ? "#34C759" : "#FF9500"} title={x.title}
                 sub={`${fmtDate(x.date, locale)} · ${x.sub}`} end={<span className="qm2-num" style={{ color: x.amount > 0 ? "var(--green)" : "var(--text)" }}>{x.amount > 0 ? "+" : "−"}{money(Math.abs(x.amount), true)}</span>} chevron={false} />
             ))}
-            {workers.flatMap(w => liveWorkerTotals(all, w.id).logged.map(e => (
-              <Row key={e.id} wrap icon={<MapPin size={18} />} iconBg="#FF2D55" title={`${w.name} · ${e.hours} h`}
-                sub={<>{fmtDate(e.date, locale)} · {projects.find(p => p.id === e.projectId)?.title}<br /><Badge tone="gray">{t("voice log")}</Badge></>} chevron={false} />)))}
           </div>
         </>
       )}
@@ -141,6 +138,9 @@ export default function Finances() {
                 title={`${workers.find(w => w.id === s.workerId)?.name} · ${s.hours} h`}
                 sub={<>{fmtDate(s.date, locale)} · {s.start} – {s.end}<br /><Badge tone={gpsLabel[s.gps].tone}>{t(gpsLabel[s.gps].label)}</Badge> <Badge tone={shiftLabel[s.status].tone}>{t(shiftLabel[s.status].label)}</Badge></>} chevron={false} />
             ))}
+            {workers.flatMap(w => liveWorkerTotals(all, w.id).logged.map(e => (
+              <Row key={e.id} wrap icon={<MapPin size={18} />} iconBg="#FF2D55" title={`${w.name} · ${e.hours} h`}
+                sub={<>{fmtDate(e.date, locale)} · {projects.find(p => p.id === e.projectId)?.title}<br /><Badge tone="gray">{t("voice log")}</Badge></>} chevron={false} />)))}
           </div>
         </>
       )}

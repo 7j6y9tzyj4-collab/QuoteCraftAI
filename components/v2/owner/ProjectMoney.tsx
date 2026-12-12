@@ -30,7 +30,7 @@ export function PaymentsMoney({ st, today, onChange }: { st: Statement; today: s
   const save = () => {
     if (amount === null || !day) return;
     if (dup && !dupOk) { setDupOk(true); return; }
-    onChange({ ...st, payments: [...st.payments, { id: "new-" + (st.payments.length + 1), date: day, amount, method }] });
+    onChange({ ...st, payments: [...st.payments, { id: "pay-" + crypto.randomUUID(), date: day, amount, method }] });
     setAmountText(""); setDupOk(false); toast(t("Payment recorded"));
   };
   return (
