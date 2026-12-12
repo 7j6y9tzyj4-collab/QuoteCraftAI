@@ -292,3 +292,17 @@ are not changed or imported.
   feature; what costs more than one credit; plans; buy credits and bigger plan are off. Four sample states.
 - Production-ready conditions: ROADMAP › "S05 AI usage — production-ready conditions". `lib/aiGuard.ts` is unchanged.
 - **Tests:** `tests/unit/v2_ai_usage.test.mjs`.
+
+## Clients: client link (inventory C04)
+
+- `lib/v2/clientLinks.ts` follows the current server without touching it: a link opens only while it is not switched
+  off and not past its end date — the filter used by `app/q/[token]`, `api/quote-view`, `api/quote-accept` and
+  `api/pay` (compared by test); "replace" works like `api/share-link` rotate: a new link for the same client for 365
+  days, the old one switched off at the same moment (any other working link of that client too, so only the new one
+  opens); switching off again keeps the first time; another client's link cannot be touched.
+- Client profile › Client link: status (works / switched off / replaced / expired) and end date; copy; New link and
+  Switch off, each after a confirmation that can be cancelled; earlier links with a "Try" check; Create link when none
+  works. Owner portal only.
+- Demo: sample tokens start with `demo-`, the address is a placeholder (`quotemaister.example`) that opens nothing,
+  links are kept for this visit only; no server call.
+- **Tests:** `tests/unit/v2_client_links.test.mjs`.
