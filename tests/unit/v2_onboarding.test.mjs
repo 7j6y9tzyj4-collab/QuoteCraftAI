@@ -141,7 +141,9 @@ t(page.includes('done("skipped")') && page.includes('done("done")'), "finish and
     const line = inv.match(new RegExp(`^\\| ${name.replace(/[,]/g, "\\$&")} \\| (\\d+) \\| (\\d+) \\| (\\d+) \\| (\\d+) \\| (\\d+) \\|$`, "m"));
     t(line && +line[1] === build.length && +line[2] === ui && +line[3] === dr.length && +line[4] === 0 && +line[5] === 0, `${name}: readiness counts match the rows`);
   }
-  t(/\| \*\*All\*\* \| \*\*90\*\* \| \*\*50\*\* \| \*\*26\*\* \| \*\*0\*\* \| \*\*0\*\* \|/.test(inv), "totals: 90 to build, 50 UI Ready, 26 Demo Ready, 0 connected, 0 production");
+  { const all = inv.match(/^\| \*\*All\*\* \| \*\*(\d+)\*\* \| \*\*(\d+)\*\* \| \*\*(\d+)\*\* \| \*\*(\d+)\*\* \| \*\*(\d+)\*\* \|$/m);
+    const b = rows.filter(([, st]) => st !== "server");
+    t(all && +all[1] === b.length && +all[2] === b.filter(([, st]) => st === "screen" || st === "changed").length && +all[3] === demo.size && +all[4] === 0 && +all[5] === 0, "readiness totals match the rows"); }
   t(/S02 \| First-run flow after sign-in \|[^\n]*saved on the server[^\n]*one source[^\n]*after the user confirms[^\n]*shared module[^\n]*set by hand[^\n]*historical prices[^\n]*after a real user signs up/.test(inv), "S02 plan row carries the eight production-ready conditions");
   t(/S02 first-run set-up — production-ready conditions/.test(read("ROADMAP.md")), "ROADMAP carries them too");
 }

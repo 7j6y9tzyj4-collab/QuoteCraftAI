@@ -74,6 +74,7 @@ export default function More() {
           <div className="qm2-list">
             <Row onClick={open(t("Company Profile"))} icon={<Building2 size={18} />} iconBg="#8E8E93" title={t("Company Profile")} />
             <Row onClick={open(t("Subscription & Billing"))} icon={<CreditCard size={18} />} iconBg="#34C759" title={t("Subscription & Billing")} />
+            <Row href="/v2/tools/ai-usage" icon={<Sparkles size={18} />} iconBg="#AF52DE" title={t("AI usage")} sub={t("Credits this month")} />
             <Row onClick={open(t("Notifications"))} icon={<Bell size={18} />} iconBg="#FF3B30" title={t("Notifications")} />
             <Row onClick={open(t("Security & Account"))} icon={<ShieldCheck size={18} />} iconBg="#007AFF" title={t("Security & Account")} />
             <Row onClick={open(t("Integrations & Sync"))} icon={<RefreshCw size={18} />} iconBg="#5856D6" title={t("Integrations & Sync")} />

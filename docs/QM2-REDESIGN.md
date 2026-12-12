@@ -275,3 +275,20 @@ are not changed or imported.
   session, so leaving with a tab does not bounce back (no loop). Manual launch from More always works.
 - Production-ready conditions: ROADMAP › "S02 first-run set-up — production-ready conditions".
 - **Tests:** `tests/unit/v2_onboarding.test.mjs`.
+
+## Account: AI usage (inventory S05)
+
+- `lib/aiCredits/core.ts`: the business-independent credits rules — the month's meter (monthly allowance first, bought
+  credits after; whole credits, never negative), warning levels from the catalog (80 % and 95 %), "blocked" only when
+  nothing is left, `canStart` (a request needs all its credits; unknown features never start; daily maximum),
+  `spend`, a breakdown by feature and by owner / team, the reset date (1st of the month, UTC) and a catalog check. No
+  imports, no money, no server: a later separate app brings its own catalog.
+- `lib/v2/aiUsage.ts`: QuoteMaister's catalog — one entry for each feature the current server meters with `aiGuard`
+  (compared by test, so a new paid AI route cannot be forgotten), preliminary credits (most actions 1, meetings 2,
+  picture of the room 5, live translator 12) and the owner's preliminary plans. The AI budget in dollars stays in the
+  catalog for the platform admin and is never shown to users.
+- More › AI usage: credits left, used of the allowance, when they start again; warnings at 80 % / 95 %; at 100 % a
+  sample AI action is paused while the rest of the app keeps working; by who (helpers counted to the company) and by
+  feature; what costs more than one credit; plans; buy credits and bigger plan are off. Four sample states.
+- Production-ready conditions: ROADMAP › "S05 AI usage — production-ready conditions". `lib/aiGuard.ts` is unchanged.
+- **Tests:** `tests/unit/v2_ai_usage.test.mjs`.
