@@ -12,7 +12,8 @@ export type Status = "exact" | "provisional" | "unavailable";
 export type Unit = "in" | "sqin" | "cuin";
 export type MeasureCode =
   | "invalid-geometry" | "out-of-range" | "no-room" | "no-record" | "record-damaged" | "record-edited" | "record-stale" | "record-outdated" | "record-conflict"
-  | "shape-incomplete" | "height-default" | "tray-ceiling" | "planned-c2" | "planned-c3";
+  | "shape-incomplete" | "height-default" | "tray-ceiling" | "tray-wall-height" | "opening-missing" | "opening-partial"
+  | "sill-from-default-height" | "planned-c2" | "planned-c3";
 export type MeasureReason = { code: MeasureCode; text: string };
 export type Quantity = { value: number | null; unit: Unit; status: Status; reasons: MeasureReason[]; sources: SourceRef[] };
 

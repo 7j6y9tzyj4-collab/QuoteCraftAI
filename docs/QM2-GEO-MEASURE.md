@@ -62,6 +62,37 @@ Gate, in this order:
 
 A room created in the canonical model (`{ geo }`) has no record and is measured from its geometry.
 
+## 2a. C2 — walls and openings (approved 13 December 2026, decisions Q1–Q6 in issue #36)
+
+| Field | Definition |
+|---|---|
+| `walls[i].gross` | `ℓ_i · H` |
+| `walls[i].openings` | `nominal = Σ width·height`; `inWall = Σ |R_o ∩ wall|`; `union = |∪ (R_o ∩ wall)|` — the area deducted; `protrusion = nominal − inWall`, `overlap = inWall − union` |
+| `walls[i].byKind` | per kind `{ nominal, union }`; the kinds' unions may add up to more than the wall's union when openings of different kinds touch within Stage A's tolerance — shown as `crossKind`, never shared out between kinds |
+| `walls[i].netOfOpenings` | `gross − union`; **not** the exposed wall area (partition contacts are subtracted in C3); never negative (a float result below 0 by ≤ 1e-6 sq in is 0, more is `unavailable`) |
+| `walls[i].openingIds` | the openings on the wall, by offset |
+| `openings[j]` | `{ id, kind, wallId, width, height, sill, area = width · height }` with its Stage B sources |
+| `totals` | `wallsGross`, `openings` (same five fields), `byKind`, `crossKind`, `wallsNetOfOpenings` — sums of the exact per-wall values |
+
+Opening rectangles live in the wall's own plane (along `[offset, offset + width]`, up `[sill, sill + height]`). Stage A
+accepts openings touching, overlapping or protruding by up to 1e-6"; C2 deducts the union inside the wall, so nothing
+is subtracted twice or outside the wall, and reports both corrections as computed — they grow with the sizes and the
+number of openings, so no fixed bound is assumed (40 windows 200" tall overlapping by 0.5e-6" give 3.9e-3 sq in).
+Invalid openings are not measured: the whole room is `unavailable` (C1 gate), nothing is clipped.
+
+| Quantity | Status rests on |
+|---|---|
+| opening area | the C1 gate + its Stage B source (`partial` → provisional, Q3); `width · height` never depends on the room height |
+| wall gross | the gate + loop + height (default → provisional, Q5) + a tray ceiling (wall height uncertain → provisional, `tray-wall-height`, Q4) |
+| wall openings, byKind, corrections | the gate + its openings (partial) + any opening not placed or an openings list Stage B could not read (`opening-missing`, Q2) + a sill computed from a default height (`sill-from-default-height`) |
+| wall net of openings | gross + openings |
+| totals | their parts; missing openings never take `exact` from the gross (Q2) |
+
+A wall without openings has openings `0 exact` only when no old opening is missing from the model; otherwise the
+known value is `provisional` with the reason. A migrated room whose old record stores no openings list at all
+(`undefined` / `null`), an unreadable list, or a list with damaged elements never gives `0 exact`; a canonical room's
+own (empty) list is the model's statement and does.
+
 ## 3. Units and display
 
 Inches inside, never rounded. Factors are exact definitions: 1 ft = 12 in, 1 sq ft = 144 sq in, 1 cu ft = 1 728 cu in,
@@ -97,7 +128,7 @@ server-side check before production (the client fingerprint is not enough); the 
 before production; provisional per wall instead of per loop later; consumers must read each quantity's own status, not
 the room's overall one; size parser findings in issue #38. Recorded in `ROADMAP.md`.
 
-## 7. Not in C1
+## 7. Not in C1 / C2
 
-Openings and net walls (C2); partitions, exposed floor / ceiling, occupied and net air volume (C3); the comparison
+Partitions, exposed floor / ceiling, occupied and net air volume (C3); the comparison
 with the legacy formulas (C4); reveals of exterior openings (no wall thickness, Q3); tray ceilings (Q9).

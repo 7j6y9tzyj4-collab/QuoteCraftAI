@@ -9,13 +9,17 @@ import { validate } from "../check";
 import { GEO_VERSION, type RoomGeo } from "../types";
 import { floorLayout, hash, MIGRATOR, sourceOf, type GeoRecord } from "../migrate/record";
 import type { LegacyRoom } from "../migrate/legacy";
-import type { Provenance, SourceEntry } from "../migrate/sources";
+import type { Provenance, SourceEntry, SourceRef } from "../migrate/sources";
 import { MAX_LENGTH } from "../../geometry/units";
 import type { MeasureReason, Status } from "./quantity";
 
 export type Dep = { status: Status; reasons: MeasureReason[] };
 export type MeasureInput = { geo: RoomGeo } | { survey: { rooms?: unknown[] }; roomId: string };
-export type Gate = { geo: RoomGeo | null; base: Dep; shape: Dep; height: Dep; ceiling: Dep; provenance: Provenance[] };
+/** Stage C2: what the record says about openings — any old opening (or copy) not in the model, canonical openings that
+ *  came partial or with a sill computed from the room height, and the sources of each canonical opening. */
+export type OpeningCoverage = { missing: Dep; partial: Map<string, Dep>; sillDefault: Set<string>; sources: Map<string, SourceRef[]> };
+export type Gate = { geo: RoomGeo | null; base: Dep; shape: Dep; height: Dep; ceiling: Dep; wallHeight: Dep; openings: OpeningCoverage; provenance: Provenance[] };
+const NO_OPENINGS = (): OpeningCoverage => ({ missing: { status: "exact", reasons: [] }, partial: new Map(), sillDefault: new Set(), sources: new Map() });
 
 const EXACT: Dep = { status: "exact", reasons: [] };
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -23,13 +27,13 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 const each = (a: unknown, f: (x: unknown) => boolean): boolean => { if (!Array.isArray(a)) return false; for (let i = 0; i < a.length; i++) if (!f(a[i])) return false; return true; };
 const off = (code: MeasureReason["code"], text: string): Gate => {
   const d: Dep = { status: "unavailable", reasons: [{ code, text }] };
-  return { geo: null, base: d, shape: EXACT, height: EXACT, ceiling: EXACT, provenance: [] };
+  return { geo: null, base: d, shape: EXACT, height: EXACT, ceiling: EXACT, wallHeight: EXACT, openings: NO_OPENINGS(), provenance: [] };
 };
 
 export function gate(input: MeasureInput): Gate {
   let geo: RoomGeo, rec: GeoRecord | null = null;
   const reasons: MeasureReason[] = [];
-  let status: Status = "exact", legacyCeiling = false;
+  let status: Status = "exact", legacyCeiling = false, noOpeningsList = false;
   if ("geo" in input) geo = input.geo;
   else {
     const rooms = Array.isArray(input.survey?.rooms) ? input.survey.rooms : [];
@@ -58,6 +62,8 @@ export function gate(input: MeasureInput): Gate {
     const listed = rec.sources.some(e => e.ref.kind === "ceiling" || (e.ref.kind === "collection" && e.ref.sub === "ceiling"));
     if (hasCeiling && !listed && !stale) return off("record-damaged", "the migration record cannot be trusted: the ceiling is not listed");
     legacyCeiling = hasCeiling;
+    // no openings list stored at all (undefined / null): absence is not confirmed, so openings are not 0 exact
+    noOpeningsList = (room as { openings?: unknown }).openings === undefined || (room as { openings?: unknown }).openings === null;
   }
   // Stage A assumes typed input; the entry points accept unknown data (Codex C1-3): read the structure first, and
   // treat anything Stage A cannot even inspect as not measurable — never a crash
@@ -69,12 +75,24 @@ export function gate(input: MeasureInput): Gate {
   // supported range (Codex C1-2): Stage A accepts any positive finite height; measurements are defined within ±12 000"
   const far = !(geo.height <= MAX_LENGTH) || geo.walls.some(w => [w.a.x, w.a.y, w.b.x, w.b.y].some(v => !(Math.abs(v) <= MAX_LENGTH)));
   if (far) return off("out-of-range", `a height or corner lies beyond ${MAX_LENGTH}" (the supported range)`);
-  const cov = coverage(rec?.sources ?? [], legacyCeiling);
+  const cov = coverage(rec?.sources ?? [], legacyCeiling, noOpeningsList);
   return { geo, base: { status, reasons }, ...cov, provenance: rec?.provenance ?? [] };
 }
 
 const MIGRATED = new Set(["migrated", "adjusted"]);
-function coverage(sources: SourceEntry[], legacyCeiling: boolean): { shape: Dep; height: Dep; ceiling: Dep } {
+function coverage(sources: SourceEntry[], legacyCeiling: boolean, noOpeningsList = false): { shape: Dep; height: Dep; ceiling: Dep; wallHeight: Dep; openings: OpeningCoverage } {
+  const openings = NO_OPENINGS(), missing: string[] = noOpeningsList ? ["the list of openings (none stored)"] : [];
+  for (const e of sources) {
+    // an openings list Stage B could not read: none of its openings is known (Codex C2-1)
+    if (e.ref.kind === "collection" && e.ref.sub === "openings") { missing.push("the list of openings (unreadable)"); continue; }
+    if (e.ref.kind !== "opening") continue;
+    const ids = (e.targets ?? []).filter(t => t.kind === "opening").map(t => t.id);
+    for (const id of ids) openings.sources.set(id, [...(openings.sources.get(id) ?? []), e.ref]);
+    if (e.disposition === "partial") for (const id of ids) openings.partial.set(id, { status: "provisional", reasons: [{ code: "opening-partial", text: `opening ${e.ref.occurrence + 1} was migrated with a loss: ${e.reasons.map(r => r.text).join("; ")}` }] });
+    if (e.reasons.some(r => r.code === "sill-default")) for (const id of ids) openings.sillDefault.add(id);
+    if (!MIGRATED.has(e.disposition) && e.disposition !== "partial") missing.push(`opening ${e.ref.occurrence + 1}${e.ref.copy !== undefined ? ` copy ${e.ref.copy + 1}` : ""}`);
+  }
+  if (missing.length) openings.missing = { status: "provisional", reasons: [{ code: "opening-missing", text: `not in the model, so its area is not deducted: ${missing.slice(0, 6).join(", ")}${missing.length > 6 ? ` (+${missing.length - 6})` : ""}` }] };
   const shape: string[] = [], height: string[] = [], ceiling: string[] = legacyCeiling ? ["a ceiling in the old fields"] : [];
   for (const e of sources) {
     const { kind, occurrence, sub } = e.ref, lost = !MIGRATED.has(e.disposition);
@@ -88,6 +106,8 @@ function coverage(sources: SourceEntry[], legacyCeiling: boolean): { shape: Dep;
     shape: shape.length ? { status: "provisional", reasons: [{ code: "shape-incomplete", text: `not migrated as drawn: ${shape.join(", ")}` }] } : EXACT,
     height: height.length ? { status: "provisional", reasons: [{ code: "height-default", text: "no usable height was stored: the default height is used" }] } : EXACT,
     ceiling: ceiling.length ? { status: "unavailable", reasons: [{ code: "tray-ceiling", text: `${ceiling.join(", ")}: not in the model (Stage C keeps tray ceilings out)` }] } : EXACT,
+    wallHeight: ceiling.length ? { status: "provisional", reasons: [{ code: "tray-wall-height", text: "a tray ceiling: the wall height is taken as the room height, which the ceiling's shape may change" }] } : EXACT,
+    openings,
   };
 }
 
@@ -95,7 +115,7 @@ const DISPOSITIONS = new Set(["migrated", "adjusted", "partial", "summarized", "
 /** Why a record's coverage / provenance cannot be relied on, or null. */
 function recordShapeError(r: Partial<GeoRecord>): string | null {
   const refOk = (x: unknown) => isObj(x) && typeof x.kind === "string" && Number.isInteger(x.occurrence) && (x.copy === undefined || Number.isInteger(x.copy)) && (x.sub === undefined || typeof x.sub === "string");
-  if (!each(r.sources, e => isObj(e) && refOk(e.ref) && DISPOSITIONS.has(e.disposition as string))) return "sources unreadable";
+  if (!each(r.sources, e => isObj(e) && refOk(e.ref) && DISPOSITIONS.has(e.disposition as string) && each(e.reasons, x => isObj(x) && typeof x.code === "string" && typeof x.text === "string") && (e.targets === undefined || each(e.targets, t => isObj(t) && typeof t.kind === "string" && typeof t.id === "string")))) return "sources unreadable";
   if (!each(r.provenance, p => isObj(p) && typeof p.wallId === "string" && each(p.spans, sp => isObj(sp) && refOk(sp.ref) && Number.isFinite(sp.from) && Number.isFinite(sp.to)))) return "provenance unreadable";
   if (!isObj(r.coverage) || typeof r.coverage.complete !== "boolean") return "coverage unreadable";
   const src = r.sources as SourceEntry[];
