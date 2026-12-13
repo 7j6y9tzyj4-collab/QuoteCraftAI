@@ -4,7 +4,7 @@
 // changes, a partition that no longer fits is clipped to the stretch still inside the room, or removed when less than
 // 6" is left — always as a proposal for the owner (ops.ts).
 import type { P, Partition, RoomGeo } from "./types";
-import { TOL, add, corners, cross, dist, inside, mul, segmentInside, sub } from "./walls";
+import { TOL, add, boundaryCuts, corners, dist, inside, mul, segmentInside, sub } from "./walls";
 
 export const MIN_PARTITION = 6;
 
@@ -22,9 +22,11 @@ export function partitionErrors(p: Partition, geo: RoomGeo): string[] {
   const top = Math.min(p.height ?? geo.height, geo.height);
   for (const [k, f] of [["door", p.door], ["niche", p.niche]] as const) {
     if (!f) continue;
+    const sill = k === "niche" ? (f as { sill: unknown }).sill : 0;
     if (![f.offset, f.width, f.height].every(v => typeof v === "number" && Number.isFinite(v)) || !(f.width > 0) || !(f.height > 0)) errs.push(`${k}-not-a-length`);
+    else if (typeof sill !== "number" || !Number.isFinite(sill) || sill < -TOL) errs.push(`${k}-not-a-sill`);
     else if (f.offset < -TOL || f.offset + f.width > len + TOL) errs.push(`${k}-longer-than-partition`);
-    else if ((k === "niche" ? (f as { sill: number }).sill : 0) + f.height > top + TOL) errs.push(`${k}-taller-than-partition`);
+    else if (sill + f.height > top + TOL) errs.push(`${k}-taller-than-partition`);
   }
   if (!segmentInside(corners(geo.walls), p.a, p.b)) errs.push("outside-the-room");
   return errs;
@@ -32,14 +34,7 @@ export function partitionErrors(p: Partition, geo: RoomGeo): string[] {
 
 /** The stretch of segment a→b inside the loop that holds its middle (else the longest), or null. */
 export function clip(pts: P[], a: P, b: P): [P, P] | null {
-  const d = sub(b, a), ts = [0, 1];
-  for (let i = 0; i < pts.length; i++) {
-    const p = pts[i]!, q = pts[(i + 1) % pts.length]!, e = sub(q, p), den = cross(d, e);
-    if (Math.abs(den) < 1e-12) continue;
-    const t = cross(sub(p, a), e) / den, u = cross(sub(p, a), d) / den;
-    if (t > 0 && t < 1 && u >= -1e-9 && u <= 1 + 1e-9) ts.push(t);
-  }
-  ts.sort((x, y) => x - y);
+  const d = sub(b, a), ts = boundaryCuts(pts, a, b);
   const runs: [number, number][] = [];
   for (let i = 0; i + 1 < ts.length; i++) {
     const t0 = ts[i]!, t1 = ts[i + 1]!;

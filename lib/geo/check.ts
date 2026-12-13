@@ -15,6 +15,7 @@ import { openingErrors, overlapping } from "./openings";
 import { partitionErrors } from "./partitions";
 
 const NUM_TOL = 1e-6;
+export const ROOM_ID = "room";
 
 export function validate(geo: RoomGeo): string[] {
   if (!geo || geo.version !== GEO_VERSION) return ["unknown-version"];
@@ -23,6 +24,7 @@ export function validate(geo: RoomGeo): string[] {
   const ids = [...geo.walls, ...geo.openings, ...geo.partitions].map(x => x.id);
   if (ids.some(id => typeof id !== "string" || !id)) errs.push("missing-id");
   if (new Set(ids).size !== ids.length) errs.push("duplicate-id");
+  if (ids.includes(ROOM_ID)) errs.push("reserved-id");   // "room" is the key of the room's own footprint
   if (errs.length) return errs;
   for (const o of geo.openings) for (const e of openingErrors(o, geo)) errs.push(`${o.id}:${e}`);
   for (const id of overlapping(geo.openings)) errs.push(`${id}:openings-overlap`);
@@ -47,17 +49,19 @@ function featureFp(p: Partition, f: { offset: number; width: number; height: num
   const len = Math.hypot(p.b.x - p.a.x, p.b.y - p.a.y), u = len ? { x: (p.b.x - p.a.x) / len, y: (p.b.y - p.a.y) / len } : { x: 0, y: 0 };
   return [p.a.x + u.x * f.offset, p.a.y + u.y * f.offset, p.a.x + u.x * (f.offset + f.width), p.a.y + u.y * (f.offset + f.width), f.height];
 }
-function partitionFp(p: Partition): Footprint {
-  return { type: "partition", ax: p.a.x, ay: p.a.y, bx: p.b.x, by: p.b.y, thickness: p.thickness, height: p.height ?? null,
+/** The height a partition really has: a missing height means full room height. */
+export const partitionHeight = (p: Partition, roomHeight: number) => Math.min(p.height ?? roomHeight, roomHeight);
+function partitionFp(p: Partition, H: number): Footprint {
+  return { type: "partition", ax: p.a.x, ay: p.a.y, bx: p.b.x, by: p.b.y, thickness: p.thickness, height: partitionHeight(p, H), fullHeight: p.height === undefined,
     door: featureFp(p, p.door), niche: featureFp(p, p.niche), nicheSill: p.niche?.sill ?? null, nicheSide: p.niche?.side ?? null,
     glass: p.glass ?? null, float: p.float ?? null, label: p.label ?? null };
 }
 export function footprints(geo: RoomGeo): Map<string, Footprint> {
   const m = new Map<string, Footprint>();
-  m.set("room", { type: "room", height: geo.height });
+  m.set(ROOM_ID, { type: "room", height: geo.height });
   for (const w of geo.walls) m.set(w.id, wallFp(w));
   for (const o of geo.openings) m.set(o.id, openingFp(o, geo));
-  for (const p of geo.partitions) m.set(p.id, partitionFp(p));
+  for (const p of geo.partitions) m.set(p.id, partitionFp(p, geo.height));
   return m;
 }
 function same(a: unknown, b: unknown): boolean {

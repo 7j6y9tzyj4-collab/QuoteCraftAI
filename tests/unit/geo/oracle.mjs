@@ -24,7 +24,8 @@ export function geoFootprint(geo) {
     const [s, e] = p.x < q.x - TOL || (Math.abs(p.x - q.x) <= TOL && p.y <= q.y) ? [p, q] : [q, p];
     m.set(o.id, { k: "opening", sx: s.x, sy: s.y, ex: e.x, ey: e.y, z0: o.sill, z1: o.sill + o.height, kind: o.kind, swing: o.swing ?? null, hinge: o.hinge ?? null, label: o.label ?? null });
   }
-  for (const p of geo.partitions) m.set(p.id, { k: "partition", ax: p.a.x, ay: p.a.y, bx: p.b.x, by: p.b.y, t: p.thickness, h: p.height ?? null, door: p.door ? JSON.stringify([along(p.a, p.b, p.door.offset), p.door.width, p.door.height]) : null, niche: p.niche ? JSON.stringify([along(p.a, p.b, p.niche.offset), p.niche.width, p.niche.height, p.niche.sill]) : null });
+  for (const p of geo.partitions) m.set(p.id, { k: "partition", ax: p.a.x, ay: p.a.y, bx: p.b.x, by: p.b.y, t: p.thickness, h: Math.min(p.height ?? geo.height, geo.height),   // a missing height is full room height
+ door: p.door ? JSON.stringify([along(p.a, p.b, p.door.offset), p.door.width, p.door.height]) : null, niche: p.niche ? JSON.stringify([along(p.a, p.b, p.niche.offset), p.niche.width, p.niche.height, p.niche.sill]) : null });
   return m;
 }
 

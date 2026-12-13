@@ -32,3 +32,14 @@ Status:
 | L-4 | low | door swings / corner conflicts not checked | later | — | open |
 | L-5 | low | history limit 100 silent | — | — | accepted: the owner asked to reuse `history.ts` unchanged; the caller can see `past.length === limit` |
 | L-6 | low | floor layout uses max x for unnormalized outlines | B | — | planned (floor layout moves to the model in Stage B) |
+
+## Codex review of PR #31 (Stage A), round 1 — commit 437cd38
+
+| # | Finding | Class | Verdict | Fix | Test (fails on 437cd38) |
+|---|---|---|---|---|---|
+| R1-1 | Partition leaving a concave room through corners accepted | critical (wrong geometry) | confirmed | `segmentInside` checks every stretch between boundary cuts (`boundaryCuts`, shared with `clip`) | §9a |
+| R1-2 | Lock change on an unmoved wall refused as `unexpected-change` | functional | confirmed | `replaceOutline` lists `lock` changes | §9b |
+| R1-3 | Wall ID `"room"` hides the room's height change | critical (silent no-op) | confirmed | `validate` rejects the reserved ID | §9c |
+| R1-4 | Niche sill not validated (negative / NaN) | functional (invalid data accepted) | confirmed | `niche-not-a-sill` | §9d |
+| R1-5 | Full-height partition shortened silently with the ceiling | critical (silent change) | confirmed | footprint uses effective height; change listed and confirmed (`lowered` / `raised`); oracle fixed the same way | §9e |
+| R1-6 | `applyAll` with cancelling steps returns a new object | functional (spurious Undo step) | confirmed | net diff checked; original room returned | §9f |

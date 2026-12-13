@@ -73,17 +73,36 @@ export function inside(pts: P[], p: P): boolean {
   }
   return c;
 }
-/** Is the whole segment inside the loop (its ends inside and it crosses no wall)? */
+/** Is the whole segment inside the loop? Every place where it meets the boundary (crossings, wall corners it
+ *  touches, ends of walls it runs along) splits it into stretches, and every stretch must be inside — so a partition
+ *  that leaves a concave room through a corner and comes back through another is caught. */
 export function segmentInside(pts: P[], a: P, b: P): boolean {
   if (!inside(pts, a) || !inside(pts, b)) return false;
-  const d = sub(b, a);
+  const d = sub(b, a), cut = boundaryCuts(pts, a, b);
+  for (let i = 0; i + 1 < cut.length; i++) {
+    const t0 = cut[i]!, t1 = cut[i + 1]!;
+    if (t1 - t0 < 1e-9) continue;
+    if (!inside(pts, add(a, mul(d, (t0 + t1) / 2)))) return false;
+  }
+  return true;
+}
+/** Where segment a→b meets the loop, as sorted parameters in [0, 1] (0 and 1 included): crossings, corners it
+ *  touches and the ends of walls it runs along. */
+export function boundaryCuts(pts: P[], a: P, b: P): number[] {
+  const d = sub(b, a), dd = dot(d, d);
+  if (dd < 1e-12) return [0, 1];
+  const ts = [0, 1];
   for (let i = 0; i < pts.length; i++) {
     const p = pts[i]!, q = pts[(i + 1) % pts.length]!, e = sub(q, p), den = cross(d, e);
-    if (Math.abs(den) < 1e-12) continue;
+    if (Math.abs(den) < 1e-12) {
+      // parallel: when on the same line, the wall's ends split the segment
+      if (Math.abs(cross(sub(p, a), d)) / Math.sqrt(dd) <= TOL) for (const c of [p, q]) ts.push(dot(sub(c, a), d) / dd);
+      continue;
+    }
     const t = cross(sub(p, a), e) / den, u = cross(sub(p, a), d) / den;
-    if (t > TOL && t < 1 - TOL && u > TOL && u < 1 - TOL) return false;   // crosses a wall in its interior
+    if (u >= -1e-9 && u <= 1 + 1e-9) ts.push(t);
   }
-  return inside(pts, mul(add(a, b), 0.5));
+  return ts.filter(t => t >= 0 && t <= 1).sort((x, y) => x - y);
 }
 
 /** Rebuild the walls from corners, keeping every wall's ID and lock. */

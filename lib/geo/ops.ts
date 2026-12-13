@@ -18,7 +18,7 @@ import { box, corners, lockHolds, loopErrors, moveCorner, setLength } from "./wa
 import { matchWalls, type WallFate } from "./match";
 import { nearestOnWall, openingErrors, overlapping, placeOnWall, segOf, underCeiling } from "./openings";
 import { fitPartition, partitionErrors } from "./partitions";
-import { diff, validate } from "./check";
+import { diff, partitionHeight, validate } from "./check";
 import { validLength } from "../geometry/units";
 
 export type Op =
@@ -90,7 +90,12 @@ function reconcile(before: RoomGeo, walls: Wall[], height: number, fates?: Map<s
   const partitions: Partition[] = [];
   for (const p of before.partitions) {
     const f = fitPartition(p, draft);
-    if (f === p) { partitions.push(p); continue; }
+    if (f === p) {
+      // a full-height partition (no stored height) follows the ceiling: that is a physical change, shown for confirmation
+      const h0 = partitionHeight(p, before.height), h1 = partitionHeight(p, height);
+      if (Math.abs(h0 - h1) > 1e-9) changes.push({ id: p.id, type: "partition", action: h1 < h0 ? "lowered" : "raised", confirm: true, before: h0, after: h1 });
+      partitions.push(p); continue;
+    }
     const action = !f ? "removed" : f.a === p.a && f.b === p.b ? "lowered" : "clipped";
     changes.push({ id: p.id, type: "partition", action, confirm: true, before: p, after: f ?? undefined });
     if (f) partitions.push(f);
@@ -144,7 +149,11 @@ function plan(g: RoomGeo, op: Op): Plan {
       const errs = loopErrors(walls); if (errs.length) return { error: errs[0]! };
       const changes: Change[] = [];
       for (const [id, f] of fates) {
-        if (f.kind === "same") continue;
+        if (f.kind === "same") {
+          const was = g.walls.find(w => w.id === id), now = walls.find(w => w.id === id);
+          if ((was?.lock ?? null) !== (now?.lock ?? null)) changes.push({ id, type: "wall", action: "lock", confirm: false, before: was?.lock ?? null, after: now?.lock ?? null });
+          continue;
+        }
         // reversed / resized keep the ID (the drawing asked for it); a split, merge, ambiguity or removal of a wall
         // is shown to the owner — the engine does not decide which new wall "is" the old one
         changes.push({ id, type: "wall", action: f.kind, confirm: f.kind !== "reversed" && f.kind !== "resized", before: g.walls.find(w => w.id === id), after: f.newIds });
@@ -239,6 +248,7 @@ export function applyAll(geo: RoomGeo, ops: Op[], opts: { confirm?: string } = {
     if (!ok.ok) return ok;
     cur = ok.geo; all.push(...ok.changes);
   }
+  if (!diff(geo, cur).length) return { ok: true, geo, changes: [] };   // steps that cancel out are no change (no Undo step)
   if (all.some(c => c.confirm)) {
     const t = token(geo, ops);                          // bound to the room and the whole list
     if (opts.confirm === t) return { ok: true, geo: cur, changes: all };

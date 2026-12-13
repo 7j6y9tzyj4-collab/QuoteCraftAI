@@ -307,5 +307,66 @@ for (let s = 0; s < 300; s++) {
 }
 ok(meta > 300, `metamorphic cases (${meta})`);
 
+// ---------------------------------------------------------------------------------------------------------------
+// 9. Regressions from the Codex review of PR #31, round 1 — each case fails on commit 437cd38.
+{
+  // (a) a partition that leaves a concave room through two corners and comes back is outside the room
+  const notch = polygon([{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 20, y: 20 }, { x: 30, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }], 96);
+  eq(validate(notch), [], "9a room valid");
+  const r = apply(notch, { type: "addPartition", partition: { id: "p1", a: { x: 0, y: 0 }, b: { x: 100, y: 0 }, thickness: 4 } });
+  ok(!r.ok && r.reason === "invalid" && /outside-the-room/.test(r.error), "9a partition through the notch refused");
+  const ok2 = apply(notch, { type: "addPartition", partition: { id: "p2", a: { x: 30, y: 0 }, b: { x: 100, y: 0 }, thickness: 4 } });
+  ok(ok2.ok, "9a partition along a wall still allowed");
+  const cross = apply(notch, { type: "addPartition", partition: { id: "p3", a: { x: 5, y: 50 }, b: { x: 95, y: 50 }, thickness: 4 } });
+  ok(cross.ok, "9a partition across the room allowed");
+}
+{
+  // (b) removing / adding locks on walls that stay where they are is a listed change, not a refusal
+  const g = rectangle(120, 96, 96), pts = g.walls.map(w => w.a);
+  const r = clean(g, { type: "replaceOutline", points: pts, locks: [null, null, null, null] }, "9b unlock");
+  ok(r.ok && r.geo.walls.every(w => !w.lock) && r.changes.filter(c => c.action === "lock").length === 4, "9b four lock changes listed");
+  const back = clean(r.geo, { type: "replaceOutline", points: pts }, "9b re-lock by inference");
+  ok(back.ok && back.geo.walls.every(w => w.lock), "9b locks inferred again");
+}
+{
+  // (c) "room" is reserved: a wall, opening or partition with that ID makes the room invalid
+  const g = polygon([{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 80 }, { x: 0, y: 80 }], 96, ["room", "w2", "w3", "w4"]);
+  ok(validate(g).includes("reserved-id"), "9c reserved id rejected");
+  const r = apply(g, { type: "setHeight", height: 120 });
+  ok(!r.ok && r.reason === "invalid", "9c no silent no-op on such a room");
+}
+{
+  // (d) a niche must start at or above the floor, with a real number
+  const g = rectangle(120, 96, 96), base = { id: "p1", a: { x: 10, y: 40 }, b: { x: 110, y: 40 }, thickness: 4 };
+  for (const sill of [-30, NaN, undefined, "12"]) {
+    const r = apply(g, { type: "addPartition", partition: { ...base, niche: { offset: 10, width: 20, height: 20, sill } } });
+    ok(!r.ok && r.reason === "invalid" && /niche-not-a-sill/.test(r.error), `9d niche sill ${String(sill)} refused`);
+  }
+  ok(apply(g, { type: "addPartition", partition: { ...base, niche: { offset: 10, width: 20, height: 20, sill: 0 } } }).ok, "9d sill 0 allowed");
+}
+{
+  // (e) a full-height partition (no stored height) follows the ceiling — shown and confirmed, never silent
+  const g = rectangle(120, 96, 96);
+  const withP = apply(g, { type: "addPartition", partition: { id: "p1", a: { x: 10, y: 40 }, b: { x: 110, y: 40 }, thickness: 4 } });
+  ok(withP.ok, "9e partition added");
+  for (const h of [72, 120]) {
+    const r = apply(withP.geo, { type: "setHeight", height: h });
+    ok(!r.ok && r.reason === "needs-confirm", `9e height ${h} needs confirmation`);
+    const c = r.changes.find(x => x.id === "p1");
+    ok(c && c.confirm && c.action === (h < 96 ? "lowered" : "raised") && c.before === 96 && c.after === h, `9e partition change listed for ${h}`);
+    clean(withP.geo, { type: "setHeight", height: h }, `9e harness ${h}`);
+  }
+}
+{
+  // (f) a batch whose steps cancel out returns the original room and no changes (no Undo step)
+  const g = rectangle(120, 96, 96);
+  const r = applyAll(g, [{ type: "setHeight", height: 100 }, { type: "setHeight", height: 96 }]);
+  ok(r.ok && r.geo === g && r.changes.length === 0, "9f no net change -> same object");
+  // the caller commits only a new object: the redo stack survives
+  const h = H.undo(H.commit(H.start(g), rectangle(120, 96, 90)));
+  const after = r.geo === h.present ? h : H.commit(h, r.geo);
+  ok(H.canRedo(after), "9f redo stack kept");
+}
+
 console.log(`geo stage A: refusals ${JSON.stringify(reasons)}`);
 console.log(`geo stage A: ${ops} random operations (${refused} refused, ${previews} previews, ${plain} plain, ${reentries} re-entries), ${meta} metamorphic cases, 10 mutants caught; ${n} checks passed`);
