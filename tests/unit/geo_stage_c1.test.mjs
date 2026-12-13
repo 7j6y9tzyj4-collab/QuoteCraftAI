@@ -35,7 +35,7 @@ const rect = (L, W, H = 96) => room([[0, 0], [L, 0], [L, W], [0, W]], H);
 
 // ---- the full check of one measurement against the oracle -----------------------------------------------------------
 const C1 = ["height", "perimeter", "grossFloor", "grossCeiling", "grossVolume"];
-const LATER = ["wallsGross", "openings", "wallsNet", "exposedFloor", "exposedCeiling", "occupiedVolume", "netAirVolume", "partitionSurfaces"];
+const LATER = ["wallsExposed", "exposedFloor", "exposedCeiling", "occupiedVolume", "netAirVolume", "partitionSurfaces"];   // C2 quantities are measured since C2
 function check(m, geo, exp, note = true) {
   const v = [];
   for (const k of C1) {
@@ -61,7 +61,8 @@ function check(m, geo, exp, note = true) {
   if (JSON.stringify(roundTrip(m)) !== JSON.stringify(m)) v.push("JSON round trip");
   const worst = [...C1.map(k => m[k].status), ...m.walls.map(w => w.length.status)];
   const st = worst.includes("unavailable") ? "unavailable" : worst.includes("provisional") ? "provisional" : "exact";
-  if (m.status !== st) v.push(`room status ${m.status} ≠ ${st}`);
+  const rank = x => ["exact", "provisional", "unavailable"].indexOf(x);
+  if (rank(m.status) < rank(st)) v.push(`room status ${m.status} better than its C1 quantities (${st})`);   // since C2 it also covers walls / openings
   return v;
 }
 const EXACT = expectedStatus({});
@@ -213,7 +214,7 @@ function gateCase(label, s, flags, id = "r") {
   const sm = gateCase("skipped part", skippedNiche, {});
   ok(sm.grossFloor.status === "provisional" && sm.height.status === "exact", "skipped part: loop quantities provisional, height exact");
   const skippedDoor = migrated([legacy({ openings: [{ id: "d", name: "Door", w: "32", h: "80", count: 1, wall: "Z" }], walls: [{ id: "p", x1: 10, y1: 50, x2: 13, y2: 50 }] })], "r", q => q.options[q.options.length - 1]);
-  ok(gateCase("skipped opening / partition", skippedDoor, {}).status === "exact", "skipped opening / partition: nothing in C1 depends on them");
+  { const sm2 = gateCase("skipped opening / partition", skippedDoor, {}); ok([sm2.height, sm2.perimeter, sm2.grossFloor, sm2.grossCeiling, sm2.grossVolume].every(q => q.status === "exact"), "skipped opening / partition: nothing in C1 depends on them"); }
   const fixtures = migrated([legacy({ fixtures: [{ id: "f" }] })]);
   ok(gateCase("fixtures", fixtures, {}).status === "exact", "fixtures: nothing in C1 depends on them");
   // Codex C1-1: coverage / provenance that cannot be read or does not add up never passes for complete
@@ -415,7 +416,7 @@ eq(parserFindings, KNOWN_PARSER_FINDINGS, "size parser: findings are exactly the
     "wrong metric factor 0.0000163871": m => { const bad = m.grossVolume.value * 0.0000163871, good = m.grossVolume.value * CUM_PER_CUIN; if (Math.abs(bad - good) < 1e-9) return false; m.grossVolume.value = bad / CUM_PER_CUIN; },
     "status not propagated": m => { m.grossVolume.status = "exact"; m.grossVolume.reasons = []; return true; },
     "ceiling exact despite a tray": m => { m.grossCeiling.status = "exact"; m.grossCeiling.reasons = []; m.grossCeiling.value = m.grossFloor.value; },
-    "later quantity returned as zero": m => { m.later.wallsNet = { ...m.later.wallsNet, value: 0, status: "exact", reasons: [] }; },
+    "later quantity returned as zero": m => { m.later.wallsExposed = { ...m.later.wallsExposed, value: 0, status: "exact", reasons: [] }; },
     "walls reordered": m => { if (m.walls.length < 2) return false; m.walls = [...m.walls.slice(1), m.walls[0]]; },
   };
   const trayRec = migrated([legacy({ ceiling: { tiers: [{}] } })]);

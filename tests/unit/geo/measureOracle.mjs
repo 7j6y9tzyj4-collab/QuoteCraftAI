@@ -110,3 +110,77 @@ export function expectedStatus({ invalid, outOfRange, flags = {}, effects = { sh
 
 /** Height or any corner beyond ±12 000" (the supported range), judged on the data. */
 export const outOfRange = geo => !(Math.abs(geo.height) <= 12000) || geo.walls.some(w => [w.a.x, w.a.y, w.b.x, w.b.y].some(v => !(Math.abs(v) <= 12000)));
+
+// ======================================================================================================================
+// Stage C2 — walls and openings (still no lib/ imports). Rectangles live in each wall's own plane: along [0, ℓ],
+// up [0, H]. ℓ of a diagonal wall is irrational: it is taken to 2^-200 (sqrtQ), far below every tolerance.
+const ZERO = new Q(0n), maxQ = (a, b) => (a.cmp(b) >= 0 ? a : b), minQ = (a, b) => (a.cmp(b) <= 0 ? a : b);
+/** Exact area of the union of axis-aligned rectangles [x0,x1]×[y0,y1] (rationals): slab sweep, merged intervals. */
+export function unionArea(rects) {
+  const rs = rects.filter(r => r.x1.cmp(r.x0) > 0 && r.y1.cmp(r.y0) > 0);
+  const xs = [...new Map(rs.flatMap(r => [r.x0, r.x1]).map(q => [`${q.n}/${q.d}`, q])).values()].sort((a, b) => a.cmp(b));
+  let area = ZERO;
+  for (let i = 0; i + 1 < xs.length; i++) {
+    const a = xs[i], b = xs[i + 1];
+    const iv = rs.filter(r => r.x0.cmp(a) <= 0 && r.x1.cmp(b) >= 0).map(r => [r.y0, r.y1]).sort((p, q) => p[0].cmp(q[0]));
+    let len = ZERO, cur = null;
+    for (const [y0, y1] of iv) { if (!cur || y0.cmp(cur[1]) > 0) { if (cur) len = len.add(cur[1].sub(cur[0])); cur = [y0, y1]; } else cur[1] = maxQ(cur[1], y1); }
+    if (cur) len = len.add(cur[1].sub(cur[0]));
+    area = area.add(b.sub(a).mul(len));
+  }
+  return area;
+}
+const rectOf = o => ({ x0: Q.of(o.offset), x1: Q.of(o.offset).add(Q.of(o.width)), y0: Q.of(o.sill), y1: Q.of(o.sill).add(Q.of(o.height)) });
+const clipTo = (r, L, H) => ({ x0: maxQ(r.x0, ZERO), x1: minQ(r.x1, L), y0: maxQ(r.y0, ZERO), y1: minQ(r.y1, H) });
+const rArea = r => (r.x1.cmp(r.x0) > 0 && r.y1.cmp(r.y0) > 0 ? r.x1.sub(r.x0).mul(r.y1.sub(r.y0)) : ZERO);
+export const KINDS = ["door", "window", "passage"];
+/** Exact expected numbers of C2 for a valid canonical room. */
+export function wallsAndOpenings(geo) {
+  const H = Q.of(geo.height), walls = [], tot = { gross: ZERO, nominal: ZERO, inWall: ZERO, union: ZERO, byKind: Object.fromEntries(KINDS.map(k => [k, { nominal: ZERO, union: ZERO }])) };
+  const openings = geo.openings.map(o => ({ id: o.id, kind: o.kind, wallId: o.wallId, area: Q.of(o.width).mul(Q.of(o.height)) }));
+  for (const w of geo.walls) {
+    const L = wallLength(w), mine = geo.openings.filter(o => o.wallId === w.id);
+    const rects = mine.map(o => clipTo(rectOf(o), L, H));
+    const nominal = mine.reduce((s, o) => s.add(Q.of(o.width).mul(Q.of(o.height))), ZERO), inWall = rects.reduce((s, r) => s.add(rArea(r)), ZERO), union = unionArea(rects);
+    const byKind = Object.fromEntries(KINDS.map(k => { const ks = mine.filter(o => o.kind === k); return [k, { nominal: ks.reduce((s, o) => s.add(Q.of(o.width).mul(Q.of(o.height))), ZERO), union: unionArea(ks.map(o => clipTo(rectOf(o), L, H))) }]; }));
+    const kindsUnion = KINDS.reduce((s, k) => s.add(byKind[k].union), ZERO), gross = L.mul(H);
+    const ids = [...mine].sort((a, b) => a.offset - b.offset || (a.id < b.id ? -1 : 1)).map(o => o.id);
+    walls.push({ id: w.id, gross, nominal, inWall, union, protrusion: nominal.sub(inWall), overlap: inWall.sub(union), byKind, crossKind: kindsUnion.sub(union), net: gross.sub(union), ids });
+    tot.gross = tot.gross.add(gross); tot.nominal = tot.nominal.add(nominal); tot.inWall = tot.inWall.add(inWall); tot.union = tot.union.add(union);
+    for (const k of KINDS) { tot.byKind[k].nominal = tot.byKind[k].nominal.add(byKind[k].nominal); tot.byKind[k].union = tot.byKind[k].union.add(byKind[k].union); }
+  }
+  tot.protrusion = tot.nominal.sub(tot.inWall); tot.overlap = tot.inWall.sub(tot.union);
+  tot.crossKind = KINDS.reduce((s, k) => s.add(tot.byKind[k].union), ZERO).sub(tot.union);
+  tot.net = tot.gross.sub(tot.union);
+  return { walls, openings, totals: tot };
+}
+
+/** The record's opening coverage, read from its data: canonical opening ids that came partial / with a default sill,
+ *  and whether any old opening (or copy) is not in the model. */
+export function openingCoverage(record) {
+  const partial = new Set(), sillDefault = new Set();
+  let missing = false;
+  for (const e of record?.sources ?? []) {
+    if (e.ref.kind !== "opening") continue;
+    const ids = (e.targets ?? []).filter(t => t.kind === "opening").map(t => t.id);
+    if (e.disposition === "partial") ids.forEach(id => partial.add(id));
+    if ((e.reasons ?? []).some(r => r.code === "sill-default")) ids.forEach(id => sillDefault.add(id));
+    if (!["migrated", "adjusted", "partial"].includes(e.disposition)) missing = true;
+  }
+  return { partial, sillDefault, missing };
+}
+/** Expected C2 statuses from: the C1 base (validity, record state), loop, height, tray ceiling and opening coverage. */
+export function expectedC2({ geo, invalid, outOfRange, flags = {}, effects = { shape: [], height: [], ceiling: [] }, cov = { partial: new Set(), sillDefault: new Set(), missing: false } }) {
+  const worst = (...s) => (s.includes("unavailable") ? "unavailable" : s.includes("provisional") ? "provisional" : "exact");
+  const base = invalid || outOfRange || flags.damaged ? "unavailable" : flags.edited || flags.stale || flags.outdated ? "provisional" : "exact";
+  const shape = effects.shape.length ? "provisional" : "exact", hgt = effects.height.length ? "provisional" : "exact", tray = effects.ceiling.length ? "provisional" : "exact";
+  const opening = Object.fromEntries((geo?.openings ?? []).map(o => [o.id, worst(base, cov.partial.has(o.id) ? "provisional" : "exact")]));
+  const walls = Object.fromEntries((geo?.walls ?? []).map(w => {
+    const mine = geo.openings.filter(o => o.wallId === w.id);
+    const gross = worst(base, shape, hgt, tray);
+    const ops = worst(base, cov.missing ? "provisional" : "exact", ...mine.map(o => opening[o.id]), mine.some(o => cov.sillDefault.has(o.id)) && hgt === "provisional" ? "provisional" : "exact");
+    return [w.id, { gross, openings: ops, net: worst(gross, ops) }];
+  }));
+  const W = Object.values(walls);
+  return { opening, walls, totals: { gross: worst(base, ...W.map(w => w.gross)), openings: worst(base, cov.missing ? "provisional" : "exact", ...W.map(w => w.openings)), net: worst(base, ...W.map(w => w.net), cov.missing ? "provisional" : "exact") } };
+}
