@@ -108,7 +108,7 @@ export function measureRoom(input: MeasureInput): RoomMeasurement {
   const rj = resolveJunctions(geo.partitions, pgs, pairs);
   for (const [i, js] of joints.entries()) for (const j of js) { const k = idx.get(j.with)!; j.resolution = rj.pairs.get(i < k ? `${i}|${k}` : `${k}|${i}`)!; }
   const partitions = geo.partitions.map((p, i) => partitionMeasurement(g, p, pgs[i]!, joints[i]!, pc.per.get(p.id), pc.sources.get(p.id) ?? [], rj.per[i]!, id => {
-    const k = idx.get(id)!; return { p: geo.partitions[k]!, own: pc.per.get(id) };
+    const k = idx.get(id)!; return { p: geo.partitions[k]!, pg: pgs[k]!, own: pc.per.get(id) };
   }));
   const wallDeps: Dep[][] = [];
   const raw = geo.walls.map(w => wallNumbers(geo, w));
@@ -149,7 +149,7 @@ export function measureRoom(input: MeasureInput): RoomMeasurement {
 const PROBLEM_CODE = { "end-corner": "partition-end-corner", mitre: "partition-mitre", outside: "partition-outside", float: "partition-float", height: "partition-height", door: "partition-door" } as const;
 const unavailable = (code: MeasureReason["code"], text: string): Dep => ({ status: "unavailable", reasons: [{ code, text }] });
 
-function partitionMeasurement(g: ReturnType<typeof gate>, p: RoomGeo["partitions"][number], pg: PartitionGeometry, joints: PartitionMeasurement["junctions"], own: Dep | undefined, sources: SourceRef[], rj: Resolved["per"][number], other: (id: string) => { p: RoomGeo["partitions"][number]; own: Dep | undefined }): PartitionMeasurement {
+function partitionMeasurement(g: ReturnType<typeof gate>, p: RoomGeo["partitions"][number], pg: PartitionGeometry, joints: PartitionMeasurement["junctions"], own: Dep | undefined, sources: SourceRef[], rj: Resolved["per"][number], other: (id: string) => { p: RoomGeo["partitions"][number]; pg: PartitionGeometry; own: Dep | undefined }): PartitionMeasurement {
   const ownDep = own ?? { status: "exact", reasons: [] };
   const problems: Dep[] = pg.problems.map(x => unavailable(PROBLEM_CODE[x.code], x.text));
   const fullHeight = p.height === undefined || p.height >= g.geo!.height - GEO_TOL;
@@ -175,9 +175,16 @@ function partitionMeasurement(g: ReturnType<typeof gate>, p: RoomGeo["partitions
   const volDeps = [...effDeps, ...topDeps, ...(p.float !== undefined ? topDeps : [])];
   const effVolume = quantity(effArea.value !== null ? effArea.value * (pg.z1 - pg.z0) : 0, "cuin", volDeps, sources);
   // hidden strips on this partition's faces (from the partitions butting into it)
+  // a strip's vertical bounds come from whichever partition sets them: its top / bottom statuses carry over
+  // (a full-height top, or a slab bottom measured down from it, rests on the room height — Codex C3a.1-2)
+  const H = g.geo!.height, isFull = (q: RoomGeo["partitions"][number]) => q.height === undefined || q.height >= H - GEO_TOL;
+  const topOf = (q: RoomGeo["partitions"][number]): Dep[] => (isFull(q) ? [g.height, g.wallHeight] : []);
+  const bottomOf = (q: RoomGeo["partitions"][number]): Dep[] => (q.float !== undefined ? topOf(q) : []);
   const strips: HiddenStrip[] = pg.problems.length ? [] : rj.strips.map(st => {
-    const b = other(st.by), bFull = b.p.height === undefined || b.p.height >= g.geo!.height - GEO_TOL;
-    const deps: Dep[] = [g.base, ownDep, b.own ?? { status: "exact", reasons: [] }, ...(bFull ? [g.height, g.wallHeight] : [])];
+    const b = other(st.by), near = (x: number, y: number) => Math.abs(x - y) <= GEO_TOL;
+    const deps: Dep[] = [g.base, ownDep, b.own ?? { status: "exact", reasons: [] },
+      ...(near(st.up[0], pg.z0) ? bottomOf(p) : []), ...(near(st.up[0], b.pg.z0) ? bottomOf(b.p) : []),
+      ...(near(st.up[1], pg.z1) ? topOf(p) : []), ...(near(st.up[1], b.pg.z1) ? topOf(b.p) : [])];
     return { ...st, area: quantity((st.along[1] - st.along[0]) * (st.up[1] - st.up[0]), "sqin", deps, sources) };
   });
   const hidDeps: Dep[] = [g.base, ownDep, ...problems, ...jointDep, ...rj.hiddenUnknown.map(x => unavailable(x.code, x.text)), ...strips.map(s2 => ({ status: s2.area.status, reasons: s2.area.reasons }))];

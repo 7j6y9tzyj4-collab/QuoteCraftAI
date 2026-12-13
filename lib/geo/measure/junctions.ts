@@ -22,7 +22,7 @@ const len = (p: P) => Math.hypot(p.x, p.y);
 export type JunctionCode =
   | "junction-t-main-end" | "junction-t-through" | "junction-t-contained" | "junction-t-angle" | "junction-t-height"
   | "junction-t-glass" | "junction-t-door" | "junction-t-length" | "junction-l-pending" | "junction-x-pending"
-  | "junction-x-tie" | "junction-multiple" | "junction-contact-face" | "junction-t-two-mains" | "junction-strip-overlap";
+  | "junction-x-tie" | "junction-multiple" | "junction-contact-face" | "junction-t-two-mains" | "junction-strip-overlap" | "junction-butt-door" | "junction-strip-outside";
 export type Resolution = {
   kind: "t" | "butt" | "l" | "x" | "multiple" | "edge" | "face" | "none";
   rule: "snapped-t" | "butt-t" | null;
@@ -91,7 +91,14 @@ export function resolveJunctions(parts: Partition[], pgs: PartitionGeometry[], p
     const key = `${i}|${j}`, len2 = sharedLength(pgs[i]!.corners!, pgs[j]!.corners!);
     if (len2 <= GEO_TOL) { out.set(key, res({ kind: "edge", text: "they touch along a vertical line: nothing hidden" })); continue; }
     const bt = butt(parts, pgs, ax, i, j) ?? butt(parts, pgs, ax, j, i);
-    if (bt) {
+    if (bt?.fail) {
+      const r = res({ kind: "butt", ok: false, main: pgs[bt.m]!.id, butting: pgs[bt.b]!.id, code: "junction-butt-door", text: bt.fail });
+      out.set(key, r);
+      for (const k of [i, j]) per[k]!.hiddenUnknown.push({ code: "junction-butt-door", text: bt.fail });
+      continue;
+    }
+    if (bt && !bt.strip) { out.set(key, res({ kind: "edge", text: "the doorway takes the whole contact: nothing hidden" })); continue; }
+    if (bt && bt.strip) {
       out.set(key, res({ kind: "butt", rule: "butt-t", main: pgs[bt.m]!.id, butting: pgs[bt.b]!.id, text: `${pgs[bt.b]!.id} butts against the face of ${pgs[bt.m]!.id}` }));
       joins.push({ b: bt.b, e: bt.e, m: bt.m, strip: bt.strip, cap: { kind: "butt", by: pgs[bt.m]!.id, hidden: bt.strip.up }, key });
       continue;
@@ -131,6 +138,22 @@ export function resolveJunctions(parts: Partition[], pgs: PartitionGeometry[], p
     if (!eff) continue;
     if (tr.e === "a") { eff[0] = tr.corners[0]; eff[3] = tr.corners[1]; } else { eff[1] = tr.corners[0]; eff[2] = tr.corners[1]; }
     per[tr.i]!.trimmedBy.push(pgs[tr.main]!.id);
+  }
+  // a partition cut at its own main keeps only the strips that still lie on its trimmed faces (Codex C3a.1-3)
+  for (const x of joins) {
+    if (twice.has(`${x.b}/${x.e}`)) continue;
+    const host = per[x.m]!, eff = host.effective;
+    if (!eff || !host.trimmedBy.length) continue;
+    const u = ax[x.m]!.u, A0 = parts[x.m]!.a, sOf = (q: P) => dot(sub(q, A0), u);
+    const [f0, f1] = x.strip.face === 1 ? [eff[0]!, eff[1]!] : [eff[3]!, eff[2]!];
+    const lo = Math.min(sOf(f0), sOf(f1)), hi = Math.max(sOf(f0), sOf(f1));
+    if (x.strip.along[0] >= lo - GEO_TOL && x.strip.along[1] <= hi + GEO_TOL) continue;
+    const text = `${pgs[x.b]!.id} meets ${pgs[x.m]!.id} where ${pgs[x.m]!.id} has been cut back: that contact is not defined`;
+    host.strips = host.strips.filter(st => st !== x.strip);
+    host.hiddenUnknown.push({ code: "junction-strip-outside", text });
+    per[x.b]!.hiddenUnknown.push({ code: "junction-strip-outside", text });
+    per[x.b]!.caps[x.e] = capOf(pgs[x.b]!, x.e);
+    out.set(x.key, { ...out.get(x.key)!, ok: false, code: "junction-strip-outside", text });
   }
   per.forEach((x, i) => {
     if (!x.effective || !x.trimmedBy.length) return;
@@ -200,21 +223,30 @@ function tee(parts: Partition[], pgs: PartitionGeometry[], ax: Axis[], m: number
 
 /** A butting end drawn flush with a face (vertical contact): both end corners on one face line of the main, on its
  *  straight part. The strip is the end's width × the shared vertical interval. */
-function butt(parts: Partition[], pgs: PartitionGeometry[], ax: Axis[], m: number, b: number): { m: number; b: number; e: "a" | "b"; strip: Strip } | null {
-  const pm = parts[m]!, M = pgs[m]!, am = ax[m]!, [lo, hi] = straight(M, am.L);
+type Butt = { m: number; b: number; e: "a" | "b"; strip: Strip | null; fail: string | null };
+function butt(parts: Partition[], pgs: PartitionGeometry[], ax: Axis[], m: number, b: number): Butt | null {
+  const pm = parts[m]!, pb = parts[b]!, M = pgs[m]!, am = ax[m]!, [lo, hi] = straight(M, am.L);
   for (const e of ["a", "b"] as const) {
     const cs = endCorners(pgs[b]!.corners!, e);
     for (const side of [1, -1] as const) {
       const Q = add(pm.a, mul(am.n, (side * pm.thickness) / 2));
       if (!cs.every(q => Math.abs(cross(am.u, sub(q, Q))) <= GEO_TOL)) continue;
       // the end must face the main: the butting partition's other end on this side
-      const other = parts[b]![e === "a" ? "b" : "a"];
+      const other = pb[e === "a" ? "b" : "a"];
       if ((cross(am.u, sub(other, pm.a)) >= 0 ? 1 : -1) !== side) continue;
       const along = cs.map(q => dot(sub(q, pm.a), am.u)), s0 = Math.min(...along), s1 = Math.max(...along);
       if (s0 < lo || s1 > hi) continue;
-      const z0 = Math.max(M.z0, pgs[b]!.z0), z1 = Math.min(M.z1, pgs[b]!.z1);
+      let z0 = Math.max(M.z0, pgs[b]!.z0);
+      const z1 = Math.min(M.z1, pgs[b]!.z1);
       if (z1 - z0 <= GEO_TOL) continue;
-      return { m, b, e, strip: { face: side, along: [s0, s1], up: [z0, z1], by: pgs[b]!.id } };
+      // doorways / niches at the contact (Codex C3a.1-1): the main's over the strip → not modelled; the butting
+      // partition's doorway reaching this end → only the material above its head touches; its niche there → not modelled
+      if (featuresOf(pm).some(([f0, f1]) => Math.min(f1, s1) - Math.max(f0, s0) > GEO_TOL)) return { m, b, e, strip: null, fail: `a doorway or niche of ${M.id} is at the contact with ${pgs[b]!.id}` };
+      const Lb = ax[b]!.L, reaches = (f: { offset: number; width: number }) => (e === "a" ? f.offset <= GEO_TOL : f.offset + f.width >= Lb - GEO_TOL);
+      if (pb.niche && reaches(pb.niche)) return { m, b, e, strip: null, fail: `a niche of ${pgs[b]!.id} reaches its end at ${M.id}` };
+      if (pb.door && reaches(pb.door)) z0 = Math.max(z0, pb.door.height);
+      if (z1 - z0 <= GEO_TOL) return { m, b, e, strip: null, fail: null };      // nothing above the doorway: a line contact
+      return { m, b, e, strip: { face: side, along: [s0, s1], up: [z0, z1], by: pgs[b]!.id }, fail: null };
     }
   }
   return null;

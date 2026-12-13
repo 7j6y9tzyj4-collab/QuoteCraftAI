@@ -44,6 +44,8 @@ export function resolveOracle(geo, O, pairsIn) {
   for (const { i, j, kind } of pairsIn) {
     if (kind !== "vertical-contact") continue;
     const bt = buttOf(parts, O, ax, i, j) ?? buttOf(parts, O, ax, j, i);
+    if (bt?.fail) { pairs.set(`${i}|${j}`, { kind: "butt", code: "junction-butt-door" }); for (const k of [i, j]) { per[k].hiddenUnknown = true; per[k].unknownCodes.add("junction-butt-door"); } continue; }
+    if (bt && !bt.strip) { pairs.set(`${i}|${j}`, { kind: "edge", code: null }); continue; }
     if (bt) { pairs.set(`${i}|${j}`, { kind: "butt", code: null }); joins.push({ key: `${i}|${j}`, b: bt.b, e: bt.e, m: bt.m, strip: bt.strip, cap: "butt" }); continue; }
     if (sharedLen(O[i].corners, O[j].corners) <= T) { pairs.set(`${i}|${j}`, { kind: "edge", code: null }); continue; }
     pairs.set(`${i}|${j}`, { kind: "face", code: "junction-contact-face" }); for (const k of [i, j]) { per[k].hiddenUnknown = true; per[k].unknownCodes.add("junction-contact-face"); }
@@ -61,10 +63,24 @@ export function resolveOracle(geo, O, pairsIn) {
       if (p.face === q.face && Math.min(p.along[1], q.along[1]) - Math.max(p.along[0], q.along[0]) > T && Math.min(p.up[1], q.up[1]) - Math.max(p.up[0], q.up[0]) > T) { x.hiddenUnknown = true; x.unknownCodes.add("junction-strip-overlap"); }
     }
   });
+  per.forEach(x => { if (!x.effective) return; for (const tr of x.trims) { if (tr.e === "a") { x.effective[0] = tr.corners[0]; x.effective[3] = tr.corners[1]; } else { x.effective[1] = tr.corners[0]; x.effective[2] = tr.corners[1]; } } });
+  // strips on a partition that was itself cut back must still lie on its trimmed faces
+  for (const x of joins) {
+    if (joins.filter(y => y.b === x.b && y.e === x.e).length > 1) continue;
+    const host = per[x.m], f = host.effective;
+    if (!f || !host.trims.length) continue;
+    const A = ax[x.m].A, D = ax[x.m].D, L = num(ax[x.m].L), sOf = q => num(dot(sub(q, A), D)) / L;
+    const [p0, p1] = x.strip.face === 1 ? [f[0], f[1]] : [f[3], f[2]];
+    const lo = Math.min(sOf(p0), sOf(p1)), hi = Math.max(sOf(p0), sOf(p1));
+    if (x.strip.along[0] >= lo - T && x.strip.along[1] <= hi + T) continue;
+    host.strips = host.strips.filter(st => st !== x.strip);
+    for (const k of [x.m, x.b]) { per[k].hiddenUnknown = true; per[k].unknownCodes.add("junction-strip-outside"); }
+    per[x.b].caps[x.e] = capKind(O[x.b], x.e);
+    pairs.set(x.key, { ...pairs.get(x.key), code: "junction-strip-outside" });
+  }
   per.forEach((x, i) => {
     if (!x.effective) return;
-    let shared = Z;
-    for (const tr of x.trims) { if (tr.e === "a") { x.effective[0] = tr.corners[0]; x.effective[3] = tr.corners[1]; } else { x.effective[1] = tr.corners[0]; x.effective[2] = tr.corners[1]; } shared = shared.add(Q.of(tr.S)); }
+    const shared = x.trims.reduce((t, tr) => t.add(Q.of(tr.S)), Z);
     if (x.trims.length) {
       const u = ax[i].u, f = x.effective;
       if (num(dot(sub(f[1], f[0]), u)) <= T || num(dot(sub(f[2], f[3]), u)) <= T) x.problems.add("junction-t-length");
@@ -126,8 +142,14 @@ function buttOf(parts, O, ax, m, b) {
       if ((num(cross(am.D, sub(other, am.A))) >= 0 ? 1 : -1) !== side) continue;
       const along = cs.map(q => num(dot(sub(q, am.A), am.u))), s0 = Math.min(...along), s1 = Math.max(...along);
       if (s0 < lo || s1 > hi) continue;
-      const z0 = Math.max(M.z0, O[b].z0), z1 = Math.min(M.z1, O[b].z1);
+      let z0 = Math.max(M.z0, O[b].z0);
+      const z1 = Math.min(M.z1, O[b].z1);
       if (z1 - z0 <= T) continue;
+      if (feats(pm).some(([f0, f1]) => Math.min(f1, s1) - Math.max(f0, s0) > T)) return { m, b, e, fail: true };
+      const pb = parts[b], Lb = num(ax[b].L), reach = f => (e === "a" ? f.offset <= T : f.offset + f.width >= Lb - T);
+      if (pb.niche && reach(pb.niche)) return { m, b, e, fail: true };
+      if (pb.door && reach(pb.door)) z0 = Math.max(z0, pb.door.height);
+      if (z1 - z0 <= T) return { m, b, e, strip: null };
       return { m, b, e, strip: { face: side, along: [s0, s1], up: [z0, z1], by: parts[b].id } };
     }
   }

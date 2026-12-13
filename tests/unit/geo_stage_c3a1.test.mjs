@@ -82,12 +82,16 @@ function check(m, geo, ctx = {}, note = true) {
         const w = ws[k], b = idx.get(w.by);
         if (s.by !== w.by || s.face !== w.face) v.push(`${tag}: strip ${k} by/face`);
         if (!near(s.along[0], w.along[0]) || !near(s.along[1], w.along[1]) || !near(s.up[0], w.up[0]) || !near(s.up[1], w.up[1])) v.push(`${tag}: strip ${k} [${s.along}]×[${s.up}] ≠ [${w.along}]×[${w.up}]`);
-        qv(v, s.area, `${tag}.strip${k}`, (w.along[1] - w.along[0]) * (w.up[1] - w.up[0]), worst(base, own(i), own(b), full(b) ? hgt : "exact", full(b) ? tray : "exact"));
+        // the bounds' own statuses: a full-height top, or a slab bottom measured down from it, rests on the room height
+        const topSt = q => (full(q) ? worst(hgt, tray) : "exact"), botSt = q => (geo.partitions[q].float !== undefined ? topSt(q) : "exact");
+        const nr = (a, c) => Math.abs(a - c) <= 1e-6;
+        const bnd = worst(nr(w.up[0], O[i].z0) ? botSt(i) : "exact", nr(w.up[0], O[b].z0) ? botSt(b) : "exact", nr(w.up[1], O[i].z1) ? topSt(i) : "exact", nr(w.up[1], O[b].z1) ? topSt(b) : "exact");
+        qv(v, s.area, `${tag}.strip${k}`, (w.along[1] - w.along[0]) * (w.up[1] - w.up[0]), worst(base, own(i), own(b), bnd));
       });
     }
     const hidSt = bad || unres || x.hiddenUnknown ? "unavailable" : worst(base, own(i), ...gs.map(s => s.area.status));
     if (pm.hidden.status !== hidSt) v.push(`${tag}: hidden status ${pm.hidden.status} ≠ ${hidSt}`);
-    const HC = new Set(["junction-contact-face", "junction-t-two-mains", "junction-strip-overlap"]);
+    const HC = new Set(["junction-contact-face", "junction-t-two-mains", "junction-strip-overlap", "junction-butt-door", "junction-strip-outside"]);
     const gotU = [...new Set(pm.hidden.reasons.map(r => r.code).filter(c => HC.has(c)))].sort(), wantU = bad || unres ? gotU : [...x.unknownCodes].sort();
     if (JSON.stringify(gotU) !== JSON.stringify(wantU)) v.push(`${tag}: hidden reasons ${gotU} ≠ ${wantU}`);
     // the trimmed polygon never moves a doorway or niche: each lies within both trimmed faces (offsets from a, unchanged)
@@ -224,6 +228,19 @@ const res = (m, a, b) => P(m, a).junctions.find(j => j.with === b).resolution;
   // doorways stay where they are: B trimmed at its end a, its doorway offset still from the stored a
   const dk = clean(room(R, [part("P", [60, 0], [60, 96]), part("B", [60, 48], [0, 48], 4, { door: { offset: 12, width: 30, height: 80 } })]), "doorway kept in place after the cut");
   ok(res(dk, "B", "P").kind === "t" && P(dk, "B").effective.corners.every(c => c.x >= -1e-9 && c.x <= 58 + 1e-9), "trimmed at a (x = 58); doorway still 12…42 from the stored a (2…40 into the kept part)");
+  // Codex C3a.1-1: a doorway at a flush butt — only the material above the head touches; the main's doorway → unknown
+  const bd = clean(room(R, [part("P", [60, 0], [60, 96]), part("B", [0, 48], [58, 48], 4, { door: { offset: 28, width: 30, height: 80 } })]), "doorway reaching the butting end");
+  eq(P(bd, "P").hidden.strips[0].up, [80, 96], "butt with a doorway: strip 80…96"); eq(P(bd, "P").hidden.strips[0].area.value, 64, "butt with a doorway: 4 × 16 = 64");
+  eq(P(bd, "B").caps.b.hidden, [80, 96], "butt with a doorway: cap hidden 80…96 only");
+  const bdT = clean(room(R, [part("P", [60, 0], [60, 96]), part("B", [0, 48], [58, 48], 4, { door: { offset: 28, width: 30, height: 96 } })]), "doorway as tall as the contact");
+  ok(res(bdT, "B", "P").kind === "edge" && P(bdT, "P").hidden.strips.length === 0, "doorway takes the whole contact: nothing hidden");
+  const md = clean(room(R, [part("P", [60, 0], [60, 96], 4, { door: { offset: 30, width: 30, height: 80 } }), part("B", [0, 48], [58, 48])]), "main's doorway at a flush butt");
+  ok(P(md, "P").hidden.status === "unavailable" && res(md, "B", "P").code === "junction-butt-door", "main's doorway at the contact: hidden unavailable");
+  const bn = clean(room(R, [part("P", [60, 0], [60, 96]), part("B", [0, 48], [58, 48], 4, { niche: { offset: 50, width: 8, height: 20, sill: 30, side: 1 } })]), "butting niche reaching its end");
+  ok(P(bn, "P").hidden.status === "unavailable", "niche reaching the butting end: hidden unavailable");
+  // Codex C3a.1-3: a trimmed partition whose contact lies on the part cut off → that contact is not exact
+  const cb = clean(room(R, [part("A", [0, 48], [120, 48]), part("B", [60, 0], [60, 48]), part("C", [10, 47], [58, 47], 1)]), "contact on a cut-off face");
+  ok(P(cb, "B").hidden.status === "unavailable" && P(cb, "B").hidden.strips.length === 0, "B's strip on its cut-off part removed; hidden unavailable");
   // vertical contacts: side by side (hidden not modelled → hidden unavailable, C3a numbers unchanged); edge only
   const sb = clean(room(R, [part("A", [20, 20], [20, 80]), part("B", [24, 30], [24, 70])]), "side by side");
   ok(P(sb, "A").hidden.status === "unavailable" && P(sb, "A").status === "exact" && res(sb, "A", "B").code === "junction-contact-face", "side by side: hidden unavailable, C3a status unchanged");
@@ -381,6 +398,17 @@ const ctxOf = (rec, lr, flags = {}) => { const eff = coverageEffects(rec, lr); r
   const mp = measureRoom({ survey: pp, roomId: "r" });
   eq(check(mp, recOf(pp).geo, ctxOf(recOf(pp), pp.rooms[0])), [], "main with a part not migrated");
   ok(mp.partitions[1].effective.area.status === "provisional" && mp.partitions[1].footprint.area.status === "exact", "trimmed footprint rests on the main's coverage");
+  // Codex C3a.1-2: a full-height main with a slab float (its bottom rests on the room height) and a flush butting
+  // partition of explicit height: the strip's lower bound comes from the main → provisional with a default height
+  {
+    const g = room(R, [part("P", [60, 0], [60, 96], 4, { float: 10 }), part("B", [0, 48], [58, 48], 4, { height: 90 })]);
+    const m2 = measureRoom({ geo: g }); eq(check(m2, g, { height: "provisional" }).filter(x => !/status/.test(x)), [], "float main + explicit butting: numbers");
+    const st = m2.partitions[0].hidden.strips[0]; eq(st.up, [86, 90], "strip 86…90");
+  }
+  const fm = migrated([legacy({ height: "", walls: [{ id: "a", x1: 60, y1: 0, x2: 60, y2: 96, th: 4, float: 10 }, { id: "b", x1: 0, y1: 48, x2: 58, y2: 48, th: 4, h: 90 }] })]);
+  ok(!!fm, "default height, float main: migrated");
+  { const mf = measureRoom({ survey: fm, roomId: "r" }); eq(check(mf, recOf(fm).geo, ctxOf(recOf(fm), fm.rooms[0])), [], "default height, float main, flush butt"); const s2 = mf.partitions[0].hidden.strips[0];
+    ok(!!s2 && s2.area.status === "provisional" && s2.area.reasons.some(r => r.code === "height-default"), `strip from the main's slab bottom: provisional (${JSON.stringify(s2 && [s2.up, s2.area.status])})`); }
   // default room height → strips of full-height butting partitions provisional
   const dh = migrated([legacy({ height: "", walls: [{ id: "a", x1: 60, y1: 0, x2: 60, y2: 96, th: 4 }, { id: "b", x1: 0, y1: 48, x2: 60, y2: 48, th: 4 }] })]);
   if (dh) { const md = measureRoom({ survey: dh, roomId: "r" }); eq(check(md, recOf(dh).geo, ctxOf(recOf(dh), dh.rooms[0])), [], "default height"); ok(md.partitions[0].hidden.strips[0].area.status === "provisional", "default height: strip provisional"); }

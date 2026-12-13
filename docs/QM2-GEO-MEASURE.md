@@ -171,6 +171,14 @@ The stored geometry is never changed; nothing is decided by element order or ID.
   within the main's); a flush butt's strip spans only the shared interval (a hanging slab or a low main hides only
   where they meet). Strips on one face that overlap would be subtracted twice: that face's `hidden` is unavailable
   (`junction-strip-overlap`).
+- **Doorways at a flush butt** (Codex round 1): a doorway of the butting partition reaching its end leaves only the
+  material above its head in contact (the strip starts at the head; a doorway as tall as the contact hides nothing);
+  a doorway or niche of the main over the contact, or a niche reaching the butting end, makes that face's `hidden`
+  unavailable (`junction-butt-door`).
+- **A strip's bounds carry their statuses:** the lower bound from a slab bottom measured down from a full-height top,
+  or an upper bound at a full-height top, rests on the room height and tray ceiling, whichever partition sets it.
+- **Cut-back hosts:** a partition cut at its own main keeps only the strips that still lie on its trimmed faces; a
+  contact on the cut-off part makes both partitions' `hidden` unavailable (`junction-strip-outside`).
 - **Doorways and niches never move:** offsets stay measured from the stored `a`; a cut only shortens the effective
   footprint at the joint, and a doorway or niche reaching the cut-off part makes the T unavailable.
 - **L and X** (rules approved for Stage C3a.2): classified and unavailable (`junction-l-pending`,
