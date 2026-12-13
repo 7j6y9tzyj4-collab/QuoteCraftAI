@@ -33,7 +33,7 @@ const off = (code: MeasureReason["code"], text: string): Gate => {
 export function gate(input: MeasureInput): Gate {
   let geo: RoomGeo, rec: GeoRecord | null = null;
   const reasons: MeasureReason[] = [];
-  let status: Status = "exact", legacyCeiling = false;
+  let status: Status = "exact", legacyCeiling = false, noOpeningsList = false;
   if ("geo" in input) geo = input.geo;
   else {
     const rooms = Array.isArray(input.survey?.rooms) ? input.survey.rooms : [];
@@ -62,6 +62,8 @@ export function gate(input: MeasureInput): Gate {
     const listed = rec.sources.some(e => e.ref.kind === "ceiling" || (e.ref.kind === "collection" && e.ref.sub === "ceiling"));
     if (hasCeiling && !listed && !stale) return off("record-damaged", "the migration record cannot be trusted: the ceiling is not listed");
     legacyCeiling = hasCeiling;
+    // no openings list stored at all (undefined / null): absence is not confirmed, so openings are not 0 exact
+    noOpeningsList = (room as { openings?: unknown }).openings === undefined || (room as { openings?: unknown }).openings === null;
   }
   // Stage A assumes typed input; the entry points accept unknown data (Codex C1-3): read the structure first, and
   // treat anything Stage A cannot even inspect as not measurable — never a crash
@@ -73,13 +75,13 @@ export function gate(input: MeasureInput): Gate {
   // supported range (Codex C1-2): Stage A accepts any positive finite height; measurements are defined within ±12 000"
   const far = !(geo.height <= MAX_LENGTH) || geo.walls.some(w => [w.a.x, w.a.y, w.b.x, w.b.y].some(v => !(Math.abs(v) <= MAX_LENGTH)));
   if (far) return off("out-of-range", `a height or corner lies beyond ${MAX_LENGTH}" (the supported range)`);
-  const cov = coverage(rec?.sources ?? [], legacyCeiling);
+  const cov = coverage(rec?.sources ?? [], legacyCeiling, noOpeningsList);
   return { geo, base: { status, reasons }, ...cov, provenance: rec?.provenance ?? [] };
 }
 
 const MIGRATED = new Set(["migrated", "adjusted"]);
-function coverage(sources: SourceEntry[], legacyCeiling: boolean): { shape: Dep; height: Dep; ceiling: Dep; wallHeight: Dep; openings: OpeningCoverage } {
-  const openings = NO_OPENINGS(), missing: string[] = [];
+function coverage(sources: SourceEntry[], legacyCeiling: boolean, noOpeningsList = false): { shape: Dep; height: Dep; ceiling: Dep; wallHeight: Dep; openings: OpeningCoverage } {
+  const openings = NO_OPENINGS(), missing: string[] = noOpeningsList ? ["the list of openings (none stored)"] : [];
   for (const e of sources) {
     // an openings list Stage B could not read: none of its openings is known (Codex C2-1)
     if (e.ref.kind === "collection" && e.ref.sub === "openings") { missing.push("the list of openings (unreadable)"); continue; }

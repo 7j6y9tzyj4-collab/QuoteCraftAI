@@ -248,7 +248,7 @@ const recOf = (s, id = "r") => s.rooms.find(r => r.id === id).geo;
 function gateCase(label, s, flags = {}, id = "r") {
   const rec = recOf(s, id), g = rec.geo, m = measureRoom({ survey: deepFreeze(s), roomId: id });
   const lr = s.rooms.find(r => r.id === id);
-  const exp = (validate(g).length || outOfRange(g)) ? { unavailable: true } : expectedC2({ geo: g, flags, effects: coverageEffects(rec, lr), cov: openingCoverage(rec) });
+  const exp = (validate(g).length || outOfRange(g)) ? { unavailable: true } : expectedC2({ geo: g, flags, effects: coverageEffects(rec, lr), cov: openingCoverage(rec, lr) });
   eq(check(m, g, exp), [], `record: ${label}`);
   hit(cover.rooms, `record ${label}`);
   return m;
@@ -287,6 +287,21 @@ function gateCase(label, s, flags = {}, id = "r") {
     ok(mb.totals.byKind.door.union.status === "provisional" && mb.totals.wallsNetOfOpenings.reasons.some(r => r.code === "opening-missing" && /unreadable/.test(r.text)), `openings list ${label}: kinds provisional, reason names the unreadable list`);
     gateCase(`openings list ${label}`, sb);
   }
+  // the openings list absent, unreadable or partly damaged: never 0 exact; gross stays exact (owner, after C2-1)
+  const listCases = {
+    "absent (undefined)": legacy({ openings: undefined }), "null": legacy({ openings: null }), "[null]": legacy({ openings: [null] }), "['x']": legacy({ openings: ["x"] }),
+    "[{}]": legacy({ openings: [{}] }), "valid + null + text + {}": legacy({ openings: [{ id: "d", name: "Door", w: "32", h: "80", count: 1, wall: "A" }, null, "x", {}] }),
+    "an element without a width": legacy({ openings: [{ id: "d", name: "Door", h: "80", count: 1, wall: "A" }] }), "an element with a damaged count": legacy({ openings: [{ id: "d", name: "Door", w: "32", h: "80", count: "abc", wall: "A" }] }),
+  };
+  for (const [label, lr] of Object.entries(listCases)) {
+    const sl = migrated([lr], "r", q => q.options[q.options.length - 1]);
+    if (!sl) { hit(cover.rooms, `openings list ${label}: not migrated`); continue; }
+    const ml = measureRoom({ survey: sl, roomId: "r" });
+    ok(ml.totals.wallsGross.status === "exact" && ml.totals.openings.union.status === "provisional" && ml.totals.wallsNetOfOpenings.status === "provisional" && ml.walls.every(w => w.openings.union.status !== "exact"), `openings list ${label}: gross exact, openings / net provisional, no wall 0 exact`);
+    gateCase(`openings list ${label}`, sl);
+  }
+  // a canonical room's own empty list IS the model's statement: 0 exact
+  eq(measureRoom({ geo: rect(120, 96) }).totals.openings.union.status, "exact", "canonical room with an empty openings list: 0 exact");
   const none = migrated([legacy()]);
   const nm = gateCase("no openings", none);
   ok(nm.totals.openings.union.value === 0 && nm.totals.openings.union.status === "exact", "confirmed absence: 0 exact");
@@ -321,7 +336,7 @@ while (rs.measured < 5000) {
       const s = migrated(s0.rooms, r.id);
       if (!s) continue;
       const rec = recOf(s, r.id), g = rec.geo, m = measureRoom({ survey: s, roomId: r.id });
-      const exp = (validate(g).length || outOfRange(g)) ? { unavailable: true } : expectedC2({ geo: g, effects: coverageEffects(rec, s.rooms.find(x => x.id === r.id)), cov: openingCoverage(rec) });
+      const exp = (validate(g).length || outOfRange(g)) ? { unavailable: true } : expectedC2({ geo: g, effects: coverageEffects(rec, s.rooms.find(x => x.id === r.id)), cov: openingCoverage(rec, s.rooms.find(x => x.id === r.id)) });
       const v = check(m, g, exp);
       if (v.length) assert.fail(`migrated room ${r.id}: ${v.slice(0, 6).join(", ")}`);
       n++; rs.migrated++; hit(cover.rooms, `migrated ${m.totals.wallsNetOfOpenings.status}`);
@@ -380,7 +395,7 @@ while (rs.measured < 5000) {
   const bandG = band["horizontal overlap 1e-6, two kinds"](), bandM = measureRoom({ geo: bandG });
   const missingS = migrated([legacy({ openings: [{ id: "d", name: "Door", w: "32", h: "80", count: 1, wall: "A", t: 0.2 }, { id: "z", name: "Door", w: "30", h: "80", count: 1, wall: "Z" }] })], "r", q => (q.id.endsWith("/place") ? "skip" : q.options[0]));
   const missingRec = recOf(missingS), missingM = measureRoom({ survey: missingS, roomId: "r" });
-  const missingExp = expectedC2({ geo: missingRec.geo, effects: coverageEffects(missingRec, missingS.rooms[0]), cov: openingCoverage(missingRec) });
+  const missingExp = expectedC2({ geo: missingRec.geo, effects: coverageEffects(missingRec, missingS.rooms[0]), cov: openingCoverage(missingRec, missingS.rooms[0]) });
   const mutants = {
     "an opening subtracted twice": m => { const w = m.walls.find(w => w.openingIds.length); if (!w) return false; w.netOfOpenings.value -= w.openings.union.value; },
     "sum instead of union in the band": (m, pool) => { if (pool !== "band") return false; const w = m.walls[0]; w.openings.union.value = w.openings.nominal.value; w.netOfOpenings.value = w.gross.value - w.openings.nominal.value; },

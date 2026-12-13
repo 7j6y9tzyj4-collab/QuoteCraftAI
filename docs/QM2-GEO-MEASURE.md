@@ -89,7 +89,9 @@ Invalid openings are not measured: the whole room is `unavailable` (C1 gate), no
 | totals | their parts; missing openings never take `exact` from the gross (Q2) |
 
 A wall without openings has openings `0 exact` only when no old opening is missing from the model; otherwise the
-known value is `provisional` with the reason.
+known value is `provisional` with the reason. A migrated room whose old record stores no openings list at all
+(`undefined` / `null`), an unreadable list, or a list with damaged elements never gives `0 exact`; a canonical room's
+own (empty) list is the model's statement and does.
 
 ## 3. Units and display
 

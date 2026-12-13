@@ -157,9 +157,9 @@ export function wallsAndOpenings(geo) {
 
 /** The record's opening coverage, read from its data: canonical opening ids that came partial / with a default sill,
  *  and whether any old opening (or copy) is not in the model. */
-export function openingCoverage(record) {
+export function openingCoverage(record, legacyRoom) {
   const partial = new Set(), sillDefault = new Set();
-  let missing = false;
+  let missing = !!legacyRoom && (legacyRoom.openings === undefined || legacyRoom.openings === null);   // no list stored
   for (const e of record?.sources ?? []) {
     if (e.ref.kind === "collection" && e.ref.sub === "openings") { missing = true; continue; }   // the whole list unreadable
     if (e.ref.kind !== "opening") continue;
