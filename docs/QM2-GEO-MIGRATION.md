@@ -72,7 +72,7 @@ corners, doors and windows), `components/FloorDraft.tsx` (floor plan) — and `d
 | niches / cuts making the rectangle cross itself | not migrated (`rectangle-self-intersection`) — only after every open part question is answered | — |
 | opening without a wall, list place ≠ A (contradiction 1) | — | `opening:<key>:wall` (sketch, wall-A, skip). wall-A: where the sketch would draw it on A; the others keep their places |
 | count 2…50 (integer) | that many openings where the sketch draws them | — |
-| count 0, negative, fractional, non-number, above 50 (contradiction 8) | never expanded above 50 | `opening:<key>:count` (drawn, one, skip — as drawn allows) |
+| count 0, negative, fractional, non-number, above 50 (contradiction 8) | never expanded above 50; with `one`, every other drawn copy is listed (`<key>#<n>`, one entry above 50), room not complete | `opening:<key>:count` (drawn, one, skip — as drawn allows) |
 | place / spread | the sketch's rule (`t` × (wall − width), or equal gaps), once, in inches (C-2, contradiction 12) | — |
 | the drawn segment not on exactly one wall of the shape (cut corner, niche mouth, off the outline — contradiction 3) | — | `opening:<key>:place` (skip) |
 | no width | — | `opening:<key>:width` (skip) |

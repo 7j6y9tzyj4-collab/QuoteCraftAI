@@ -87,3 +87,11 @@ Status:
 | B4-3 | Left-out partition loses its old place in the preview | functional | confirmed | old place of every drawable partition, opening (all drawn copies, the drawn wall even when moved to A) and drawn part kept; every reason shown; checked on all random rooms (`previewCheck`) | §10c |
 
 Independent audit package for the oracle: `docs/QM2-GEO-ORACLE-AUDIT.md` (rule-by-rule mapping to the original code, 13 contradictions + 4 new observations A-1..A-4, assumptions, unsupported formats, unchecked scenarios).
+
+### Codex review of PR #33 after round 4 — commit f7c8501; round 5 by the owner's exception
+
+| # | Finding | Class | Verdict | Fix | Test (fails on f7c8501) |
+|---|---|---|---|---|---|
+| B5-1 | Count answered `one`: the other drawn copies not listed, room could be `complete` | functional (wrong completeness) | confirmed | every dropped copy listed (`<key>#<n>`; one entry `<key>#<a>-<b>` above the limit); preview shows each copy's old place with its reason | §11 (partial, full, none, above the limit) |
+
+Invariants now checked on every random room (`verify`): every drawn copy of every old opening is migrated or listed; fixtures and tray ceilings are always listed; `complete` is true **exactly** when nothing is listed and the height was stored.

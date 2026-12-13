@@ -63,6 +63,11 @@ function verify(survey, idx, dec, rec, val) {
     const ids = rec.idMap[key], drawn = sk.segs.get(key) ?? [];
     const want = dec[`opening:${key}:count`] === "one" ? 1 : drawn.length;
     if (ids.length !== want) { v.push(`copies:${key}`); continue; }
+    // every drawn copy is migrated or listed (one entry above the limit, where the oracle stops at 51)
+    const copyNotes = rec.coverage.notMigrated.filter(x => x.what === "opening" && x.id.startsWith(`${key}#`));
+    const listed = copyNotes.reduce((s, x) => { const m = x.id.slice(key.length + 1).match(/^(\d+)(?:-(\d+))?$/); return s + (m ? (m[2] ? Number(m[2]) - Number(m[1]) + 1 : 1) : 0); }, 0);
+    const drawnTotal = drawn.length > 50 ? Math.ceil(Number(room.openings[i]?.count || 1)) : drawn.length;
+    if (ids.length + listed !== drawnTotal) v.push(`copies-accounted:${key}`);
     ids.forEach((id, c) => {
       const f = fp.get(id), d = drawn[c];
       if (!f || !d) { v.push(`missing:${id}`); return; }
@@ -95,7 +100,10 @@ function verify(survey, idx, dec, rec, val) {
     if (rec.shape === "rectangle" ? left === sk.drawnParts.has(key) : !left) v.push(`part-accounted:${key}`);
   }
   if (validate(rec.geo).length) v.push("invalid");
-  if (rec.coverage.complete && (rec.coverage.notMigrated.length || val(room.height) === null || (room.fixtures?.length ?? 0) > 0 || room.ceiling)) v.push("complete");
+  // unsupported items are always listed; complete exactly when nothing is listed and the height was stored
+  if ((room.fixtures?.length ?? 0) > 0 && !nm.has("fixtures:fixtures")) v.push("fixtures-accounted");
+  if (room.ceiling && typeof room.ceiling === "object" && !nm.has("ceiling:ceiling")) v.push("ceiling-accounted");
+  if (rec.coverage.complete !== (rec.coverage.notMigrated.length === 0 && val(room.height) !== null)) v.push("complete");
   return v;
 }
 
@@ -481,6 +489,31 @@ function previewCheck(room, preview, val) {
     ok(it && it.old && it.new === null && it.id === "" && it.notes.some(n => /left out by the owner/.test(n)), `10c ${what} ${key}: old place, no new one, reason`);
   }
   eq(previewCheck(room, x.r.preview, num), [], "10c preview check");
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// 11. Round 5 (owner's exception, 12 December 2026) — Codex finding on f7c8501; fails there.
+{
+  const door = count => ({ id: "d", name: "Door", w: "20", h: "80", count, wall: "A" });
+  const cov = (count, answer) => { const s = survey0(room0({ openings: [door(count)] })); const x = ready(s, "r", answer ? { "opening:d:count": answer } : {}); return { s, x, c: x.r.record.coverage }; };
+  // partial: one of two drawn copies kept → the other is listed, not complete
+  for (const count of ["2", 2.5]) {
+    const { s, x, c } = cov(count, "one");
+    ok(x.r.record.idMap.d.length === 1 && c.notMigrated.some(n => n.id === "d#1") && !c.complete, `11 count ${count} → one: copy 2 listed, not complete`);
+    if (count === 2.5) ok(c.notMigrated.some(n => n.id === "d#2"), "11 count 2.5 → one: copy 3 listed too");
+    eq(verify(s, 0, x.decisions, x.r.record, num), [], `11 count ${count} → one: verify`);
+    ok(x.r.preview.items.some(i => i.legacyId === "d#1" && i.old && i.new === null && i.notes.length), `11 count ${count} → one: preview shows the dropped copy`);
+  }
+  // full: all drawn copies migrated → complete
+  for (const [count, answer] of [[2, undefined], ["2", "drawn"], [1, undefined]]) {
+    const { s, x, c } = cov(count, answer);
+    ok(c.complete && c.notMigrated.length === 0 && x.r.record.idMap.d.length === Number(count), `11 count ${count}${answer ? ` → ${answer}` : ""}: all migrated, complete`);
+    eq(verify(s, 0, x.decisions, x.r.record, num), [], `11 count ${count}: verify`);
+  }
+  // none: every copy left out → listed as the whole opening, not complete
+  { const { s, x, c } = cov("2", "skip"); ok(!Object.hasOwn(x.r.record.idMap, "d") && c.notMigrated.some(n => n.id === "d") && !c.complete, "11 skip: whole opening listed"); eq(verify(s, 0, x.decisions, x.r.record, num), [], "11 skip: verify"); }
+  // above the limit: one entry for the copies above the first
+  { const { c } = cov(1000, "one"); ok(c.notMigrated.some(n => n.id === "d#1-999") && !c.complete, "11 count 1000 → one: one entry for 999 copies"); }
 }
 
 // ---------------------------------------------------------------------------------------------------------------

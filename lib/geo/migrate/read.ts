@@ -287,7 +287,7 @@ function outlineToWalls(room: LegacyRoom, pts: P[], inferred: Note[]): Wall[] {
 
 // ---------------------------------------------------------------------------------------------------------------
 // Doors, windows and partitions on the chosen walls.
-type OpenIn = { o: LegacyOpening; i: number; key: string; side: string; drawnSide: string; ow: number | null; oh: number | null; copies: number; nNum: number; name: string };
+type OpenIn = { o: LegacyOpening; i: number; key: string; side: string; drawnSide: string; drawnCopies: number; ow: number | null; oh: number | null; copies: number; nNum: number; name: string };
 
 function place(room: LegacyRoom, walls: Wall[], shape: "rectangle" | "outline", pr29Outline: Wall[] | null, partDrawn: Drawn[], L: number, W: number, H: number, ans: Answers,
   notMigrated: Note[], inferred: Note[], heightInferred: boolean): Reading {
@@ -336,7 +336,7 @@ function place(room: LegacyRoom, walls: Wall[], shape: "rectangle" | "outline", 
       const a = ans.ask({ id: `opening:${key}:count`, element: key, topic: "opening-count", reason: `count ${String(raw)}: drawn ${Math.min(copies, LIMITS.count + 1) > LIMITS.count ? `more than ${LIMITS.count}` : copies} time(s)`, options });
       if (a === "one") use = 1; else if (a === "skip") skip.add(key); else if (a === null) use = Math.min(copies, 1);
     } else if (copies > 1) inferred.push({ id: key, what: "opening", note: `count ${copies}: ${copies} separate openings where the sketch draws them` });
-    items.push({ o, i, key, side: placed ? "" : side, drawnSide: placed ? "" : drawnSide, ow: length(o.w), oh: length(o.h), copies: use, nNum, name });
+    items.push({ o, i, key, side: placed ? "" : side, drawnSide: placed ? "" : drawnSide, drawnCopies: copies, ow: length(o.w), oh: length(o.h), copies: use, nNum, name });
   });
 
   // the technical limit on the expanded openings (counts × entries): keeps every later check bounded (Codex, PR #33)
@@ -482,6 +482,15 @@ function place(room: LegacyRoom, walls: Wall[], shape: "rectangle" | "outline", 
     delete idMap[key];
   }
 
+  // every copy the app draws is migrated or listed: when the owner keeps one of several drawn copies, the others are
+  // listed one by one (as one entry above the technical limit), so the room is never complete by omission (Codex)
+  for (const it of items) {
+    const kept = getOwn(idMap, it.key)?.length ?? 0;
+    if (!kept || it.drawnCopies <= kept) continue;
+    if (it.drawnCopies <= LIMITS.count) for (let c = kept; c < it.drawnCopies; c++) notMigrated.push({ id: `${it.key}#${c}`, what: "opening", note: `copy ${c + 1} of ${it.drawnCopies} drawn by the app: not migrated (the owner kept ${kept})` });
+    else notMigrated.push({ id: `${it.key}#${kept}-${it.drawnCopies - 1}`, what: "opening", note: `copies ${kept + 1}–${it.drawnCopies} of ${it.drawnCopies} drawn by the app (above the limit of ${LIMITS.count}): not migrated` });
+  }
+
   // ---- partitions
   const draftRoom: RoomGeo = { version: GEO_VERSION, height: H, walls, openings: [], partitions: [] };
   const partitions: Partition[] = [];
@@ -564,5 +573,5 @@ function place(room: LegacyRoom, walls: Wall[], shape: "rectangle" | "outline", 
   return { status: "built", geo, idMap, coverage: { complete: nm.length === 0 && !heightInferred, notMigrated: nm, inferred: inf }, used: ans.used,
     drawn: [...partDrawn.map(d => ({ ...d, id: shape === "rectangle" && !nm.some(n => n.id === d.legacyId && n.what === "part") ? d.legacyId : "" })), ...drawnList,
       ...[...oldCopies, ...copies.filter(c => c.item.side === "")]                    // PR #29 openings: their saved place
-        .map(c => { const id = getOwn(idMap, c.item.key)?.[c.c] ?? ""; return { id: keptIds.has(id) ? id : "", legacyId: c.item.key, what: "opening" as const, a: c.a, b: c.b, z0: c.z0, z1: c.z1 }; })], shape };
+        .map(c => { const id = getOwn(idMap, c.item.key)?.[c.c] ?? ""; return { id: keptIds.has(id) ? id : "", legacyId: c.c ? `${c.item.key}#${c.c}` : c.item.key, what: "opening" as const, a: c.a, b: c.b, z0: c.z0, z1: c.z1 }; })], shape };
 }
