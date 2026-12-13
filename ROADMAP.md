@@ -260,7 +260,7 @@ The audit of PR #29 (21 findings) led to a canonical model built in stages, each
 |---|---|---|
 | A — canonical model | merged into `v2/geometry-engine` (PR #31) | stored walls with stable IDs, explicit opening kinds, one diff guard, confirmation bound to the preview (`docs/QM2-GEO-V2.md`) |
 | B — migration of old rooms | merged into `v2/geometry-engine` (PR #33, approved `ca80323`, merge `781e300`; 8 review rounds, final Codex review clean) | `lib/geo/migrate/`, original kept, questions instead of guesses (`docs/QM2-GEO-MIGRATION.md`) |
-| C — validated measurements | C1 in review (PR into `v2/geometry-engine`; plan: issue #36) | areas from real walls, independent references; `roomAreas` and estimate formulas unchanged until approved |
+| C — validated measurements | C1 merged into `v2/geometry-engine` (PR #37, approved `afb4ee7`, merge `45174f4`; final Codex review clean); C2 plan for approval (issue #36) | loop measurements with statuses (`docs/QM2-GEO-MEASURE.md`); `roomAreas` and estimate formulas unchanged until approved |
 | UI integration | not started (needs approval) | C05 / C06 move onto `lib/geo`; the PR #29 lazy migration is retired then |
 
 Control table of all findings: `docs/QM2-GEOMETRY-CONTROL.md`.
@@ -287,6 +287,22 @@ Control table of all findings: `docs/QM2-GEOMETRY-CONTROL.md`.
   the old drawing code is recommended before production.
 - **Unusual numeric formats.** Values the old views read with ToNumber (`" 2"`, `"1e3"`, `"0x10"` → 16) are read the
   same way; real data may hold formats nobody intended. The dry run must list every such value for review.
+
+**Stage C1 residual risks (owner, 13 December 2026) — conditions before measurements are used in production:**
+- **Confirmed edits.** A migration record has no mark of a confirmed edit, so any change of the canonical geometry
+  after migration measures as `provisional`. A confirmation field (set when the owner accepts an edit) is needed for
+  an edited room to become `exact` — a Migration Engine change, owner's approval first.
+- **Trusted records.** Coverage and provenance are checked for readability and consistency, but the record is not
+  signed: a record edited consistently on the client cannot be told from a genuine one. Before production a
+  server-side check of a trusted record is required, not only the client fingerprint.
+- **Independent oracle audit.** The C1 oracle was written in the same stage as the engine; an independent audit of it
+  is required before production.
+- **Per-wall provisional.** A part (niche / cut) not migrated makes every wall length provisional; later, only the walls
+  it touches should be.
+- **Room status.** The room's overall status is the worst of its quantities; it must not block independent `exact`
+  quantities (e.g. a tray ceiling makes the room `unavailable` while floor and perimeter are `exact`). Consumers read
+  each quantity's own status.
+- **Size parser (issue #38).** A fraction of a foot (`5 1/2'`) is not read; the 12 000" limit is applied by callers.
 
 ## S02 first-run set-up — production-ready conditions (owner, 12 December 2026)
 

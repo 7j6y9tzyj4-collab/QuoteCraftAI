@@ -83,14 +83,21 @@ JSON-safe.
 
 ## 5. Size parser goldens (findings, not fixed)
 
-48 hand-worked strings test `parseLength` (`lib/geometry/units.ts`). Findings reported to the owner, parser unchanged:
+48 hand-worked strings test `parseLength` (`lib/geometry/units.ts`). Findings reported to the owner (issue #38), parser unchanged:
 
 | # | Input | Expected by hand | Parser |
 |---|---|---|---|
 | P-1 | `5 1/2'` | 66" | not read (a fraction of a foot) |
 | P-2 | `12001`, `1001'` | refused (beyond 12 000") | 12001", 12012" — the limit is applied by the callers (Stage A, the migration), not by the parser |
 
-## 6. Not in C1
+## 6. Residual risks (owner, 13 December 2026)
+
+Confirmed edits need a confirmation mark in the record (Migration Engine change, not now); a trusted record needs a
+server-side check before production (the client fingerprint is not enough); the oracle needs an independent audit
+before production; provisional per wall instead of per loop later; consumers must read each quantity's own status, not
+the room's overall one; size parser findings in issue #38. Recorded in `ROADMAP.md`.
+
+## 7. Not in C1
 
 Openings and net walls (C2); partitions, exposed floor / ceiling, occupied and net air volume (C3); the comparison
 with the legacy formulas (C4); reveals of exterior openings (no wall thickness, Q3); tray ceilings (Q9).
