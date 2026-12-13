@@ -107,6 +107,11 @@ function previewOf(rec: GeoRecord, drawn: Drawn[]): Preview {
   for (const w of rec.geo.walls) items.push({ id: w.id, legacyId: w.id, what: "wall", old: null, new: fp.get(w.id) ?? null, notes: notes(w.id, w.id) });
   // everything the app draws today, migrated or left out: the old place is always shown next to the new one (or none)
   for (const d of drawn) items.push({ id: d.id, legacyId: d.legacyId, what: d.what, old: d, new: d.id ? fp.get(d.id) ?? null : null, notes: notes(d.id, d.legacyId) });
-  for (const n of rec.coverage.notMigrated) if (!items.some(x => x.legacyId === n.id)) items.push({ id: "", legacyId: n.id, what: n.what, old: null, new: null, notes: [n.note] });
+  // what is left out without a drawn place (not drawn by the app, unsupported): one item each, with every reason
+  for (const n of rec.coverage.notMigrated) {
+    const it = items.find(x => x.legacyId === n.id && (x.what === n.what || n.what === "attribute"));
+    if (!it) items.push({ id: "", legacyId: n.id, what: n.what, old: null, new: null, notes: [n.note] });
+    else if (!it.notes.includes(n.note)) it.notes.push(n.note);
+  }
   return { shape: rec.shape, geo: rec.geo, floor: rec.floor, items, coverage: rec.coverage, decisions: rec.decisions };
 }

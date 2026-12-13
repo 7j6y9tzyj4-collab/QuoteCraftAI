@@ -99,6 +99,19 @@ function verify(survey, idx, dec, rec, val) {
   return v;
 }
 
+/** The preview shows the old place of everything the app draws today — migrated or left out — and why. */
+function previewCheck(room, preview, val) {
+  const v = [], sk0 = sketch(room, val, {}), has = (what, key) => preview.items.find(i => i.what === what && i.legacyId === key && i.old);
+  // the one exception: after a count above the limit the app's spread is not followed, so that place is not computed
+  const ops = room.openings ?? [], sideOf = (o, i) => (o && o.wall) || "ABCD"[i % 4];
+  const unreadable = key => { const i = sk0.openingKeys.indexOf(key), o = ops[i]; return typeof o?.t !== "number" && ops.slice(0, i).some((p, j) => sideOf(p, j) === sideOf(o, i) && Number(p?.count || 1) > 50); };
+  for (const key of sk0.openingKeys) if ((sk0.segs.get(key) ?? []).length && !has("opening", key) && !unreadable(key)) v.push(`preview-opening:${key}`);
+  for (const [i, key] of keys(room.walls, "partition", "@", sk0.openingKeys).entries()) { const w = room.walls[i]; if (w && [w.x1, w.y1, w.x2, w.y2].every(Number.isFinite) && !has("partition", key)) v.push(`preview-partition:${key}`); }
+  for (const key of sk0.drawnParts) if (!has("part", key)) v.push(`preview-part:${key}`);
+  for (const n of preview.coverage.notMigrated) if (!preview.items.some(i => i.legacyId === n.id && i.notes.includes(n.note))) v.push(`preview-reason:${n.id}`);
+  return v;
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // 1. The recorded contradictions.
 {
@@ -416,6 +429,61 @@ function verify(survey, idx, dec, rec, val) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// 10. Round 4 (owner's exception, 12 December 2026) — Codex findings on fa71d6e; each fails there.
+{
+  // (a) an unknown part kind is never turned into a niche or a cut; kept, asked, not complete
+  for (const kind of ["unexpected", undefined, "Cut", "", 7]) {
+    const room = room0({ parts: [{ id: "p", name: "?", kind, length: "20", depth: "10", wall: "A", pos: "middle" }] });
+    const s = survey0(room), r = migrateRoom(s, "r");
+    ok(r.status === "needs-decision" && r.questions.some(q => q.id === "part:p:undrawn" && q.options.join() === "skip"), `10a kind ${String(kind)}: asked`);
+    const x = ready(s, "r");
+    ok(x.r.record.geo.walls.length === 4 && !x.r.record.geo.walls.some(w => w.id.startsWith("p:")) && !x.r.record.coverage.complete, `10a kind ${String(kind)}: no niche, not complete`);
+    eq(verify(s, 0, x.decisions, x.r.record, num), [], `10a kind ${String(kind)}: verify`);
+    const done = confirm(s, "r", x.decisions, x.r.token);
+    eq(done.survey.rooms[0].parts, room.parts, "10a original part kept as it was");
+  }
+}
+{
+  // (b) IDs that are names on Object.prototype: no lost element, no prototype change, JSON round trip intact
+  const PROTO = ["__proto__", "constructor", "prototype", "toString", "valueOf", "hasOwnProperty"];
+  const protoBefore = Object.getOwnPropertyNames(Object.prototype).sort().join();
+  const openings = PROTO.map((id, i) => ({ id, name: "Window", w: "6", h: "20", count: 1, wall: "B", t: i / 6 }));
+  const walls = PROTO.map((id, i) => ({ id, x1: 10 + i * 15, y1: 20, x2: 10 + i * 15, y2: 70 }));
+  const parts = PROTO.slice(0, 2).map((id, i) => ({ id, name: "niche", kind: "add", length: "10", depth: "5", wall: "D", pos: i ? "start" : "end" }));
+  const room = room0({ openings, walls, parts });
+  const s = survey0(room);
+  const x = ready(s, "r");
+  const idMap = x.r.record.idMap;
+  ok(Object.getPrototypeOf(idMap) === Object.prototype && Object.keys(idMap).length === 12, `10b 12 own keys (${Object.keys(idMap).length})`);
+  ok(Object.hasOwn(idMap, "__proto__") && Array.isArray(idMap["__proto__"]) && x.r.record.geo.openings.length === 6 && x.r.record.geo.partitions.length === 6, "10b every element mapped");
+  eq(verify(s, 0, x.decisions, x.r.record, num), [], "10b verify");
+  eq(previewCheck(room, x.r.preview, num), [], "10b preview");
+  const done = confirm(s, "r", x.decisions, x.r.token);
+  const back = JSON.parse(JSON.stringify(done.survey));
+  ok(Object.hasOwn(back.rooms[0].geo.idMap, "__proto__") && Object.keys(back.rooms[0].geo.idMap).length === 12, "10b JSON round trip keeps every mapping");
+  eq(surveyStatus(back)[0].status, "current", "10b after JSON: current");
+  ok(migrateRoom(back, "r").status === "unchanged", "10b after JSON: unchanged");
+  eq(JSON.stringify(rollbackRoom(back, "r").survey), JSON.stringify(s), "10b after JSON: rollback exact");
+  ok(Object.getOwnPropertyNames(Object.prototype).sort().join() === protoBefore && ({}).polluted === undefined && typeof ({}).toString === "function", "10b Object.prototype unchanged");
+  // answers keyed by such IDs, and a hostile decisions object
+  const d = Object.create(null); d["opening:__proto__:wall"] = "sketch";
+  ok(["needs-decision", "ready"].includes(migrateRoom(s, "r", { decisions: d }).status), "10b null-prototype decisions accepted");
+  ok(migrateRoom(s, "r", { decisions: JSON.parse('{"__proto__": {"room:shape": "outline"}}') }).status !== "invalid", "10b __proto__ in decisions is just a key");
+}
+{
+  // (c) the preview shows the old place of every left-out element, with the reason
+  const room = room0({ walls: [{ id: "p", x1: -10, y1: 20, x2: 60, y2: 20, th: 4.5 }], parts: [{ id: "n", name: "niche", kind: "add", length: "200", depth: "10", wall: "A" }],
+    openings: [{ id: "a", name: "Door", w: "30", h: "80", count: 1, wall: "A", t: 0.5 }, { id: "b", name: "Door", w: "30", h: "80", count: 1, wall: "A", t: 0.5 }] });
+  const s = survey0(room);
+  const x = ready(s, "r", { "partition:p:fit": "skip", "part:n:size": "skip", "opening:a:overlap": "skip" });
+  for (const [what, key] of [["partition", "p"], ["part", "n"], ["opening", "a"]]) {
+    const it = x.r.preview.items.find(i => i.what === what && i.legacyId === key);
+    ok(it && it.old && it.new === null && it.id === "" && it.notes.some(n => /left out by the owner/.test(n)), `10c ${what} ${key}: old place, no new one, reason`);
+  }
+  eq(previewCheck(room, x.r.preview, num), [], "10c preview check");
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // 5. Seeded random surveys.
 const stats = { rooms: 0, ready: 0, incomplete: 0, confirmed: 0, openings: 0, partitions: 0, parts: 0, questions: 0, complete: 0 };
 const samples = [];
@@ -434,6 +502,7 @@ const samples = [];
       assert.equal(r.status, "ready", JSON.stringify(r).slice(0, 300));
       stats.ready++;
       const v = verify(s, idx, r.record.decisions, r.record, val);
+      v.push(...previewCheck(room, r.preview, val));
       if (v.length) assert.fail(`room ${room.id}: ${v.join(", ")}\n${JSON.stringify(room)}\n${JSON.stringify(r.record.decisions)}`);
       n++;
       eq(migrateRoom(s, room.id, { decisions }).token, r.token, "deterministic");

@@ -67,7 +67,7 @@ corners, doors and windows), `components/FloorDraft.tsx` (floor plan) — and `d
 | outline wall IDs | saved IDs when valid and unique, else `w0…`; listed | — |
 | saved locks the outline does not keep exactly (contradiction 10) | dropped, listed | — |
 | part without a wall, list place ≠ A / AB (contradiction 2) | — | `part:<id>:wall` (sketch, survey, skip) |
-| part not drawn: no size, no such wall / corner, second cut on a corner (contradiction 5) | — | `part:<id>:undrawn` (skip) |
+| part not drawn: unknown kind (only `add` / `cut` are drawn), no size, no such wall / corner, second cut on a corner (contradiction 5) | kept in the old fields; room not complete | `part:<id>:undrawn` (skip) |
 | part drawn smaller than stored (contradiction 6) | — | `part:<id>:size` (as-drawn, skip) |
 | niches / cuts making the rectangle cross itself | not migrated (`rectangle-self-intersection`) — only after every open part question is answered | — |
 | opening without a wall, list place ≠ A (contradiction 1) | — | `opening:<key>:wall` (sketch, wall-A, skip). wall-A: where the sketch would draw it on A; the others keep their places |
@@ -87,6 +87,10 @@ corners, doors and windows), `components/FloorDraft.tsx` (floor plan) — and `d
 | partition glass above, access hatch, niche shelves; fixtures; tray ceiling | kept in the old fields, listed in `notMigrated`; room not complete | — |
 | repeated element IDs | each element kept, later ones get a new key / ID, listed | — |
 | repeated room IDs | refused (`ambiguous-room`) | — |
+
+Dictionaries keyed by saved IDs (`idMap`, answers) are written and read as own properties only: an ID such as
+`__proto__` or `constructor` is just a key. The preview shows the old place (as drawn today) of every opening,
+partition and drawn part — migrated or left out — with every reason.
 
 Keys: an old element's key is its saved ID; a missing ID gives `opening-<i>` / `partition-<i>` / `part-<i>`, a
 repeated one `<id>@<i>` (with `'` added until unused; parts: `part-<i>`). Generated keys never collide with saved IDs; openings and partitions share one key space. Canonical wall IDs of the rectangle: `A`, `B`, `C`, `D` (pieces `A~2` …),

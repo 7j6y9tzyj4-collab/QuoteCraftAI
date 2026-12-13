@@ -77,3 +77,13 @@ Status:
 | B3-1 | An opening and a partition with the same saved ID share one key: idMap overwritten, notes mixed | critical (wrong element identity) | confirmed | one key space for openings and partitions (oracle the same) | §9a |
 | B3-2 | A left-out opening loses its old place in the preview | functional (preview incomplete) | confirmed | the preview shows the drawn place of every opening, migrated or not | §9b |
 | B3-3 | PR #29-format openings re-read on the chosen shape instead of that engine's own walls | critical (silent move) | confirmed | resolved on the PR #29 walls (its outline when it counted, else the full rectangle), then checked on the chosen walls | §9c |
+
+### Codex review of PR #33 after round 3 — commit fa71d6e; round 4 by the owner's exception
+
+| # | Finding | Class | Verdict | Fix | Test (fails on fa71d6e) |
+|---|---|---|---|---|---|
+| B4-1 | Unknown part kind read as a niche (the app draws nothing); the oracle had the same mistake | critical (invented geometry) | confirmed | only `add` / `cut` are parts; anything else → `part-undrawn` question, kept, not complete; oracle fixed (rule 5 of `docs/QM2-GEO-ORACLE-AUDIT.md`) | §10a |
+| B4-2 | Saved ID `__proto__` lost from `idMap` | critical (mapping lost) | confirmed | own-property writes / reads for every ID-keyed dictionary (`setOwn` / `getOwn`); `constructor`, `prototype`, `toString`, `valueOf`, `hasOwnProperty` tested; JSON round trip | §10b |
+| B4-3 | Left-out partition loses its old place in the preview | functional | confirmed | old place of every drawable partition, opening (all drawn copies, the drawn wall even when moved to A) and drawn part kept; every reason shown; checked on all random rooms (`previewCheck`) | §10c |
+
+Independent audit package for the oracle: `docs/QM2-GEO-ORACLE-AUDIT.md` (rule-by-rule mapping to the original code, 13 contradictions + 4 new observations A-1..A-4, assumptions, unsupported formats, unchecked scenarios).

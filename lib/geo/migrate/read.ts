@@ -27,7 +27,7 @@ export type Question = { id: string; element: string; topic: string; reason: str
 export type Note = { id: string; what: string; note: string };
 export type Coverage = { complete: boolean; notMigrated: Note[]; inferred: Note[] };
 /** Where an element is drawn today (room frame), for the preview and the tests. */
-export type Drawn = { id: string; legacyId: string; what: "opening" | "partition"; a: P; b: P; z0?: number; z1?: number };   // id "" when not migrated
+export type Drawn = { id: string; legacyId: string; what: "opening" | "partition" | "part"; a: P; b: P; z0?: number; z1?: number; pts?: P[] };   // id "" when not migrated
 export type Reading =
   | { status: "incomplete"; reasons: string[] }
   | { status: "questions"; questions: Question[]; used: Record<string, string> }
@@ -38,13 +38,18 @@ const DEFAULT_HEIGHT = 96, DEFAULT_THICKNESS = 4.5;
 
 /** The owner's answers. An answer is used only when its question is asked and the option is offered; open questions
  *  are collected by ID (asking the same question twice keeps one). */
+/** Saved IDs are arbitrary text ("__proto__", "constructor" …): dictionaries keyed by them are written as own
+ *  properties and read only as own properties, so no key can change or come from Object.prototype (Codex, PR #33). */
+export function setOwn<T>(o: Record<string, T>, k: string, v: T): void { Object.defineProperty(o, k, { value: v, enumerable: true, writable: true, configurable: true }); }
+export const getOwn = <T,>(o: Record<string, T>, k: string): T | undefined => (Object.hasOwn(o, k) ? o[k] : undefined);
+
 class Answers {
   used: Record<string, string> = {};
   open = new Map<string, Question>();
   constructor(private given: Record<string, string>) {}
   ask(q: Question): string | null {
-    const a = this.given[q.id];
-    if (typeof a === "string" && q.options.includes(a)) { this.used[q.id] = a; this.open.delete(q.id); return a; }
+    const a = isObj(this.given) ? getOwn(this.given, q.id) : undefined;
+    if (typeof a === "string" && q.options.includes(a)) { setOwn(this.used, q.id, a); this.open.delete(q.id); return a; }
     this.open.set(q.id, q);
     return null;
   }
@@ -54,7 +59,7 @@ class Answers {
 
 // ---------------------------------------------------------------------------------------------------------------
 // The rectangle with its niches and cut corners, exactly as the room sketch builds it.
-type PartIn = { id: string; index: number; kind: "add" | "cut"; key: string; a: number; d: number; pos: string; rawA: number | null; rawD: number | null };
+type PartIn = { id: string; index: number; kind: "add" | "cut" | "unknown"; key: string; a: number; d: number; pos: string; rawA: number | null; rawD: number | null };
 type Tagged = { p: P; tag: string };
 
 function rectLoop(L: number, W: number, parts: PartIn[]): { pts: Tagged[]; drawn: Map<string, { a: number; d: number }> } {
@@ -147,11 +152,12 @@ function read(roomIn: unknown, decisions: Record<string, string>): Reading {
     let id = validId(p.id) && !partIds.has(p.id) && p.id !== ROOM_ID ? p.id : `part-${i}`;
     while (partIds.has(id)) id = `${id}'`;
     partIds.add(id); partKeys.push(id);
-    const kind = p.kind === "cut" ? "cut" : "add";
+    // the app draws only parts marked exactly "add" or "cut"; any other kind is never turned into a niche or a cut
+    const kind = p.kind === "cut" ? "cut" : p.kind === "add" ? "add" : "unknown";
     const listKey = kind === "cut" ? CORNERS[i % 4]! : SIDES[i % 4]!, dropKey = kind === "cut" ? "AB" : "A";
     const wall = str(p.wall), rawA = length(p.length), rawD = length(p.depth), pos = str(p.pos) || "end";
     const part: PartIn = { id, index: i, kind, key: wall || listKey, a: rawA ?? 0, d: rawD ?? 0, pos, rawA, rawD };
-    if (!wall && listKey !== dropKey) {
+    if (!wall && listKey !== dropKey && kind !== "unknown") {
       // contradiction 2: the sketch reads a part without a wall by its list place, the survey dropdown as A / AB
       const a = ans.ask({ id: `part:${id}:wall`, element: id, topic: "part-wall", reason: `no saved wall: the sketch draws it on ${listKey}, the survey list shows ${dropKey}`, options: ["sketch", "survey", "skip"] });
       if (a === "survey") part.key = dropKey;
@@ -160,14 +166,33 @@ function read(roomIn: unknown, decisions: Record<string, string>): Reading {
     if (pos !== "start" && pos !== "middle" && pos !== "end") inferred.push({ id, what: "part", note: `unknown position "${pos}": drawn at the end of its wall, as the sketch does` });
     all.push(part);
   });
+  // every part where the sketch draws it today (its own reading, before any answer): the preview's "old" geometry
+  const sketchParts: PartIn[] = [];
+  partsIn.forEach((x, i) => {
+    const p = (isObj(x) ? x : {}) as LegacyPart;
+    if (p.kind !== "add" && p.kind !== "cut") return;
+    const a = length(p.length) ?? 0, d = length(p.depth) ?? 0;
+    if (a > 0 && d > 0) sketchParts.push({ id: partKeys[i]!, index: i, kind: p.kind, key: str(p.wall) || (p.kind === "cut" ? CORNERS[i % 4]! : SIDES[i % 4]!), a, d, pos: str(p.pos) || "end", rawA: a, rawD: d });
+  });
+  const partDrawn: Drawn[] = [];
+  {
+    const { pts } = rectLoop(L, W, sketchParts);
+    for (const sp of sketchParts) {
+      const idx = pts.map((t, k) => (t.tag.startsWith(`${sp.id}:`) ? k : -1)).filter(k => k >= 0);
+      if (!idx.length) continue;                                      // not drawn (second cut, no such wall)
+      const poly = [...idx.map(k => pts[k]!.p), pts[(idx[idx.length - 1]! + 1) % pts.length]!.p];
+      partDrawn.push({ id: "", legacyId: sp.id, what: "part", a: poly[0]!, b: poly[poly.length - 1]!, pts: poly });
+    }
+  }
   // a part the sketch does not draw: no size, no valid wall / corner, or a second cut on one corner (contradiction 5)
   const drawnCut = new Set<string>();
   const parts: PartIn[] = [];
   for (const p of all) {
     const okKey = p.kind === "cut" ? (CORNERS as readonly string[]).includes(p.key) : (SIDES as readonly string[]).includes(p.key);
     const second = p.kind === "cut" && okKey && drawnCut.has(p.key);
-    if (!(p.a > 0 && p.d > 0) || !okKey || second) {
-      const why = second ? "a second cut on this corner" : !okKey ? "no such wall / corner" : "no usable size";
+    if (p.kind === "unknown" || !(p.a > 0 && p.d > 0) || !okKey || second) {
+      const kindText = str((partsIn[p.index] as LegacyPart | undefined)?.kind) || "none";
+      const why = p.kind === "unknown" ? `unknown kind "${kindText}" (kept in the old fields)` : second ? "a second cut on this corner" : !okKey ? "no such wall / corner" : "no usable size";
       const a = ans.ask({ id: `part:${p.id}:undrawn`, element: p.id, topic: "part-undrawn", reason: `${why}: the sketch does not draw it, the areas may count it`, options: ["skip"] });
       if (a === "skip") notMigrated.push({ id: p.id, what: "part", note: `not drawn by the app (${why}); left out by the owner` });
       continue;
@@ -236,7 +261,7 @@ function read(roomIn: unknown, decisions: Record<string, string>): Reading {
   if (ans.asked.length) return { status: "questions", questions: ans.asked, used: ans.used };
   const loopErr = loopErrors(walls);
   if (loopErr.length) return { status: "incomplete", reasons: [`${shape}-${loopErr[0]}`] };
-  return place(room, walls, shape, pr29, L, W, H, ans, notMigrated, inferred, Hread === null);
+  return place(room, walls, shape, pr29, partDrawn, L, W, H, ans, notMigrated, inferred, Hread === null);
 }
 
 /** The drawn outline's walls: saved IDs when valid and unique, otherwise w0, w1 …; locks kept only where they hold. */
@@ -264,7 +289,7 @@ function outlineToWalls(room: LegacyRoom, pts: P[], inferred: Note[]): Wall[] {
 // Doors, windows and partitions on the chosen walls.
 type OpenIn = { o: LegacyOpening; i: number; key: string; side: string; drawnSide: string; ow: number | null; oh: number | null; copies: number; nNum: number; name: string };
 
-function place(room: LegacyRoom, walls: Wall[], shape: "rectangle" | "outline", pr29Outline: Wall[] | null, L: number, W: number, H: number, ans: Answers,
+function place(room: LegacyRoom, walls: Wall[], shape: "rectangle" | "outline", pr29Outline: Wall[] | null, partDrawn: Drawn[], L: number, W: number, H: number, ans: Answers,
   notMigrated: Note[], inferred: Note[], heightInferred: boolean): Reading {
   const taken = new Set<string>([ROOM_ID, ...walls.map(w => w.id)]);
   const idMap: Record<string, string[]> = {};
@@ -327,7 +352,7 @@ function place(room: LegacyRoom, walls: Wall[], shape: "rectangle" | "outline", 
   // The sketch's spread on each side, with every opening where the app has it (including ones the owner leaves
   // out: leaving one out never moves the others). An opening the owner puts on wall A instead (contradiction 1) is
   // placed where the sketch would draw it on A, the others on A keeping their drawn places.
-  const spread = (sideOf: (it: OpenIn) => string, emit: (it: OpenIn) => boolean) => {
+  const spread = (sideOf: (it: OpenIn) => string, emit: (it: OpenIn) => boolean, out: Copy[] = copies, all = false) => {
     for (let k = 0; k < 4; k++) {
       const onSide = items.filter(it => sideOf(it) === SIDES[k]);
       if (!onSide.some(emit)) continue;
@@ -340,7 +365,7 @@ function place(room: LegacyRoom, walls: Wall[], shape: "rectangle" | "outline", 
           const fromT = typeof it.o.t === "number" && c === 0;
           const start = fromT ? Math.max(0, Math.min(len[k]! - ow, (it.o.t as number) * (len[k]! - ow))) : cur;
           // after a count above the limit the app's spread is not followed further: later places are not computed
-          if (c < it.copies && emit(it) && (fromT || !broken)) { const z = band(it, drawnFromFloor(it.name)); copies.push({ item: it, c, a: add(corner[k]!, mul(dir[k]!, start)), b: add(corner[k]!, mul(dir[k]!, start + ow)), ...z }); }
+          if ((all || c < it.copies) && emit(it) && (fromT || !broken)) { const z = band(it, drawnFromFloor(it.name)); out.push({ item: it, c, a: add(corner[k]!, mul(dir[k]!, start)), b: add(corner[k]!, mul(dir[k]!, start + ow)), ...z }); }
           cur = start + ow + gap;
         }
         if (it.nNum > LIMITS.count) broken = true;
@@ -348,6 +373,9 @@ function place(room: LegacyRoom, walls: Wall[], shape: "rectangle" | "outline", 
     }
   };
   spread(it => it.drawnSide, it => it.side === it.drawnSide);
+  // the preview's "old" place of every opening: where the app draws it today (all its copies), whatever is answered
+  const oldCopies: Copy[] = [];
+  spread(it => it.drawnSide, () => true, oldCopies, true);
   for (const it of items) if (it.side !== it.drawnSide && it.side !== "") spread(x => (x === it ? it.side : x.drawnSide), x => x === it);
   // openings already in the PR #29 model (wallId + at): on that engine's walls (rectangle A–D or the outline)
   for (const it of items) {
@@ -434,9 +462,8 @@ function place(room: LegacyRoom, walls: Wall[], shape: "rectangle" | "outline", 
       if (hinge) op.hinge = hinge;
       if (it.name) op.label = it.name;
       openings.push(op); ids.push(id); keyOf.set(id, it.key);
-      drawnList.push({ id, legacyId: it.key, what: "opening", a: s.a, b: s.b, z0, z1 });
     }
-    idMap[it.key] = ids;
+    setOwn(idMap, it.key, ids);
   }
   // two openings may not overlap (contradiction 4): each one involved is a question; leaving one out may settle it
   let kept = openings;
@@ -448,7 +475,7 @@ function place(room: LegacyRoom, walls: Wall[], shape: "rectangle" | "outline", 
     if (!out) break;
     const key = keyOf.get(out.id)!;
     notMigrated.push({ id: key, what: "opening", note: "overlapped another opening; left out by the owner" });
-    const gone = new Set(idMap[key] ?? []);
+    const gone = new Set(getOwn(idMap, key) ?? []);
     const n0 = kept.length;
     kept = kept.filter(o => !gone.has(o.id));
     if (kept.length === n0) kept = kept.filter(o => o !== out);   // always progress, whatever the idMap holds
@@ -467,6 +494,9 @@ function place(room: LegacyRoom, walls: Wall[], shape: "rectangle" | "outline", 
     const q = (topic: string, reason: string, options: string[]) => ans.ask({ id: `partition:${key}:${topic}`, element: key, topic: `partition-${topic}`, reason, options });
     const left = (note: string) => notMigrated.push({ id: key, what: "partition", note });
     if (![p.x1, p.y1, p.x2, p.y2].every(finite)) { if (q("damaged", "no usable coordinates", ["skip"])) left("no usable coordinates; left out by the owner"); return; }
+    // where the sketch draws it today, whether it is migrated or left out (the preview shows both)
+    const old: Drawn = { id: "", legacyId: key, what: "partition", a: { x: p.x1 as number, y: p.y1 as number }, b: { x: p.x2 as number, y: p.y2 as number } };
+    drawnList.push(old);
     let thickness = DEFAULT_THICKNESS;
     if (finite(p.th) && p.th > 0 && p.th < 48) thickness = p.th;
     else if (!p.th) inferred.push({ id: key, what: "partition", note: `no thickness: ${DEFAULT_THICKNESS}" as the sketch draws it` });
@@ -515,8 +545,8 @@ function place(room: LegacyRoom, walls: Wall[], shape: "rectangle" | "outline", 
     const id = give(key.includes("@") ? "" : key, `pt-${i}`);
     if (id !== key) inferred.push({ id, what: "partition", note: `the saved ID "${key}" is missing, repeated or taken: a new one was given` });
     partitions.push({ ...final, id });
-    idMap[key] = [id];
-    drawnList.push({ id, legacyId: key, what: "partition", a: part.a, b: part.b });
+    setOwn(idMap, key, [id]);
+    old.id = id;
   });
 
   // ---- what the model does not hold yet
@@ -532,7 +562,7 @@ function place(room: LegacyRoom, walls: Wall[], shape: "rectangle" | "outline", 
   const nm = dedupe(notMigrated), inf = dedupe(inferred).filter(x => !nm.some(n => n.id === x.id && n.what === x.what));
   const keptIds = new Set(kept.map(o => o.id));
   return { status: "built", geo, idMap, coverage: { complete: nm.length === 0 && !heightInferred, notMigrated: nm, inferred: inf }, used: ans.used,
-    drawn: [...drawnList.map(d => (d.what === "opening" && !keptIds.has(d.id) ? { ...d, id: "" } : d)),
-      ...copies.filter(c => !Object.hasOwn(idMap, c.item.key) && !drawnList.some(d => d.legacyId === c.item.key))
-        .map(c => ({ id: "", legacyId: c.item.key, what: "opening" as const, a: c.a, b: c.b, z0: c.z0, z1: c.z1 }))], shape };
+    drawn: [...partDrawn.map(d => ({ ...d, id: shape === "rectangle" && !nm.some(n => n.id === d.legacyId && n.what === "part") ? d.legacyId : "" })), ...drawnList,
+      ...[...oldCopies, ...copies.filter(c => c.item.side === "")]                    // PR #29 openings: their saved place
+        .map(c => { const id = getOwn(idMap, c.item.key)?.[c.c] ?? ""; return { id: keptIds.has(id) ? id : "", legacyId: c.item.key, what: "opening" as const, a: c.a, b: c.b, z0: c.z0, z1: c.z1 }; })], shape };
 }

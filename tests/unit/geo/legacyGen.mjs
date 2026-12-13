@@ -27,6 +27,8 @@ export function generator(seed) {
   }
   const garbage = () => pick(["", "abc", "-5", "0", null, undefined, "NaN", "1e9"]);
   const size = (lo, hi, pBad = 0.03) => (chance(pBad) ? garbage() : chance(0.1) ? s16(lo, hi) : enc(s16(lo, hi)));
+  // IDs that are also names on Object.prototype: every dictionary keyed by saved IDs must stay safe
+  const PROTO = ["__proto__", "constructor", "prototype", "toString", "valueOf", "hasOwnProperty"];
   const NAMES = ["Двері", "Door", "Drzwi", "Puerta", "Вікно", "Window", "Okno", "Ventana", "Проріз", "Arch", "Двері-арка", "Shower glass", "", "Window door", "Przejście"];
 
   function room(i, ids) {
@@ -51,7 +53,7 @@ export function generator(seed) {
       r.parts = [];
       for (let k = int(1, 3); k > 0; k--) {
         const cut = chance(0.5), big = chance(0.15);
-        const p = { id: chance(0.05) ? "dup-part" : `p${i}-${k}`, name: cut ? "cut" : "niche", kind: cut ? "cut" : "add",
+        const p = { id: chance(0.05) ? pick(["dup-part", ...PROTO]) : `p${i}-${k}`, name: cut ? "cut" : "niche", kind: chance(0.05) ? pick(["unexpected", undefined, "Cut", ""]) : cut ? "cut" : "add",
           length: big ? enc(s16(300, 400)) : size(6, 30), depth: big ? enc(s16(300, 400)) : size(4, 24) };
         if (chance(0.6)) p.wall = cut ? pick(["AB", "BC", "CD", "DA", "AB", "X"]) : pick(["A", "B", "C", "D", "Q"]);
         if (!cut && chance(0.7)) p.pos = pick(["start", "middle", "end", "end", "weird"]);
@@ -59,7 +61,7 @@ export function generator(seed) {
       }
     }
     for (let k = int(0, 5); k > 0; k--) {
-      const name = pick(NAMES), o = { id: chance(0.04) ? pick(["", "dup-op", undefined]) : `o${i}-${k}`, name, w: size(18, 48), h: chance(0.05) ? enc(s16(130, 150)) : size(20, 90) };
+      const name = pick(NAMES), o = { id: chance(0.04) ? pick(["", "dup-op", undefined, ...PROTO]) : `o${i}-${k}`, name, w: size(18, 48), h: chance(0.05) ? enc(s16(130, 150)) : size(20, 90) };
       o.count = chance(0.8) ? pick([1, 1, 1, undefined, 2, 3]) : pick([0, -1, 2.5, 1000, "2", NaN]);
       if (chance(0.7)) o.wall = pick(["A", "B", "C", "D", "A", "Z"]);
       if (chance(0.5)) o.t = chance(0.03) ? NaN : int(0, 16) / 16;
@@ -73,7 +75,7 @@ export function generator(seed) {
       for (let k = int(1, 2); k > 0; k--) {
         const inside = chance(0.85), x1 = inside ? s16(6, L - 6) : s16(-60, -10), y1 = inside ? s16(6, W - 6) : s16(-60, -10);
         const horizontal = chance(0.5), l = s16(12, Math.max(13, (horizontal ? L - x1 : W - y1) - 1));
-        const p = { id: chance(0.05) ? "dup-pt" : `w${i}-${k}`, x1, y1, x2: horizontal ? x1 + l : x1, y2: horizontal ? y1 : y1 + l };
+        const p = { id: chance(0.05) ? pick(["dup-pt", ...PROTO]) : `w${i}-${k}`, x1, y1, x2: horizontal ? x1 + l : x1, y2: horizontal ? y1 : y1 + l };
         if (chance(0.6)) p.th = pick([3.5, 4.5, 6, 0, "x", 60]);
         if (chance(0.2)) p.h = pick([36, 42, 300, -1]);
         if (chance(0.2)) p.door = pick([{ at: 2, w: 24, h: 70 }, { at: 0, w: 500, h: 70 }, { at: "x" }]);

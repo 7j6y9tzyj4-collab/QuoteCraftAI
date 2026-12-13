@@ -32,7 +32,8 @@ export function sketch(room, val, dec = {}) {
     let wall = (typeof q.wall === "string" && q.wall) || listWall;
     if (!q.wall && dec[`part:${pk[i]}:wall`] === "survey") wall = q.kind === "cut" ? "AB" : "A";
     const pos = (typeof q.pos === "string" && q.pos) || "end";
-    return { key: pk[i], kind: q.kind === "cut" ? "cut" : "add", a: val(q.length) || 0, d: val(q.depth) || 0, wall, pos,
+    // RoomSketch draws a cut only for kind "cut" and a niche only for kind "add": any other kind is drawn as nothing
+    return { key: pk[i], kind: q.kind, a: val(q.length) || 0, d: val(q.depth) || 0, wall, pos,
       skipped: dec[`part:${pk[i]}:wall`] === "skip" || dec[`part:${pk[i]}:size`] === "skip" || dec[`part:${pk[i]}:undrawn`] === "skip" };
   }).filter(p => p.a > 0 && p.d > 0 && !p.skipped);
   const cut = {};
