@@ -89,6 +89,11 @@ function check(m, geo, ctx = {}, note = true) {
         qv(v, s.area, `${tag}.strip${k}`, (w.along[1] - w.along[0]) * (w.up[1] - w.up[0]), worst(base, own(i), own(b), bnd));
       });
     }
+    // the main's hidden strip and the butting end's hidden cap describe the same contact: same vertical interval
+    for (const st of pm.hidden.strips) {
+      const bm = m.partitions[idx.get(st.by)], cap = ["a", "b"].map(e => bm.caps[e]).find(c => (c.kind === "trimmed" || c.kind === "butt") && c.by === p.id);
+      if (!cap || !cap.hidden || !near(cap.hidden[0], st.up[0]) || !near(cap.hidden[1], st.up[1])) v.push(`${tag}: strip by ${st.by} [${st.up}] ≠ its cap ${JSON.stringify(cap?.hidden)}`);
+    }
     const hidSt = bad || unres || x.hiddenUnknown ? "unavailable" : worst(base, own(i), ...gs.map(s => s.area.status));
     if (pm.hidden.status !== hidSt) v.push(`${tag}: hidden status ${pm.hidden.status} ≠ ${hidSt}`);
     const HC = new Set(["junction-contact-face", "junction-t-two-mains", "junction-strip-overlap", "junction-butt-door", "junction-strip-outside"]);
@@ -253,6 +258,23 @@ const res = (m, a, b) => P(m, a).junctions.find(j => j.with === b).resolution;
     const g2 = { ...obl, partitions: [obl.partitions[0], { ...Bp, door: { offset: keep - 20, width: 20, height: 80 } }] };
     const m2 = clean(g2, "doorway ending at an oblique cut"); ok(P(m2, "B").reasons.some(r => r.code === "junction-t-door"), "oblique cut with a doorway at it → unavailable");
     void L; }
+  // the doorway's end exactly at the cut and on both sides of it (the cut is at x = 58: B's axis s = 58)
+  for (const [d, want] of [[-2e-6, "full"], [-0.5e-6, "clipped"], [0, "clipped"], [0.5e-6, "clipped"], [2e-6, "unavailable"], [-0.5, "full"], [0.5, "unavailable"]]) {
+    const g = room(R, [part("P", [60, 0], [60, 96]), part("B", [0, 48], [60, 48], 4, { door: { offset: 28 + d, width: 30, height: 80 } })]);
+    const mm = clean(g, `doorway ending ${d}" from the cut`), sp = P(mm, "P").hidden.strips;
+    const got = P(mm, "B").reasons.some(r => r.code === "junction-t-door") ? "unavailable" : sp.length === 1 && near(sp[0].area.value, 384, 1e-6) ? "full" : sp.length === 1 && near(sp[0].area.value, 64, 1e-6) ? "clipped" : "?";
+    eq(got, want, `doorway ending ${d}" from the cut: ${want}`); cover.boundary.push(`doorway end ${d}" from the cut`);
+  }
+  // a doorway with a partial vertical contact: a low branch (60") with an 50" doorway at the cut → strip 50…60
+  const lowDoor = clean(room(R, [part("P", [60, 0], [60, 96]), part("B", [0, 48], [60, 48], 4, { height: 60, door: { offset: 28, width: 30, height: 50 } })]), "low branch, doorway at the cut");
+  eq(P(lowDoor, "P").hidden.strips.map(st => [st.up, st.area.value]), [[[50, 60], 40]], "low branch with a doorway: strip 50…60 = 40");
+  // a tall flush butt against a low main, with a doorway at its end: strip from the head to the main's top
+  const tallDoor = clean(room(R, [part("P", [60, 0], [60, 96], 4, { height: 70 }), part("B", [0, 48], [58, 48], 4, { door: { offset: 28, width: 30, height: 60 } })]), "tall butt, low main, doorway at the end");
+  eq(P(tallDoor, "P").hidden.strips.map(st => [st.up, st.area.value]), [[[60, 70], 40]], "tall butt with a doorway: strip 60…70 = 40");
+  eq(P(tallDoor, "B").caps.b.hidden, [60, 70], "its cap hidden 60…70: the same contact");
+  // a doorway as tall as the branch at the cut and a low main: nothing hidden on either
+  const fullDoor = clean(room(R, [part("P", [60, 0], [60, 96]), part("B", [0, 48], [60, 48], 4, { height: 80, door: { offset: 28, width: 30, height: 80 } })]), "doorway as tall as the branch at the cut");
+  ok(P(fullDoor, "P").hidden.strips.length === 0 && P(fullDoor, "B").caps.b.hidden === null && P(fullDoor, "P").hidden.status === "exact", "full-height doorway at the cut: nothing hidden, exact");
   const nz = clean(room(R, [part("P", [60, 0], [60, 96]), part("B", [0, 48], [60, 48], 4, { niche: { offset: 48, width: 10, height: 20, sill: 30, side: 1 } })]), "niche ending at the cut");
   ok(P(nz, "B").reasons.some(r => r.code === "junction-t-door"), "niche ending at the cut → unavailable");
   // Codex C3a.1-3: a trimmed partition whose contact lies on the part cut off → that contact is not exact
