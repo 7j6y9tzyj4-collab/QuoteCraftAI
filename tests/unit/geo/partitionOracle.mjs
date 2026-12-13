@@ -194,7 +194,7 @@ export function junctionOracle(X, Y) {
 }
 /** The record's partition coverage, read from its data. */
 export function partitionCoverage(record, geo) {
-  const ok = new Set(["migrated", "adjusted"]), per = new Map(), owner = new Map();
+  const ok = new Set(["migrated", "adjusted"]), per = new Map(), owner = new Map(), thicknessDefault = new Set();
   let missing = false;
   const glassIds = new Set((geo?.partitions ?? []).filter(p => p.glass !== undefined).map(p => p.id));
   for (const e of record?.sources ?? []) if (e.ref.kind === "partition" && e.ref.sub === undefined) for (const t of e.targets ?? []) if (t.kind === "partition") owner.set(e.ref.occurrence, t.id);
@@ -206,10 +206,11 @@ export function partitionCoverage(record, geo) {
     if (e.ref.sub === undefined) {
       if (id === undefined) { missing = true; continue; }
       if (e.disposition === "partial") mark(id, "partial");
+      if ((e.reasons ?? []).some(r => r.code === "thickness-default")) thicknessDefault.add(id);
       if (glassIds.has(id) && (e.reasons ?? []).some(r => r.code === "thickness-default")) mark(id, "glass-thickness");
     } else if (!ok.has(e.disposition)) { if (id === undefined) missing = true; else mark(id, `feature:${e.ref.sub}`); }
   }
-  return { per, missing };
+  return { per, missing, thicknessDefault };
 }
 
 export const qa = { P, sub, addp, scale, cross, dot, norm, rq, rp, segDist2, num, Z, HALF, TOL };

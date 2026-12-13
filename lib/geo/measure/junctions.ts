@@ -4,8 +4,13 @@
 //     FACE of the main partition (its face lines cut at the main's face line, like a mitre on a room wall); the
 //     shared block stays with the main partition only; a strip of the main's face is hidden.
 //   - a butting T drawn to the face (vertical contact): the same strip, nothing to trim.
-//   - L (both ends inside each other) and X (neither): rules approved for Stage C3a.2 — here only classified, and every
-//     dependent quantity stays unavailable with its reason.
+//   - L (both ends inside each other, Stage C3a.2): a mitre corner — both partitions cut along the joint O–I (O where the
+//     outer faces meet, I where the inner faces meet); each owns its side; the outer notch the drawn rectangles leave
+//     (corner fill) lies inside the two cut footprints and is reported once per pair, never added again.
+//   - X (neither end inside, Stage C3a.2): the taller partition (whose vertical interval contains the other's) runs
+//     through, then the thicker; a tie, a partial vertical overlap or a choice resting on an unconfirmed height or
+//     thickness is unavailable. The other is split into pieces, each cut at a face of the through partition (the T cut,
+//     once on each side); a strip is hidden on each face of the through partition.
 // Nothing counted twice: for a resolved T, area(main) + area(butting, trimmed) = area of the union of the two drawn
 // footprints, and in 3D likewise (the butting partition's height lies within the main's).
 import type { P, Partition } from "../types";
@@ -22,22 +27,29 @@ const len = (p: P) => Math.hypot(p.x, p.y);
 export type JunctionCode =
   | "junction-t-main-end" | "junction-t-through" | "junction-t-contained" | "junction-t-angle" | "junction-t-height"
   | "junction-t-glass" | "junction-t-door" | "junction-t-length" | "junction-l-pending" | "junction-x-pending"
-  | "junction-x-tie" | "junction-multiple" | "junction-contact-face" | "junction-t-two-mains" | "junction-strip-overlap" | "junction-butt-door" | "junction-strip-outside";
+  | "junction-x-tie" | "junction-multiple" | "junction-contact-face" | "junction-t-two-mains" | "junction-strip-overlap" | "junction-butt-door" | "junction-strip-outside"
+  | "junction-l-angle" | "junction-l-height" | "junction-l-glass" | "junction-l-door" | "junction-l-length" | "junction-l-fill"
+  | "junction-l-uncertain" | "junction-l-corner" | "junction-x-height" | "junction-x-end" | "junction-x-angle" | "junction-x-glass"
+  | "junction-x-door" | "junction-x-length" | "junction-x-zones" | "junction-x-uncertain";
 export type Resolution = {
   kind: "t" | "butt" | "l" | "x" | "multiple" | "edge" | "face" | "none";
-  rule: "snapped-t" | "butt-t" | null;
+  rule: "snapped-t" | "butt-t" | "mitre-l" | "through-x" | null;
   main: string | null; butting: string | null;          // T / butt: who is who (decided by geometry)
-  through: string | null;                               // X: who would run through under the approved C3a.2 rule (null: tie)
+  through: string | null;                               // X: who runs through (null: tie / not decidable)
   ok: boolean; code: JunctionCode | null; text: string;
+  cornerFill: number | null;                            // L: the outer notch inside the two cut footprints (once per pair)
 };
 export type Strip = { face: 1 | -1; along: [number, number]; up: [number, number]; by: string };
-export type Cap = { kind: "free" | "wall" | "corner" | "butt" | "trimmed"; by: string | null; hidden: [number, number] | null };
+export type Cap = { kind: "free" | "wall" | "corner" | "butt" | "trimmed" | "mitre"; by: string | null; hidden: [number, number] | null };
+/** What resolution may rest on: values from defaults (room height, tray ceiling, default thickness) are unconfirmed. */
+export type Certainty = { topUncertain: boolean[]; bottomUncertain: boolean[]; thicknessUncertain: boolean[] };
 export type Resolved = {
   pairs: Map<string, Resolution>;                       // key: `${i}|${j}` with i < j
   per: {
     problems: { code: JunctionCode; text: string }[];   // unresolved junctions of this partition (→ unavailable)
     hiddenUnknown: { code: JunctionCode; text: string }[];
     effective: P[] | null;                              // the footprint measured (trimmed for a butting partition)
+    pieces: P[][] | null;                               // the measured polygons (one, or several for a split partition)
     trimmedBy: string[];                                // mains this partition was cut at
     strips: Strip[];                                    // hidden strips on this partition's faces
     caps: { a: Cap; b: Cap };
@@ -48,17 +60,20 @@ const axisOf = (p: Partition): Axis => { const d = sub(p.b, p.a), L = len(d), u 
 const endCorners = (c: P[], e: "a" | "b"): [P, P] => (e === "a" ? [c[0]!, c[3]!] : [c[1]!, c[2]!]);   // [σ=+1, σ=−1]
 const inside = (poly: P[], q: P) => inPoly(poly, q) || boundaryDist(poly, q) <= GEO_TOL;
 
-export function resolveJunctions(parts: Partition[], pgs: PartitionGeometry[], pairs: { i: number; j: number; kind: string }[]): Resolved {
+export function resolveJunctions(parts: Partition[], pgs: PartitionGeometry[], pairs: { i: number; j: number; kind: string }[], room: P[] = [], cert?: Certainty): Resolved {
+  const C: Certainty = cert ?? { topUncertain: parts.map(() => false), bottomUncertain: parts.map(() => false), thicknessUncertain: parts.map(() => false) };
   const ax = parts.map(axisOf);
   const per: Resolved["per"] = parts.map((_, i) => ({
-    problems: [], hiddenUnknown: [], effective: pgs[i]!.corners ? [...pgs[i]!.corners!] : null, trimmedBy: [], strips: [],
+    problems: [], hiddenUnknown: [], effective: pgs[i]!.corners ? [...pgs[i]!.corners!] : null, pieces: null, trimmedBy: [], strips: [],
     caps: { a: capOf(pgs[i]!, "a"), b: capOf(pgs[i]!, "b") },
   }));
   const out = new Map<string, Resolution>();
   const shared = (i: number, j: number) => clipConvex(pgs[i]!.corners!, pgs[j]!.corners!);
   const vOver = (i: number, j: number) => Math.min(pgs[i]!.z1, pgs[j]!.z1) - Math.max(pgs[i]!.z0, pgs[j]!.z0) > GEO_TOL;
   const overlapPairs = pairs.filter(x => x.kind === "volume-overlap");
-  const res = (r: Partial<Resolution> & Pick<Resolution, "kind">): Resolution => ({ rule: null, main: null, butting: null, through: null, ok: true, code: null, text: "", ...r });
+  const res = (r: Partial<Resolution> & Pick<Resolution, "kind">): Resolution => ({ rule: null, main: null, butting: null, through: null, ok: true, code: null, text: "", cornerFill: null, ...r });
+  const crosses: { s: number; t: number; key: string; near: [P, P]; far: [P, P]; zone: [number, number]; strips: [Strip, Strip] }[] = [];
+  const mitres: { i: number; j: number; key: string; ei: "a" | "b"; ej: "a" | "b"; ci: [P, P]; cj: [P, P] }[] = [];
   const trims: { i: number; e: "a" | "b"; corners: [P, P]; main: number }[] = [];
   const joins: { b: number; e: "a" | "b"; m: number; strip: Strip | null; cap: Cap; key: string }[] = [];    // every end that met a main
 
@@ -69,11 +84,21 @@ export function resolveJunctions(parts: Partition[], pgs: PartitionGeometry[], p
     if (third >= 0) { fail(key, i, j, res({ kind: "multiple", ok: false, code: "junction-multiple", text: `${A.id}, ${B.id} and ${pgs[third]!.id} share one block` })); continue; }
     const endsIn = (x: number, y: number) => (["a", "b"] as const).filter(e => inside(pgs[y]!.corners!, parts[x]![e]));
     const inA = endsIn(i, j), inB = endsIn(j, i);         // ends of A inside B, ends of B inside A
-    if (inA.length && inB.length) { fail(key, i, j, res({ kind: "l", ok: false, code: "junction-l-pending", text: `${A.id} and ${B.id} meet at a corner (L): rule approved for Stage C3a.2` })); continue; }
+    if (inA.length && inB.length) {
+      if (inA.length !== 1 || inB.length !== 1) { fail(key, i, j, res({ kind: "l", ok: false, code: "junction-l-corner", text: `${A.id} and ${B.id} overlap at more than one end` })); continue; }
+      const l = mitre(parts, pgs, ax, C, i, j, inA[0]!, inB[0]!);
+      if (!l.ok) { fail(key, i, j, res({ kind: "l", ok: false, code: l.code, text: l.text })); continue; }
+      out.set(key, res({ kind: "l", rule: "mitre-l", text: `${A.id} and ${B.id} meet in a mitre corner` }));
+      trims.push({ i, e: inA[0]!, corners: l.ci, main: j }, { i: j, e: inB[0]!, corners: l.cj, main: i });
+      joins.push({ b: i, e: inA[0]!, m: j, strip: null, cap: { kind: "mitre", by: B.id, hidden: null }, key }, { b: j, e: inB[0]!, m: i, strip: null, cap: { kind: "mitre", by: A.id, hidden: null }, key });
+      mitres.push({ i, j, key, ei: inA[0]!, ej: inB[0]!, ci: l.ci, cj: l.cj });
+      continue;
+    }
     if (!inA.length && !inB.length) {
-      const through = xThrough(parts, pgs, i, j);
-      fail(key, i, j, res({ kind: "x", ok: false, through: through === null ? null : pgs[through]!.id, code: through === null ? "junction-x-tie" : "junction-x-pending",
-        text: through === null ? `${A.id} and ${B.id} cross with equal heights and thicknesses: which runs through is not recorded` : `${A.id} and ${B.id} cross (X): rule approved for Stage C3a.2` }));
+      const x = crossing(parts, pgs, ax, C, i, j, S);
+      if (!x.ok) { fail(key, i, j, res({ kind: "x", ok: false, through: x.through === null ? null : pgs[x.through]!.id, code: x.code, text: x.text })); continue; }
+      out.set(key, res({ kind: "x", rule: "through-x", through: pgs[x.t]!.id, main: pgs[x.t]!.id, butting: pgs[x.s]!.id, text: `${pgs[x.t]!.id} runs through ${pgs[x.s]!.id}` }));
+      crosses.push({ s: x.s, t: x.t, key, near: x.near, far: x.far, zone: x.zone, strips: x.strips });
       continue;
     }
     const [m, b] = inB.length ? [i, j] : [j, i];          // m = main (no end inside the other), b = butting
@@ -111,6 +136,8 @@ export function resolveJunctions(parts: Partition[], pgs: PartitionGeometry[], p
   // one end meeting two partitions: never pick one — the end is unmeasurable, and so is what it hides on each
   const twice = new Set<string>();
   for (const x of joins) if (joins.filter(y => y.b === x.b && y.e === x.e).length > 1) twice.add(`${x.b}/${x.e}`);
+  // an L is one joint of two ends: if either end also meets something else, the whole corner is undefined
+  for (const x of joins) if (x.cap.kind === "mitre" && twice.has(`${x.b}/${x.e}`)) for (const y of joins) if (y.key === x.key && y !== x) twice.add(`${y.b}/${y.e}`);
   for (const x of joins) {
     if (twice.has(`${x.b}/${x.e}`)) {
       const names = joins.filter(y => y.b === x.b && y.e === x.e).map(y => pgs[y.m]!.id).join(" and ");
@@ -139,15 +166,47 @@ export function resolveJunctions(parts: Partition[], pgs: PartitionGeometry[], p
     if (tr.e === "a") { eff[0] = tr.corners[0]; eff[3] = tr.corners[1]; } else { eff[1] = tr.corners[0]; eff[2] = tr.corners[1]; }
     per[tr.i]!.trimmedBy.push(pgs[tr.main]!.id);
   }
+  // X: the split partitions' pieces, cut in axis order; zones must be independent (never cut twice, any order)
+  const bySplit = new Map<number, typeof crosses>();
+  for (const c of crosses) bySplit.set(c.s, [...(bySplit.get(c.s) ?? []), c]);
+  const xFail = (c: (typeof crosses)[number], code: JunctionCode, text: string) => {
+    out.set(c.key, { ...out.get(c.key)!, ok: false, code, text });
+    per[c.s]!.problems.push({ code, text });
+    per[c.t]!.hiddenUnknown.push({ code, text });
+  };
+  for (const [sIdx, cs] of bySplit) {
+    const sorted = [...cs].sort((p, q) => p.zone[0] - q.zone[0]);
+    const eff = per[sIdx]!.effective, u = ax[sIdx]!.u, A0 = parts[sIdx]!.a, sOf = (q: P) => dot(sub(q, A0), u);
+    let bad: string | null = null;
+    for (let k = 0; k + 1 < sorted.length; k++) if (sorted[k]!.zone[1] >= sorted[k + 1]!.zone[0] - GEO_TOL) bad = `${pgs[sorted[k]!.t]!.id} and ${pgs[sorted[k + 1]!.t]!.id} cross ${pgs[sIdx]!.id} in overlapping zones`;
+    if (eff && !bad) {
+      // the zones must lie between the (possibly trimmed) ends of the split partition
+      const ends = [Math.max(sOf(eff[0]!), sOf(eff[3]!)), Math.min(sOf(eff[1]!), sOf(eff[2]!))];
+      if (sorted[0]!.zone[0] <= ends[0]! + GEO_TOL || sorted[sorted.length - 1]!.zone[1] >= ends[1]! - GEO_TOL) bad = `a crossing reaches an end of ${pgs[sIdx]!.id}`;
+    }
+    if (bad) { for (const c of sorted) xFail(c, "junction-x-zones", bad); continue; }
+    if (!eff) continue;
+    const pieces: P[][] = [];
+    let start: [P, P] = [eff[0]!, eff[3]!];
+    for (const c of sorted) { pieces.push([start[0], c.near[0], c.near[1], start[1]]); start = c.far; }
+    pieces.push([start[0], eff[1]!, eff[2]!, start[1]]);
+    if (pieces.some(pc => dot(sub(pc[1]!, pc[0]!), u) <= GEO_TOL || dot(sub(pc[2]!, pc[3]!), u) <= GEO_TOL)) { for (const c of sorted) xFail(c, "junction-x-length", `a piece of ${pgs[sIdx]!.id} has no length`); continue; }
+    per[sIdx]!.pieces = pieces;
+    per[sIdx]!.trimmedBy.push(...sorted.map(c => pgs[c.t]!.id));
+    for (const c of sorted) per[c.t]!.strips.push(...c.strips);
+  }
   // a partition cut at its own main keeps only the strips that still lie on its trimmed faces (Codex C3a.1-3)
   for (const x of joins) {
     if (twice.has(`${x.b}/${x.e}`)) continue;
     const host = per[x.m]!, eff = host.effective;
     if (!eff || !host.trimmedBy.length || !x.strip) continue;
     const st0 = x.strip, u = ax[x.m]!.u, A0 = parts[x.m]!.a, sOf = (q: P) => dot(sub(q, A0), u);
-    const [f0, f1] = st0.face === 1 ? [eff[0]!, eff[1]!] : [eff[3]!, eff[2]!];
-    const lo = Math.min(sOf(f0), sOf(f1)), hi = Math.max(sOf(f0), sOf(f1));
-    if (st0.along[0] >= lo - GEO_TOL && st0.along[1] <= hi + GEO_TOL) continue;
+    const onSome = (host.pieces ?? [eff]).some(pc => {
+      const [f0, f1] = st0.face === 1 ? [pc[0]!, pc[1]!] : [pc[3]!, pc[2]!];
+      const lo = Math.min(sOf(f0), sOf(f1)), hi = Math.max(sOf(f0), sOf(f1));
+      return st0.along[0] >= lo - GEO_TOL && st0.along[1] <= hi + GEO_TOL;
+    });
+    if (onSome) continue;
     const text = `${pgs[x.b]!.id} meets ${pgs[x.m]!.id} where ${pgs[x.m]!.id} has been cut back: that contact is not defined`;
     host.strips = host.strips.filter(st => st !== st0);
     host.hiddenUnknown.push({ code: "junction-strip-outside", text });
@@ -156,11 +215,40 @@ export function resolveJunctions(parts: Partition[], pgs: PartitionGeometry[], p
     out.set(x.key, { ...out.get(x.key)!, ok: false, code: "junction-strip-outside", text });
   }
   per.forEach((x, i) => {
-    if (!x.effective || !x.trimmedBy.length) return;
+    if (!x.effective || !x.trimmedBy.length || x.pieces) return;
     const u = ax[i]!.u, e = x.effective;
-    if (dot(sub(e[1]!, e[0]!), u) <= GEO_TOL || dot(sub(e[2]!, e[3]!), u) <= GEO_TOL) x.problems.push({ code: "junction-t-length", text: "a face has no length after the cuts" });
+    if (dot(sub(e[1]!, e[0]!), u) <= GEO_TOL || dot(sub(e[2]!, e[3]!), u) <= GEO_TOL || !convex(e)) x.problems.push({ code: "junction-t-length", text: "a face has no length after the cuts" });
   });
-  per.forEach(x => { if (x.problems.length) x.effective = null; });
+  // L: judged on its own corner only (so the result never depends on other junctions or their order): each partition
+  // with only this end mitred must be convex; the corner zone (the hull of both drawn ends and O, I — the corner block
+  // and the fill) must stay inside the room and clear of every third partition as measured; and every drawn square
+  // inch of the two must stay with one of them
+  for (const { i, j, key, ei, ej, ci, cj } of mitres) {
+    const r = out.get(key)!;
+    if (!r.ok) continue;
+    const local = (k: number, e: "a" | "b", cs: [P, P]) => { const c = [...pgs[k]!.corners!]; if (e === "a") { c[0] = cs[0]; c[3] = cs[1]; } else { c[1] = cs[0]; c[2] = cs[1]; } return c; };
+    const li = local(i, ei, ci), lj = local(j, ej, cj), di = pgs[i]!.corners!, dj = pgs[j]!.corners!;
+    const zone = hull([...endCorners(di, ei), ...endCorners(dj, ej), ...ci, ...cj]);
+    const outside = room.length >= 3 && zone.some(q => !inPoly(room, q) && boundaryDist(room, q) > GEO_TOL);
+    const third = pgs.some((Cg, k) => k !== i && k !== j && !!Cg.corners && (per[k]!.pieces ?? [per[k]!.effective ?? Cg.corners!]).some(q => { const sh = clipConvex(zone, q); return sh.length >= 3 && minWidth(sh) > GEO_TOL; }));
+    const area0 = (q: P[]) => (q.length >= 3 ? polyArea(q) : 0);
+    const inDrawn = (e: P[]) => { const a = clipConvex(e, di), b = clipConvex(e, dj); return area0(a) + area0(b) - area0(a.length >= 3 ? clipConvex(a, dj) : []); };
+    const unionD = polyArea(di) + polyArea(dj) - area0(clipConvex(di, dj));
+    const lost = unionD - inDrawn(li) - inDrawn(lj);
+    const why = !convex(li) || !convex(lj) ? "a mitred footprint is not convex" : outside ? "the mitred corner leaves the room" : third ? "the mitred corner overlaps another partition"
+      : lost > 1e-9 * Math.max(1, unionD) ? `the mitre would leave ${lost.toPrecision(4)} sq in of the drawn partitions with neither` : null;
+    if (why) {
+      const text = `${pgs[i]!.id} and ${pgs[j]!.id}: ${why}`;
+      out.set(key, { ...r, ok: false, code: "junction-l-fill", text });
+      for (const k of [i, j]) {
+        per[k]!.problems.push({ code: "junction-l-fill", text });
+        for (const e of ["a", "b"] as const) if (per[k]!.caps[e].kind === "mitre" && per[k]!.caps[e].by === pgs[k === i ? j : i]!.id) per[k]!.caps[e] = capOf(pgs[k]!, e);
+      }
+      continue;
+    }
+    out.set(key, { ...r, cornerFill: Math.max(0, polyArea(li) + polyArea(lj) - unionD) });
+  }
+  per.forEach(x => { if (x.problems.length) { x.effective = null; x.pieces = null; } else if (x.effective && !x.pieces) x.pieces = [x.effective]; });
   return { pairs: out, per };
 
   function fail(key: string, i: number, j: number, r: Resolution) {
@@ -174,16 +262,94 @@ function capOf(pg: PartitionGeometry, e: "a" | "b"): Cap {
   return { kind: end?.kind === "wall" ? "wall" : end?.kind === "corner" ? "corner" : "free", by: end?.wallId ?? null, hidden: null };
 }
 
-/** Which partition would run through an X (approved C3a.2 rule): the taller — whose vertical interval contains the
- *  other's and is larger — then the thicker; null on a tie or when neither interval contains the other. */
-function xThrough(parts: Partition[], pgs: PartitionGeometry[], i: number, j: number): number | null {
+/** Convex hull (monotone chain). */
+function hull(pts: P[]): P[] {
+  const p = [...pts].sort((a, b) => a.x - b.x || a.y - b.y), half = (arr: P[]) => { const h: P[] = []; for (const q of arr) { while (h.length >= 2 && cross(sub(h[h.length - 1]!, h[h.length - 2]!), sub(q, h[h.length - 2]!)) <= 0) h.pop(); h.push(q); } h.pop(); return h; };
+  return [...half(p), ...half([...p].reverse())];
+}
+/** Convex quadrilateral (either winding), no self-intersection. */
+function convex(q: P[]): boolean {
+  let pos = false, neg = false;
+  for (let k = 0; k < q.length; k++) { const c = cross(sub(q[(k + 1) % q.length]!, q[k]!), sub(q[(k + 2) % q.length]!, q[(k + 1) % q.length]!)); if (c > 1e-12) pos = true; if (c < -1e-12) neg = true; }
+  return !(pos && neg);
+}
+const lineHit = (p: P, u: P, q: P, v: P): P | null => { const d = cross(u, v); if (Math.abs(d) < 1e-15) return null; return add(p, mul(u, cross(sub(q, p), v) / d)); };
+/** Equal vertical intervals that do not rest on one unconfirmed bound against a confirmed one. */
+function sameInterval(pgs: PartitionGeometry[], C: Certainty, i: number, j: number): "same" | "different" | "uncertain" {
   const A = pgs[i]!, B = pgs[j]!;
+  if (Math.abs(A.z0 - B.z0) > GEO_TOL || Math.abs(A.z1 - B.z1) > GEO_TOL) return "different";
+  if (C.topUncertain[i] !== C.topUncertain[j] || C.bottomUncertain[i] !== C.bottomUncertain[j]) return "uncertain";
+  return "same";
+}
+
+type Mitre = { ok: true; ci: [P, P]; cj: [P, P] } | { ok: false; code: JunctionCode; text: string };
+/** The approved L rule: a mitre along O–I (outer face lines meet at O, inner at I), general angles and thicknesses. */
+function mitre(parts: Partition[], pgs: PartitionGeometry[], ax: Axis[], C: Certainty, i: number, j: number, ei: "a" | "b", ej: "a" | "b"): Mitre {
+  const pi = parts[i]!, pj = parts[j]!, ai = ax[i]!, aj = ax[j]!, name = `${pgs[i]!.id} and ${pgs[j]!.id}`;
+  const cr = cross(ai.u, aj.u);
+  if (Math.abs(cr) < SIN_MIN) return { ok: false, code: "junction-l-angle", text: `${name}: the corner angle is outside 1°…179°` };
+  // the axes must meet inside both footprints (a corner, not a mere overlap)
+  const X = lineHit(pi.a, ai.u, pj.a, aj.u)!;
+  if (!inside(pgs[i]!.corners!, X) || !inside(pgs[j]!.corners!, X)) return { ok: false, code: "junction-l-corner", text: `${name}: the axes do not meet inside both partitions` };
+  const sh = sameInterval(pgs, C, i, j);
+  if (sh === "different") return { ok: false, code: "junction-l-height", text: `${name}: different heights (a stepped corner)` };
+  if (sh === "uncertain") return { ok: false, code: "junction-l-uncertain", text: `${name}: equal heights only by an assumed room height` };
+  if (pgs[i]!.glass || pgs[j]!.glass) return { ok: false, code: "junction-l-glass", text: `${name}: glass corner` };
+  // outer face of each: away from the partner's body (the side of the partner's far end)
+  const farJ = pj[ej === "a" ? "b" : "a"], farI = pi[ei === "a" ? "b" : "a"];
+  const inI: 1 | -1 = cross(ai.u, sub(farJ, pi.a)) >= 0 ? 1 : -1, inJ: 1 | -1 = cross(aj.u, sub(farI, pj.a)) >= 0 ? 1 : -1;
+  const face = (p: Partition, a: Axis, sg: number) => add(p.a, mul(a.n, (sg * p.thickness) / 2));
+  const O = lineHit(face(pi, ai, -inI), ai.u, face(pj, aj, -inJ), aj.u)!, I = lineHit(face(pi, ai, inI), ai.u, face(pj, aj, inJ), aj.u)!;
+  const ci = ([1, -1] as const).map(sg => (sg === inI ? I : O)) as [P, P], cj = ([1, -1] as const).map(sg => (sg === inJ ? I : O)) as [P, P];
+  // doorways / niches: none reaching the joint zone on either partition
+  // checked for both partitions before choosing the reason, so the reason never depends on their order
+  const zones = ([[pi, ai, ei, ci], [pj, aj, ej, cj]] as const).map(([p, a, e, cs]) => { const ss = cs.map(q => dot(sub(q, p.a), a.u)); return { p, a, e, z0: Math.min(...ss), z1: Math.max(...ss) }; });
+  if (zones.some(({ p, e, z0, z1 }) => featuresOf(p).some(([f0, f1]) => (e === "b" ? f1 > z0 - GEO_TOL : f0 < z1 + GEO_TOL)))) return { ok: false, code: "junction-l-door", text: `${name}: a doorway or niche reaches the corner` };
+  if (zones.some(({ a, e, z0, z1 }) => (e === "b" ? z0 <= GEO_TOL : z1 >= a.L - GEO_TOL))) return { ok: false, code: "junction-l-length", text: `${name}: the corner reaches the far end` };
+  return { ok: true, ci, cj };
+}
+
+type Cross = { ok: true; t: number; s: number; near: [P, P]; far: [P, P]; zone: [number, number]; strips: [Strip, Strip] } | { ok: false; code: JunctionCode; text: string; through: number | null };
+/** The approved X rule: the taller runs through, then the thicker; the other is cut at both of its faces. */
+function crossing(parts: Partition[], pgs: PartitionGeometry[], ax: Axis[], C: Certainty, i: number, j: number, S: P[]): Cross {
+  const A = pgs[i]!, B = pgs[j]!, name = `${A.id} and ${B.id}`;
   const aHasB = A.z0 <= B.z0 + GEO_TOL && A.z1 >= B.z1 - GEO_TOL, bHasA = B.z0 <= A.z0 + GEO_TOL && B.z1 >= A.z1 - GEO_TOL;
-  if (aHasB && !bHasA) return i;
-  if (bHasA && !aHasB) return j;
-  if (!aHasB || !bHasA) return null;
-  const ta = parts[i]!.thickness, tb = parts[j]!.thickness;
-  return Math.abs(ta - tb) <= GEO_TOL ? null : ta > tb ? i : j;
+  let t: number | null = null, uncertain = false;
+  if (aHasB && !bHasA) t = i; else if (bHasA && !aHasB) t = j;
+  if (!aHasB && !bHasA) return { ok: false, code: "junction-x-height", text: `${name}: the vertical intervals overlap only in part`, through: null };
+  // the containment must not rest on one unconfirmed bound compared with a confirmed one
+  const topSame = Math.abs(A.z1 - B.z1) <= GEO_TOL, botSame = Math.abs(A.z0 - B.z0) <= GEO_TOL;
+  if ((!topSame || C.topUncertain[i] !== C.topUncertain[j]) && (C.topUncertain[i] || C.topUncertain[j])) uncertain = true;
+  if ((!botSame || C.bottomUncertain[i] !== C.bottomUncertain[j]) && (C.bottomUncertain[i] || C.bottomUncertain[j])) uncertain = true;
+  if (t === null) {
+    const ta = parts[i]!.thickness, tb = parts[j]!.thickness;
+    if (Math.abs(ta - tb) <= GEO_TOL) return { ok: false, code: "junction-x-tie", text: `${name} cross with equal heights and thicknesses: which runs through is not recorded`, through: null };
+    t = ta > tb ? i : j;
+    if (C.thicknessUncertain[i] || C.thicknessUncertain[j]) uncertain = true;
+  }
+  if (uncertain) return { ok: false, code: "junction-x-uncertain", text: `${name}: which runs through rests on an assumed height or thickness`, through: t };
+  const s = t === i ? j : i, pt = parts[t]!, ps = parts[s]!, T = pgs[t]!, Sg = pgs[s]!, at = ax[t]!, as = ax[s]!;
+  for (const [g, a] of [[T, at], [Sg, as]] as const) {
+    const [lo, hi] = straight(g, a.L), pr = S.map(q => dot(sub(q, parts[pgs.indexOf(g)]!.a), a.u));
+    if (Math.min(...pr) < lo || Math.max(...pr) > hi) return { ok: false, code: "junction-x-end", text: `${name}: the crossing is not on the straight part of ${g.id}`, through: t };
+  }
+  const cr = cross(as.u, at.u);
+  if (Math.abs(cr) < SIN_MIN) return { ok: false, code: "junction-x-angle", text: `${name}: below ${MIN_JOINT_DEG}°`, through: t };
+  if (T.glass || Sg.glass) return { ok: false, code: "junction-x-glass", text: `${name}: glass crossing`, through: t };
+  // the split partition cut at both faces of the through one: the face toward its start a first
+  const sideA: 1 | -1 = cross(at.u, sub(ps.a, pt.a)) >= 0 ? 1 : -1;
+  const cutAt = (side: number) => {
+    const Q = add(pt.a, mul(at.n, (side * pt.thickness) / 2));
+    return ([1, -1] as const).map(sg => { const base = add(ps.a, mul(as.n, (sg * ps.thickness) / 2)); return add(base, mul(as.u, cross(sub(Q, base), at.u) / cr)); }) as [P, P];
+  };
+  const near = cutAt(sideA), far = cutAt(-sideA);
+  const sOf = (q: P) => dot(sub(q, ps.a), as.u), zs = [...near, ...far].map(sOf), zone: [number, number] = [Math.min(...zs), Math.max(...zs)];
+  const strip = (cs: [P, P], side: 1 | -1): Strip => { const al = cs.map(q => dot(sub(q, pt.a), at.u)); return { face: side, along: [Math.min(...al), Math.max(...al)], up: [Sg.z0, Sg.z1], by: Sg.id }; };
+  const strips: [Strip, Strip] = [strip(near, sideA), strip(far, (-sideA) as 1 | -1)];
+  // doorways / niches: none of the through partition over either strip; none of the split one at the crossing
+  if (featuresOf(pt).some(([f0, f1]) => strips.some(st => Math.min(f1, st.along[1]) - Math.max(f0, st.along[0]) > GEO_TOL))) return { ok: false, code: "junction-x-door", text: `${name}: a doorway or niche of ${T.id} is at the crossing`, through: t };
+  if (featuresOf(ps).some(([f0, f1]) => Math.min(f1, zone[1]) - Math.max(f0, zone[0]) > -GEO_TOL)) return { ok: false, code: "junction-x-door", text: `${name}: a doorway or niche of ${Sg.id} reaches the crossing`, through: t };
+  return { ok: true, t, s, near, far, zone, strips };
 }
 
 /** The straight part of a partition's axis (between its mitre zones), shrunk by GEO_TOL. */

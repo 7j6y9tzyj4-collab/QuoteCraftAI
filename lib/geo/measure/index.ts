@@ -41,7 +41,7 @@ export type PartitionMeasurement = {
   junctions: { with: string; kind: JunctionKind; overlapArea: number; gap: number; verticalGap: number; resolution: Resolution }[];
   status: Status; reasons: MeasureReason[];         // the worst of the above and of its junctions
   // ---- C3a.1: junction resolution (the stored geometry is never changed)
-  effective: { corners: { x: number; y: number }[] | null; area: Quantity; volume: Quantity };   // trimmed at mains (T)
+  effective: { corners: { x: number; y: number }[] | null; pieces: { x: number; y: number }[][] | null; area: Quantity; volume: Quantity };   // trimmed (T, L) / split (X)
   hidden: { strips: HiddenStrip[]; status: Status; reasons: MeasureReason[] };                     // strips of its faces
   caps: { a: Cap; b: Cap };                         // what each end meets: free / wall / corner / butt / trimmed
 };
@@ -56,6 +56,9 @@ export type RoomMeasurement = {
   totals: { wallsGross: Quantity; openings: Corrections; byKind: ByKind; crossKind: Quantity; wallsNetOfOpenings: Quantity };
   partitions: PartitionMeasurement[];               // C3a: geometry only; surfaces C3b, room totals C3c
   partitionsMissing: { status: Status; reasons: MeasureReason[] };   // old partitions not in the model
+  // C3a.2: the outer notch of each mitred L corner — once per pair, already inside both partitions' effective
+  // footprints; information only, never to be added to an area, volume, material or floor quantity again
+  cornerFills: { a: string; b: string; area: Quantity }[];
   later: Record<"wallsExposed" | "exposedFloor" | "exposedCeiling" | "occupiedVolume" | "netAirVolume" | "partitionSurfaces", Quantity>;
 };
 
@@ -74,7 +77,7 @@ export function measureRoom(input: MeasureInput): RoomMeasurement {
     const kinds = () => Object.fromEntries(KINDS.map(k => [k, { nominal: none(), union: none() }])) as ByKind;
     return {
       status: "unavailable", reasons: g.base.reasons, height: none("in"), perimeter: none("in"), walls: [], grossFloor: none(), grossCeiling: none(), grossVolume: none("cuin"),
-      openings: [], totals: { wallsGross: none(), openings: corr(() => none()), byKind: kinds(), crossKind: none(), wallsNetOfOpenings: none() }, partitions: [], partitionsMissing: { status: "unavailable", reasons: g.base.reasons }, later,
+      openings: [], totals: { wallsGross: none(), openings: corr(() => none()), byKind: kinds(), crossKind: none(), wallsNetOfOpenings: none() }, partitions: [], partitionsMissing: { status: "unavailable", reasons: g.base.reasons }, cornerFills: [], later,
     };
   }
   const geo = g.geo;
@@ -105,7 +108,20 @@ export function measureRoom(input: MeasureInput): RoomMeasurement {
   // ---- C3a.1: which junctions are resolved, the trimmed footprints and the hidden strips
   const idx = new Map(geo.partitions.map((p, i) => [p.id, i]));
   const pairs = joints.flatMap((js, i) => js.map(j => ({ i, j: idx.get(j.with)!, kind: j.kind as string })).filter(x => x.i < x.j));
-  const rj = resolveJunctions(geo.partitions, pgs, pairs);
+  // what a junction may not rest on (C3a.2): a full-height top from an assumed room height / tray ceiling, a slab bottom
+  // measured down from it, a thickness taken from the default
+  const hUnsure = g.height.status !== "exact" || g.ceiling.status === "unavailable";
+  const topU = geo.partitions.map(p => p.height === undefined && hUnsure);   // a stored height is a confirmed value
+  const rj = resolveJunctions(geo.partitions, pgs, pairs, geo.walls.map(w => w.a), {
+    topUncertain: topU, bottomUncertain: geo.partitions.map((p, i) => p.float !== undefined && topU[i]!), thicknessUncertain: geo.partitions.map(p => pc.thicknessDefault.has(p.id)),
+  });
+  const cornerFills: RoomMeasurement["cornerFills"] = [];
+  for (const [key, r] of rj.pairs) {
+    if (r.cornerFill === null || !r.ok) continue;
+    const [i, j] = key.split("|").map(Number) as [number, number], a = geo.partitions[i]!, b = geo.partitions[j]!;
+    const deps: Dep[] = [g.base, pc.per.get(a.id) ?? { status: "exact", reasons: [] }, pc.per.get(b.id) ?? { status: "exact", reasons: [] }];
+    cornerFills.push({ a: a.id, b: b.id, area: quantity(r.cornerFill, "sqin", deps, uniq([...(pc.sources.get(a.id) ?? []), ...(pc.sources.get(b.id) ?? [])])) });
+  }
   for (const [i, js] of joints.entries()) for (const j of js) { const k = idx.get(j.with)!; j.resolution = rj.pairs.get(i < k ? `${i}|${k}` : `${k}|${i}`)!; }
   const partitions = geo.partitions.map((p, i) => partitionMeasurement(g, p, pgs[i]!, joints[i]!, pc.per.get(p.id), pc.sources.get(p.id) ?? [], rj.per[i]!, id => {
     const k = idx.get(id)!; return { p: geo.partitions[k]!, pg: pgs[k]!, own: pc.per.get(id) };
@@ -142,7 +158,7 @@ export function measureRoom(input: MeasureInput): RoomMeasurement {
   const extra = [...partitions.map(p => ({ status: p.status, reasons: p.reasons })), pc.missing];
   return {
     status: worst(...all.map(q => q.status), ...extra.map(d => d.status)), reasons: uniqReasons([...all.flatMap(q => q.reasons), ...extra.flatMap(d => d.reasons)]),
-    height, perimeter, walls, grossFloor, grossCeiling, grossVolume, openings, totals, partitions, partitionsMissing: { status: pc.missing.status, reasons: pc.missing.reasons }, later,
+    height, perimeter, walls, grossFloor, grossCeiling, grossVolume, openings, totals, partitions, partitionsMissing: { status: pc.missing.status, reasons: pc.missing.reasons }, cornerFills, later,
   };
 }
 
@@ -171,7 +187,7 @@ function partitionMeasurement(g: ReturnType<typeof gate>, p: RoomGeo["partitions
   // the measured (effective) footprint: trimmed at its mains, so it also rests on their own coverage
   const mainDeps: Dep[] = rj.trimmedBy.map(id => other(id).own ?? { status: "exact", reasons: [] });
   const effDeps = [...geomDeps, ...jointDep, ...mainDeps];
-  const effArea = quantity(rj.effective && !pg.problems.length ? polyArea(rj.effective) : 0, "sqin", effDeps, sources);
+  const effArea = quantity(rj.pieces && !pg.problems.length ? rj.pieces.reduce((t, pc) => t + polyArea(pc), 0) : 0, "sqin", effDeps, sources);
   const volDeps = [...effDeps, ...topDeps, ...(p.float !== undefined ? topDeps : [])];
   const effVolume = quantity(effArea.value !== null ? effArea.value * (pg.z1 - pg.z0) : 0, "cuin", volDeps, sources);
   // hidden strips on this partition's faces (from the partitions butting into it)
@@ -192,7 +208,7 @@ function partitionMeasurement(g: ReturnType<typeof gate>, p: RoomGeo["partitions
   return {
     id: p.id, glass: pg.glass, bottom, top, touchesFloor: pg.problems.length ? false : pg.touchesFloor, touchesCeiling: tc, ends: pg.ends.map(e => ({ ...e, gap: Number.isFinite(e.gap) ? e.gap : 0 })),
     footprint: { corners: pg.corners, area }, penetration: pg.penetration, depth: pg.depth, contacts, junctions: joints, status, reasons: status === "exact" ? [] : uniqReasons(parts.flatMap(q => q.reasons)),
-    effective: { corners: effArea.value !== null ? rj.effective : null, area: effArea, volume: effVolume },
+    effective: { corners: effArea.value !== null && rj.pieces?.length === 1 ? rj.pieces[0]! : null, pieces: effArea.value !== null ? rj.pieces : null, area: effArea, volume: effVolume },
     hidden: { strips, status: hidStatus, reasons: hidStatus === "exact" ? [] : uniqReasons(hidDeps.flatMap(d => d.reasons)) },
     caps: rj.caps,
   };

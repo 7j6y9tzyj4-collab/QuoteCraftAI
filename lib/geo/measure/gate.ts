@@ -22,10 +22,10 @@ export type OpeningCoverage = { missing: Dep; partial: Map<string, Dep>; sillDef
  *  partitions migrated with a loss (main entry partial, or a part of it — doorway, niche, glass top, access, shelves —
  *  not in the model), glass whose thickness is the default, and the sources of each canonical partition. A missing
  *  list (field absent) means the app has no partitions (issue #36 Q3): none, 0 exact. */
-export type PartitionCoverage = { missing: Dep; per: Map<string, Dep>; sources: Map<string, SourceRef[]> };
+export type PartitionCoverage = { missing: Dep; per: Map<string, Dep>; sources: Map<string, SourceRef[]>; thicknessDefault: Set<string> };
 export type Gate = { geo: RoomGeo | null; base: Dep; shape: Dep; height: Dep; ceiling: Dep; wallHeight: Dep; openings: OpeningCoverage; partitions: PartitionCoverage; provenance: Provenance[] };
 const NO_OPENINGS = (): OpeningCoverage => ({ missing: { status: "exact", reasons: [] }, partial: new Map(), sillDefault: new Set(), sources: new Map() });
-const NO_PARTITIONS = (): PartitionCoverage => ({ missing: { status: "exact", reasons: [] }, per: new Map(), sources: new Map() });
+const NO_PARTITIONS = (): PartitionCoverage => ({ missing: { status: "exact", reasons: [] }, per: new Map(), sources: new Map(), thicknessDefault: new Set() });
 
 const EXACT: Dep = { status: "exact", reasons: [] };
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -130,6 +130,7 @@ function partitionCoverage(sources: SourceEntry[], geo: RoomGeo): PartitionCover
     if (e.ref.sub === undefined) {
       if (!id) { missing.push(`partition ${n}`); continue; }
       if (e.disposition === "partial") add(id, { status: "provisional", reasons: [{ code: "partition-partial", text: `partition ${n} was migrated with a loss: ${e.reasons.map(r => r.text).join("; ")}` }] });
+      if (e.reasons.some(r => r.code === "thickness-default")) out.thicknessDefault.add(id);   // C3a.2: never decides an X
       if (glass.has(id) && e.reasons.some(r => r.code === "thickness-default")) add(id, { status: "provisional", reasons: [{ code: "glass-thickness-default", text: `glass partition ${n}: its thickness is the default, not a measured one` }] });
     } else if (lost && id) add(id, { status: "provisional", reasons: [{ code: "partition-feature", text: `partition ${n}: its ${e.ref.sub} is not in the model (${e.reasons.map(r => r.text).join("; ")})` }] });
     else if (lost) missing.push(`partition ${n} (${e.ref.sub})`);

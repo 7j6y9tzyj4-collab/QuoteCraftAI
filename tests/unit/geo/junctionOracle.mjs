@@ -5,7 +5,11 @@
 //   - no double counting checked as an identity: area(butting, trimmed) = area(butting) − Σ area(shared block), with the
 //     shared block from the exact convex hull of the intersection points;
 //   - classification from exact point-in-polygon of the axis ends;
-//   - the expected L / X numbers (for Stage C3a.2) from t·ℓ to the axis crossing.
+//   - L (C3a.2): O and I by walking along each partition's face line to the partner's face offset; outer / inner faces
+//     from the side of the partner's far end; the fill measured as what of the cut footprints lies outside both drawn
+//     footprints (exact convex intersections), never as "sum − union" alone;
+//   - X (C3a.2): the through choice from interval arithmetic and the certainty flags; the split cut by the same walk at
+//     both faces; pieces in axis order.
 import { Q } from "./measureOracle.mjs";
 import { convexOverlap, qa, shoelace, where } from "./partitionOracle.mjs";
 
@@ -19,9 +23,11 @@ const vOver = (X, Y) => Math.min(X.z1, Y.z1) - Math.max(X.z0, Y.z0) > T;
 
 /** geo, O (partitionOracle per partition), J (junction table from the C3a oracle: Map per partition id → kind) →
  *  per-partition { problems:Set<code>, effective (Q corners) | null, strips:[…], caps:{a,b}, hiddenUnknown } and pair results. */
-export function resolveOracle(geo, O, pairsIn) {
+export function resolveOracle(geo, O, pairsIn, cert) {
   const parts = geo.partitions, ax = parts.map(axis);
-  const per = parts.map((p, i) => ({ problems: new Set(), effective: O[i].problems.length ? null : [...O[i].corners], strips: [], caps: { a: capKind(O[i], "a"), b: capKind(O[i], "b") }, hiddenUnknown: false, unknownCodes: new Set(), trims: [] }));
+  const C = cert ?? { top: parts.map(() => false), bottom: parts.map(() => false), thick: parts.map(() => false) };
+  const mitres = [], crosses = [];
+  const per = parts.map((p, i) => ({ problems: new Set(), effective: O[i].problems.length ? null : [...O[i].corners], pieces: null, strips: [], caps: { a: capKind(O[i], "a"), b: capKind(O[i], "b") }, hiddenUnknown: false, unknownCodes: new Set(), trims: [], cuts: [] }));
   const pairs = new Map();
   const joins = [];
   const fail = (i, j, kind, code) => { pairs.set(`${i}|${j}`, { kind, code }); per[i].problems.add(code); per[j].problems.add(code); };
@@ -32,14 +38,29 @@ export function resolveOracle(geo, O, pairsIn) {
     if (third) { fail(i, j, "multiple", "junction-multiple"); continue; }
     const endsIn = (x, y) => ["a", "b"].filter(e => inside(P(parts[x][e]), O[y].corners));
     const inI = endsIn(i, j), inJ = endsIn(j, i);
-    if (inI.length && inJ.length) { fail(i, j, "l", "junction-l-pending"); continue; }
-    if (!inI.length && !inJ.length) { fail(i, j, "x", throughOf(parts, O, i, j) === null ? "junction-x-tie" : "junction-x-pending"); continue; }
+    if (inI.length && inJ.length) {
+      if (inI.length !== 1 || inJ.length !== 1) { fail(i, j, "l", "junction-l-corner"); continue; }
+      const l = lOracle(parts, O, ax, C, i, j, inI[0], inJ[0]);
+      if (l.code) { fail(i, j, "l", l.code); continue; }
+      pairs.set(`${i}|${j}`, { kind: "l", code: null });
+      joins.push({ key: `${i}|${j}`, b: i, e: inI[0], m: j, strip: null, cap: "mitre", trim: { e: inI[0], corners: l.ci, kind: "l" } });
+      joins.push({ key: `${i}|${j}`, b: j, e: inJ[0], m: i, strip: null, cap: "mitre", trim: { e: inJ[0], corners: l.cj, kind: "l" } });
+      mitres.push({ i, j, ei: inI[0], ej: inJ[0], ci: l.ci, cj: l.cj });
+      continue;
+    }
+    if (!inI.length && !inJ.length) {
+      const x = xOracle(parts, O, ax, C, i, j, S);
+      if (x.code) { fail(i, j, "x", x.code); pairs.get(`${i}|${j}`).through = x.through; continue; }
+      pairs.set(`${i}|${j}`, { kind: "x", code: null, through: parts[x.t].id, main: parts[x.t].id, butting: parts[x.s].id });
+      crosses.push({ ...x, key: `${i}|${j}` });
+      continue;
+    }
     const [m, b, ends] = inJ.length ? [i, j, inJ] : [j, i, inI];
     if (ends.length === 2) { fail(i, j, "t", "junction-t-contained"); continue; }
     const e = ends[0], t = tee(parts, O, ax, m, b, e, S);
     if (t.code) { fail(i, j, "t", t.code); continue; }
     pairs.set(`${i}|${j}`, { kind: "t", code: null, main: parts[m].id, butting: parts[b].id });
-    joins.push({ key: `${i}|${j}`, b, e, m, strip: t.strip, cap: "trimmed", trim: { e, corners: t.corners, S: num(convexOverlap(O[m].corners, O[b].corners).area) } });
+    joins.push({ key: `${i}|${j}`, b, e, m, strip: t.strip, cap: "trimmed", trim: { e, corners: t.corners, kind: "t", S: num(convexOverlap(O[m].corners, O[b].corners).area) } });
   }
   for (const { i, j, kind } of pairsIn) {
     if (kind !== "vertical-contact") continue;
@@ -51,9 +72,11 @@ export function resolveOracle(geo, O, pairsIn) {
     pairs.set(`${i}|${j}`, { kind: "face", code: "junction-contact-face" }); for (const k of [i, j]) { per[k].hiddenUnknown = true; per[k].unknownCodes.add("junction-contact-face"); }
   }
   // an end meeting two partitions: never choose — that end is unmeasurable, the mains' hidden area unknown
+  const twice = new Set();
+  for (const x of joins) if (joins.filter(y => y.b === x.b && y.e === x.e).length > 1) twice.add(`${x.b}/${x.e}`);
+  for (const x of joins) if (x.cap === "mitre" && twice.has(`${x.b}/${x.e}`)) for (const y of joins) if (y.key === x.key) twice.add(`${y.b}/${y.e}`);
   for (const x of joins) {
-    const same = joins.filter(y => y.b === x.b && y.e === x.e);
-    if (same.length > 1) { per[x.b].problems.add("junction-t-two-mains"); per[x.m].hiddenUnknown = true; per[x.m].unknownCodes.add("junction-t-two-mains"); pairs.set(x.key, { ...pairs.get(x.key), code: "junction-t-two-mains" }); continue; }
+    if (twice.has(`${x.b}/${x.e}`)) { per[x.b].problems.add("junction-t-two-mains"); per[x.m].hiddenUnknown = true; per[x.m].unknownCodes.add("junction-t-two-mains"); pairs.set(x.key, { ...pairs.get(x.key), code: "junction-t-two-mains" }); continue; }
     if (x.strip) per[x.m].strips.push(x.strip); per[x.b].caps[x.e] = x.cap; if (x.trim) per[x.b].trims.push(x.trim);
   }
   // overlapping strips on one face would be subtracted twice
@@ -64,31 +87,74 @@ export function resolveOracle(geo, O, pairsIn) {
     }
   });
   per.forEach(x => { if (!x.effective) return; for (const tr of x.trims) { if (tr.e === "a") { x.effective[0] = tr.corners[0]; x.effective[3] = tr.corners[1]; } else { x.effective[1] = tr.corners[0]; x.effective[2] = tr.corners[1]; } } });
+  // X: pieces of each split partition, cuts sorted along its axis; zones independent; pieces with length
+  const bySplit = new Map();
+  for (const c of crosses) bySplit.set(c.s, [...(bySplit.get(c.s) ?? []), c]);
+  const xfail = (c, code) => { pairs.set(c.key, { ...pairs.get(c.key), code }); per[c.s].problems.add(code); per[c.t].hiddenUnknown = true; per[c.t].unknownCodes.add(code); };
+  for (const [sx, cs] of bySplit) {
+    const srt = [...cs].sort((p, q) => p.zone[0] - q.zone[0]), f = per[sx].effective;
+    const A = ax[sx].A, D = ax[sx].D, L = num(ax[sx].L), sOf = q => num(dot(sub(q, A), D)) / L;
+    let bad = null;
+    for (let k = 0; k + 1 < srt.length; k++) if (srt[k].zone[1] >= srt[k + 1].zone[0] - T) bad = "junction-x-zones";
+    if (f && !bad) { const lo = Math.max(sOf(f[0]), sOf(f[3])), hi = Math.min(sOf(f[1]), sOf(f[2])); if (srt[0].zone[0] <= lo + T || srt[srt.length - 1].zone[1] >= hi - T) bad = "junction-x-zones"; }
+    if (bad) { for (const c of srt) xfail(c, bad); continue; }
+    if (!f) continue;
+    const pcs = []; let st = [f[0], f[3]];
+    for (const c of srt) { pcs.push([st[0], c.near[0], c.near[1], st[1]]); st = c.far; }
+    pcs.push([st[0], f[1], f[2], st[1]]);
+    const u = ax[sx].u;
+    if (pcs.some(pc => num(dot(sub(pc[1], pc[0]), u)) <= T || num(dot(sub(pc[2], pc[3]), u)) <= T)) { for (const c of srt) xfail(c, "junction-x-length"); continue; }
+    per[sx].pieces = pcs; per[sx].cuts = srt;
+    for (const c of srt) per[c.t].strips.push(...c.strips);
+  }
   // strips on a partition that was itself cut back must still lie on its trimmed faces
   for (const x of joins) {
-    if (joins.filter(y => y.b === x.b && y.e === x.e).length > 1) continue;
+    if (twice.has(`${x.b}/${x.e}`)) continue;
     const host = per[x.m], f = host.effective;
-    if (!f || !host.trims.length || !x.strip) continue;
+    if (!f || !(host.trims.length || host.cuts.length) || !x.strip) continue;
     const A = ax[x.m].A, D = ax[x.m].D, L = num(ax[x.m].L), sOf = q => num(dot(sub(q, A), D)) / L;
-    const [p0, p1] = x.strip.face === 1 ? [f[0], f[1]] : [f[3], f[2]];
-    const lo = Math.min(sOf(p0), sOf(p1)), hi = Math.max(sOf(p0), sOf(p1));
-    if (x.strip.along[0] >= lo - T && x.strip.along[1] <= hi + T) continue;
+    const on = (host.pieces ?? [f]).some(pc => { const [p0, p1] = x.strip.face === 1 ? [pc[0], pc[1]] : [pc[3], pc[2]]; const lo = Math.min(sOf(p0), sOf(p1)), hi = Math.max(sOf(p0), sOf(p1)); return x.strip.along[0] >= lo - T && x.strip.along[1] <= hi + T; });
+    if (on) continue;
     host.strips = host.strips.filter(st => st !== x.strip);
     for (const k of [x.m, x.b]) { per[k].hiddenUnknown = true; per[k].unknownCodes.add("junction-strip-outside"); }
     per[x.b].caps[x.e] = capKind(O[x.b], x.e);
     pairs.set(x.key, { ...pairs.get(x.key), code: "junction-strip-outside" });
   }
   per.forEach((x, i) => {
-    if (!x.effective) return;
-    const shared = x.trims.reduce((t, tr) => t.add(Q.of(tr.S)), Z);
+    if (!x.effective || x.pieces) return;
     if (x.trims.length) {
       const u = ax[i].u, f = x.effective;
-      if (num(dot(sub(f[1], f[0]), u)) <= T || num(dot(sub(f[2], f[3]), u)) <= T) x.problems.add("junction-t-length");
-      // no double counting: the trimmed footprint is the drawn one minus each shared block (exact)
-      else { const want = num(O[i].area) - num(shared), got = num(shoelace(f)); if (Math.abs(got - want) > 1e-7 * Math.max(1, want)) throw new Error(`oracle: trimmed area ${got} ≠ drawn − shared ${want} (${parts[i].id})`); }
+      if (num(dot(sub(f[1], f[0]), u)) <= T || num(dot(sub(f[2], f[3]), u)) <= T || !convexQ(f)) x.problems.add("junction-t-length");
+      else if (x.trims.every(tr => tr.kind === "t")) {
+        // no double counting: the trimmed footprint is the drawn one minus each shared block (exact)
+        const want = num(O[i].area) - x.trims.reduce((t, tr) => t + tr.S, 0), got = num(shoelace(f));
+        if (Math.abs(got - want) > 1e-7 * Math.max(1, want)) throw new Error(`oracle: trimmed area ${got} ≠ drawn − shared ${want} (${parts[i].id})`);
+      }
     }
-    if (x.problems.size) x.effective = null;
   });
+  // L: judged on its own corner only — the partitions with only this end mitred, the corner zone (hull of both drawn
+  // ends and O, I), the room, third partitions as measured, and no drawn area left with neither
+  const room = geo.walls.map(w => P(w.a));
+  for (const { i, j, ei, ej, ci, cj } of mitres) {
+    const key = `${i}|${j}`, r = pairs.get(key);
+    if (r.code) continue;
+    const local = (k, e, cs) => { const c = [...O[k].corners]; if (e === "a") { c[0] = cs[0]; c[3] = cs[1]; } else { c[1] = cs[0]; c[2] = cs[1]; } return c; };
+    const li = local(i, ei, ci), lj = local(j, ej, cj), di = O[i].corners, dj = O[j].corners;
+    const zone = hullQ([...endCorners(di, ei), ...endCorners(dj, ej), ...ci, ...cj]);
+    const outside = zone.some(q => where(q, room) === "out");
+    const third = O.some((Cg, k) => k !== i && k !== j && !Cg.problems.length && (per[k].pieces ?? [per[k].effective ?? Cg.corners]).some(q => convexOverlap(zone, q).width > T));
+    const inD = poly => { const a = convexOverlap(poly, di), b = convexOverlap(poly, dj), ab = a.hull.length >= 3 ? convexOverlap(a.hull, dj).area : Z; return num(a.area) + num(b.area) - num(ab); };
+    const unionD = num(O[i].area) + num(O[j].area) - num(convexOverlap(di, dj).area);
+    const lost = unionD - inD(li) - inD(lj);
+    if (!convexQ(li) || !convexQ(lj) || outside || third || lost > 1e-9 * Math.max(1, unionD)) {
+      pairs.set(key, { ...r, code: "junction-l-fill" });
+      for (const [k, e] of [[i, ei], [j, ej]]) { per[k].problems.add("junction-l-fill"); if (per[k].caps[e] === "mitre") per[k].caps[e] = capKind(O[k], e); }
+      continue;
+    }
+    // the fill: what of the two cut footprints lies outside both drawn footprints (exact intersections)
+    pairs.set(key, { ...r, fill: num(shoelace(li)) - inD(li) + num(shoelace(lj)) - inD(lj) });
+  }
+  per.forEach(x => { if (x.problems.size) { x.effective = null; x.pieces = null; } else if (x.effective && !x.pieces) x.pieces = [x.effective]; });
   return { per, pairs };
 }
 const capKind = (o, e) => { const k = o.ends.find(x => x.end === e)?.kind; return k === "wall" ? "wall" : k === "corner" ? "corner" : "free"; };
@@ -101,6 +167,78 @@ export function throughOf(parts, O, i, j) {
   return Math.abs(d) <= T ? null : d > 0 ? i : j;
 }
 const straightOf = (o) => [num(o.zones.a[1]) + T, num(o.zones.b[0]) - T];
+function hullQ(pts) {
+  const srt = [...pts].sort((p, q) => p.x.cmp(q.x) || p.y.cmp(q.y));
+  const half = arr => { const h = []; for (const p of arr) { while (h.length >= 2 && num(cross(sub(h[h.length - 1], h[h.length - 2]), sub(p, h[h.length - 2]))) <= 0) h.pop(); h.push(p); } h.pop(); return h; };
+  return [...half(srt), ...half([...srt].reverse())];
+}
+function convexQ(q) { let pos = false, neg = false; for (let k = 0; k < q.length; k++) { const c = num(cross(sub(q[(k + 1) % q.length], q[k]), sub(q[(k + 2) % q.length], q[(k + 1) % q.length]))); if (c > 1e-12) pos = true; if (c < -1e-12) neg = true; } return !(pos && neg); }
+/** Walk along the line F0 + μ·u to the point whose signed distance from axis (A, D, |D|) is d. */
+const walk = (F0, u, a, d) => rp(addp(F0, scale(u, rq(d.mul(a.L).sub(cross(a.D, sub(F0, a.A))).div(cross(a.D, u))))));
+const faceAt = (p, a, sg) => rp(addp(a.A, scale(a.n, Q.of(p.thickness).mul(HALF).mul(Q.int(sg)))));
+const same = (O, C, i, j) => {
+  if (Math.abs(O[i].z0 - O[j].z0) > T || Math.abs(O[i].z1 - O[j].z1) > T) return "different";
+  if (C.top[i] !== C.top[j] || C.bottom[i] !== C.bottom[j]) return "uncertain";
+  return "same";
+};
+function lOracle(parts, O, ax, C, i, j, ei, ej) {
+  const pi = parts[i], pj = parts[j], ai = ax[i], aj = ax[j];
+  const sinPhi = Math.abs(num(cross(ai.D, aj.D))) / (num(ai.L) * num(aj.L));
+  if (sinPhi < SIN1) return { code: "junction-l-angle" };
+  // the axes meet (walk along i's axis to distance 0 from j's axis) inside both footprints
+  const X = walk(ai.A, ai.u, aj, Z);
+  if (!inside(X, O[i].corners) || !inside(X, O[j].corners)) return { code: "junction-l-corner" };
+  const sm = same(O, C, i, j);
+  if (sm === "different") return { code: "junction-l-height" };
+  if (sm === "uncertain") return { code: "junction-l-uncertain" };
+  if (O[i].glass || O[j].glass) return { code: "junction-l-glass" };
+  // the partner's body side: where its far end lies; outer = the other side
+  const farJ = P(pj[ej === "a" ? "b" : "a"]), farI = P(pi[ei === "a" ? "b" : "a"]);
+  const inI = num(cross(ai.D, sub(farJ, ai.A))) >= 0 ? 1 : -1, inJ = num(cross(aj.D, sub(farI, aj.A))) >= 0 ? 1 : -1;
+  const hj = Q.of(pj.thickness).mul(HALF);
+  // O on i's outer face line at j's outer offset; I on i's inner face line at j's inner offset
+  const Opt = walk(faceAt(pi, ai, -inI), ai.u, aj, -inJ === 1 ? hj : Z.sub(hj)), Ipt = walk(faceAt(pi, ai, inI), ai.u, aj, inJ === 1 ? hj : Z.sub(hj));
+  // the same points found from j's side must agree (independent check of O and I)
+  const hi2 = Q.of(pi.thickness).mul(HALF);
+  const O2 = walk(faceAt(pj, aj, -inJ), aj.u, ai, -inI === 1 ? hi2 : Z.sub(hi2)), I2 = walk(faceAt(pj, aj, inJ), aj.u, ai, inI === 1 ? hi2 : Z.sub(hi2));
+  if (Math.hypot(num(Opt.x.sub(O2.x)), num(Opt.y.sub(O2.y))) > 1e-9 || Math.hypot(num(Ipt.x.sub(I2.x)), num(Ipt.y.sub(I2.y))) > 1e-9) throw new Error("oracle: O / I disagree from the two sides");
+  const ci = [1, -1].map(sg => (sg === inI ? Ipt : Opt)), cj = [1, -1].map(sg => (sg === inJ ? Ipt : Opt));
+  const zs = [[pi, ai, ei, ci], [pj, aj, ej, cj]].map(([p, a, e, cs]) => { const ss = cs.map(q => num(dot(sub(q, a.A), a.D)) / num(a.L)); return { p, a, e, z0: Math.min(...ss), z1: Math.max(...ss) }; });
+  if (zs.some(({ p, e, z0, z1 }) => feats(p).some(([f0, f1]) => (e === "b" ? f1 > z0 - T : f0 < z1 + T)))) return { code: "junction-l-door" };
+  if (zs.some(({ a, e, z0, z1 }) => (e === "b" ? z0 <= T : z1 >= num(a.L) - T))) return { code: "junction-l-length" };
+  return { ci, cj };
+}
+function xOracle(parts, O, ax, C, i, j, S) {
+  const A = O[i], B = O[j];
+  const aHas = A.z0 <= B.z0 + T && A.z1 >= B.z1 - T, bHas = B.z0 <= A.z0 + T && B.z1 >= A.z1 - T;
+  if (!aHas && !bHas) return { code: "junction-x-height", through: null };
+  let t = aHas && !bHas ? i : bHas && !aHas ? j : null, unsure = false;
+  const topSame = Math.abs(A.z1 - B.z1) <= T, botSame = Math.abs(A.z0 - B.z0) <= T;
+  if ((C.top[i] || C.top[j]) && (!topSame || C.top[i] !== C.top[j])) unsure = true;
+  if ((C.bottom[i] || C.bottom[j]) && (!botSame || C.bottom[i] !== C.bottom[j])) unsure = true;
+  if (t === null) {
+    const d = parts[i].thickness - parts[j].thickness;
+    if (Math.abs(d) <= T) return { code: "junction-x-tie", through: null };
+    t = d > 0 ? i : j;
+    if (C.thick[i] || C.thick[j]) unsure = true;
+  }
+  if (unsure) return { code: "junction-x-uncertain", through: parts[t].id };
+  const s = t === i ? j : i, pt = parts[t], ps = parts[s], at = ax[t], as = ax[s];
+  for (const k of [t, s]) { const [lo, hi] = straightOf(O[k]), pr = S.map(q => num(dot(sub(q, ax[k].A), ax[k].D)) / num(ax[k].L)); if (Math.min(...pr) < lo || Math.max(...pr) > hi) return { code: "junction-x-end", through: pt.id }; }
+  const sinPhi = Math.abs(num(cross(as.D, at.D))) / (num(as.L) * num(at.L));
+  if (sinPhi < SIN1) return { code: "junction-x-angle", through: pt.id };
+  if (O[t].glass || O[s].glass) return { code: "junction-x-glass", through: pt.id };
+  const sideA = num(cross(at.D, sub(as.A, at.A))) >= 0 ? 1 : -1, hs = Q.of(ps.thickness).mul(HALF);
+  const cutAt = side => [1, -1].map(sg => walk(faceAt(pt, at, side), at.u, as, sg === 1 ? hs : Z.sub(hs)));
+  const near = cutAt(sideA), far = cutAt(-sideA);
+  const sOf = q => num(dot(sub(q, as.A), as.D)) / num(as.L), zs = [...near, ...far].map(sOf), zone = [Math.min(...zs), Math.max(...zs)];
+  const strip = (cs, side) => { const al = cs.map(q => num(dot(sub(q, at.A), at.u))); return { face: side, along: [Math.min(...al), Math.max(...al)], up: [O[s].z0, O[s].z1], by: ps.id }; };
+  const strips = [strip(near, sideA), strip(far, -sideA)];
+  for (const st of strips) if (Math.abs((st.along[1] - st.along[0]) - ps.thickness / sinPhi) > 1e-9 * Math.max(1, st.along[1] - st.along[0])) throw new Error("oracle: X strip width identity failed");
+  if (feats(pt).some(([f0, f1]) => strips.some(st => Math.min(f1, st.along[1]) - Math.max(f0, st.along[0]) > T))) return { code: "junction-x-door", through: pt.id };
+  if (feats(ps).some(([f0, f1]) => Math.min(f1, zone[1]) - Math.max(f0, zone[0]) > -T)) return { code: "junction-x-door", through: pt.id };
+  return { t, s, near, far, zone, strips };
+}
 const feats = p => [p.door, p.niche].filter(Boolean).map(f => [f.offset, f.offset + f.width]);
 
 function tee(parts, O, ax, m, b, e, S) {
@@ -173,4 +311,11 @@ function sharedLen(A, B) {
     const o = Math.min(l, Math.max(t0, t1)) - Math.max(0, Math.min(t0, t1)); if (o > 0) s += o;
   }
   return s;
+}
+
+/** The certainty flags the engine uses (C3a.2): from the expected dependency statuses of a test case. */
+export function certOf(geo, ctx = {}) {
+  const unsure = (ctx.height ?? "exact") !== "exact" || (ctx.tray ?? "exact") !== "exact" || !!ctx.ceilingOff;
+  const top = geo.partitions.map(p => p.height === undefined && unsure);   // a stored height is a confirmed value
+  return { top, bottom: geo.partitions.map((p, i) => p.float !== undefined && top[i]), thick: geo.partitions.map(p => !!ctx.cov?.thicknessDefault?.has(p.id)) };
 }

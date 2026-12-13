@@ -11,7 +11,7 @@ import { migrateRoom } from "../../lib/geo/migrate/migrate.ts";
 import { generator, rng } from "./geo/legacyGen.mjs";
 import { Q, ABS, close, unionArea, coverageEffects, outOfRange } from "./geo/measureOracle.mjs";
 import { partitionOracle, junctionOracle, partitionCoverage } from "./geo/partitionOracle.mjs";
-import { resolveOracle } from "./geo/junctionOracle.mjs";
+import { resolveOracle, certOf } from "./geo/junctionOracle.mjs";
 
 let n = 0;
 const T0 = Date.now(), lap = l => { if (process.env.C3A_TIME) console.error(`${l}: ${((Date.now() - T0) / 1000).toFixed(1)}s`); };
@@ -45,8 +45,10 @@ const qv = (v, q, label, x, st) => {
 const near = (a, b, tol = 1e-9) => Math.abs(a - b) <= tol * Math.max(1, Math.abs(b));
 /** The oracle's partitions and junction table for one room (cached per room object: mutants re-check the same room). */
 const ORACLE = new WeakMap();
-function oracleOf(geo) {
-  if (ORACLE.has(geo)) return ORACLE.get(geo);
+function oracleOf(geo, ctx = {}) {
+  const cert = certOf(geo, ctx), ck = JSON.stringify(cert), bag = ORACLE.get(geo) ?? new Map();
+  ORACLE.set(geo, bag);
+  if (bag.has(ck)) return bag.get(ck);
   const O = geo.partitions.map(p => partitionOracle(geo, p)), J = O.map(() => new Map());
   for (let i = 0; i < O.length; i++) for (let j = i + 1; j < O.length; j++) {
     if (O[i].problems.length || O[j].problems.length) continue;
@@ -56,7 +58,7 @@ function oracleOf(geo) {
   }
   const pairs = [];
   for (let i = 0; i < O.length; i++) for (const [other, k] of J[i]) { const j = geo.partitions.findIndex(x => x.id === other); if (k && i < j) pairs.push({ i, j, kind: k.kind }); }
-  const r = { O, J, R: resolveOracle(geo, O, pairs) }; ORACLE.set(geo, r); return r;
+  const r = { O, J, R: resolveOracle(geo, O, pairs, cert) }; bag.set(ck, r); return r;
 }
 /** ctx: { base, height, tray, ceilingOff, shape, cov: {per, missing} } — expected dependency statuses. */
 function check(m, geo, ctx = {}, note = true) {
@@ -64,7 +66,7 @@ function check(m, geo, ctx = {}, note = true) {
   const base = ctx.base ?? "exact", hgt = ctx.height ?? "exact", tray = ctx.tray ?? "exact", shape = ctx.shape ?? "exact", ceilingOff = !!ctx.ceilingOff;
   const cov = ctx.cov ?? { per: new Map(), missing: false };
   if (m.partitions.length !== geo.partitions.length || m.partitions.some((p, i) => p.id !== geo.partitions[i].id)) return ["partitions: ids / order"];
-  const { O, J, R: JR } = oracleOf(geo);
+  const { O, J, R: JR } = oracleOf(geo, ctx);
   const H = geo.height;
   m.partitions.forEach((pm, i) => {
     const p = geo.partitions[i], o = O[i], tag = `partition ${p.id}`;
