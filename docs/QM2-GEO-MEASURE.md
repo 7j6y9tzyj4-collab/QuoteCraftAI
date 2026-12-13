@@ -33,7 +33,11 @@ room: its Stage B record). Result:
 Gate, in this order:
 
 1. **Room and record** (`{ survey, roomId }` only): no such room / a repeated room ID → `no-room`; no record →
-   `no-record`; an unreadable record → `record-damaged` (all `unavailable`).
+   `no-record`; an unreadable record → `record-damaged` (all `unavailable`). The record's coverage must be readable
+   and consistent, or missing coverage would pass for complete (Codex, C1 round 1): `sources`, `provenance` and
+   `coverage` readable; the shape and height entries present; `coverage.complete` agreeing with the sources; a ceiling
+   in the old fields listed by a current record. A ceiling in the old fields is never measured as flat, whatever the
+   record says.
 2. **Record state.** Each condition found is reported; any of them makes every quantity at least `provisional`:
    - `record-edited` — the canonical geometry differs from what the migration produced. The record has no mark of a
      confirmed edit, so an edit is never taken as confirmed (owner, C1);
@@ -41,7 +45,9 @@ Gate, in this order:
    - `record-conflict` — both of the above at once (never hidden);
    - `record-outdated` — migrated by an older migration version.
 3. **Canonical validity.** Stage A `validate(geo)`; any error → every quantity `unavailable` (`invalid-geometry`, the
-   errors listed). Nothing is clipped or repaired (an opening outside its wall stays an error).
+   errors listed). Nothing is clipped or repaired (an opening outside its wall stays an error). Then the supported
+   range: a height or corner beyond ±12 000" → every quantity `unavailable` (`out-of-range`; Stage A itself accepts any
+   positive finite height). As a last guard a computed value that is not finite or beyond ±2⁵³−1 is never returned.
 4. **Coverage** — only the dependent quantities:
 
 | What Stage B did not migrate | Affects |

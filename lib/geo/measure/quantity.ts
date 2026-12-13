@@ -11,7 +11,7 @@ import type { SourceRef } from "../migrate/sources";
 export type Status = "exact" | "provisional" | "unavailable";
 export type Unit = "in" | "sqin" | "cuin";
 export type MeasureCode =
-  | "invalid-geometry" | "no-room" | "no-record" | "record-damaged" | "record-edited" | "record-stale" | "record-outdated" | "record-conflict"
+  | "invalid-geometry" | "out-of-range" | "no-room" | "no-record" | "record-damaged" | "record-edited" | "record-stale" | "record-outdated" | "record-conflict"
   | "shape-incomplete" | "height-default" | "tray-ceiling" | "planned-c2" | "planned-c3";
 export type MeasureReason = { code: MeasureCode; text: string };
 export type Quantity = { value: number | null; unit: Unit; status: Status; reasons: MeasureReason[]; sources: SourceRef[] };
@@ -21,8 +21,10 @@ export const worst = (...s: Status[]): Status => RANK[Math.max(0, ...s.map(x => 
 
 /** A quantity whose status and reasons come from its dependencies; an unavailable one carries no value. */
 export function quantity(value: number, unit: Unit, deps: { status: Status; reasons: MeasureReason[] }[], sources: SourceRef[] = []): Quantity {
-  const status = worst(...deps.map(d => d.status));
+  let status = worst(...deps.map(d => d.status));
   const reasons = dedupe(deps.flatMap(d => d.reasons));
+  // last guard: a value JSON cannot carry, or beyond the safe integers, is never returned (the gate keeps inputs in range)
+  if (status !== "unavailable" && (!Number.isFinite(value) || Math.abs(value) > Number.MAX_SAFE_INTEGER)) { status = "unavailable"; reasons.push({ code: "out-of-range", text: "the result is beyond the numbers the engine can represent" }); }
   return { value: status === "unavailable" ? null : value, unit, status, reasons, sources };
 }
 /** A quantity of a later stage: never zero, never exact (owner, C1). */

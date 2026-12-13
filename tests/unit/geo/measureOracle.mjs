@@ -84,8 +84,9 @@ export function displayed(x, step) {
 // ---- which C1 quantities a record's coverage affects (its own reading of the record data) --------------------------
 const OK = new Set(["migrated", "adjusted"]);
 /** → { shape: reasons[], height: reasons[], ceiling: reasons[] } — the coverage reasons each dependency carries. */
-export function coverageEffects(record) {
+export function coverageEffects(record, legacyRoom) {
   const out = { shape: [], height: [], ceiling: [] };
+  if (legacyRoom && legacyRoom.ceiling !== undefined && legacyRoom.ceiling !== null) out.ceiling.push("old fields");
   for (const e of record?.sources ?? []) {
     const k = e.ref.kind, bad = !OK.has(e.disposition);
     if ((k === "shape" || k === "part") && bad) out.shape.push(`${k}:${e.ref.occurrence}`);
@@ -96,8 +97,8 @@ export function coverageEffects(record) {
   return out;
 }
 /** Expected status of each C1 quantity from: canonical validity, the record's state flags, and the coverage effects. */
-export function expectedStatus({ invalid, flags = {}, effects = { shape: [], height: [], ceiling: [] } }) {
-  const base = invalid ? "unavailable" : flags.damaged ? "unavailable" : flags.edited || flags.stale || flags.outdated ? "provisional" : "exact";
+export function expectedStatus({ invalid, outOfRange, flags = {}, effects = { shape: [], height: [], ceiling: [] } }) {
+  const base = invalid || outOfRange ? "unavailable" : flags.damaged ? "unavailable" : flags.edited || flags.stale || flags.outdated ? "provisional" : "exact";
   const worst = (...s) => (s.includes("unavailable") ? "unavailable" : s.includes("provisional") ? "provisional" : "exact");
   if (base === "unavailable") return { height: base, perimeter: base, walls: base, grossFloor: base, grossCeiling: base, grossVolume: base };
   const shape = effects.shape.length ? "provisional" : "exact", height = effects.height.length ? "provisional" : "exact", ceil = effects.ceiling.length ? "unavailable" : "exact";
@@ -106,3 +107,6 @@ export function expectedStatus({ invalid, flags = {}, effects = { shape: [], hei
     grossCeiling: worst(base, shape, ceil), grossVolume: worst(base, shape, height, ceil),
   };
 }
+
+/** Height or any corner beyond ±12 000" (the supported range), judged on the data. */
+export const outOfRange = geo => !(Math.abs(geo.height) <= 12000) || geo.walls.some(w => [w.a.x, w.a.y, w.b.x, w.b.y].some(v => !(Math.abs(v) <= 12000)));

@@ -13,7 +13,7 @@ import { validate } from "../../lib/geo/check.ts";
 import { parseLength } from "../../lib/geometry/units.ts";
 import { migrateRoom } from "../../lib/geo/migrate/migrate.ts";
 import { generator, rng } from "./geo/legacyGen.mjs";
-import { Q, ABS, close, floorArea, floorAreaTrapezoids, wallLength, perimeter, sqrtQ, U, displayed, coverageEffects, expectedStatus } from "./geo/measureOracle.mjs";
+import { Q, ABS, close, floorArea, floorAreaTrapezoids, wallLength, perimeter, sqrtQ, U, displayed, coverageEffects, expectedStatus, outOfRange } from "./geo/measureOracle.mjs";
 
 let n = 0;
 const ok = (c, m) => { assert.ok(c, m); n++; };
@@ -172,7 +172,7 @@ function migrated(rooms, id = "r", choose = q => q.options[0]) {
 const recOf = (s, id = "r") => s.rooms.find(r => r.id === id).geo;
 function gateCase(label, s, flags, id = "r") {
   const rec = recOf(s, id), m = measureRoom({ survey: s, roomId: id }), g = rec.geo;
-  const exp = expectedStatus({ invalid: validate(g).length > 0, flags, effects: coverageEffects(rec) });
+  const exp = expectedStatus({ invalid: validate(g).length > 0, outOfRange: outOfRange(g), flags, effects: coverageEffects(rec, s.rooms.find(r => r.id === id)) });
   eq(check(m, g, exp), [], `gate: ${label}`);
   hit(cover.rooms, `record ${label}`);
   return m;
@@ -216,6 +216,41 @@ function gateCase(label, s, flags, id = "r") {
   ok(gateCase("skipped opening / partition", skippedDoor, {}).status === "exact", "skipped opening / partition: nothing in C1 depends on them");
   const fixtures = migrated([legacy({ fixtures: [{ id: "f" }] })]);
   ok(gateCase("fixtures", fixtures, {}).status === "exact", "fixtures: nothing in C1 depends on them");
+  // Codex C1-1: coverage / provenance that cannot be read or does not add up never passes for complete
+  const withRec = (base, f) => ({ ...base, rooms: [{ ...base.rooms[0], geo: f(structuredClone(recOf(base))) }] });
+  const damagedCases = {
+    "sources removed": r => { delete r.sources; return r; },
+    "sources not a list": r => { r.sources = { a: 1 }; return r; },
+    "a source without a ref": r => { r.sources[0] = { disposition: "migrated" }; return r; },
+    "an unknown disposition": r => { r.sources[0].disposition = "fine"; return r; },
+    "provenance removed": r => { delete r.provenance; return r; },
+    "provenance spans not a list": r => { r.provenance[0].spans = "x"; return r; },
+    "coverage removed": r => { delete r.coverage; return r; },
+    "the height entry removed": r => { r.sources = r.sources.filter(e => e.ref.kind !== "height"); return r; },
+    "the shape entry removed": r => { r.sources = r.sources.filter(e => e.ref.kind !== "shape"); return r; },
+    "the default-height entry dropped, complete left false": r => { r.sources = r.sources.map(e => (e.ref.kind === "height" ? { ...e, disposition: "migrated", reasons: [] } : e)); return r; },
+  };
+  for (const [label, f] of Object.entries(damagedCases)) {
+    const base = label.includes("default-height") ? noH : s;
+    const m = measureRoom({ survey: withRec(base, f), roomId: "r" });
+    ok(m.status === "unavailable" && m.reasons[0]?.code === "record-damaged" && m.grossVolume.value === null, `record ${label}: record-damaged, never exact (${m.reasons[0]?.code})`);
+    hit(cover.rooms, "damaged record");
+  }
+  const trayStripped = withRec(tray, r => { r.sources = r.sources.filter(e => e.ref.kind !== "ceiling"); r.coverage.complete = r.sources.every(e => e.disposition === "migrated" || e.disposition === "adjusted"); return r; });
+  const ts = measureRoom({ survey: trayStripped, roomId: "r" });
+  ok(ts.status === "unavailable" && ts.reasons[0].code === "record-damaged", "tray ceiling stripped from a current record: record-damaged");
+  const trayStale = { ...trayStripped, rooms: [{ ...trayStripped.rooms[0], length: "130" }] };
+  const tst = measureRoom({ survey: trayStale, roomId: "r" });
+  ok(tst.grossCeiling.status === "unavailable" && tst.grossVolume.status === "unavailable" && tst.grossFloor.status === "provisional", "a ceiling in the old fields is never measured as flat, even when the record is stale");
+  // Codex C1-2: inputs beyond the supported range are not measured; nothing non-finite is returned as exact
+  for (const [label, g] of [["height 1e308", rect(120, 96, 1e308)], ["height 12000.5", rect(120, 96, 12000.5)], ["corner at 12000.5", room([[0, 0], [12000.5, 0], [12000.5, 96], [0, 96]])], ["corner at -1e300", room([[-1e300, 0], [120, 0], [120, 96], [-1e300, 96]])]]) {
+    const m = measureRoom({ geo: g });
+    if (validate(g).length) { ok(m.reasons[0].code === "invalid-geometry", `${label}: invalid`); continue; }
+    eq(check(m, g, expectedStatus({ outOfRange: true })), [], `${label}: out of range`);
+    ok(m.reasons[0].code === "out-of-range" && jsonIssues(m).length === 0, `${label}: out-of-range, JSON-safe`);
+    hit(cover.rooms, "out of range");
+  }
+  eq(measureRoom({ geo: rect(12000, 12000, 12000) }).status, "exact", "exactly 12 000\": in range");
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -255,7 +290,7 @@ while (rs.measured < 5000) {
       if (!s) continue;
       rs.migratedReady++;
       const rec = recOf(s, r.id), m = measureRoom({ survey: s, roomId: r.id });
-      const exp = expectedStatus({ invalid: validate(rec.geo).length > 0, effects: coverageEffects(rec) });
+      const exp = expectedStatus({ invalid: validate(rec.geo).length > 0, outOfRange: outOfRange(rec.geo), effects: coverageEffects(rec, s.rooms.find(x => x.id === r.id)) });
       const v = check(m, rec.geo, exp);
       if (v.length) assert.fail(`migrated room ${r.id}: ${v.join(", ")}`);
       n++; rs.migratedChecked++; hit(cover.rooms, `migrated ${m.status}`);
@@ -353,7 +388,7 @@ eq(parserFindings, KNOWN_PARSER_FINDINGS, "size parser: findings are exactly the
     const pool = name === "ceiling exact despite a tray" ? [{ s: trayRec }] : name === "status not propagated" ? [{ s: migrated([legacy({ height: "" })]) }] : samples;
     for (const smp of pool) {
       let g, m, exp;
-      if (smp.s) { const rec = recOf(smp.s); g = rec.geo; m = roundTrip(measureRoom({ survey: smp.s, roomId: "r" })); exp = expectedStatus({ effects: coverageEffects(rec) }); }
+      if (smp.s) { const rec = recOf(smp.s); g = rec.geo; m = roundTrip(measureRoom({ survey: smp.s, roomId: "r" })); exp = expectedStatus({ effects: coverageEffects(rec, smp.s.rooms[0]) }); }
       else { g = smp.g; m = roundTrip(smp.m); exp = EXACT; }
       if (mut(m, g) === false) continue;
       tried++;
