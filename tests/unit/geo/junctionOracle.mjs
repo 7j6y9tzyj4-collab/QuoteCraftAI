@@ -21,8 +21,9 @@ const vOver = (X, Y) => Math.min(X.z1, Y.z1) - Math.max(X.z0, Y.z0) > T;
  *  per-partition { problems:Set<code>, effective (Q corners) | null, strips:[…], caps:{a,b}, hiddenUnknown } and pair results. */
 export function resolveOracle(geo, O, pairsIn) {
   const parts = geo.partitions, ax = parts.map(axis);
-  const per = parts.map((p, i) => ({ problems: new Set(), effective: O[i].problems.length ? null : [...O[i].corners], strips: [], caps: { a: capKind(O[i], "a"), b: capKind(O[i], "b") }, hiddenUnknown: false, trims: [] }));
+  const per = parts.map((p, i) => ({ problems: new Set(), effective: O[i].problems.length ? null : [...O[i].corners], strips: [], caps: { a: capKind(O[i], "a"), b: capKind(O[i], "b") }, hiddenUnknown: false, unknownCodes: new Set(), trims: [] }));
   const pairs = new Map();
+  const joins = [];
   const fail = (i, j, kind, code) => { pairs.set(`${i}|${j}`, { kind, code }); per[i].problems.add(code); per[j].problems.add(code); };
   for (const { i, j, kind } of pairsIn) {
     if (kind !== "volume-overlap") continue;
@@ -38,17 +39,28 @@ export function resolveOracle(geo, O, pairsIn) {
     const e = ends[0], t = tee(parts, O, ax, m, b, e, S);
     if (t.code) { fail(i, j, "t", t.code); continue; }
     pairs.set(`${i}|${j}`, { kind: "t", code: null, main: parts[m].id, butting: parts[b].id });
-    per[m].strips.push(t.strip);
-    per[b].trims.push({ e, corners: t.corners, S: num(convexOverlap(O[m].corners, O[b].corners).area) });
-    per[b].caps[e] = "trimmed";
+    joins.push({ b, e, m, strip: t.strip, cap: "trimmed", trim: { e, corners: t.corners, S: num(convexOverlap(O[m].corners, O[b].corners).area) } });
   }
   for (const { i, j, kind } of pairsIn) {
     if (kind !== "vertical-contact") continue;
     const bt = buttOf(parts, O, ax, i, j) ?? buttOf(parts, O, ax, j, i);
-    if (bt) { pairs.set(`${i}|${j}`, { kind: "butt", code: null }); per[bt.m].strips.push(bt.strip); per[bt.b].caps[bt.e] = "butt"; continue; }
+    if (bt) { pairs.set(`${i}|${j}`, { kind: "butt", code: null }); joins.push({ b: bt.b, e: bt.e, m: bt.m, strip: bt.strip, cap: "butt" }); continue; }
     if (sharedLen(O[i].corners, O[j].corners) <= T) { pairs.set(`${i}|${j}`, { kind: "edge", code: null }); continue; }
-    pairs.set(`${i}|${j}`, { kind: "face", code: "junction-contact-face" }); per[i].hiddenUnknown = true; per[j].hiddenUnknown = true;
+    pairs.set(`${i}|${j}`, { kind: "face", code: "junction-contact-face" }); for (const k of [i, j]) { per[k].hiddenUnknown = true; per[k].unknownCodes.add("junction-contact-face"); }
   }
+  // an end meeting two partitions: never choose — that end is unmeasurable, the mains' hidden area unknown
+  for (const x of joins) {
+    const same = joins.filter(y => y.b === x.b && y.e === x.e);
+    if (same.length > 1) { per[x.b].problems.add("junction-t-two-mains"); per[x.m].hiddenUnknown = true; per[x.m].unknownCodes.add("junction-t-two-mains"); continue; }
+    per[x.m].strips.push(x.strip); per[x.b].caps[x.e] = x.cap; if (x.trim) per[x.b].trims.push(x.trim);
+  }
+  // overlapping strips on one face would be subtracted twice
+  per.forEach(x => {
+    for (let a = 0; a < x.strips.length; a++) for (let c = a + 1; c < x.strips.length; c++) {
+      const p = x.strips[a], q = x.strips[c];
+      if (p.face === q.face && Math.min(p.along[1], q.along[1]) - Math.max(p.along[0], q.along[0]) > T && Math.min(p.up[1], q.up[1]) - Math.max(p.up[0], q.up[0]) > T) { x.hiddenUnknown = true; x.unknownCodes.add("junction-strip-overlap"); }
+    }
+  });
   per.forEach((x, i) => {
     if (!x.effective) return;
     let shared = Z;

@@ -165,6 +165,14 @@ The stored geometry is never changed; nothing is decided by element order or ID.
   trimmed (`caps.*.kind = "butt"`). A contact along a vertical line hides nothing. Any other contact with length (faces
   side by side, an end against part of a face) is not modelled yet: `hidden.status` unavailable
   (`junction-contact-face`); C3a's numbers for those partitions are unchanged.
+- **One end meeting two partitions** (cut at one and flush against another, or cut at two): never chosen — the end is
+  unmeasurable (`junction-t-two-mains`), and neither main gets a strip from it (their `hidden` is unavailable).
+- **Vertical contact, not the full height.** A snapped T's strip spans the butting partition's own interval (it lies
+  within the main's); a flush butt's strip spans only the shared interval (a hanging slab or a low main hides only
+  where they meet). Strips on one face that overlap would be subtracted twice: that face's `hidden` is unavailable
+  (`junction-strip-overlap`).
+- **Doorways and niches never move:** offsets stay measured from the stored `a`; a cut only shortens the effective
+  footprint at the joint, and a doorway or niche reaching the cut-off part makes the T unavailable.
 - **L and X** (rules approved for Stage C3a.2): classified and unavailable (`junction-l-pending`,
   `junction-x-pending`; an X with equal heights and thicknesses `junction-x-tie`). `resolution.through` names the
   partition that would run through an X under the approved rule (taller, then thicker).

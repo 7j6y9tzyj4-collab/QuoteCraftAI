@@ -22,7 +22,7 @@ const len = (p: P) => Math.hypot(p.x, p.y);
 export type JunctionCode =
   | "junction-t-main-end" | "junction-t-through" | "junction-t-contained" | "junction-t-angle" | "junction-t-height"
   | "junction-t-glass" | "junction-t-door" | "junction-t-length" | "junction-l-pending" | "junction-x-pending"
-  | "junction-x-tie" | "junction-multiple" | "junction-contact-face";
+  | "junction-x-tie" | "junction-multiple" | "junction-contact-face" | "junction-t-two-mains" | "junction-strip-overlap";
 export type Resolution = {
   kind: "t" | "butt" | "l" | "x" | "multiple" | "edge" | "face" | "none";
   rule: "snapped-t" | "butt-t" | null;
@@ -60,6 +60,7 @@ export function resolveJunctions(parts: Partition[], pgs: PartitionGeometry[], p
   const overlapPairs = pairs.filter(x => x.kind === "volume-overlap");
   const res = (r: Partial<Resolution> & Pick<Resolution, "kind">): Resolution => ({ rule: null, main: null, butting: null, through: null, ok: true, code: null, text: "", ...r });
   const trims: { i: number; e: "a" | "b"; corners: [P, P]; main: number }[] = [];
+  const joins: { b: number; e: "a" | "b"; m: number; strip: Strip; cap: Cap }[] = [];    // every end that met a main
 
   for (const { i, j } of overlapPairs) {
     const A = pgs[i]!, B = pgs[j]!, key = `${i}|${j}`, S = shared(i, j);
@@ -82,8 +83,7 @@ export function resolveJunctions(parts: Partition[], pgs: PartitionGeometry[], p
     if (!t.ok) { fail(key, i, j, res({ kind: "t", ok: false, main: pgs[m]!.id, butting: pgs[b]!.id, code: t.code, text: t.text })); continue; }
     out.set(key, res({ kind: "t", rule: "snapped-t", main: pgs[m]!.id, butting: pgs[b]!.id, text: `${pgs[b]!.id} measured to the face of ${pgs[m]!.id}` }));
     trims.push({ i: b, e: ends[0]!, corners: t.corners, main: m });
-    per[m]!.strips.push(t.strip);
-    per[b]!.caps[ends[0]!] = { kind: "trimmed", by: pgs[m]!.id, hidden: [pgs[b]!.z0, pgs[b]!.z1] };
+    joins.push({ b, e: ends[0]!, m, strip: t.strip, cap: { kind: "trimmed", by: pgs[m]!.id, hidden: [pgs[b]!.z0, pgs[b]!.z1] } });
   }
   // vertical contacts: a butting end flush with a face hides a strip; a contact along a line hides nothing; any other
   // contact with length (faces side by side, an end against part of a face) is not modelled yet
@@ -93,8 +93,7 @@ export function resolveJunctions(parts: Partition[], pgs: PartitionGeometry[], p
     const bt = butt(parts, pgs, ax, i, j) ?? butt(parts, pgs, ax, j, i);
     if (bt) {
       out.set(key, res({ kind: "butt", rule: "butt-t", main: pgs[bt.m]!.id, butting: pgs[bt.b]!.id, text: `${pgs[bt.b]!.id} butts against the face of ${pgs[bt.m]!.id}` }));
-      per[bt.m]!.strips.push(bt.strip);
-      per[bt.b]!.caps[bt.e] = { kind: "butt", by: pgs[bt.m]!.id, hidden: bt.strip.up };
+      joins.push({ b: bt.b, e: bt.e, m: bt.m, strip: bt.strip, cap: { kind: "butt", by: pgs[bt.m]!.id, hidden: bt.strip.up } });
       continue;
     }
     const r = res({ kind: "face", ok: false, code: "junction-contact-face", text: `${pgs[i]!.id} and ${pgs[j]!.id} touch along ${len2.toPrecision(4)}": the hidden surface is not modelled yet` });
@@ -102,6 +101,29 @@ export function resolveJunctions(parts: Partition[], pgs: PartitionGeometry[], p
     for (const k of [i, j]) per[k]!.hiddenUnknown.push({ code: "junction-contact-face", text: r.text });
   }
   for (const { i, j } of pairs) { const key = `${i}|${j}`; if (!out.has(key)) out.set(key, res({ kind: "none", text: "" })); }
+  // one end meeting two partitions: never pick one — the end is unmeasurable, and so is what it hides on each
+  const twice = new Set<string>();
+  for (const x of joins) if (joins.filter(y => y.b === x.b && y.e === x.e).length > 1) twice.add(`${x.b}/${x.e}`);
+  for (const x of joins) {
+    if (twice.has(`${x.b}/${x.e}`)) {
+      const names = joins.filter(y => y.b === x.b && y.e === x.e).map(y => pgs[y.m]!.id).join(" and ");
+      const text = `end ${x.e} of ${pgs[x.b]!.id} meets ${names}: which one it ends at is not defined`;
+      if (!per[x.b]!.problems.some(q => q.text === text)) per[x.b]!.problems.push({ code: "junction-t-two-mains", text });
+      per[x.m]!.hiddenUnknown.push({ code: "junction-t-two-mains", text });
+      continue;
+    }
+    per[x.m]!.strips.push(x.strip);
+    per[x.b]!.caps[x.e] = x.cap;
+  }
+  for (let k = trims.length - 1; k >= 0; k--) if (twice.has(`${trims[k]!.i}/${trims[k]!.e}`)) trims.splice(k, 1);
+  // strips on one face that overlap would be subtracted twice: the hidden area of that face is not defined
+  per.forEach(x => {
+    for (let a = 0; a < x.strips.length; a++) for (let c = a + 1; c < x.strips.length; c++) {
+      const p = x.strips[a]!, q = x.strips[c]!;
+      if (p.face === q.face && Math.min(p.along[1], q.along[1]) - Math.max(p.along[0], q.along[0]) > GEO_TOL && Math.min(p.up[1], q.up[1]) - Math.max(p.up[0], q.up[0]) > GEO_TOL)
+        x.hiddenUnknown.push({ code: "junction-strip-overlap", text: `the strips hidden by ${p.by} and ${q.by} overlap on one face` });
+    }
+  });
   // effective footprints: the butting partitions cut at their mains (both ends, when both butt)
   for (const tr of trims) {
     const eff = per[tr.i]!.effective;

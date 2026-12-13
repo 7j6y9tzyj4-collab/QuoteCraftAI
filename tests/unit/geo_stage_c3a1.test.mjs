@@ -26,7 +26,7 @@ const R = [[0, 0], [120, 0], [120, 96], [0, 96]];
 const part = (id, a, b, thickness = 4, extra = {}) => ({ id, a: { x: a[0], y: a[1] }, b: { x: b[0], y: b[1] }, thickness, ...extra });
 const worst = (...s) => (s.includes("unavailable") ? "unavailable" : s.includes("provisional") ? "provisional" : "exact");
 const near = (a, b, tol = 1e-9) => Math.abs(a - b) <= tol * Math.max(1, Math.abs(b));
-const JCODES = new Set(["junction-t-main-end", "junction-t-through", "junction-t-contained", "junction-t-angle", "junction-t-height", "junction-t-glass", "junction-t-door", "junction-t-length", "junction-l-pending", "junction-x-pending", "junction-x-tie", "junction-multiple"]);
+const JCODES = new Set(["junction-t-main-end", "junction-t-through", "junction-t-contained", "junction-t-angle", "junction-t-height", "junction-t-glass", "junction-t-door", "junction-t-length", "junction-l-pending", "junction-x-pending", "junction-x-tie", "junction-multiple", "junction-t-two-mains"]);
 
 // ---- the oracle for one room -------------------------------------------------------------------------------------
 function oracleOf(geo) {
@@ -87,6 +87,16 @@ function check(m, geo, ctx = {}, note = true) {
     }
     const hidSt = bad || unres || x.hiddenUnknown ? "unavailable" : worst(base, own(i), ...gs.map(s => s.area.status));
     if (pm.hidden.status !== hidSt) v.push(`${tag}: hidden status ${pm.hidden.status} ≠ ${hidSt}`);
+    const HC = new Set(["junction-contact-face", "junction-t-two-mains", "junction-strip-overlap"]);
+    const gotU = [...new Set(pm.hidden.reasons.map(r => r.code).filter(c => HC.has(c)))].sort(), wantU = bad || unres ? gotU : [...x.unknownCodes].sort();
+    if (JSON.stringify(gotU) !== JSON.stringify(wantU)) v.push(`${tag}: hidden reasons ${gotU} ≠ ${wantU}`);
+    // the trimmed polygon never moves a doorway or niche: each lies within both trimmed faces (offsets from a, unchanged)
+    if (x.effective && x.trims.length) {
+      const ux = (p.b.x - p.a.x), uy = (p.b.y - p.a.y), L = Math.hypot(ux, uy), s = c => ((c.x.num() - p.a.x) * ux + (c.y.num() - p.a.y) * uy) / L;
+      const f = x.effective, span = [Math.max(s(f[0]), s(f[3])), Math.min(s(f[1]), s(f[2]))];
+      for (const ft of [p.door, p.niche].filter(Boolean)) if (ft.offset < span[0] - 1e-6 || ft.offset + ft.width > span[1] + 1e-6) v.push(`${tag}: a doorway / niche outside the trimmed faces`);
+      if (note) hit(cover.kind, "doorway / niche kept in place");
+    }
     if (!bad && (pm.caps.a.kind !== x.caps.a || pm.caps.b.kind !== x.caps.b)) v.push(`${tag}: caps ${pm.caps.a.kind}/${pm.caps.b.kind} ≠ ${x.caps.a}/${x.caps.b}`);
     // junction resolutions
     for (const j of pm.junctions) {
@@ -173,6 +183,45 @@ const res = (m, a, b) => P(m, a).junctions.find(j => j.with === b).resolution;
   const bg = clean(room(R, [part("P", [60, 0], [60, 96]), part("bench", [0, 48], [60, 48], 4, { height: 40 }), part("glass", [0, 48], [60, 48], 0.5, { glass: "panel", height: 96, float: 56 })]), "bench and glass into P");
   eq(P(bg, "P").hidden.strips.map(s => [s.by, s.area.value]).sort(), [["bench", 160], ["glass", 28]], "strips 4 × 40 and 0.5 × 56");
   eq(res(bg, "bench", "glass").kind, "none", "bench / glass: horizontal contact, nothing resolved here (C3b)");
+  // one end inside two partitions (through P1, flush against P2 beside it): never pick one — unavailable, both mains'
+  // hidden areas unknown; the same whatever the order, the IDs or the direction of each partition
+  const twoMains = flip => {
+    const ps = [part("P1", [60, 0], [60, 96]), part("P2", [64, 10], [64, 90]), part("B", [0, 48], [62, 48])];
+    return flip(ps);
+  };
+  const variants = {
+    "as drawn": ps => ps,
+    "reversed order": ps => [...ps].reverse(),
+    "new IDs": ps => ps.map((p, k) => ({ ...p, id: ["zz", "a0", "m"][k] })),
+    "reversed directions": ps => ps.map(p => ({ ...p, a: p.b, b: p.a })),
+    "all three": ps => [...ps].reverse().map((p, k) => ({ ...p, id: `q${k}`, a: p.b, b: p.a })),
+  };
+  for (const [label, f] of Object.entries(variants)) {
+    const g = room(R, twoMains(f)), mm = clean(g, `one end inside two partitions — ${label}`);
+    const Bm = mm.partitions.find(p => Math.abs(p.footprint.area.value - 4 * 62) < 1e-9);
+    ok(Bm.status === "unavailable" && Bm.reasons.some(r => r.code === "junction-t-two-mains") && Bm.effective.area.value === null, `${label}: the butting end is unavailable (no choice made)`);
+    ok(mm.partitions.filter(p => p !== Bm).every(p => p.hidden.status === "unavailable" && p.hidden.strips.length === 0), `${label}: neither main gets a strip; their hidden areas unavailable`);
+  }
+  // vertical intervals: the strip is the real vertical contact
+  const hang = clean(room(R, [part("P", [60, 0], [60, 96]), part("S", [0, 48], [60, 48], 4, { height: 96, float: 36 })]), "hanging slab into P");
+  eq(P(hang, "P").hidden.strips[0].up, [60, 96], "hanging: strip 60…96"); eq(P(hang, "P").hidden.strips[0].area.value, 4 * 36, "hanging: 4 × 36");
+  const low = clean(room(R, [part("P", [60, 0], [60, 96]), part("L", [0, 48], [60, 48], 4, { height: 30 })]), "low partition into P");
+  eq(P(low, "P").hidden.strips[0].up, [0, 30], "low: strip 0…30");
+  const tallButt = clean(room(R, [part("P", [60, 0], [60, 96], 4, { height: 40 }), part("B", [0, 48], [58, 48])]), "taller partition butting a low one");
+  eq(P(tallButt, "P").hidden.strips[0].up, [0, 40], "butt: strip = the shared interval 0…40, not B's full height");
+  eq(P(tallButt, "B").caps.b.hidden, [0, 40], "butt: B's end hidden 0…40 only");
+  const hangButt = clean(room(R, [part("P", [60, 0], [60, 96], 4, { height: 50 }), part("B", [0, 48], [58, 48], 4, { height: 96, float: 66 })]), "hanging slab butting a low partition");
+  eq(P(hangButt, "P").hidden.strips[0].up, [30, 50], "butt: strip 30…50 (the overlap of 30…96 and 0…50)");
+  // several partitions into one: strips on both faces and along one face, none overlapping → each counted once
+  const many = clean(room(R, [part("P", [60, 0], [60, 96]), part("B1", [0, 20], [60, 20]), part("B2", [0, 70], [60, 70], 3.5), part("B3", [120, 48], [60, 48], 2, { height: 50 })]), "three into one");
+  eq(P(many, "P").hidden.status, "exact", "three into one: hidden exact");
+  ok(Math.abs(P(many, "P").hidden.strips.reduce((t, s) => t + s.area.value, 0) - (4 * 96 + 3.5 * 96 + 2 * 50)) < 1e-9, "three into one: 384 + 336 + 100, each once");
+  // two butting partitions overlapping each other into the same strip → overlapping strips → hidden unavailable
+  const dbl = clean(room(R, [part("P", [60, 0], [60, 96]), part("B1", [0, 48], [58, 48]), part("B2", [10, 49], [58, 49], 2)]), "two butting partitions overlapping each other on one face");
+  ok(P(dbl, "P").hidden.status === "unavailable" && P(dbl, "P").hidden.reasons.some(r => r.code === "junction-strip-overlap"), "overlapping strips: never subtracted twice — unavailable");
+  // doorways stay where they are: B trimmed at its end a, its doorway offset still from the stored a
+  const dk = clean(room(R, [part("P", [60, 0], [60, 96]), part("B", [60, 48], [0, 48], 4, { door: { offset: 12, width: 30, height: 80 } })]), "doorway kept in place after the cut");
+  ok(res(dk, "B", "P").kind === "t" && P(dk, "B").effective.corners.every(c => c.x >= -1e-9 && c.x <= 58 + 1e-9), "trimmed at a (x = 58); doorway still 12…42 from the stored a (2…40 into the kept part)");
   // vertical contacts: side by side (hidden not modelled → hidden unavailable, C3a numbers unchanged); edge only
   const sb = clean(room(R, [part("A", [20, 20], [20, 80]), part("B", [24, 30], [24, 70])]), "side by side");
   ok(P(sb, "A").hidden.status === "unavailable" && P(sb, "A").status === "exact" && res(sb, "A", "B").code === "junction-contact-face", "side by side: hidden unavailable, C3a status unchanged");
@@ -344,7 +393,16 @@ const ctxOf = (rec, lr, flags = {}) => { const eff = coverageEffects(rec, lr); r
   const butting = m => pick1(m, p => p.junctions.some(j => j.resolution.kind === "t" && j.resolution.butting === p.id) && p.effective.area.value !== null);
   const withStrip = m => pick1(m, p => p.hidden.strips.length && p.hidden.strips[0].area.value !== null);
   const failedPool = code => samples.filter(s => s.m.partitions.some(p => p.reasons.some(r => r.code === code)));
+  const gold = ps => { const g = room(R, ps); return { g, m: measureRoom({ geo: g }) }; };
+  const twoM = gold([part("P1", [60, 0], [60, 96]), part("P2", [64, 10], [64, 90]), part("B", [0, 48], [62, 48])]);
+  const dblS = gold([part("P", [60, 0], [60, 96]), part("B1", [0, 48], [58, 48]), part("B2", [10, 49], [58, 49], 2)]);
+  const tallB = gold([part("P", [60, 0], [60, 96], 4, { height: 40 }), part("B", [0, 48], [58, 48])]);
+  const hangT = gold([part("P", [60, 0], [60, 96]), part("S", [0, 48], [60, 48], 4, { height: 96, float: 36 })]);
   const mutants = {
+    "one of two mains picked": [[twoM], m => { const b = m.partitions[2]; b.reasons = b.reasons.filter(r => r.code !== "junction-t-two-mains"); m.partitions[0].hidden.strips.push({ face: 1, along: [46, 50], up: [0, 96], by: "B", area: { value: 384, unit: "sqin", status: "exact", reasons: [], sources: [] } }); }],
+    "overlapping strips both subtracted": [[dblS], m => { const p = m.partitions[0]; p.hidden.status = "exact"; p.hidden.reasons = []; }],
+    "butt strip over the butting partition's full height": [[tallB], m => { const st = m.partitions[0].hidden.strips[0]; st.up = [0, 96]; st.area.value = 384; }],
+    "hanging strip from the floor": [[hangT], m => { const st = m.partitions[0].hidden.strips[0]; st.up = [0, 96]; st.area.value = 384; }],
     "shared block counted twice": [resolved, m => { const p = butting(m); p.effective.area.value = p.footprint.area.value; }],
     "trimmed to the axis, not the face": [resolved, m => { const p = butting(m); p.effective.area.value += 1; }],
     "main and butting swapped": [resolved, m => { const p = butting(m); const j = p.junctions.find(x => x.resolution.kind === "t" && x.resolution.butting === p.id); [j.resolution.main, j.resolution.butting] = [j.resolution.butting, j.resolution.main]; }],

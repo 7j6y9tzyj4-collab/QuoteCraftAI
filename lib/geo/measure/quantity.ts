@@ -17,7 +17,7 @@ export type MeasureCode =
   | "partition-missing" | "partition-end-corner" | "partition-mitre" | "partition-outside" | "partition-float" | "partition-door"
   | "partition-junction" | "junction-t-main-end" | "junction-t-through" | "junction-t-contained" | "junction-t-angle"
   | "junction-t-height" | "junction-t-glass" | "junction-t-door" | "junction-t-length" | "junction-l-pending"
-  | "junction-x-pending" | "junction-x-tie" | "junction-multiple" | "junction-contact-face" | "planned-c2" | "planned-c3" | "planned-c3b" | "planned-c3c";
+  | "junction-x-pending" | "junction-x-tie" | "junction-multiple" | "junction-contact-face" | "junction-t-two-mains" | "junction-strip-overlap" | "planned-c2" | "planned-c3" | "planned-c3b" | "planned-c3c";
 export type MeasureReason = { code: MeasureCode; text: string };
 export type Quantity = { value: number | null; unit: Unit; status: Status; reasons: MeasureReason[]; sources: SourceRef[] };
 
