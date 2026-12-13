@@ -34,7 +34,7 @@ only used answers are stored.
 |---|---|
 | `geoVersion` | Stage A model version (2) |
 | `migrator` | migration rules version (1). A different version → `outdated`: a new preview, never rewritten silently |
-| `source` | fingerprint of the old geometry fields (`length, width, height, outline, locks, openings, walls, parts, floorPos`) **and the room's place on the floor plan**. Any change → `stale` |
+| `source` | fingerprint of the old geometry fields (`length, width, height, outline, locks, openings, walls, parts, floorPos`), the items not in the model yet that decide `coverage` (`fixtures, ceiling`) **and the room's place on the floor plan**. Any change → `stale` |
 | `produced` | fingerprint of `geo` as produced. If `geo` is edited later, the record is `edited`: it is never re-migrated or rolled back (that work would be lost) |
 | `shape` | `rectangle` or `outline` |
 | `geo` | the canonical room (room frame, as drawn) |
@@ -62,7 +62,7 @@ corners, doors and windows), `components/FloorDraft.tsx` (floor plan) — and `d
 | height missing / unusable | 96" as the app shows it; room not complete | — |
 | no outline | the rectangle with its niches / cut corners, as the sketch draws it | — |
 | outline matching length × width, no niches / cuts | the outline, as stored (no shifting) | — |
-| outline matching, with niches / cuts (contradiction 13) | — | `room:shape` (rectangle, outline) |
+| outline matching, with niches / cuts (contradiction 13) | outline chosen → every old niche / cut (drawn or not) listed as left out | `room:shape` (rectangle, outline) |
 | outline not matching (H-4), 3 corners, or not a valid loop | — | `room:shape` (rectangle, outline — only when valid) |
 | outline wall IDs | saved IDs when valid and unique, else `w0…`; listed | — |
 | saved locks the outline does not keep exactly (contradiction 10) | dropped, listed | — |
@@ -89,7 +89,7 @@ corners, doors and windows), `components/FloorDraft.tsx` (floor plan) — and `d
 | repeated room IDs | refused (`ambiguous-room`) | — |
 
 Keys: an old element's key is its saved ID; a missing ID gives `opening-<i>` / `partition-<i>` / `part-<i>`, a
-repeated one `<id>@<i>` (parts: `part-<i>`). Canonical wall IDs of the rectangle: `A`, `B`, `C`, `D` (pieces `A~2` …),
+repeated one `<id>@<i>` (with `'` added until unused; parts: `part-<i>`). Generated keys never collide with saved IDs. Canonical wall IDs of the rectangle: `A`, `B`, `C`, `D` (pieces `A~2` …),
 niche walls `<part>:l`, `<part>:b`, `<part>:r`, cut walls `<part>:1`, `<part>:2`.
 
 ## 5. Floor plan

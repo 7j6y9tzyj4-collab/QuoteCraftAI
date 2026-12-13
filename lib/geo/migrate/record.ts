@@ -9,7 +9,7 @@
 import type { P, RoomGeo } from "../types";
 import { GEO_VERSION } from "../types";
 import type { Coverage } from "./read";
-import { GEOMETRY_FIELDS, finite, inches, isObj, list, type LegacyRoom } from "./legacy";
+import { GEOMETRY_FIELDS, UNSUPPORTED_FIELDS, finite, inches, isObj, list, type LegacyRoom } from "./legacy";
 
 /** Version of the migration rules. A rule change gets a new number; older records are reported, never rewritten. */
 export const MIGRATOR = 1 as const;
@@ -58,9 +58,11 @@ export function floorLayout(rooms: unknown[]): { pos: (P | null)[]; damaged: boo
     const L = inches(r.length) || 120, W = inches(r.width) || 96;
     let maxX = L;
     const o = isObj(r.outline) ? list((r.outline as { pts?: unknown }).pts) : [];
+    // the floor plan's rule, with loops (no argument spreading): a huge saved outline can neither throw nor hang here
     if (o.length >= 3 && o.every(q => Array.isArray(q) && finite(q[0]) && finite(q[1]))) {
-      const xs = o.map(q => (q as number[])[0]!), ys = o.map(q => (q as number[])[1]!);
-      if (Math.abs(Math.max(...xs) - Math.min(...xs) - L) < 0.2 && Math.abs(Math.max(...ys) - Math.min(...ys) - W) < 0.2) maxX = Math.max(...xs);
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      for (const q of o as number[][]) { x0 = Math.min(x0, q[0]!); x1 = Math.max(x1, q[0]!); y0 = Math.min(y0, q[1]!); y1 = Math.max(y1, q[1]!); }
+      if (Math.abs(x1 - x0 - L) < 0.2 && Math.abs(y1 - y0 - W) < 0.2) maxX = x1;
     }
     const fp = r.floorPos as { x?: unknown; y?: unknown } | undefined;
     const saved = isObj(fp) && finite(fp.x) && finite(fp.y) ? { x: fp.x, y: fp.y } : null;
@@ -71,10 +73,11 @@ export function floorLayout(rooms: unknown[]): { pos: (P | null)[]; damaged: boo
   return { pos, damaged };
 }
 
-/** The fingerprint of a room's old geometry and its place on the floor plan. */
+/** The fingerprint of everything the migration reads: the old geometry, the items it reports as not in the model yet
+ *  (they decide `coverage`), and the room's place on the floor plan. */
 export function sourceOf(room: LegacyRoom, floor: P): string {
   const g: Record<string, unknown> = {};
-  for (const k of GEOMETRY_FIELDS) g[k] = room[k];
+  for (const k of [...GEOMETRY_FIELDS, ...UNSUPPORTED_FIELDS]) g[k] = room[k];
   return hash({ geometry: g, floor });
 }
 

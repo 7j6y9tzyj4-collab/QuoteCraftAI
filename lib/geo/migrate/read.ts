@@ -140,13 +140,13 @@ function read(roomIn: unknown, decisions: Record<string, string>): Reading {
   if (Hread === null) inferred.push({ id: ROOM_ID, what: "height", note: `no usable height; ${DEFAULT_HEIGHT}" as the app shows it` });
 
   // ---- parts (niches / cut corners) as the sketch reads them, after the owner's answers
-  const all: PartIn[] = [];
+  const all: PartIn[] = [], partKeys: string[] = [];
   const partIds = new Set<string>();
   partsIn.forEach((x, i) => {
     const p = (isObj(x) ? x : {}) as LegacyPart;
     let id = validId(p.id) && !partIds.has(p.id) && p.id !== ROOM_ID ? p.id : `part-${i}`;
     while (partIds.has(id)) id = `${id}'`;
-    partIds.add(id);
+    partIds.add(id); partKeys.push(id);
     const kind = p.kind === "cut" ? "cut" : "add";
     const listKey = kind === "cut" ? CORNERS[i % 4]! : SIDES[i % 4]!, dropKey = kind === "cut" ? "AB" : "A";
     const wall = str(p.wall), rawA = length(p.length), rawD = length(p.depth), pos = str(p.pos) || "end";
@@ -205,7 +205,8 @@ function read(roomIn: unknown, decisions: Record<string, string>): Reading {
     walls = outlineWalls!;
     inferred.push(...outlineNotes);
     ans.drop("part-wall"); ans.drop("part-undrawn");   // the parts are not used with the outline
-    for (const p of parts) notMigrated.push({ id: p.id, what: "part", note: "the drawn outline was chosen: this niche / cut corner is not added to it (the floor plan and areas leave it out too)" });
+    // every old part — drawn or not — is left out of the outline and listed, so the room is never complete by omission
+    for (const p of partKeys) notMigrated.push({ id: p, what: "part", note: "the drawn outline was chosen: this niche / cut corner is not added to it (the floor plan and areas leave it out too)" });
   } else {
     // contradiction 6: a part drawn clamped is measured in full. Clamping depends on the other parts, so the parts
     // are drawn again after every part the owner leaves out.
@@ -277,7 +278,7 @@ function place(room: LegacyRoom, walls: Wall[], shape: "rectangle" | "outline", 
   list(room.openings).forEach((x, i) => {
     const o = (isObj(x) ? x : {}) as LegacyOpening;
     let key = validId(o.id) ? o.id : `opening-${i}`;
-    if (keys.has(key)) key = `${key}@${i}`;
+    if (keys.has(key)) { key = `${key}@${i}`; while (keys.has(key)) key = `${key}'`; }   // never a key already in use
     keys.add(key);
     const name = str(o.name), raw = o.count;
     const rc = (raw as unknown) || 1, nNum = Number(rc);                  // the sketch's own `o.count || 1`
@@ -438,7 +439,9 @@ function place(room: LegacyRoom, walls: Wall[], shape: "rectangle" | "outline", 
     const key = keyOf.get(out.id)!;
     notMigrated.push({ id: key, what: "opening", note: "overlapped another opening; left out by the owner" });
     const gone = new Set(idMap[key] ?? []);
+    const n0 = kept.length;
     kept = kept.filter(o => !gone.has(o.id));
+    if (kept.length === n0) kept = kept.filter(o => o !== out);   // always progress, whatever the idMap holds
     delete idMap[key];
   }
 
@@ -449,7 +452,7 @@ function place(room: LegacyRoom, walls: Wall[], shape: "rectangle" | "outline", 
   list(room.walls).forEach((x, i) => {
     const p = (isObj(x) ? x : {}) as LegacyInnerWall;
     let key = validId(p.id) ? p.id : `partition-${i}`;
-    if (pKeys.has(key)) key = `${key}@${i}`;
+    if (pKeys.has(key)) { key = `${key}@${i}`; while (pKeys.has(key)) key = `${key}'`; }
     pKeys.add(key);
     const q = (topic: string, reason: string, options: string[]) => ans.ask({ id: `partition:${key}:${topic}`, element: key, topic: `partition-${topic}`, reason, options });
     const left = (note: string) => notMigrated.push({ id: key, what: "partition", note });

@@ -53,4 +53,11 @@ Status:
 | B-3 | `count` above 50: the app loops over it (hang risk) and later openings' spread depends on it | never expanded; "one" or "skip"; later openings on that wall without `t` are not guessed (question) |
 | B-4 | Niches / cuts that make the rectangle cross itself | room not migrated (`rectangle-self-intersection`), nothing produced; the owner fixes the parts in the current app first |
 
-Codex findings for the Stage B PR are added below when the review runs.
+### Codex review of PR #33, round 1 — commit e55d014
+
+| # | Finding | Class | Verdict | Fix | Test (fails on e55d014) |
+|---|---|---|---|---|---|
+| B1-1 | Fixtures / tray ceiling added after migration leave the record "current" with old coverage | functional (wrong completeness) | confirmed | `source` also covers `fixtures`, `ceiling` | §7a |
+| B1-2 | Outline chosen: parts the sketch does not draw vanish from coverage → "complete" | critical (silent omission) | confirmed | every old part listed when the outline is chosen | §7b |
+| B1-3 | A 200 000-corner outline in any room throws in the floor layout (argument spread) | critical (crash) | confirmed | floor layout uses loops; `migrateRoom` / `rollbackRoom` never throw (`damaged-data`) | §7c |
+| B1-4 | Generated opening key can equal a saved ID → overlap answers loop forever | critical (hang) | confirmed | keys generated until unused (openings, partitions; oracle the same); overlap loop always progresses | §7d |

@@ -13,7 +13,7 @@ export function keys(items, prefix, dedupeWith) {
   const seen = new Set();
   return (items || []).map((x, i) => {
     let k = validId(x?.id) ? x.id : `${prefix}-${i}`;
-    if (dedupeWith === "@") { if (seen.has(k)) k = `${k}@${i}`; }
+    if (dedupeWith === "@") { if (seen.has(k)) { k = `${k}@${i}`; while (seen.has(k)) k = `${k}'`; } }
     else { if (!validId(x?.id) || seen.has(k) || k === "room") k = `${prefix}-${i}`; while (seen.has(k)) k = `${k}'`; }
     seen.add(k);
     return k;

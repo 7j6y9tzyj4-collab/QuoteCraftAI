@@ -43,7 +43,11 @@ const withRoom = (survey: LegacySurvey, index: number, room: LegacyRoom): Legacy
   ({ ...survey, rooms: list(survey.rooms).map((r, i) => (i === index ? room : r)) });
 const tokenOf = (rec: GeoRecord, previous: unknown) => { const { migratedAt: _t, ...rest } = rec; return hash({ record: rest, previous: previous ?? null }); };
 
+/** Never throws on a saved survey: anything unexpected is a refusal that changes nothing. */
 export function migrateRoom(survey: unknown, roomId: string, opts: { decisions?: Record<string, string>; confirm?: string; now?: string } = {}): MigrateResult {
+  try { return migrate(survey, roomId, opts); } catch { return { status: "invalid", error: "damaged-data" }; }
+}
+function migrate(survey: unknown, roomId: string, opts: { decisions?: Record<string, string>; confirm?: string; now?: string }): MigrateResult {
   const f = find(survey, roomId);
   if ("error" in f) return { status: "invalid", error: f.error };
   const { room, index, floor } = f;
@@ -76,6 +80,9 @@ export type RollbackResult = { status: "ok"; survey: LegacySurvey } | { status: 
 /** Removes the migration record: the room is again exactly the original. Refused when the canonical room was edited
  *  after migration (that work would be lost) or the record is damaged. */
 export function rollbackRoom(survey: unknown, roomId: string): RollbackResult {
+  try { return rollback(survey, roomId); } catch { return { status: "invalid", error: "damaged-data" }; }
+}
+function rollback(survey: unknown, roomId: string): RollbackResult {
   const f = find(survey, roomId);
   if ("error" in f) return { status: "invalid", error: f.error };
   const st = recordStatus(f.room, f.floor);

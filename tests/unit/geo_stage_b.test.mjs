@@ -321,6 +321,46 @@ function verify(survey, idx, dec, rec, val) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// 7. Regressions from the Codex review of PR #33, round 1 — each fails on e55d014.
+{
+  // (a) an unsupported item added after a complete migration makes the record stale (coverage is recomputed)
+  const s = survey0(room0());
+  const { r, decisions } = ready(s, "r");
+  const done = confirm(s, "r", decisions, r.token);
+  ok(done.record.coverage.complete, "7a complete at first");
+  const fx = { ...done.survey, rooms: [{ ...done.survey.rooms[0], fixtures: [{ id: "f", type: "toilet", wall: "A", t: 0.5, w: 20, d: 28 }] }] };
+  eq(surveyStatus(fx)[0].status, "stale", "7a fixture added → stale");
+  const again = ready(fx, "r");
+  ok(!again.r.record.coverage.complete, "7a new preview is not complete");
+  eq(surveyStatus({ ...done.survey, rooms: [{ ...done.survey.rooms[0], ceiling: { cx: 1, cy: 1, tiers: [] } }] })[0].status, "stale", "7a tray ceiling added → stale");
+}
+{
+  // (b) the drawn outline chosen: parts the sketch does not draw are listed too, never complete by omission
+  const s = survey0(room0({ outline: { pts: [[0, 0], [120, 0], [120, 96], [0, 96]] }, parts: [{ id: "n", name: "niche", kind: "add", length: "", depth: "10", wall: "A" }] }));
+  const x = ready(s, "r", { "room:shape": "outline" });
+  ok(!x.r.record.coverage.complete && x.r.record.coverage.notMigrated.some(m => m.id === "n" && m.what === "part"), "7b undrawn part listed with the outline");
+  eq(verify(s, 0, x.decisions, x.r.record, num), [], "7b verify");
+}
+{
+  // (c) a huge outline in another room neither throws nor blocks this room; in its own room it is a limit
+  const huge = Array.from({ length: 200000 }, (_, i) => [i % 120, Math.floor(i / 120) % 96]);
+  const s = survey0(room0({ id: "big", outline: { pts: huge } }), room0({ id: "r" }));
+  const t0 = Date.now();
+  ok(ready(s, "r").r.status === "ready", "7c the other room migrates");
+  eq(migrateRoom(s, "big").status, "incomplete", "7c the huge room: incomplete");
+  ok(rollbackRoom(s, "r").status === "unchanged" && Date.now() - t0 < 5000, "7c rollback works, quickly");
+}
+{
+  // (d) generated keys never collide with saved IDs; leaving out overlapping openings always ends
+  const doors = ["x@2", "x", "x"].map(id => ({ id, name: "Door", w: "32", h: "80", count: 1, wall: "A", t: 0.5 }));
+  const s = survey0(room0({ openings: doors }));
+  const q = migrateRoom(s, "r").questions.filter(x => x.topic === "opening-overlap").map(x => x.element);
+  eq(new Set(q).size, 3, "7d three distinct keys");
+  const x = drive(s, "r", o => o.options[o.options.length - 1]).r;
+  ok(x.status === "ready" && x.record.geo.openings.length === 1 && x.record.coverage.notMigrated.length === 2, "7d migration ends: two left out settle the overlap, one stays");
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // 5. Seeded random surveys.
 const stats = { rooms: 0, ready: 0, incomplete: 0, confirmed: 0, openings: 0, partitions: 0, parts: 0, questions: 0, complete: 0 };
 const samples = [];

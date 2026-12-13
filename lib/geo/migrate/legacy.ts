@@ -33,7 +33,8 @@ export const LIMITS = { count: 50, openings: 200, outlinePoints: 500, parts: 50,
 /** The legacy fields that are the room's geometry. Their values (plus the room's place on the floor) are the
  *  migration's source: when any of them changes, an earlier migration is stale. Nothing else is read. */
 export const GEOMETRY_FIELDS = ["length", "width", "height", "outline", "locks", "openings", "walls", "parts", "floorPos"] as const;
-/** Legacy fields that are geometry but not part of the Stage A model yet: kept untouched, reported. */
+/** Legacy fields that are geometry but not part of the Stage A model yet: kept untouched, reported. They decide the
+ *  record's coverage, so they are part of the source fingerprint too (Codex, PR #33). */
 export const UNSUPPORTED_FIELDS = ["fixtures", "ceiling"] as const;
 
 export const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
