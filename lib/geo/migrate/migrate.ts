@@ -103,11 +103,10 @@ export function surveyStatus(survey: unknown): { id: unknown; status: RecordStat
 /** Old (as drawn today) and new (canonical) for every element, with the notes that apply to it. */
 function previewOf(rec: GeoRecord, drawn: Drawn[]): Preview {
   const fp = footprints(rec.geo), items: PreviewItem[] = [];
-  const legacyOf = new Map<string, string>();
-  for (const [k, ids] of Object.entries(rec.idMap)) for (const id of ids) legacyOf.set(id, k);
   const notes = (id: string, legacyId: string) => [...rec.coverage.inferred, ...rec.coverage.notMigrated].filter(n => n.id === id || n.id === legacyId).map(n => n.note);
   for (const w of rec.geo.walls) items.push({ id: w.id, legacyId: w.id, what: "wall", old: null, new: fp.get(w.id) ?? null, notes: notes(w.id, w.id) });
-  for (const d of drawn) { const legacyId = legacyOf.get(d.id) ?? d.id; items.push({ id: d.id, legacyId, what: d.what, old: d, new: fp.get(d.id) ?? null, notes: notes(d.id, legacyId) }); }
+  // everything the app draws today, migrated or left out: the old place is always shown next to the new one (or none)
+  for (const d of drawn) items.push({ id: d.id, legacyId: d.legacyId, what: d.what, old: d, new: d.id ? fp.get(d.id) ?? null : null, notes: notes(d.id, d.legacyId) });
   for (const n of rec.coverage.notMigrated) if (!items.some(x => x.legacyId === n.id)) items.push({ id: "", legacyId: n.id, what: n.what, old: null, new: null, notes: [n.note] });
   return { shape: rec.shape, geo: rec.geo, floor: rec.floor, items, coverage: rec.coverage, decisions: rec.decisions };
 }

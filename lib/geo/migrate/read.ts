@@ -27,7 +27,7 @@ export type Question = { id: string; element: string; topic: string; reason: str
 export type Note = { id: string; what: string; note: string };
 export type Coverage = { complete: boolean; notMigrated: Note[]; inferred: Note[] };
 /** Where an element is drawn today (room frame), for the preview and the tests. */
-export type Drawn = { id: string; what: "opening" | "partition"; a: P; b: P; z0?: number; z1?: number };
+export type Drawn = { id: string; legacyId: string; what: "opening" | "partition"; a: P; b: P; z0?: number; z1?: number };   // id "" when not migrated
 export type Reading =
   | { status: "incomplete"; reasons: string[] }
   | { status: "questions"; questions: Question[]; used: Record<string, string> }
@@ -188,6 +188,13 @@ function read(roomIn: unknown, decisions: Record<string, string>): Reading {
     const xs = opts.map(p => p.x), ys = opts.map(p => p.y);
     counts = Math.abs(Math.max(...xs) - Math.min(...xs) - L) < 0.2 && Math.abs(Math.max(...ys) - Math.min(...ys) - W) < 0.2;
   }
+  // the PR #29 engine's own walls, for openings already saved in its model (wallId + at): its outline whenever it
+  // counted there (4+ corners, box = length × width), otherwise the full rectangle A–D — whatever shape is chosen here
+  let pr29: Wall[] | null = null;
+  if (ptsOk && opts.length >= 4) {
+    const xs = opts.map(p => p.x), ys = opts.map(p => p.y);
+    if (Math.abs(Math.max(...xs) - Math.min(...xs) - L) < 0.2 && Math.abs(Math.max(...ys) - Math.min(...ys) - W) < 0.2) pr29 = outlineToWalls(room, opts, []);
+  }
   let shape: "rectangle" | "outline" = "rectangle";
   if (room.outline !== undefined && room.outline !== null) {
     if (counts && partsIn.length === 0) shape = "outline";
@@ -229,7 +236,7 @@ function read(roomIn: unknown, decisions: Record<string, string>): Reading {
   if (ans.asked.length) return { status: "questions", questions: ans.asked, used: ans.used };
   const loopErr = loopErrors(walls);
   if (loopErr.length) return { status: "incomplete", reasons: [`${shape}-${loopErr[0]}`] };
-  return place(room, walls, shape, L, W, H, ans, notMigrated, inferred, Hread === null);
+  return place(room, walls, shape, pr29, L, W, H, ans, notMigrated, inferred, Hread === null);
 }
 
 /** The drawn outline's walls: saved IDs when valid and unique, otherwise w0, w1 …; locks kept only where they hold. */
@@ -257,7 +264,7 @@ function outlineToWalls(room: LegacyRoom, pts: P[], inferred: Note[]): Wall[] {
 // Doors, windows and partitions on the chosen walls.
 type OpenIn = { o: LegacyOpening; i: number; key: string; side: string; drawnSide: string; ow: number | null; oh: number | null; copies: number; nNum: number; name: string };
 
-function place(room: LegacyRoom, walls: Wall[], shape: "rectangle" | "outline", L: number, W: number, H: number, ans: Answers,
+function place(room: LegacyRoom, walls: Wall[], shape: "rectangle" | "outline", pr29Outline: Wall[] | null, L: number, W: number, H: number, ans: Answers,
   notMigrated: Note[], inferred: Note[], heightInferred: boolean): Reading {
   const taken = new Set<string>([ROOM_ID, ...walls.map(w => w.id)]);
   const idMap: Record<string, string[]> = {};
@@ -345,7 +352,7 @@ function place(room: LegacyRoom, walls: Wall[], shape: "rectangle" | "outline", 
   // openings already in the PR #29 model (wallId + at): on that engine's walls (rectangle A–D or the outline)
   for (const it of items) {
     if (it.side !== "" || skip.has(it.key)) continue;
-    const pr29 = shape === "outline" ? walls : ([0, 1, 2, 3].map(k => ({ id: SIDES[k]!, a: corner[k]!, b: corner[(k + 1) % 4]! })) as Wall[]);
+    const pr29 = pr29Outline ?? ([0, 1, 2, 3].map(k => ({ id: SIDES[k]!, a: corner[k]!, b: corner[(k + 1) % 4]! })) as Wall[]);
     const w = pr29.find(x => x.id === it.o.wallId);
     const ow = it.ow ?? 0, at0 = it.o.at as number;
     if (!w) { const a = ans.ask({ id: `opening:${it.key}:place`, element: it.key, topic: "opening-place", reason: `saved on wall "${String(it.o.wallId)}", which this room does not have`, options: ["skip"] }); if (a) skip.add(it.key); continue; }
@@ -427,7 +434,7 @@ function place(room: LegacyRoom, walls: Wall[], shape: "rectangle" | "outline", 
       if (hinge) op.hinge = hinge;
       if (it.name) op.label = it.name;
       openings.push(op); ids.push(id); keyOf.set(id, it.key);
-      drawnList.push({ id, what: "opening", a: s.a, b: s.b, z0, z1 });
+      drawnList.push({ id, legacyId: it.key, what: "opening", a: s.a, b: s.b, z0, z1 });
     }
     idMap[it.key] = ids;
   }
@@ -451,7 +458,7 @@ function place(room: LegacyRoom, walls: Wall[], shape: "rectangle" | "outline", 
   // ---- partitions
   const draftRoom: RoomGeo = { version: GEO_VERSION, height: H, walls, openings: [], partitions: [] };
   const partitions: Partition[] = [];
-  const pKeys = new Set<string>();
+  const pKeys = new Set<string>(keys);   // one key space for openings and partitions: idMap never mixes them
   list(room.walls).forEach((x, i) => {
     const p = (isObj(x) ? x : {}) as LegacyInnerWall;
     let key = validId(p.id) ? p.id : `partition-${i}`;
@@ -509,7 +516,7 @@ function place(room: LegacyRoom, walls: Wall[], shape: "rectangle" | "outline", 
     if (id !== key) inferred.push({ id, what: "partition", note: `the saved ID "${key}" is missing, repeated or taken: a new one was given` });
     partitions.push({ ...final, id });
     idMap[key] = [id];
-    drawnList.push({ id, what: "partition", a: part.a, b: part.b });
+    drawnList.push({ id, legacyId: key, what: "partition", a: part.a, b: part.b });
   });
 
   // ---- what the model does not hold yet
@@ -525,5 +532,7 @@ function place(room: LegacyRoom, walls: Wall[], shape: "rectangle" | "outline", 
   const nm = dedupe(notMigrated), inf = dedupe(inferred).filter(x => !nm.some(n => n.id === x.id && n.what === x.what));
   const keptIds = new Set(kept.map(o => o.id));
   return { status: "built", geo, idMap, coverage: { complete: nm.length === 0 && !heightInferred, notMigrated: nm, inferred: inf }, used: ans.used,
-    drawn: drawnList.filter(d => d.what !== "opening" || keptIds.has(d.id)), shape };
+    drawn: [...drawnList.map(d => (d.what === "opening" && !keptIds.has(d.id) ? { ...d, id: "" } : d)),
+      ...copies.filter(c => !Object.hasOwn(idMap, c.item.key) && !drawnList.some(d => d.legacyId === c.item.key))
+        .map(c => ({ id: "", legacyId: c.item.key, what: "opening" as const, a: c.a, b: c.b, z0: c.z0, z1: c.z1 }))], shape };
 }

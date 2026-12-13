@@ -89,7 +89,7 @@ corners, doors and windows), `components/FloorDraft.tsx` (floor plan) — and `d
 | repeated room IDs | refused (`ambiguous-room`) | — |
 
 Keys: an old element's key is its saved ID; a missing ID gives `opening-<i>` / `partition-<i>` / `part-<i>`, a
-repeated one `<id>@<i>` (with `'` added until unused; parts: `part-<i>`). Generated keys never collide with saved IDs. Canonical wall IDs of the rectangle: `A`, `B`, `C`, `D` (pieces `A~2` …),
+repeated one `<id>@<i>` (with `'` added until unused; parts: `part-<i>`). Generated keys never collide with saved IDs; openings and partitions share one key space. Canonical wall IDs of the rectangle: `A`, `B`, `C`, `D` (pieces `A~2` …),
 niche walls `<part>:l`, `<part>:b`, `<part>:r`, cut walls `<part>:1`, `<part>:2`.
 
 ## 5. Floor plan
@@ -107,4 +107,5 @@ them the room (or that count) is not expanded or migrated; a damaged record cann
 
 Stage C (validated measurements), any screen, retiring the PR #29 lazy migration (M-4, at UI integration), fixtures
 (L-3), door swing / corner conflicts (L-4), tray ceilings in the model (L-2). PR #29-format openings (`wallId` +
-`at`) are read on that engine's walls, though that format never reached production.
+`at`) are resolved on that engine's own walls (its outline when it counted there, else the full rectangle) and then
+checked against the chosen walls, though that format never reached production.

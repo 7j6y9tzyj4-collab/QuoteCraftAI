@@ -74,7 +74,7 @@ function verify(survey, idx, dec, rec, val) {
       if (!(`opening:${key}:kind` in dec) && (f.kind === "window") === drawnFromFloor(o?.name)) v.push(`kind:${id}`);
     });
   }
-  const pk = keys(room.walls, "partition", "@");
+  const pk = keys(room.walls, "partition", "@", sk.openingKeys);
   for (const [i, key] of pk.entries()) {
     const inMap = Object.hasOwn(rec.idMap, key), left = nm.has(`partition:${key}`);
     if (inMap === left) { v.push(`partition-accounted:${key}`); continue; }
@@ -383,6 +383,36 @@ function verify(survey, idx, dec, rec, val) {
   const r = migrateRoom(s, "r");
   ok(r.status === "needs-decision" && r.questions.some(q => q.id === "part:n2:wall"), "8c the part question is asked");
   for (const a of ["survey", "skip"]) ok(ready(s, "r", { "part:n2:wall": a }).r.status === "ready", `8c answer ${a} → ready`);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// 9. Regressions from the Codex review of PR #33, round 3 — each fails on e5bbd1e.
+{
+  // (a) an opening and a partition with the same saved ID keep separate keys, mappings and notes
+  const s = survey0(room0({ openings: [{ id: "same", name: "Door", w: "30", h: "80", count: 1, wall: "A", t: 0.5 }], walls: [{ id: "same", x1: 10, y1: 50, x2: 100, y2: 50, access: 1 }] }));
+  const x = ready(s, "r");
+  const keysOf = Object.keys(x.r.record.idMap).sort();
+  ok(keysOf.length === 2 && x.r.record.idMap.same.length === 1 && x.r.record.geo.openings[0].id === x.r.record.idMap.same[0], "9a door keeps 'same', partition gets its own key");
+  const door = x.r.preview.items.find(i => i.what === "opening");
+  ok(door && !door.notes.some(n => /hatch/.test(n)), "9a partition notes never shown on the door");
+  eq(verify(s, 0, x.decisions, x.r.record, num), [], "9a verify");
+}
+{
+  // (b) an opening left out still shows where it is drawn today in the preview
+  const s = survey0(room0({ openings: [{ id: "a", name: "Door", w: "30", h: "80", count: 1, wall: "A", t: 0.5 }, { id: "b", name: "Door", w: "30", h: "80", count: 1, wall: "A", t: 0.5 }] }));
+  const x = ready(s, "r", { "opening:a:overlap": "skip" });
+  const it = x.r.preview.items.find(i => i.legacyId === "a");
+  ok(it && it.old && it.new === null && near(it.old.a[0] ?? it.old.a.x, 45), "9b old place shown, new: none");
+}
+{
+  // (c) a PR #29 opening (wallId + at) is read on that engine's own walls, whatever shape is chosen
+  const room = room0({ outline: { pts: [[30, 20], [150, 20], [150, 116], [30, 116]], ids: ["A", "B", "C", "D"] }, parts: [{ id: "n", name: "niche", kind: "add", length: "20", depth: "10", wall: "C" }],
+    openings: [{ id: "d", name: "Door", w: "30", h: "80", count: 1, wallId: "A", at: 10 }] });
+  const s = survey0(room);
+  const rect = migrateRoom(s, "r", { decisions: { "room:shape": "rectangle" } });
+  ok(rect.status === "needs-decision" && rect.questions.some(q => q.id === "opening:d:place"), "9c rectangle: the door is not on it → asked");
+  const out = ready(s, "r", { "room:shape": "outline" }), f = geoFootprint(out.r.record.geo).get("d");
+  eq([f.sx, f.sy, f.ex, f.ey], [40, 20, 70, 20], "9c outline: where PR #29 placed it");
 }
 
 // ---------------------------------------------------------------------------------------------------------------

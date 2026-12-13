@@ -9,8 +9,8 @@ const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k];
 const validId = v => typeof v === "string" && v.length > 0;
 
 /** The keys the migration spec gives old elements (saved ID, else a positional one; a repeat gets "@index"). */
-export function keys(items, prefix, dedupeWith) {
-  const seen = new Set();
+export function keys(items, prefix, dedupeWith, taken = []) {
+  const seen = new Set(taken);   // openings and partitions share one key space
   return (items || []).map((x, i) => {
     let k = validId(x?.id) ? x.id : `${prefix}-${i}`;
     if (dedupeWith === "@") { if (seen.has(k)) { k = `${k}@${i}`; while (seen.has(k)) k = `${k}'`; } }
