@@ -11,6 +11,7 @@ import { migrateRoom } from "../../lib/geo/migrate/migrate.ts";
 import { generator, rng } from "./geo/legacyGen.mjs";
 import { Q, ABS, close, unionArea, coverageEffects, outOfRange } from "./geo/measureOracle.mjs";
 import { partitionOracle, junctionOracle, partitionCoverage } from "./geo/partitionOracle.mjs";
+import { resolveOracle } from "./geo/junctionOracle.mjs";
 
 let n = 0;
 const T0 = Date.now(), lap = l => { if (process.env.C3A_TIME) console.error(`${l}: ${((Date.now() - T0) / 1000).toFixed(1)}s`); };
@@ -53,7 +54,9 @@ function oracleOf(geo) {
     if (k.ambiguous) { hit(cover.junction, "ambiguous (skipped)"); J[i].set(geo.partitions[j].id, null); J[j].set(geo.partitions[i].id, null); continue; }
     J[i].set(geo.partitions[j].id, k); J[j].set(geo.partitions[i].id, k);
   }
-  const r = { O, J }; ORACLE.set(geo, r); return r;
+  const pairs = [];
+  for (let i = 0; i < O.length; i++) for (const [other, k] of J[i]) { const j = geo.partitions.findIndex(x => x.id === other); if (k && i < j) pairs.push({ i, j, kind: k.kind }); }
+  const r = { O, J, R: resolveOracle(geo, O, pairs) }; ORACLE.set(geo, r); return r;
 }
 /** ctx: { base, height, tray, ceilingOff, shape, cov: {per, missing} } — expected dependency statuses. */
 function check(m, geo, ctx = {}, note = true) {
@@ -61,7 +64,7 @@ function check(m, geo, ctx = {}, note = true) {
   const base = ctx.base ?? "exact", hgt = ctx.height ?? "exact", tray = ctx.tray ?? "exact", shape = ctx.shape ?? "exact", ceilingOff = !!ctx.ceilingOff;
   const cov = ctx.cov ?? { per: new Map(), missing: false };
   if (m.partitions.length !== geo.partitions.length || m.partitions.some((p, i) => p.id !== geo.partitions[i].id)) return ["partitions: ids / order"];
-  const { O, J } = oracleOf(geo);
+  const { O, J, R: JR } = oracleOf(geo);
   const H = geo.height;
   m.partitions.forEach((pm, i) => {
     const p = geo.partitions[i], o = O[i], tag = `partition ${p.id}`;
@@ -107,7 +110,6 @@ function check(m, geo, ctx = {}, note = true) {
     if (tcs !== "unavailable" && pm.touchesCeiling.value !== (o.z1 >= H - 1e-6)) v.push(`${tag}: touchesCeiling value`);
     if (tcs === "unavailable" && pm.touchesCeiling.value !== null) v.push(`${tag}: touchesCeiling valued while unavailable`);
     // junctions
-    let overlap = false;
     for (const [other, k] of J[i]) {
       const e = pm.junctions.find(x => x.with === other);
       if (k === null) continue;
@@ -116,11 +118,12 @@ function check(m, geo, ctx = {}, note = true) {
       if (e.kind !== k.kind) v.push(`${tag}: junction with ${other} ${e.kind} ≠ ${k.kind}`);
       if (!near(e.overlapArea, k.overlapArea, 1e-7)) v.push(`${tag}: overlap with ${other} ${e.overlapArea} ≠ ${k.overlapArea}`);
       if (!near(e.gap, k.gap, 1e-7)) v.push(`${tag}: gap to ${other} ${e.gap} ≠ ${k.gap}`);
-      if (k.kind === "volume-overlap") overlap = true;
       if (note && i < geo.partitions.findIndex(x => x.id === other)) hit(cover.junction, k.kind);
     }
     for (const e of pm.junctions) if (!J[i].has(e.with)) v.push(`${tag}: junction with ${e.with} not expected`);
-    const status = worst(top, bottom, area, ...(bad ? [] : o.contacts.map(() => worst(top, shape))), tcs, overlap ? "unavailable" : "exact");
+    // C3a.1: an overlap is unavailable unless its junction is resolved (approved T rule)
+    const unresolved = JR.per[i].problems.size > 0;
+    const status = worst(top, bottom, area, ...(bad ? [] : o.contacts.map(() => worst(top, shape))), tcs, unresolved ? "unavailable" : "exact");
     if (pm.status !== status) v.push(`${tag}: status ${pm.status} ≠ ${status}`);
     if (note) hit(cover.status, `partition/${pm.status}`);
   });

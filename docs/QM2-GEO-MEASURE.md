@@ -140,6 +140,58 @@ C3a measures where each partition is, not its surfaces (C3b) or room totals (C3c
 - **Not in C3a.** Partition surfaces, glass area, reveals, niche surfaces (C3b); exposed wall / floor / ceiling,
   occupied and net air volume (C3c) — all `unavailable` with `planned-c3b` / `planned-c3c`.
 
+## 2c. C3a.1 — junction resolution (approved 13 December 2026, issue #36)
+
+Code: `lib/geo/measure/junctions.ts`; output: `partitions[i].junctions[k].resolution`, `effective`, `hidden`, `caps`.
+The stored geometry is never changed; nothing is decided by element order or ID.
+
+- **Classification** of a volume overlap: the axis ends of each partition inside the other's footprint (or within
+  1e-6") — exactly one partition → **T** (it is the butting one, the other the main); both → **L**; neither → **X**; a
+  third partition in the shared block (thicker than 1e-6") → **multiple**.
+- **T (approved rule).** The butting partition is measured to the actual face of the main: each of its face lines is
+  cut at the main's near face line (the face toward the butting partition's other end):
+  `s_σ = ((Q − base_σ) × u_m) / (u_b × u_m)`. Its trimmed footprint is `effective`; the main keeps its whole footprint,
+  so the shared block is counted once: `A_main + A_butting' = area(main ∪ butting)` and, the butting partition's
+  height lying within the main's, `V_main + V_butting' = volume(main ∪ butting)`. The main's face loses a strip
+  `t_b / |sin φ|` wide (φ between the axes) over the butting partition's height (`hidden.strips`); the butting end has
+  no cap (`caps.*.kind = "trimmed"`).
+- **T conditions** (otherwise unavailable, reason in brackets): the shared block on the main's straight part
+  (`junction-t-main-end`); the butting end's corners inside the main (`junction-t-through`); one end only
+  (`junction-t-contained`); φ ≥ 1° (`junction-t-angle`); the butting partition's height within the main's
+  (`junction-t-height`); the main not glass (`junction-t-glass`); no doorway / niche of the main over the strip and
+  none of the butting partition in its cut-off part or new joint zone (`junction-t-door`); faces with length after the
+  cuts (`junction-t-length`).
+- **Butting T drawn to the face** (vertical contact, both end corners on the main's face line): the same strip, nothing
+  trimmed (`caps.*.kind = "butt"`). A contact along a vertical line hides nothing. Any other contact with length (faces
+  side by side, an end against part of a face) is not modelled yet: `hidden.status` unavailable
+  (`junction-contact-face`); C3a's numbers for those partitions are unchanged.
+- **One end meeting two partitions** (cut at one and flush against another, or cut at two): never chosen — the end is
+  unmeasurable (`junction-t-two-mains`), and neither main gets a strip from it (their `hidden` is unavailable).
+- **Vertical contact, not the full height.** A snapped T's strip spans the butting partition's own interval (it lies
+  within the main's); a flush butt's strip spans only the shared interval (a hanging slab or a low main hides only
+  where they meet). Strips on one face that overlap would be subtracted twice: that face's `hidden` is unavailable
+  (`junction-strip-overlap`).
+- **Doorways at a flush butt** (Codex round 1): a doorway of the butting partition reaching its end leaves only the
+  material above its head in contact (the strip starts at the head; a doorway as tall as the contact hides nothing);
+  a doorway or niche of the main over the contact, or a niche reaching the butting end, makes that face's `hidden`
+  unavailable (`junction-butt-door`).
+- **A doorway ending exactly at a snapped-T cut** (Codex round 2): at a square cut only the material above its head
+  meets the main (strip and cap from the head up; as tall as the branch → nothing hidden); at an oblique cut, or a
+  niche ending there, unavailable (`junction-t-door`).
+- **A strip's bounds carry their statuses:** the lower bound from a slab bottom measured down from a full-height top,
+  or an upper bound at a full-height top, rests on the room height and tray ceiling, whichever partition sets it.
+- **Cut-back hosts:** a partition cut at its own main keeps only the strips that still lie on its trimmed faces; a
+  contact on the cut-off part makes both partitions' `hidden` unavailable (`junction-strip-outside`).
+- **Doorways and niches never move:** offsets stay measured from the stored `a`; a cut only shortens the effective
+  footprint at the joint, and a doorway or niche reaching the cut-off part makes the T unavailable.
+- **L and X** (rules approved for Stage C3a.2): classified and unavailable (`junction-l-pending`,
+  `junction-x-pending`; an X with equal heights and thicknesses `junction-x-tie`). `resolution.through` names the
+  partition that would run through an X under the approved rule (taller, then thicker).
+- **Statuses.** `effective.area`: the partition's own footprint statuses, plus its mains' own coverage when trimmed;
+  `effective.volume` adds the top / bottom statuses; a strip: both partitions' coverage and, for a full-height butting
+  partition, the room height and tray ceiling; `hidden.status`: the worst of its strips, or unavailable for an
+  unmodelled contact or an unresolved junction.
+
 ## 3. Units and display
 
 Inches inside, never rounded. Factors are exact definitions: 1 ft = 12 in, 1 sq ft = 144 sq in, 1 cu ft = 1 728 cu in,
@@ -184,6 +236,12 @@ C3a (owner, 13 December 2026, approved and merged — PR #42; C1 and C2 risks st
 overlap and makes both partitions unavailable — a joint rule for C3b/C3c is the owner's decision; a contact meeting an
 opening is flagged, not resolved (C3c); the oracle shares its author with the engine (independent audit before
 production). Recorded in `ROADMAP.md`.
+
+C3a.1 (owner, 13 December 2026, approved and merged — PR #44): L and X stay unavailable until Stage C3a.2; contacts
+with length other than a flush butt (faces side by side) leave `hidden` unavailable; a butting partition taller than
+a snapped main (stepped end) stays unavailable; doorways / niches at a joint as listed in §2c are unavailable, and a
+doorway ending within 1e-6" of a cut counts as ending at it; the shared-block test uses the axis end points, so an end
+within 1e-6" of a footprint counts as inside; oracle and engine share an author. Recorded in `ROADMAP.md`.
 
 ## 7. Not in C1 / C2 / C3a
 

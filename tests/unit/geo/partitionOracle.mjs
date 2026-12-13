@@ -41,7 +41,7 @@ const rq = q => { const t = q.n * ONE, r = t / q.d; return new Q(t % q.d !== 0n 
 const rp = p => ({ x: rq(p.x), y: rq(p.y) });
 
 /** Point strictly inside / on boundary (within TOL) / outside a simple polygon (exact ray crossing + distances). */
-function where(pt, poly) {
+export function where(pt, poly) {
   for (let i = 0; i < poly.length; i++) if (segDist2(pt, poly[i], poly[(i + 1) % poly.length]).cmp(TOL2) <= 0) return "on";
   let c = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
@@ -158,15 +158,15 @@ export function convexOverlap(A, B) {
     const tt = rqf(cross(sub(c, a), s).div(den)), uu = rqf(cross(sub(c, a), r).div(den));
     if (tt.cmp(Z) >= 0 && tt.cmp(new Q(1n)) <= 0 && uu.cmp(Z) >= 0 && uu.cmp(new Q(1n)) <= 0) pts.push(addp(a, scale(r, tt)));
   }
-  if (pts.length < 3) return { area: Z, width: 0 };
+  if (pts.length < 3) return { area: Z, width: 0, hull: [] };
   const srt = [...pts].sort((p, q) => p.x.cmp(q.x) || p.y.cmp(q.y));
   const half = arr => { const h = []; for (const p of arr) { while (h.length >= 2 && sgn(cross(sub(h[h.length - 1], h[h.length - 2]), sub(p, h[h.length - 2]))) <= 0) h.pop(); h.push(p); } h.pop(); return h; };
   const hull = [...half(srt), ...half([...srt].reverse())];
-  if (hull.length < 3) return { area: Z, width: 0 };
+  if (hull.length < 3) return { area: Z, width: 0, hull: [] };
   // smallest width: for each hull edge, the farthest hull point from its line (exact cross / float length)
   let width = Infinity;
   for (let i = 0; i < hull.length; i++) { const a = hull[i], e = sub(hull[(i + 1) % hull.length], a), l = Math.sqrt(num(dot(e, e))); if (l <= 1e-12) continue; width = Math.min(width, Math.max(...hull.map(q => Math.abs(num(cross(e, sub(q, a)))) / l))); }
-  return { area: shoelace(hull), width: Number.isFinite(width) ? width : 0 };
+  return { area: shoelace(hull), width: Number.isFinite(width) ? width : 0, hull };
 }
 /** Smallest distance between two polygons' edges (floats; 0 when edges cross). */
 export function polyGapF(A, B) {
@@ -211,3 +211,5 @@ export function partitionCoverage(record, geo) {
   }
   return { per, missing };
 }
+
+export const qa = { P, sub, addp, scale, cross, dot, norm, rq, rp, segDist2, num, Z, HALF, TOL };
