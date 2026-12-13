@@ -54,7 +54,7 @@ export function resolveOracle(geo, O, pairsIn) {
   for (const x of joins) {
     const same = joins.filter(y => y.b === x.b && y.e === x.e);
     if (same.length > 1) { per[x.b].problems.add("junction-t-two-mains"); per[x.m].hiddenUnknown = true; per[x.m].unknownCodes.add("junction-t-two-mains"); pairs.set(x.key, { ...pairs.get(x.key), code: "junction-t-two-mains" }); continue; }
-    per[x.m].strips.push(x.strip); per[x.b].caps[x.e] = x.cap; if (x.trim) per[x.b].trims.push(x.trim);
+    if (x.strip) per[x.m].strips.push(x.strip); per[x.b].caps[x.e] = x.cap; if (x.trim) per[x.b].trims.push(x.trim);
   }
   // overlapping strips on one face would be subtracted twice
   per.forEach(x => {
@@ -68,7 +68,7 @@ export function resolveOracle(geo, O, pairsIn) {
   for (const x of joins) {
     if (joins.filter(y => y.b === x.b && y.e === x.e).length > 1) continue;
     const host = per[x.m], f = host.effective;
-    if (!f || !host.trims.length) continue;
+    if (!f || !host.trims.length || !x.strip) continue;
     const A = ax[x.m].A, D = ax[x.m].D, L = num(ax[x.m].L), sOf = q => num(dot(sub(q, A), D)) / L;
     const [p0, p1] = x.strip.face === 1 ? [f[0], f[1]] : [f[3], f[2]];
     const lo = Math.min(sOf(p0), sOf(p1)), hi = Math.max(sOf(p0), sOf(p1));
@@ -127,7 +127,12 @@ function tee(parts, O, ax, m, b, e, S) {
   const sb = corners.map(q => num(dot(sub(q, ab.A), ab.u)));
   const keepTo = e === "b" ? Math.min(...sb) : Math.max(...sb);
   if (feats(pb).some(([f0, f1]) => (e === "b" ? f1 > keepTo + T : f0 < keepTo - T))) return { code: "junction-t-door" };
-  return { corners, strip: { face: side, along: [s0, s1], up: [B.z0, B.z1], by: pb.id } };
+  // a doorway ending exactly at a square cut: only the material above its head meets the main; oblique / niche: unknown
+  const zwide = (Math.max(...sb) - Math.min(...sb)) / 2 > T;
+  const touch = f => Math.abs((e === "b" ? f.offset + f.width : f.offset) - keepTo) <= T;
+  if ((pb.niche && touch(pb.niche)) || (pb.door && touch(pb.door) && zwide)) return { code: "junction-t-door" };
+  const z0 = pb.door && touch(pb.door) ? Math.max(B.z0, pb.door.height) : B.z0;
+  return { corners, strip: B.z1 - z0 > T ? { face: side, along: [s0, s1], up: [z0, B.z1], by: pb.id } : null };
 }
 
 function buttOf(parts, O, ax, m, b) {

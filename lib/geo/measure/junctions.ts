@@ -60,7 +60,7 @@ export function resolveJunctions(parts: Partition[], pgs: PartitionGeometry[], p
   const overlapPairs = pairs.filter(x => x.kind === "volume-overlap");
   const res = (r: Partial<Resolution> & Pick<Resolution, "kind">): Resolution => ({ rule: null, main: null, butting: null, through: null, ok: true, code: null, text: "", ...r });
   const trims: { i: number; e: "a" | "b"; corners: [P, P]; main: number }[] = [];
-  const joins: { b: number; e: "a" | "b"; m: number; strip: Strip; cap: Cap; key: string }[] = [];    // every end that met a main
+  const joins: { b: number; e: "a" | "b"; m: number; strip: Strip | null; cap: Cap; key: string }[] = [];    // every end that met a main
 
   for (const { i, j } of overlapPairs) {
     const A = pgs[i]!, B = pgs[j]!, key = `${i}|${j}`, S = shared(i, j);
@@ -83,7 +83,7 @@ export function resolveJunctions(parts: Partition[], pgs: PartitionGeometry[], p
     if (!t.ok) { fail(key, i, j, res({ kind: "t", ok: false, main: pgs[m]!.id, butting: pgs[b]!.id, code: t.code, text: t.text })); continue; }
     out.set(key, res({ kind: "t", rule: "snapped-t", main: pgs[m]!.id, butting: pgs[b]!.id, text: `${pgs[b]!.id} measured to the face of ${pgs[m]!.id}` }));
     trims.push({ i: b, e: ends[0]!, corners: t.corners, main: m });
-    joins.push({ b, e: ends[0]!, m, strip: t.strip, cap: { kind: "trimmed", by: pgs[m]!.id, hidden: [pgs[b]!.z0, pgs[b]!.z1] }, key });
+    joins.push({ b, e: ends[0]!, m, strip: t.strip, cap: { kind: "trimmed", by: pgs[m]!.id, hidden: t.strip ? t.strip.up : null }, key });
   }
   // vertical contacts: a butting end flush with a face hides a strip; a contact along a line hides nothing; any other
   // contact with length (faces side by side, an end against part of a face) is not modelled yet
@@ -120,7 +120,7 @@ export function resolveJunctions(parts: Partition[], pgs: PartitionGeometry[], p
       out.set(x.key, { ...out.get(x.key)!, ok: false, code: "junction-t-two-mains", text });   // the pair is not resolved either
       continue;
     }
-    per[x.m]!.strips.push(x.strip);
+    if (x.strip) per[x.m]!.strips.push(x.strip);
     per[x.b]!.caps[x.e] = x.cap;
   }
   for (let k = trims.length - 1; k >= 0; k--) if (twice.has(`${trims[k]!.i}/${trims[k]!.e}`)) trims.splice(k, 1);
@@ -143,13 +143,13 @@ export function resolveJunctions(parts: Partition[], pgs: PartitionGeometry[], p
   for (const x of joins) {
     if (twice.has(`${x.b}/${x.e}`)) continue;
     const host = per[x.m]!, eff = host.effective;
-    if (!eff || !host.trimmedBy.length) continue;
-    const u = ax[x.m]!.u, A0 = parts[x.m]!.a, sOf = (q: P) => dot(sub(q, A0), u);
-    const [f0, f1] = x.strip.face === 1 ? [eff[0]!, eff[1]!] : [eff[3]!, eff[2]!];
+    if (!eff || !host.trimmedBy.length || !x.strip) continue;
+    const st0 = x.strip, u = ax[x.m]!.u, A0 = parts[x.m]!.a, sOf = (q: P) => dot(sub(q, A0), u);
+    const [f0, f1] = st0.face === 1 ? [eff[0]!, eff[1]!] : [eff[3]!, eff[2]!];
     const lo = Math.min(sOf(f0), sOf(f1)), hi = Math.max(sOf(f0), sOf(f1));
-    if (x.strip.along[0] >= lo - GEO_TOL && x.strip.along[1] <= hi + GEO_TOL) continue;
+    if (st0.along[0] >= lo - GEO_TOL && st0.along[1] <= hi + GEO_TOL) continue;
     const text = `${pgs[x.b]!.id} meets ${pgs[x.m]!.id} where ${pgs[x.m]!.id} has been cut back: that contact is not defined`;
-    host.strips = host.strips.filter(st => st !== x.strip);
+    host.strips = host.strips.filter(st => st !== st0);
     host.hiddenUnknown.push({ code: "junction-strip-outside", text });
     per[x.b]!.hiddenUnknown.push({ code: "junction-strip-outside", text });
     per[x.b]!.caps[x.e] = capOf(pgs[x.b]!, x.e);
@@ -190,7 +190,7 @@ function xThrough(parts: Partition[], pgs: PartitionGeometry[], i: number, j: nu
 const straight = (pg: PartitionGeometry, L: number): [number, number] => [(pg.zones?.a[1] ?? 0) + GEO_TOL, (pg.zones?.b[0] ?? L) - GEO_TOL];
 function featuresOf(p: Partition): [number, number][] { return [p.door, p.niche].filter((f): f is NonNullable<typeof f> => !!f).map(f => [f.offset, f.offset + f.width]); }
 
-type Tee = { ok: true; corners: [P, P]; strip: Strip } | { ok: false; code: JunctionCode; text: string };
+type Tee = { ok: true; corners: [P, P]; strip: Strip | null } | { ok: false; code: JunctionCode; text: string };
 /** The approved T rule: butting partition b (its end e inside main m) cut at m's near face. */
 function tee(parts: Partition[], pgs: PartitionGeometry[], ax: Axis[], m: number, b: number, e: "a" | "b", S: P[]): Tee {
   const pm = parts[m]!, pb = parts[b]!, M = pgs[m]!, B = pgs[b]!, am = ax[m]!, ab = ax[b]!;
@@ -218,7 +218,13 @@ function tee(parts: Partition[], pgs: PartitionGeometry[], ax: Axis[], m: number
   if (featuresOf(pm).some(([f0, f1]) => Math.min(f1, s1) - Math.max(f0, s0) > GEO_TOL)) return { ok: false, code: "junction-t-door", text: `${name}: a doorway or niche of ${M.id} is at the joint` };
   const keepTo = e === "b" ? sc - (zw > GEO_TOL ? zw : 0) : sc + (zw > GEO_TOL ? zw : 0);
   if (featuresOf(pb).some(([f0, f1]) => (e === "b" ? f1 > keepTo + GEO_TOL : f0 < keepTo - GEO_TOL))) return { ok: false, code: "junction-t-door", text: `${name}: a doorway or niche of ${B.id} reaches the joint` };
-  return { ok: true, corners, strip: { face: side, along: [s0, s1], up: [B.z0, B.z1], by: B.id } };
+  // a doorway ending exactly at a square cut (Codex C3a.1-4): only the material above its head meets the main; at an
+  // oblique cut, or for a niche, what meets the main there is not modelled
+  let z0 = B.z0;
+  const touches = (f: { offset: number; width: number }) => Math.abs((e === "b" ? f.offset + f.width : f.offset) - keepTo) <= GEO_TOL;
+  if ((pb.niche && touches(pb.niche)) || (pb.door && touches(pb.door) && zw > GEO_TOL)) return { ok: false, code: "junction-t-door", text: `${name}: a doorway or niche of ${B.id} ends at the joint` };
+  if (pb.door && touches(pb.door)) z0 = Math.max(z0, pb.door.height);
+  return { ok: true, corners, strip: B.z1 - z0 > GEO_TOL ? { face: side, along: [s0, s1], up: [z0, B.z1], by: B.id } : null };
 }
 
 /** A butting end drawn flush with a face (vertical contact): both end corners on one face line of the main, on its

@@ -175,6 +175,9 @@ The stored geometry is never changed; nothing is decided by element order or ID.
   material above its head in contact (the strip starts at the head; a doorway as tall as the contact hides nothing);
   a doorway or niche of the main over the contact, or a niche reaching the butting end, makes that face's `hidden`
   unavailable (`junction-butt-door`).
+- **A doorway ending exactly at a snapped-T cut** (Codex round 2): at a square cut only the material above its head
+  meets the main (strip and cap from the head up; as tall as the branch → nothing hidden); at an oblique cut, or a
+  niche ending there, unavailable (`junction-t-door`).
 - **A strip's bounds carry their statuses:** the lower bound from a slab bottom measured down from a full-height top,
   or an upper bound at a full-height top, rests on the room height and tray ceiling, whichever partition sets it.
 - **Cut-back hosts:** a partition cut at its own main keeps only the strips that still lie on its trimmed faces; a

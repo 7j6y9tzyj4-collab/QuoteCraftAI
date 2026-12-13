@@ -238,6 +238,23 @@ const res = (m, a, b) => P(m, a).junctions.find(j => j.with === b).resolution;
   ok(P(md, "P").hidden.status === "unavailable" && res(md, "B", "P").code === "junction-butt-door", "main's doorway at the contact: hidden unavailable");
   const bn = clean(room(R, [part("P", [60, 0], [60, 96]), part("B", [0, 48], [58, 48], 4, { niche: { offset: 50, width: 8, height: 20, sill: 30, side: 1 } })]), "butting niche reaching its end");
   ok(P(bn, "P").hidden.status === "unavailable", "niche reaching the butting end: hidden unavailable");
+  // Codex C3a.1-4: a doorway ending exactly at a snapped-T cut — heights and widths
+  for (const [w, h, off] of [[30, 80, 28], [20, 40, 38], [10, 95, 48], [30, 96, 28], [30, 80, 27.5]]) {
+    const g = room(R, [part("P", [60, 0], [60, 96]), part("B", [0, 48], [60, 48], 4, { door: { offset: off, width: w, height: h } })]);
+    const mm = clean(g, `doorway ${w}×${h} ending ${off + w === 58 ? "at" : "before"} the cut`), sp = P(mm, "P").hidden.strips;
+    if (off + w !== 58) ok(sp.length === 1 && sp[0].area.value === 384, `${w}×${h} clear of the cut: full strip 384`);
+    else if (h >= 96) ok(sp.length === 0 && res(mm, "B", "P").kind === "t", `${w}×${h} as tall as B: resolved, nothing hidden`);
+    else ok(sp.length === 1 && near(sp[0].area.value, 4 * (96 - h)) && near(P(mm, "B").caps.b.hidden[0], h), `${w}×${h} at the cut: strip 4 × ${96 - h}, cap hidden from ${h}`);
+  }
+  const ob = 60 * Math.PI / 180, obl = room(R, [part("P", [60, 0], [60, 96]), part("B", [60 - 40 * Math.cos(ob), 48 - 40 * Math.sin(ob)], [60, 48], 3.5)]);
+  { const m0 = measureRoom({ geo: obl }), Bp = obl.partitions[1], L = Math.hypot(Bp.b.x - Bp.a.x, Bp.b.y - Bp.a.y);
+    // keepTo for this oblique cut: where the earlier face meets the main's face (the oracle's corners)
+    const keep = 40 - (2 / Math.cos(ob)) - (3.5 / 2) * Math.tan(ob); void m0;
+    const g2 = { ...obl, partitions: [obl.partitions[0], { ...Bp, door: { offset: keep - 20, width: 20, height: 80 } }] };
+    const m2 = clean(g2, "doorway ending at an oblique cut"); ok(P(m2, "B").reasons.some(r => r.code === "junction-t-door"), "oblique cut with a doorway at it → unavailable");
+    void L; }
+  const nz = clean(room(R, [part("P", [60, 0], [60, 96]), part("B", [0, 48], [60, 48], 4, { niche: { offset: 48, width: 10, height: 20, sill: 30, side: 1 } })]), "niche ending at the cut");
+  ok(P(nz, "B").reasons.some(r => r.code === "junction-t-door"), "niche ending at the cut → unavailable");
   // Codex C3a.1-3: a trimmed partition whose contact lies on the part cut off → that contact is not exact
   const cb = clean(room(R, [part("A", [0, 48], [120, 48]), part("B", [60, 0], [60, 48]), part("C", [10, 47], [58, 47], 1)]), "contact on a cut-off face");
   ok(P(cb, "B").hidden.status === "unavailable" && P(cb, "B").hidden.strips.length === 0, "B's strip on its cut-off part removed; hidden unavailable");
@@ -433,6 +450,7 @@ const ctxOf = (rec, lr, flags = {}) => { const eff = coverageEffects(rec, lr); r
     "overlapping strips both subtracted": [[dblS], m => { const p = m.partitions[0]; p.hidden.status = "exact"; p.hidden.reasons = []; }],
     "butt strip over the butting partition's full height": [[tallB], m => { const st = m.partitions[0].hidden.strips[0]; st.up = [0, 96]; st.area.value = 384; }],
     "hanging strip from the floor": [[hangT], m => { const st = m.partitions[0].hidden.strips[0]; st.up = [0, 96]; st.area.value = 384; }],
+    "doorway at a snapped-T cut ignored": [[gold([part("P", [60, 0], [60, 96]), part("B", [0, 48], [60, 48], 4, { door: { offset: 28, width: 30, height: 80 } })])], m => { const st = m.partitions[0].hidden.strips[0]; st.up = [0, 96]; st.area.value = 384; }],
     "shared block counted twice": [resolved, m => { const p = butting(m); p.effective.area.value = p.footprint.area.value; }],
     "trimmed to the axis, not the face": [resolved, m => { const p = butting(m); p.effective.area.value += 1; }],
     "main and butting swapped": [resolved, m => { const p = butting(m); const j = p.junctions.find(x => x.resolution.kind === "t" && x.resolution.butting === p.id); [j.resolution.main, j.resolution.butting] = [j.resolution.butting, j.resolution.main]; }],
