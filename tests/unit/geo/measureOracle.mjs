@@ -7,7 +7,15 @@
 
 // ---- exact rationals ---------------------------------------------------------------------------------------------
 const babs = x => (x < 0n ? -x : x);
-const gcd = (a, b) => { a = babs(a); b = babs(b); while (b) [a, b] = [b, a % b]; return a; };
+// binary GCD with a fast path for a power-of-two denominator (every float64 is dyadic): the common factor is then just
+// the smaller power of two, found from the lowest set bits — Euclid on 600-bit numbers was most of the test time
+const tz = x => { let k = 0n; if (x === 0n) return -1n; while ((x & 0xffffffffn) === 0n) { x >>= 32n; k += 32n; } while ((x & 1n) === 0n) { x >>= 1n; k += 1n; } return k; };
+const gcd = (a, b) => {
+  a = babs(a); b = babs(b);
+  if (a === 0n) return b; if (b === 0n) return a;
+  if ((b & (b - 1n)) === 0n) { const ka = tz(a), kb = tz(b); return 1n << (ka < kb ? ka : kb); }
+  while (b) [a, b] = [b, a % b]; return a;
+};
 export class Q {
   constructor(n, d = 1n) { if (d < 0n) { n = -n; d = -d; } const g = gcd(n, d) || 1n; this.n = n / g; this.d = d / g; }
   static int(k) { return new Q(BigInt(k)); }

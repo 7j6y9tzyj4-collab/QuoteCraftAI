@@ -260,7 +260,7 @@ The audit of PR #29 (21 findings) led to a canonical model built in stages, each
 |---|---|---|
 | A — canonical model | merged into `v2/geometry-engine` (PR #31) | stored walls with stable IDs, explicit opening kinds, one diff guard, confirmation bound to the preview (`docs/QM2-GEO-V2.md`) |
 | B — migration of old rooms | merged into `v2/geometry-engine` (PR #33, approved `ca80323`, merge `781e300`; 8 review rounds, final Codex review clean) | `lib/geo/migrate/`, original kept, questions instead of guesses (`docs/QM2-GEO-MIGRATION.md`) |
-| C — validated measurements | C1 merged (PR #37, merge `45174f4`); C2 merged (PR #40, approved `9e32332`, merge `a1c680f`; final Codex review clean); C3 plan for approval (issue #36) | loop, walls and openings with statuses (`docs/QM2-GEO-MEASURE.md`); `roomAreas` and estimate formulas unchanged until approved |
+| C — validated measurements | C1 merged (PR #37, merge `45174f4`); C2 merged (PR #40, approved `9e32332`, merge `a1c680f`; final Codex review clean); C3 split approved (C3a / C3b / C3c, issue #36); C3a partition geometry in review | loop, walls, openings and partition geometry with statuses (`docs/QM2-GEO-MEASURE.md`); `roomAreas` and estimate formulas unchanged until approved |
 | UI integration | not started (needs approval) | C05 / C06 move onto `lib/geo`; the PR #29 lazy migration is retired then |
 
 Control table of all findings: `docs/QM2-GEOMETRY-CONTROL.md`.
@@ -314,6 +314,17 @@ Control table of all findings: `docs/QM2-GEOMETRY-CONTROL.md`.
 - **Cross-kind overlap.** Where openings of different kinds touch within Stage A's tolerance, the kinds' areas add up
   to more than the union; the difference (`crossKind`) is shown and never shared out, so a material calculator must
   handle it explicitly.
+
+**Stage C3a residual risks (13 December 2026, for the owner's review); the C1 and C2 risks above remain in force:**
+- **T junctions drawn to the axis.** The old app snaps a partition's end to another partition's line; the two solids
+  then share volume and both partitions are `unavailable`. A joint rule (which partition owns the shared block) is
+  needed before C3b/C3c can measure them — owner's decision.
+- **Contacts over openings.** A partition contact that meets an opening on the same wall is flagged
+  (`overlapsOpening`), not resolved; C3c must decide how the exposed area treats it.
+- **Square-ended rectangle for unmeasurable partitions.** Walls it reaches become unavailable; this is deliberately
+  conservative and may mark a neighbouring wall unavailable when the true joint would not reach it.
+- **Shared history of oracle and engine.** The C3a oracle uses different derivations, but the same author; an
+  independent audit is required before production.
 
 ## S02 first-run set-up — production-ready conditions (owner, 12 December 2026)
 

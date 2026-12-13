@@ -93,6 +93,53 @@ known value is `provisional` with the reason. A migrated room whose old record s
 (`undefined` / `null`), an unreadable list, or a list with damaged elements never gives `0 exact`; a canonical room's
 own (empty) list is the model's statement and does.
 
+## 2b. C3a — partition geometry (approved 13 December 2026, decisions Q1–Q8 in issue #36)
+
+C3a measures where each partition is, not its surfaces (C3b) or room totals (C3c). Code:
+`lib/geo/measure/partitions.ts`; gate: `partitionCoverage` in `gate.ts`; output: `RoomMeasurement.partitions`,
+`walls[i].contacts`, `partitionsMissing`.
+
+- **Vertical extent.** `top = min(height ?? H, H)`; `bottom = top − float` for a bench slab (`0 < float ≤ top`, finite),
+  else 0. Any other float, or a height outside (0, H], makes the partition unmeasurable.
+- **Ends.** An end within 1e-6" of a room wall is *on* it; within 1e-6" of a room corner it is *at a corner*
+  (unmeasurable: the model does not say which wall it meets); otherwise *free* (square end). The distance to the
+  nearest wall is reported for every end.
+- **Mitred joint (Q1).** At an end on a wall, each face line `F_σ = E + σ(t/2)·n` (n = left normal of a→b) is
+  intersected with the wall line: `s_σ = ((W₀ − F_σ) × d) / (u × d)`. The joint is the chord between the two points,
+  of length `t / |sin θ|`, along the wall line itself (an end 1e-6" off the wall still joins the line: no sliver).
+  The footprint is `[X(a,+), X(b,+), X(b,−), X(a,−)]`; its area is `t × ℓ` (the mitres cancel). Unmeasurable when
+  `θ < 1°` (Q5), when the chord runs past the end of its wall, or when a face is left without length.
+- **Containment.** The actual polygon, not the axis, must be inside the room (concave rooms, niches and cuts
+  included). Judged by distance: the deepest footprint corner outside the room, or room corner inside the footprint,
+  must not exceed 1e-6" (`depth`). The area outside is reported as `penetration` (diagnostic only — an area tolerance
+  would let a corner poke through by √tol). Not judged when the joint is unmeasurable.
+- **Doorways and niches (Q2, Q7).** A doorway or niche reaching into an oblique joint zone is unmeasurable; a doorway
+  in a raised slab (it starts from the floor) is unmeasurable; a doorway starting exactly at an end that meets a wall
+  removes its height from that contact (the contact runs from the doorway's head to the top). The niche opening is
+  measured in C3b; no depth is ever invented.
+- **Contacts.** Per end on a wall: `along` = the chord on that wall (from the wall's start, like opening offsets),
+  `up` = the vertical extent; area = chord × height.
+- **Wall contacts (Q4).** Per room wall: `nominal` (sum), `union` (never counted twice) and `overlap` of its partition
+  contacts, and whether a contact meets an opening. A wall that an unmeasurable partition reaches (an end on it, or its
+  square-ended rectangle within 1e-6") has unavailable contacts.
+- **Junctions (Q4).** Every pair of measurable partitions is classified in 3D: the footprints overlap (the shared
+  region is thicker than 1e-6"), touch (gap ≤ 1e-6") or are apart; the vertical intervals overlap, touch or are apart.
+  overlap × overlap = `volume-overlap` (unsupported: the partition becomes unavailable — the model has no joint for two
+  solids sharing volume); overlap × touch = `horizontal-contact` (glass on a bench); touch × overlap =
+  `vertical-contact` (a T butting against a face); touch × touch = `line-contact`; anything apart = `separated` with
+  its gaps. Pairs within 1" are listed; farther ones are not.
+- **Statuses.** Footprint area: base + the partition's own coverage. Top, bottom (with float) and contacts of a
+  full-height partition also carry the room height and a tray ceiling; contacts carry the loop shape. Touching the
+  ceiling under a tray ceiling is unavailable; with a default room height, provisional.
+- **Coverage from the record.** Main entry partial, or a part (doorway, niche, glass top, access, shelves) not in the
+  model → that partition provisional. Glass with the default thickness → provisional (Q6). Any old partition not in
+  the model (skipped, damaged, invalid) or an unreadable list → `partitionsMissing` and every wall's contacts
+  provisional. No `walls` field at all → no partitions, 0 exact (Q3: `newRoom` creates rooms without the field; every
+  reader uses `walls || []`; `plan-edit` always returns a list; scan import writes no partitions). An empty list is a
+  confirmed absence. A plain partition with the default thickness is exact (it is what the app draws).
+- **Not in C3a.** Partition surfaces, glass area, reveals, niche surfaces (C3b); exposed wall / floor / ceiling,
+  occupied and net air volume (C3c) — all `unavailable` with `planned-c3b` / `planned-c3c`.
+
 ## 3. Units and display
 
 Inches inside, never rounded. Factors are exact definitions: 1 ft = 12 in, 1 sq ft = 144 sq in, 1 cu ft = 1 728 cu in,
@@ -133,7 +180,12 @@ C2 (owner, 13 December 2026; C1 risks stay): a missing opening makes every wall'
 later); `netOfOpenings` is not the exposed area (contacts in C3); records without an openings list are provisional
 (scale unknown until the dry run on a copy of real data); `crossKind` is shown, never shared out — a calculator must
 handle it. Recorded in `ROADMAP.md`.
-## 7. Not in C1 / C2
+C3a (owner approval pending; C1 and C2 risks stay): a T junction drawn to the other partition's axis is a volume
+overlap and makes both partitions unavailable — a joint rule for C3b/C3c is the owner's decision; a contact meeting an
+opening is flagged, not resolved (C3c); the oracle shares its author with the engine (independent audit before
+production). Recorded in `ROADMAP.md`.
 
-Partitions, exposed floor / ceiling, occupied and net air volume (C3); the comparison
+## 7. Not in C1 / C2 / C3a
+
+Partition surfaces (C3b), exposed floor / ceiling, occupied and net air volume (C3c); the comparison
 with the legacy formulas (C4); reveals of exterior openings (no wall thickness, Q3); tray ceilings (Q9).

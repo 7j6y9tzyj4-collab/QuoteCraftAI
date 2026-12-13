@@ -71,7 +71,7 @@ function check(m, geo, exp, note = true) {
   for (const k of KINDS) for (const f of ["nominal", "union"]) qv(v, t.byKind[k][f], `totals.${k}.${f}`, et.byKind[k][f], st.openings);
   qv(v, t.crossKind, "totals.crossKind", et.crossKind, st.openings);
   qv(v, t.wallsNetOfOpenings, "totals.net", et.net, st.net);
-  for (const [k, q] of Object.entries(m.later)) if (q.value !== null || q.status !== "unavailable" || q.reasons[0]?.code !== "planned-c3") v.push(`later ${k} not planned-c3`);
+  for (const [k, q] of Object.entries(m.later)) if (q.value !== null || q.status !== "unavailable" || !/^planned-c3[bc]$/.test(q.reasons[0]?.code ?? "")) v.push(`later ${k} not planned-c3b/c3c`);
   if (jsonIssues(m).length) v.push(`JSON ${jsonIssues(m).slice(0, 3)}`);
   if (JSON.stringify(roundTrip(m)) !== JSON.stringify(m)) v.push("JSON round trip");
   if (note) for (const q of [t.wallsGross, t.openings.union, t.wallsNetOfOpenings]) for (const r of q.reasons) hit(cover.reason, r.code);

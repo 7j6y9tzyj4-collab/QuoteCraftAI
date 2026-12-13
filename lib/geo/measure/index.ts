@@ -1,14 +1,15 @@
 // QuoteMaister Geometry Engine v2 — Stage C: validated measurements (owner, 13 December 2026; plan: issue #36; spec:
-// docs/QM2-GEO-MEASURE.md). C1: the room loop; C2: walls and openings. The single source of room measurements for
+// docs/QM2-GEO-MEASURE.md). C1: the room loop; C2: walls and openings; C3a: partition geometry. The single source of room measurements for
 // future drawings, 3D, LiDAR imports, the material calculator and AI Estimate; existing screens and estimate formulas
 // do not read it yet. Pure: no UI, storage, network or AI. Inches inside; no rounding (display.ts rounds for showing).
 // Measuring never changes the geometry it reads.
 import { loopArea, loopPerimeter, wallLengthOf } from "./area";
 import { gate, type Dep, type MeasureInput } from "./gate";
 import { planned, quantity, worst, type MeasureReason, type Quantity, type Status } from "./quantity";
-import { nominal } from "./openings";
 import { KINDS, wallNumbers } from "./walls";
-import type { OpeningKind } from "../types";
+import { areaOf, correction, nominal, rectOf, unionArea, type Rect } from "./openings";
+import { GEO_TOL, junction, partitionGeometry, UNSUPPORTED, type End, type JunctionKind, type PartitionGeometry } from "./partitions";
+import type { OpeningKind, RoomGeo } from "../types";
 import type { SourceRef } from "../migrate/sources";
 
 type Corrections = { nominal: Quantity; inWall: Quantity; union: Quantity; protrusion: Quantity; overlap: Quantity };
@@ -21,6 +22,23 @@ export type WallMeasurement = {
   crossKind: Quantity;
   netOfOpenings: Quantity;               // gross − openings.union; NOT the exposed area (partition contacts: C3)
   openingIds: string[];                  // the openings on this wall, by offset
+  contacts: WallContacts;                // C3a: where partitions meet this wall
+};
+/** C3a: the partitions' contacts on one room wall — their union (never counted twice), the overlap between them, and
+ *  whether a contact meets an opening (C3c decides what that means for the exposed area). */
+export type WallContacts = { partitionIds: string[]; nominal: Quantity; union: Quantity; overlap: Quantity; overlapsOpening: boolean };
+export type ContactMeasurement = { wallId: string; end: "a" | "b"; along: [number, number]; up: [number, number]; area: Quantity };
+export type PartitionMeasurement = {
+  id: string; glass: boolean;
+  bottom: Quantity; top: Quantity;                  // vertical extent: a bench slab (float) starts above the floor
+  touchesFloor: boolean; touchesCeiling: { value: boolean | null; status: Status; reasons: MeasureReason[] };
+  ends: End[];                                      // free / on a wall (with the angle) / at a corner; gap to the nearest wall
+  footprint: { corners: { x: number; y: number }[] | null; area: Quantity };   // the actual (mitred) polygon
+  penetration: number;                              // sq in of the footprint outside the room (diagnostic)
+  depth: number;                                    // inches it leaves the room by (> 1e-6" → partition-outside)
+  contacts: ContactMeasurement[];
+  junctions: { with: string; kind: JunctionKind; overlapArea: number; gap: number; verticalGap: number }[];
+  status: Status; reasons: MeasureReason[];         // the worst of the above and of its junctions
 };
 export type OpeningMeasurement = { id: string; kind: OpeningKind; wallId: string; width: number; height: number; sill: number; area: Quantity };
 export type RoomMeasurement = {
@@ -30,24 +48,27 @@ export type RoomMeasurement = {
   grossFloor: Quantity; grossCeiling: Quantity; grossVolume: Quantity;
   openings: OpeningMeasurement[];
   totals: { wallsGross: Quantity; openings: Corrections; byKind: ByKind; crossKind: Quantity; wallsNetOfOpenings: Quantity };
+  partitions: PartitionMeasurement[];               // C3a: geometry only; surfaces C3b, room totals C3c
+  partitionsMissing: { status: Status; reasons: MeasureReason[] };   // old partitions not in the model
   later: Record<"wallsExposed" | "exposedFloor" | "exposedCeiling" | "occupiedVolume" | "netAirVolume" | "partitionSurfaces", Quantity>;
 };
 
+const NEAR_GAP = 1;                        // inches: separated partitions closer than this are listed with their gap
 const NEG_TOL = 1e-6;                      // sq in: a net area below 0 by no more than this is float rounding → 0
 const corr = (q: (k: keyof Omit<Corrections, never>) => Quantity): Corrections => ({ nominal: q("nominal"), inWall: q("inWall"), union: q("union"), protrusion: q("protrusion"), overlap: q("overlap") });
 
 export function measureRoom(input: MeasureInput): RoomMeasurement {
   const g = gate(input);
   const later: RoomMeasurement["later"] = {
-    wallsExposed: planned("sqin", "c3"), exposedFloor: planned("sqin", "c3"), exposedCeiling: planned("sqin", "c3"),
-    occupiedVolume: planned("cuin", "c3"), netAirVolume: planned("cuin", "c3"), partitionSurfaces: planned("sqin", "c3"),
+    wallsExposed: planned("sqin", "c3c"), exposedFloor: planned("sqin", "c3c"), exposedCeiling: planned("sqin", "c3c"),
+    occupiedVolume: planned("cuin", "c3c"), netAirVolume: planned("cuin", "c3c"), partitionSurfaces: planned("sqin", "c3b"),
   };
   if (!g.geo) {
     const none = (unit: Quantity["unit"] = "sqin") => quantity(0, unit, [g.base]);
     const kinds = () => Object.fromEntries(KINDS.map(k => [k, { nominal: none(), union: none() }])) as ByKind;
     return {
       status: "unavailable", reasons: g.base.reasons, height: none("in"), perimeter: none("in"), walls: [], grossFloor: none(), grossCeiling: none(), grossVolume: none("cuin"),
-      openings: [], totals: { wallsGross: none(), openings: corr(() => none()), byKind: kinds(), crossKind: none(), wallsNetOfOpenings: none() }, later,
+      openings: [], totals: { wallsGross: none(), openings: corr(() => none()), byKind: kinds(), crossKind: none(), wallsNetOfOpenings: none() }, partitions: [], partitionsMissing: { status: "unavailable", reasons: g.base.reasons }, later,
     };
   }
   const geo = g.geo;
@@ -66,6 +87,16 @@ export function measureRoom(input: MeasureInput): RoomMeasurement {
   const openingDep = (id: string): Dep => oc.partial.get(id) ?? { status: "exact", reasons: [] };
   const openings: OpeningMeasurement[] = geo.openings.map(o => ({ id: o.id, kind: o.kind, wallId: o.wallId, width: o.width, height: o.height, sill: o.sill, area: quantity(nominal(o), "sqin", [g.base, openingDep(o.id)], oc.sources.get(o.id) ?? []) }));
   const grossDeps = [g.base, g.shape, g.height, g.wallHeight];
+  // ---- C3a: partitions
+  const pc = g.partitions, pgs = geo.partitions.map(p => partitionGeometry(geo, p));
+  const joints: PartitionMeasurement["junctions"][] = pgs.map(() => []);
+  for (let i = 0; i < pgs.length; i++) for (let j = i + 1; j < pgs.length; j++) {
+    const k = junction(pgs[i]!, pgs[j]!);
+    // every pair that meets, overlaps or comes within NEAR_GAP of meeting is listed (gaps reported, never hidden)
+    if (!k || (k.kind === "separated" && k.gap > NEAR_GAP)) continue;
+    { joints[i]!.push({ with: k.b, kind: k.kind, overlapArea: k.overlapArea, gap: k.gap, verticalGap: k.verticalGap }); joints[j]!.push({ with: k.a, kind: k.kind, overlapArea: k.overlapArea, gap: k.gap, verticalGap: k.verticalGap }); }
+  }
+  const partitions = geo.partitions.map((p, i) => partitionMeasurement(g, p, pgs[i]!, joints[i]!, pc.per.get(p.id), pc.sources.get(p.id) ?? []));
   const wallDeps: Dep[][] = [];
   const raw = geo.walls.map(w => wallNumbers(geo, w));
   const walls: WallMeasurement[] = geo.walls.map((w, i) => {
@@ -81,6 +112,7 @@ export function measureRoom(input: MeasureInput): RoomMeasurement {
       openings: corr(k => op(x[k])),
       byKind: Object.fromEntries(KINDS.map(k => [k, { nominal: op(x.byKind[k].nominal), union: op(x.byKind[k].union) }])) as ByKind,
       crossKind: op(x.crossKind), netOfOpenings: net, openingIds: x.openingIds,
+      contacts: wallContacts(g, w.id, x.openings.map(rectOf), pgs, partitions),
     };
   });
   // ---- totals: sums of the exact per-wall values; statuses from their parts and the openings not placed
@@ -93,8 +125,53 @@ export function measureRoom(input: MeasureInput): RoomMeasurement {
     crossKind: quantity(raw.reduce((s, x) => s + x.crossKind, 0), "sqin", allOp, allSrc),
     wallsNetOfOpenings: netQuantity(raw.reduce((s, x) => s + x.net, 0), [...grossDeps, ...allOp], uniq([...loopSources, ...allSrc])),
   };
-  const all = [height, perimeter, grossFloor, grossCeiling, grossVolume, ...walls.flatMap(w => [w.length, w.gross, w.openings.union, w.netOfOpenings]), ...openings.map(o => o.area), totals.wallsGross, totals.openings.union, totals.wallsNetOfOpenings];
-  return { status: worst(...all.map(q => q.status)), reasons: uniqReasons(all.flatMap(q => q.reasons)), height, perimeter, walls, grossFloor, grossCeiling, grossVolume, openings, totals, later };
+  const all = [height, perimeter, grossFloor, grossCeiling, grossVolume, ...walls.flatMap(w => [w.length, w.gross, w.openings.union, w.netOfOpenings, w.contacts.union]), ...openings.map(o => o.area), totals.wallsGross, totals.openings.union, totals.wallsNetOfOpenings];
+  const extra = [...partitions.map(p => ({ status: p.status, reasons: p.reasons })), pc.missing];
+  return {
+    status: worst(...all.map(q => q.status), ...extra.map(d => d.status)), reasons: uniqReasons([...all.flatMap(q => q.reasons), ...extra.flatMap(d => d.reasons)]),
+    height, perimeter, walls, grossFloor, grossCeiling, grossVolume, openings, totals, partitions, partitionsMissing: { status: pc.missing.status, reasons: pc.missing.reasons }, later,
+  };
+}
+
+const PROBLEM_CODE = { "end-corner": "partition-end-corner", mitre: "partition-mitre", outside: "partition-outside", float: "partition-float", height: "partition-height", door: "partition-door" } as const;
+const unavailable = (code: MeasureReason["code"], text: string): Dep => ({ status: "unavailable", reasons: [{ code, text }] });
+
+function partitionMeasurement(g: ReturnType<typeof gate>, p: RoomGeo["partitions"][number], pg: PartitionGeometry, joints: PartitionMeasurement["junctions"], own: Dep | undefined, sources: SourceRef[]): PartitionMeasurement {
+  const ownDep = own ?? { status: "exact", reasons: [] };
+  const problems: Dep[] = pg.problems.map(x => unavailable(PROBLEM_CODE[x.code], x.text));
+  const fullHeight = p.height === undefined || p.height >= g.geo!.height - GEO_TOL;
+  // the top of a full-height partition is the room height: an assumed height, or a tray ceiling, carries over
+  const topDeps: Dep[] = [g.base, ownDep, ...problems, ...(fullHeight ? [g.height, g.wallHeight] : [])];
+  const geomDeps: Dep[] = [g.base, ownDep, ...problems];
+  const top = quantity(pg.problems.length ? 0 : pg.z1, "in", topDeps, sources);
+  const bottom = quantity(pg.problems.length ? 0 : pg.z0, "in", p.float !== undefined ? topDeps : geomDeps, sources);
+  const area = quantity(pg.area ?? 0, "sqin", geomDeps, sources);
+  const contacts: ContactMeasurement[] = pg.contacts.map(c => ({ wallId: c.wallId, end: c.end, along: c.along, up: c.up, area: quantity(c.area, "sqin", [...topDeps, g.shape], sources) }));
+  let tc: PartitionMeasurement["touchesCeiling"];
+  if (pg.problems.length) tc = { value: null, status: "unavailable", reasons: problems.flatMap(d => d.reasons) };
+  else if (g.ceiling.status === "unavailable") tc = { value: null, status: "unavailable", reasons: g.ceiling.reasons };
+  else { const d = [g.base, ownDep, g.height]; const st = worst(...d.map(x => x.status)); tc = { value: pg.touchesCeiling, status: st, reasons: st === "exact" ? [] : uniqReasons(d.flatMap(x => x.reasons)) }; }
+  const bad = joints.filter(j => UNSUPPORTED.has(j.kind));
+  const jointDep: Dep[] = bad.length ? [unavailable("partition-junction", `meets ${bad.map(j => `${j.with} (${j.kind})`).join(", ")}: not a supported junction`)] : [];
+  const parts = [top, bottom, area, ...contacts.map(c => c.area), { status: tc.status, reasons: tc.reasons }, ...jointDep];
+  const status = worst(...parts.map(q => q.status));
+  return {
+    id: p.id, glass: pg.glass, bottom, top, touchesFloor: pg.problems.length ? false : pg.touchesFloor, touchesCeiling: tc, ends: pg.ends.map(e => ({ ...e, gap: Number.isFinite(e.gap) ? e.gap : 0 })),
+    footprint: { corners: pg.corners, area }, penetration: pg.penetration, depth: pg.depth, contacts, junctions: joints, status, reasons: status === "exact" ? [] : uniqReasons(parts.flatMap(q => q.reasons)),
+  };
+}
+
+function wallContacts(g: ReturnType<typeof gate>, wallId: string, openingRects: Rect[], pgs: PartitionGeometry[], pms: PartitionMeasurement[]): WallContacts {
+  const mine = pms.flatMap(pm => pm.contacts.filter(c => c.wallId === wallId).map(c => ({ pm, c })));
+  const rects: Rect[] = mine.map(({ c }) => ({ x0: c.along[0], x1: c.along[1], y0: c.up[0], y1: c.up[1] }));
+  const deps: Dep[] = [g.base, g.partitions.missing, ...mine.map(({ c }) => ({ status: c.area.status, reasons: c.area.reasons }))];
+  // a partition whose end lies on this wall but whose joint could not be measured: the wall's contacts are unknown
+  const blind = pgs.filter(pg => pg.problems.length && pg.touchWalls.includes(wallId)).map(pg => pg.id);
+  if (blind.length) deps.push(unavailable("partition-mitre", `the joint of ${blind.join(", ")} with this wall is not measurable`));
+  const nom = rects.reduce((s, r) => s + areaOf(r), 0), uni = unionArea(rects);
+  const meets = rects.some(r => openingRects.some(o => Math.min(r.x1, o.x1) - Math.max(r.x0, o.x0) > GEO_TOL && Math.min(r.y1, o.y1) - Math.max(r.y0, o.y0) > GEO_TOL));
+  const src = uniq(mine.flatMap(({ c }) => c.area.sources));
+  return { partitionIds: [...new Set(mine.map(({ pm }) => pm.id))], nominal: quantity(nom, "sqin", deps, src), union: quantity(uni, "sqin", deps, src), overlap: quantity(correction(nom - uni), "sqin", deps, src), overlapsOpening: meets };
 }
 
 /** A net area: never negative — a float result below 0 by at most NEG_TOL is 0; anything below that is unavailable. */

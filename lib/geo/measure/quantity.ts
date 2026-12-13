@@ -13,7 +13,9 @@ export type Unit = "in" | "sqin" | "cuin";
 export type MeasureCode =
   | "invalid-geometry" | "out-of-range" | "no-room" | "no-record" | "record-damaged" | "record-edited" | "record-stale" | "record-outdated" | "record-conflict"
   | "shape-incomplete" | "height-default" | "tray-ceiling" | "tray-wall-height" | "opening-missing" | "opening-partial"
-  | "sill-from-default-height" | "planned-c2" | "planned-c3";
+  | "sill-from-default-height" | "partition-partial" | "partition-feature" | "glass-thickness-default" | "partition-height"
+  | "partition-missing" | "partition-end-corner" | "partition-mitre" | "partition-outside" | "partition-float" | "partition-door"
+  | "partition-junction" | "planned-c2" | "planned-c3" | "planned-c3b" | "planned-c3c";
 export type MeasureReason = { code: MeasureCode; text: string };
 export type Quantity = { value: number | null; unit: Unit; status: Status; reasons: MeasureReason[]; sources: SourceRef[] };
 
@@ -29,8 +31,8 @@ export function quantity(value: number, unit: Unit, deps: { status: Status; reas
   return { value: status === "unavailable" ? null : value, unit, status, reasons, sources };
 }
 /** A quantity of a later stage: never zero, never exact (owner, C1). */
-export const planned = (unit: Unit, stage: "c2" | "c3"): Quantity =>
-  ({ value: null, unit, status: "unavailable", reasons: [{ code: stage === "c2" ? "planned-c2" : "planned-c3", text: `measured in Stage ${stage.toUpperCase()}` }], sources: [] });
+export const planned = (unit: Unit, stage: "c2" | "c3" | "c3b" | "c3c"): Quantity =>
+  ({ value: null, unit, status: "unavailable", reasons: [{ code: `planned-${stage}` as MeasureCode, text: `measured in Stage ${stage.toUpperCase()}` }], sources: [] });
 
 function dedupe(r: MeasureReason[]): MeasureReason[] {
   const seen = new Set<string>(), out: MeasureReason[] = [];
