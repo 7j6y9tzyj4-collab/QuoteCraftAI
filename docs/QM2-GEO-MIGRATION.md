@@ -1,8 +1,9 @@
 # Geometry Engine v2 — Stage B: migration of old rooms
 
-Owner approval: issue #32 and the four decisions, 12 December 2026. Code: `lib/geo/migrate/`. Tests:
-`tests/unit/geo_stage_b.test.mjs` with the independent oracle `tests/unit/geo/sketchOracle.mjs` and the generator
-`tests/unit/geo/legacyGen.mjs`. No screen calls this yet (UI integration needs a separate approval).
+Owner approval: issue #32 and its four decisions (12 December 2026); round 6 follows plan v3 in issue #34 and the
+decisions D1–D5 (13 December 2026). Code: `lib/geo/migrate/`. Tests: `tests/unit/geo_stage_b.test.mjs` with the
+independent inventory oracle `tests/unit/geo/inventoryOracle.mjs` and the generator `tests/unit/geo/legacyGen.mjs`.
+No screen calls this yet (UI integration needs a separate approval).
 
 ## 1. What it guarantees
 
@@ -12,6 +13,10 @@ Owner approval: issue #32 and the four decisions, 12 December 2026. Code: `lib/g
   in the current app reads or writes it.
 - **No hidden change.** Every element is placed exactly where the current app draws it today, or the difference is a
   question with explicit options, or the room is not migrated. The migration never picks an option.
+- **Every source is accounted for.** Every old occurrence, every copy of a counted opening and every subfeature
+  (a partition's doorway / niche / attribute, a tray-ceiling tier, a fixture) has exactly one entry with a disposition
+  and typed reasons; every canonical object belongs to exactly one source; every piece of every wall names the source
+  it came from.
 - **Pure and deterministic.** Same room, same floor place, same answers → the same record, byte for byte. The caller
   passes the time.
 
@@ -19,97 +24,114 @@ Owner approval: issue #32 and the four decisions, 12 December 2026. Code: `lib/g
 
 | Call | Result |
 |---|---|
-| `migrateRoom(survey, roomId, { decisions?, confirm?, now? })` | `incomplete` (reasons), `needs-decision` (questions), `ready` (preview, record, token), `ok` (survey with `geo`; only with the token of exactly that preview and a time), `unchanged` (record current: the same survey object), `invalid` (refused: `stale-confirmation`, `edited-after-migration`, `damaged-record`, `ambiguous-room`, `no-such-room`, `no-time`) |
+| `migrateRoom(survey, roomId, { decisions?, confirm?, now? })` | `incomplete` (reasons), `needs-decision` (questions), `ready` (`record`, `preview`, `token`), `ok` (survey with `geo`, the confirmed record and preview), `unchanged` (record current: the same survey object), `invalid` (`stale-confirmation`, `edited-after-migration`, `damaged-record`, `ambiguous-room`, `no-such-room`, `no-time`) |
 | `rollbackRoom(survey, roomId)` | `ok` (the original room), `unchanged` (no record), `invalid` (`edited-after-migration`, `damaged-record`) |
-| `surveyStatus(survey)` | per room: `none`, `current`, `stale`, `outdated`, `edited`, `damaged` |
+| `surveyStatus(survey)` | `rooms`: per room `status` (`none`, `current`, `stale`, `outdated`, `edited`, `damaged`) and `floor` (`saved`, `row`, `damaged`); `floorOk` |
 | `readRoom(room, decisions)` | the reading itself (used by `migrateRoom`) |
 
-Questions come in stages: the shape and the niches / cut corners first (they decide the walls), then doors, windows
-and partitions on those walls. An answer is used only for a question that is asked, with an option that is offered;
-only used answers are stored.
+**Confirmation (H5).** `confirm` is `{ token, payload: { record, preview } }`: the token *and* the exact record and
+preview the owner reviewed. It is accepted only when the token is the one of the recomputed result, the token is also
+the fingerprint of the submitted payload, and the submitted payload equals the recomputed one. An edited preview or
+record with the old token, a token without its payload, or a changed room / floor place is `stale-confirmation`.
+`ok` returns exactly the confirmed payload (plus `migratedAt`).
+
+Questions come in a fixed order — the shape first (with the outline the parts are not read), then the parts, then
+openings, then partitions — and an element's `skip` ends the questions after it for that element. An answer is used
+only for a question that is asked, with an option that is offered; only used answers are stored. A `skip` that
+removed an overlapping opening or a clamped part stays among the used answers.
 
 ## 3. The record (`room.geo`)
 
 | Field | |
 |---|---|
 | `geoVersion` | Stage A model version (2) |
-| `migrator` | migration rules version (1). A different version → `outdated`: a new preview, never rewritten silently |
-| `source` | fingerprint of the old geometry fields (`length, width, height, outline, locks, openings, walls, parts, floorPos`), the items not in the model yet that decide `coverage` (`fixtures, ceiling`) **and the room's place on the floor plan**. Any change → `stale` |
-| `produced` | fingerprint of `geo` as produced. If `geo` is edited later, the record is `edited`: it is never re-migrated or rolled back (that work would be lost) |
+| `migrator` | migration rules version (1). The round-5 format was never stored outside tests, so the version stays 1 (owner point 3). A different version → `outdated` |
+| `keyFormat` | 1: `idMap` keys are `<kind>:<occurrence>` |
+| `source` | fingerprint of the old geometry fields, the unsupported items, the floor place **and the floor status**. Any change → `stale` |
+| `produced` | fingerprint of `geo` as produced; a later edit makes the record `edited` (never re-migrated or rolled back) |
 | `shape` | `rectangle` or `outline` |
 | `geo` | the canonical room (room frame, as drawn) |
-| `floor` | the room's place on the floor plan: the saved `floorPos`, or the floor plan's row place |
+| `floor`, `floorStatus` | the room's place on the floor plan and how it was found (§5) |
 | `decisions` | the owner's answers that were used |
-| `idMap` | old element key → canonical IDs (an opening with count 2 → `o`, `o#1`) |
-| `coverage` | `complete`, `notMigrated` (everything left out, every unsupported item, with the reason), `inferred` (every value read by a rule rather than stored) |
+| `sources` | one entry per source: `ref` (`{kind, occurrence, copy?, sub?}`), `savedId`, `disposition`, `reasons` (`{code, text}`), `targets` (canonical walls / openings / partitions), `range` for a summary |
+| `provenance` | per canonical wall, its directed spans `{ref, from, to}` covering it exactly once, in order |
+| `idMap` | `opening:<i>` / `partition:<i>` / `part:<i>` → canonical IDs, in copy order |
+| `coverage` | `complete` and counts per disposition |
 | `migratedAt` | given by the caller |
 
-**`complete`** is true only when nothing was left out, nothing unsupported is present (fixtures, tray ceiling,
-partition attributes not in the model), and the height was stored. A room that is not complete must not be treated
-as ready for calculations (Stage C).
+**Dispositions** (most severe wins): `migrated` < `adjusted` (documented, lossless transformation: a default thickness,
+a kind from the name, a default sill, glass type read as a panel, a new ID) < `partial` (kept with a loss: clamped,
+capped, clipped, trimmed, an outline dropped, a float dropped) < `summarized` (copies 50…N−1 in one disjoint range) <
+`unsupported` (kept in the old fields, not in the model) < `skipped` (left out) < `damaged` (unreadable). The code →
+disposition table is `CODES` in `lib/geo/migrate/sources.ts`; the oracle keeps its own copy.
 
-**Token**: fingerprint of the record (without the time) and of the record it replaces. Other answers, other old data
-or another floor place give another token; a token from another preview is refused.
+**`complete`** is true only when every source is `migrated` or `adjusted`. A damaged floor place does not affect it
+(owner point 1): the room's geometry can be complete while the plan is not (`floorOk` false).
+
+**Copies (M3, owner point 4).** A counted opening has copies `0…min(N,50)−1`; above 50, copy 50 is one summary with
+`range [50, N−1]`. No gap, no overlap, no copy counted twice.
 
 ## 4. Reading rules
 
-Reference: the current drawing code — `components/RoomSketch.tsx` and `lib/roomGeom.ts` (rectangle, niches / cut
-corners, doors and windows), `components/FloorDraft.tsx` (floor plan) — and `docs/QM2-GEOMETRY-COMPAT.md`.
+Reference: the current drawing code — `components/RoomSketch.tsx` / `lib/roomGeom.ts` (rectangle, parts, openings,
+partitions in 2D), `components/Room3D.tsx` (heights, partitions in 3D), `components/FloorDraft.tsx` (floor plan) —
+and `docs/QM2-GEOMETRY-COMPAT.md`. Question IDs: `room/shape`, `part/<i>/{wall,undrawn,size}`,
+`opening/<i>/{wall,count,place,width,height,kind,overlap}`, `partition/<i>/{height,float,short,door,niche,fit,invalid}`.
 
 | Old data | Migration | Question (options) |
 |---|---|---|
 | no / unusable length or width, too many elements | not migrated (`incomplete`) | — |
-| height missing / unusable | 96" as the app shows it; room not complete | — |
-| no outline | the rectangle with its niches / cut corners, as the sketch draws it | — |
-| outline matching length × width, no niches / cuts | the outline, as stored (no shifting) | — |
-| outline matching, with niches / cuts (contradiction 13) | outline chosen → every old niche / cut (drawn or not) listed as left out | `room:shape` (rectangle, outline) |
-| outline not matching (H-4), 3 corners, or not a valid loop | — | `room:shape` (rectangle, outline — only when valid) |
-| outline wall IDs | saved IDs when valid and unique, else `w0…`; listed | — |
-| saved locks the outline does not keep exactly (contradiction 10) | dropped, listed | — |
-| part without a wall, list place ≠ A / AB (contradiction 2) | — | `part:<id>:wall` (sketch, survey, skip) |
-| part not drawn: unknown kind (only `add` / `cut` are drawn), no size, no such wall / corner, second cut on a corner (contradiction 5) | kept in the old fields; room not complete | `part:<id>:undrawn` (skip) |
-| part drawn smaller than stored (contradiction 6) | — | `part:<id>:size` (as-drawn, skip) |
-| niches / cuts making the rectangle cross itself | not migrated (`rectangle-self-intersection`) — only after every open part question is answered | — |
-| opening without a wall, list place ≠ A (contradiction 1) | — | `opening:<key>:wall` (sketch, wall-A, skip). wall-A: where the sketch would draw it on A; the others keep their places |
-| count 2…50 (integer) | that many openings where the sketch draws them | — |
-| count 0, negative, fractional, non-number, above 50 (contradiction 8) | never expanded above 50; with `one`, every other drawn copy is listed (`<key>#<n>`, one entry above 50), room not complete | `opening:<key>:count` (drawn, one, skip — as drawn allows) |
-| place / spread | the sketch's rule (`t` × (wall − width), or equal gaps), once, in inches (C-2, contradiction 12) | — |
-| the drawn segment not on exactly one wall of the shape (cut corner, niche mouth, off the outline — contradiction 3) | — | `opening:<key>:place` (skip) |
-| no width | — | `opening:<key>:width` (skip) |
-| drawn height band ≠ stored height / sill; door taller than the room (contradiction 9) | — | `opening:<key>:height` (as-drawn, skip) |
-| window without a sill | 12" under the ceiling (the 3D rule), listed | — |
-| kind (H-1): a default name in uk / en / pl / es that agrees with how the app draws it | inferred, listed | — |
-| kind: unknown name, two kinds, a door with a sill, a word the app draws the other way ("Arch") | — | `opening:<key>:kind` (door, window, passage) |
-| overlapping openings, or invalid on its wall (contradiction 4) | — | `opening:<key>:overlap` (skip) |
-| partition invalid in Stage A: outside the floor, door longer than it, taller than the room (contradiction 7) | — | `partition:<key>:fit` (fit — when a fitted version exists, skip) |
-| partition with damaged coordinates / thickness / height / doorway / niche / float | without-door / without-niche: the feature is listed, room not complete | `partition:<key>:<topic>` (skip; without-door / without-niche where possible) |
-| partition without a thickness | 4.5" as the sketch draws it, listed | — |
-| partition glass above, access hatch, niche shelves; fixtures; tray ceiling | kept in the old fields, listed in `notMigrated`; room not complete | — |
-| repeated element IDs | each element kept, later ones get a new key / ID, listed | — |
+| a collection that is not a list | its contents are not read; `collection` entry `damaged` (H4) | — |
+| height missing / unusable | 96" as the app shows it; `damaged` | — |
+| outline matching, ≥4 corners, valid, no parts | the outline as stored (`outline-used`) | — |
+| outline with parts, not matching, 3 corners or invalid | outline → every part `skipped` (`part-outline-chosen`); rectangle → shape `partial` when the floor plan draws that outline (`outline-dropped`), else `outline-unused` | `room/shape` (rectangle, outline — only when valid) |
+| part without a wall, list place ≠ A / AB | — | `part/<i>/wall` (sketch, survey, skip) |
+| part: unknown kind / not an object | `unsupported` / `damaged`, no question | — |
+| part: no size | `damaged` | — |
+| part: no such wall / corner, second cut on a corner | — | `part/<i>/undrawn` (skip) |
+| part drawn smaller than stored | — | `part/<i>/size` (as-drawn → `partial`, skip) |
+| opening without a wall, list place ≠ A | — | `opening/<i>/wall` (sketch, wall-A, skip) |
+| count not a whole 1…50 | — | `opening/<i>/count` (drawn, one, skip — as drawn allows); copies as in §3 |
+| drawn segment not on exactly one wall | — | `opening/<i>/place` (skip) |
+| no width / no height band | `damaged` | `opening/<i>/width` / `/height` (skip) |
+| drawn height band ≠ stored height / sill | — | `opening/<i>/height` (as-drawn → `partial`, skip) |
+| kind not clear from the name | — | `opening/<i>/kind` (door, window, passage) |
+| overlapping openings | — | `opening/<i>/overlap` (skip), repeated until none overlap |
+| partition (2D: `th‖4.5`, glass hides the doorway, niche inset with `side‖1`, float dashed; 3D: glass draws only the slab, float hides the doorway, height `min(H, h>0?h:H)`, nothing under 1") | per view as listed below | — |
+| partition: damaged coordinates / thickness | `damaged` | — |
+| partition taller than the room / unusable height | — | `partition/<i>/height` (as-drawn → capped, skip) |
+| float above the partition / unusable float | — | `partition/<i>/float` (as-drawn / without-float, skip) |
+| shorter than 6" | — | `partition/<i>/short` (skip) |
+| doorway damaged, under glass, clamped / capped, or with a float | — | `partition/<i>/door` (keep-door / as-drawn / without-door, skip) |
+| niche damaged / outside, or under glass | — | `partition/<i>/niche` (keep-niche / without-niche, skip) |
+| partition not wholly inside the room (H2, D2) | the run containing the midpoint, else the longest usable run; a tie is asked; a doorway / niche is trimmed in place or omitted, never moved | `partition/<i>/fit` (fit or run-k, skip) |
+| glass above, access hatch, niche shelves; fixtures; ceiling and each tier | `unsupported` (kept in the old fields) | — |
+| repeated / reserved saved IDs | the element gets a new ID (`id-renamed`) | — |
 | repeated room IDs | refused (`ambiguous-room`) | — |
 
-Dictionaries keyed by saved IDs (`idMap`, answers) are written and read as own properties only: an ID such as
-`__proto__` or `constructor` is just a key. The preview shows the old place (as drawn today) of every opening,
-partition and drawn part — migrated or left out — with every reason.
+Canonical IDs: every valid saved ID used exactly once among openings and partitions (and not the room's or a wall's)
+is reserved for its element; others get `op<i>`, `op<i>.<c>`, `pt<i>` (with `~k` until unused). Identical elements are
+allocated in source order (D4). Wall IDs of the rectangle: `A`…`D` (further pieces `A~2`…), part walls `p<i>.<l|b|r|1|2>`.
+Dictionaries keyed by saved IDs are own properties only (`__proto__`, `constructor` are just keys).
 
-Keys: an old element's key is its saved ID; a missing ID gives `opening-<i>` / `partition-<i>` / `part-<i>`, a
-repeated one `<id>@<i>` (with `'` added until unused; parts: `part-<i>`). Generated keys never collide with saved IDs; openings and partitions share one key space. Canonical wall IDs of the rectangle: `A`, `B`, `C`, `D` (pieces `A~2` …),
-niche walls `<part>:l`, `<part>:b`, `<part>:r`, cut walls `<part>:1`, `<part>:2`.
+**Preview.** One item per source with its disposition, reasons, old geometry (shape: sketch and floor-plan views;
+part: its own drawn points; opening: segment and height band, or why it is not drawn; partition: segment, 2D thickness,
+3D height and whether 3D draws it) and its new view: for the shape and parts, the exact spans of walls they own; for
+the others, the footprints of their targets. A left-out element stays visible in the old view with its reason.
 
 ## 5. Floor plan
 
-A room's floor place is the floor plan's own: the saved `floorPos`, or the next place in the row, 36" after the widest
-point of the rooms before it. It is part of `source`, so a change to an earlier room makes later row-placed rooms
-`stale`. Migrating rooms in any order gives the same records (the old fields are never changed).
+A room's place is the floor plan's own: the saved `floorPos` (`saved`), or the next place in the row after the
+rooms before it (`row`). A `floorPos` that is present but unreadable, or an unreadable room, places the room in the row
+with status `damaged`, and every later row-placed room is `damaged` too (D3). The status is part of `source`; `floorOk`
+is false while any room is `damaged`. Migrating rooms in any order gives the same records.
 
 ## 6. Limits
 
-count 50 per opening, 200 openings (300 after counts), 500 outline corners, 50 niches / cuts, 200 partitions, 12 000" per size. Above
-them the room (or that count) is not expanded or migrated; a damaged record cannot hang the app.
+count 50 per opening, 200 openings (300 after counts), 500 outline corners, 50 niches / cuts, 200 partitions, 12 000" per size.
 
 ## 7. Not in Stage B
 
-Stage C (validated measurements), any screen, retiring the PR #29 lazy migration (M-4, at UI integration), fixtures
-(L-3), door swing / corner conflicts (L-4), tray ceilings in the model (L-2). PR #29-format openings (`wallId` +
-`at`) are resolved on that engine's own walls (its outline when it counted there, else the full rectangle) and then
-checked against the chosen walls, though that format never reached production.
+Stage C (validated measurements), any screen, retiring the PR #29 lazy migration (M-4), fixtures in the model (L-3),
+door swing / corner conflicts (L-4), tray ceilings in the model (L-2), LiDAR, plumbing elements and door swing
+(ROADMAP).

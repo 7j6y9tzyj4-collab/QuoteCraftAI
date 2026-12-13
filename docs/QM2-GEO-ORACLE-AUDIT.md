@@ -102,3 +102,24 @@ not draw, rooms whose niches / cuts make the rectangle cross itself (not migrate
 | §7c, §8b | huge outline in another room, counts × entries above the limit |
 | §5 | 5 000 random rooms with damaged values, unknown kinds and prototype names mixed in (`legacyGen.mjs`) |
 | §6 | 11 mutants of a correct result, all caught |
+
+## 8. Round 6 (issue #34 v3): the inventory oracle
+
+`tests/unit/geo/inventoryOracle.mjs` replaces `sketchOracle.sketch()` as the oracle of the migration tests (the sketch
+port above stays as the audited reference; `floorPlan()` is still used). It ports the same drawing rules (rows 1–13)
+and adds what the audit asked for:
+
+| Area | Rule in the oracle | Original code |
+|---|---|---|
+| typed sources | every occurrence, copy (`0…49`, one summary `50…N−1`), subfeature (partition doorway / niche / glass above / hatch / shelves; ceiling tiers; fixtures; malformed collections) | `components/RoomSketch.tsx` lists, `components/Room3D.tsx`, `lib/survey.ts` types |
+| provenance | directed pieces of the rectangle (side, niche `l b r`, cut `1 2`) or one piece per stored outline edge; compared after merging consecutive pieces of one source | `lib/roomGeom.ts` (outline order), `components/FloorDraft.tsx` (outline) |
+| partitions per view | 2D: `th‖4.5` (a non-numeric string → not drawable, `null`), glass hides the doorway, niche `side‖1`; 3D: glass → slab only, float hides the doorway, height `min(H, h>0?h:H)`, under 1" not drawn | `components/RoomSketch.tsx` inner walls, `components/Room3D.tsx` |
+| clipping (D2) | stretches inside the loop from the stored start; the run with the midpoint, else the longest usable run (≥ 6"); tie → `run-k`; features trimmed in place or omitted | spec (no current-app equivalent: the app draws the segment unclipped) |
+| floor (D3) | saved / row / damaged; a damaged place breaks every later row place | `components/FloorDraft.tsx` |
+| IDs (D4) | a saved ID used once among openings and partitions, not `room` and not a wall ID, is kept; else `id-renamed` | spec |
+| codes | its own `CODES` → disposition table, the most severe wins | spec (`docs/QM2-GEO-MIGRATION.md` §3) |
+
+Still not independent by design: the owner's answers (questions and options) and the code → disposition table follow
+the spec in both the engine and the oracle; the wall IDs are read from the record only to know which saved IDs are
+taken. Domain (M1): the oracle reproduces the stored values exactly; the app's own display rounding (1/10 000") is
+below the 1e-6" tolerance only for values within it, and `"120.00004"` is a boundary golden.

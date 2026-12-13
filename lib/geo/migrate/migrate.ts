@@ -1,79 +1,96 @@
-// QuoteMaister Geometry Engine v2 — Stage B: migrating a room of a survey (owner, 12 December 2026; plan: issue #32,
-// rules: docs/QM2-GEO-MIGRATION.md). Pure: the caller passes the time; nothing is saved here.
+// QuoteMaister Geometry Engine v2 — Stage B: migrating a room of a survey (owner, 12 December 2026; plans: issues #32,
+// #34 v3; rules: docs/QM2-GEO-MIGRATION.md). Pure: the caller passes the time; nothing is saved here.
 //
 //   migrateRoom(survey, roomId, { decisions, confirm, now })
 //     incomplete      — the room cannot be migrated (reasons); nothing is produced
 //     needs-decision  — questions with explicit options; nothing is produced
-//     ready           — the preview (old vs new for every element), the record that would be written, and a token
-//     ok              — only with the token of exactly that preview: the survey with `geo` added to the room
+//     ready           — { record, preview, token }: the reviewed payload and its fingerprint
+//     ok              — only when `confirm` carries that exact token AND the payload the owner reviewed, equal to what
+//                       the engine computes now: the survey with `geo` added, and the confirmed record and preview
 //     unchanged       — the room's record is current: the same survey object comes back (no duplicate, no new IDs)
-//     invalid         — refused, with the reason (stale-confirmation, edited-after-migration, …); nothing changes
+//     invalid         — refused (stale-confirmation, edited-after-migration, …); nothing changes
 //   rollbackRoom(survey, roomId) — removes `geo`; refused when the canonical room was edited after migration.
 //
-// The token is a fingerprint of the record to be written (except its time) and of the record it replaces: a token
-// from another preview — other decisions, other old data, another place on the floor plan — is refused.
+// The token is a fingerprint of the whole reviewed payload: survey and room identity and position, the prior record,
+// the source fingerprint (old data + floor place), the migrator version, the decisions, the record (without its time)
+// and the preview. A changed preview, other answers, changed old data or a moved room all give another token.
+// Future server side (documented, not implemented): the preview is held by the server and bound to the signed-in user,
+// the token is single use, and the save is a conditional write on the same source fingerprint and room revision.
 import type { RoomGeo } from "../types";
-import { footprints, type Footprint } from "../check";
-import { readRoom, type Coverage, type Drawn, type Question } from "./read";
 import { GEO_VERSION } from "../types";
-import { MIGRATOR, floorLayout, hash, recordStatus, sourceOf, type GeoRecord, type RecordStatus } from "./record";
+import { footprints, type Footprint } from "../check";
+import { at } from "../walls";
+import { readRoom, type Old, type Question } from "./read";
+import { MIGRATOR, floorLayout, hash, recordStatus, sourceOf, stable, type FloorStatus, type GeoRecord, type RecordStatus } from "./record";
+import { SEVERITY, refKey, type Disposition, type Provenance, type Reason, type SourceRef, type TargetRef } from "./sources";
 import { isObj, list, validId, type LegacyRoom, type LegacySurvey } from "./legacy";
 
-export type PreviewItem = { id: string; legacyId: string; what: string; old: Drawn | null; new: Footprint | null; notes: string[] };
-export type Preview = { shape: "rectangle" | "outline"; geo: RoomGeo; floor: { x: number; y: number }; items: PreviewItem[]; coverage: Coverage; decisions: Record<string, string> };
+export type NewView = { target: TargetRef; footprint: Footprint | null; from?: number; to?: number; a?: { x: number; y: number }; b?: { x: number; y: number } };
+export type PreviewItem = { ref: SourceRef; savedId: string | null; disposition: Disposition; reasons: Reason[]; range?: [number, number]; old: Old | null; new: NewView[] };
+export type Preview = { shape: "rectangle" | "outline"; geo: RoomGeo; floor: { x: number; y: number }; floorStatus: FloorStatus; walls: Provenance[]; items: PreviewItem[]; complete: boolean };
+export type Payload = { record: GeoRecord; preview: Preview };
 export type MigrateResult =
   | { status: "incomplete"; reasons: string[] }
   | { status: "needs-decision"; questions: Question[]; decisions: Record<string, string> }
-  | { status: "ready"; preview: Preview; record: GeoRecord; token: string; replaces: RecordStatus }
-  | { status: "ok"; survey: LegacySurvey; record: GeoRecord }
+  | { status: "ready"; record: GeoRecord; preview: Preview; token: string; replaces: RecordStatus }
+  | { status: "ok"; survey: LegacySurvey; record: GeoRecord; preview: Preview }
   | { status: "unchanged"; survey: LegacySurvey }
   | { status: "invalid"; error: string };
 
-type Found = { room: LegacyRoom; index: number; floor: { x: number; y: number }; floorDamaged: boolean } | { error: string };
+type Found = { room: LegacyRoom; index: number; floor: { x: number; y: number }; floorStatus: FloorStatus; surveyId: unknown } | { error: string };
 function find(survey: unknown, roomId: string): Found {
   if (!isObj(survey)) return { error: "not-a-survey" };
   const rooms = list((survey as LegacySurvey).rooms);
   const hits = rooms.map((r, i) => (isObj(r) && r.id === roomId ? i : -1)).filter(i => i >= 0);
   if (!validId(roomId) || !hits.length) return { error: "no-such-room" };
   if (hits.length > 1) return { error: "ambiguous-room" };                // repeated room IDs: never guess which one
-  const lay = floorLayout(rooms);
-  return { room: rooms[hits[0]!] as LegacyRoom, index: hits[0]!, floor: lay.pos[hits[0]!]!, floorDamaged: lay.damaged[hits[0]!]! };
+  const lay = floorLayout(rooms), i = hits[0]!;
+  return { room: rooms[i] as LegacyRoom, index: i, floor: lay.pos[i]!, floorStatus: lay.status[i]!, surveyId: (survey as LegacySurvey).id ?? null };
 }
 const withRoom = (survey: LegacySurvey, index: number, room: LegacyRoom): LegacySurvey =>
   ({ ...survey, rooms: list(survey.rooms).map((r, i) => (i === index ? room : r)) });
-const tokenOf = (rec: GeoRecord, previous: unknown) => { const { migratedAt: _t, ...rest } = rec; return hash({ record: rest, previous: previous ?? null }); };
+const tokenOf = (f: { surveyId: unknown; index: number; room: LegacyRoom }, payload: Payload, previous: unknown) => {
+  const { migratedAt: _t, ...rec } = payload.record;
+  return hash({ survey: f.surveyId, room: f.room.id, index: f.index, previous: previous ?? null, source: rec.source, migrator: rec.migrator, decisions: rec.decisions, record: rec, preview: payload.preview });
+};
 
 /** Never throws on a saved survey: anything unexpected is a refusal that changes nothing. */
-export function migrateRoom(survey: unknown, roomId: string, opts: { decisions?: Record<string, string>; confirm?: string; now?: string } = {}): MigrateResult {
+export function migrateRoom(survey: unknown, roomId: string, opts: { decisions?: Record<string, string>; confirm?: { token: string; payload: Payload }; now?: string } = {}): MigrateResult {
   try { return migrate(survey, roomId, opts); } catch { return { status: "invalid", error: "damaged-data" }; }
 }
-function migrate(survey: unknown, roomId: string, opts: { decisions?: Record<string, string>; confirm?: string; now?: string }): MigrateResult {
+function migrate(survey: unknown, roomId: string, opts: { decisions?: Record<string, string>; confirm?: { token: string; payload: Payload }; now?: string }): MigrateResult {
   const f = find(survey, roomId);
   if ("error" in f) return { status: "invalid", error: f.error };
-  const { room, index, floor } = f;
-  const st = recordStatus(room, floor);
+  const { room, index, floor, floorStatus } = f;
+  const st = recordStatus(room, floor, floorStatus);
   if (st === "edited") return { status: "invalid", error: "edited-after-migration" };   // never overwrite later edits
   if (st === "damaged") return { status: "invalid", error: "damaged-record" };
   const prev = st === "none" ? undefined : (room.geo as GeoRecord);
   const given = opts.decisions;
   if (st === "current" && opts.confirm === undefined && (given === undefined || hash(given) === hash(prev!.decisions)))
     return { status: "unchanged", survey: survey as LegacySurvey };
-  // a stale or outdated record is migrated again; its earlier answers are offered again only where the same question
-  // is still asked (the reader uses an answer only for a question it asks, with an option it offers)
   const decisions = given ?? prev?.decisions ?? {};
   const r = readRoom(room, decisions);
-  if (r.status === "incomplete") return opts.confirm !== undefined ? { status: "invalid", error: "stale-confirmation" } : r;
-  if (r.status === "questions") return opts.confirm !== undefined ? { status: "invalid", error: "stale-confirmation" } : { status: "needs-decision", questions: r.questions, decisions: r.used };
-  const coverage = f.floorDamaged ? { ...r.coverage, inferred: [...r.coverage.inferred, { id: "floor", what: "floor", note: "damaged floor position: the room is placed in the row, as the floor plan would" }] } : r.coverage;
+  const stale = { status: "invalid" as const, error: "stale-confirmation" };
+  if (r.status === "incomplete") return opts.confirm !== undefined ? stale : r;
+  if (r.status === "questions") return opts.confirm !== undefined ? stale : { status: "needs-decision", questions: r.questions, decisions: r.used };
+  const counts = Object.fromEntries(SEVERITY.map(d => [d, r.sources.filter(e => e.disposition === d).length])) as Record<Disposition, number>;
   const record: GeoRecord = {
-    geoVersion: GEO_VERSION, migrator: MIGRATOR, source: sourceOf(room, floor), produced: hash(r.geo), shape: r.shape, geo: r.geo,
-    floor: { x: floor.x, y: floor.y }, decisions: r.used, idMap: r.idMap, coverage, migratedAt: opts.now ?? "",
+    geoVersion: GEO_VERSION, migrator: MIGRATOR, source: sourceOf(room, floor, floorStatus), produced: hash(r.geo), shape: r.shape, geo: r.geo,
+    floor: { x: floor.x, y: floor.y }, floorStatus, decisions: r.used, keyFormat: 1, idMap: r.idMap, sources: r.sources, provenance: r.provenance,
+    coverage: { complete: r.complete, counts }, migratedAt: "",
   };
-  const token = tokenOf(record, prev);
-  if (opts.confirm === undefined) return { status: "ready", preview: previewOf(record, r.drawn), record, token, replaces: st };
-  if (opts.confirm !== token) return { status: "invalid", error: "stale-confirmation" };
+  const preview = previewOf(record, r.old);
+  const payload: Payload = { record, preview };
+  const token = tokenOf(f, payload, prev);
+  if (opts.confirm === undefined) return { status: "ready", record, preview, token, replaces: st };
+  // the confirmation must carry the reviewed payload: its fingerprint must be the token, and it must equal what is
+  // computed now (a changed preview with the old token, other answers, changed data or a moved room are refused)
+  const c = opts.confirm;
+  if (!c || typeof c.token !== "string" || !isObj(c.payload) || c.token !== token || tokenOf(f, c.payload as Payload, prev) !== token || stable(c.payload) !== stable(payload)) return stale;
   if (typeof opts.now !== "string" || !opts.now) return { status: "invalid", error: "no-time" };
-  return { status: "ok", survey: withRoom(survey as LegacySurvey, index, { ...room, geo: record }), record };
+  const saved = { ...record, migratedAt: opts.now };
+  return { status: "ok", survey: withRoom(survey as LegacySurvey, index, { ...room, geo: saved }), record: saved, preview };
 }
 
 export type RollbackResult = { status: "ok"; survey: LegacySurvey } | { status: "unchanged"; survey: LegacySurvey } | { status: "invalid"; error: string };
@@ -85,7 +102,7 @@ export function rollbackRoom(survey: unknown, roomId: string): RollbackResult {
 function rollback(survey: unknown, roomId: string): RollbackResult {
   const f = find(survey, roomId);
   if ("error" in f) return { status: "invalid", error: f.error };
-  const st = recordStatus(f.room, f.floor);
+  const st = recordStatus(f.room, f.floor, f.floorStatus);
   if (st === "none") return { status: "unchanged", survey: survey as LegacySurvey };
   if (st === "edited") return { status: "invalid", error: "edited-after-migration" };
   if (st === "damaged") return { status: "invalid", error: "damaged-record" };
@@ -93,25 +110,31 @@ function rollback(survey: unknown, roomId: string): RollbackResult {
   return { status: "ok", survey: withRoom(survey as LegacySurvey, f.index, original) };
 }
 
-/** Every room's record status (for a later screen and for the tests). */
-export function surveyStatus(survey: unknown): { id: unknown; status: RecordStatus }[] {
-  if (!isObj(survey)) return [];
+/** Every room's record status and floor place status; the plan as a whole is correct only when no place is damaged. */
+export function surveyStatus(survey: unknown): { rooms: { id: unknown; status: RecordStatus; floor: FloorStatus }[]; floorOk: boolean } {
+  if (!isObj(survey)) return { rooms: [], floorOk: false };
   const rooms = list((survey as LegacySurvey).rooms), lay = floorLayout(rooms);
-  return rooms.map((r, i) => ({ id: isObj(r) ? r.id : undefined, status: isObj(r) ? recordStatus(r as LegacyRoom, lay.pos[i]!) : "none" }));
+  const out = rooms.map((r, i) => ({ id: isObj(r) ? r.id : undefined, status: isObj(r) ? recordStatus(r as LegacyRoom, lay.pos[i]!, lay.status[i]!) : ("none" as RecordStatus), floor: lay.status[i]! }));
+  return { rooms: out, floorOk: out.every(r => r.floor !== "damaged") };
 }
 
-/** Old (as drawn today) and new (canonical) for every element, with the notes that apply to it. */
-function previewOf(rec: GeoRecord, drawn: Drawn[]): Preview {
-  const fp = footprints(rec.geo), items: PreviewItem[] = [];
-  const notes = (id: string, legacyId: string) => [...rec.coverage.inferred, ...rec.coverage.notMigrated].filter(n => n.id === id || n.id === legacyId).map(n => n.note);
-  for (const w of rec.geo.walls) items.push({ id: w.id, legacyId: w.id, what: "wall", old: null, new: fp.get(w.id) ?? null, notes: notes(w.id, w.id) });
-  // everything the app draws today, migrated or left out: the old place is always shown next to the new one (or none)
-  for (const d of drawn) items.push({ id: d.id, legacyId: d.legacyId, what: d.what, old: d, new: d.id ? fp.get(d.id) ?? null : null, notes: notes(d.id, d.legacyId) });
-  // what is left out without a drawn place (not drawn by the app, unsupported): one item each, with every reason
-  for (const n of rec.coverage.notMigrated) {
-    const it = items.find(x => x.legacyId === n.id && (x.what === n.what || n.what === "attribute"));
-    if (!it) items.push({ id: "", legacyId: n.id, what: n.what, old: null, new: null, notes: [n.note] });
-    else if (!it.notes.includes(n.note)) it.notes.push(n.note);
-  }
-  return { shape: rec.shape, geo: rec.geo, floor: rec.floor, items, coverage: rec.coverage, decisions: rec.decisions };
+/** One item per source: its old geometry (as the app draws it today) and the canonical objects it became. */
+function previewOf(rec: GeoRecord, old: Map<string, Old>): Preview {
+  const fp = footprints(rec.geo), wallById = new Map(rec.geo.walls.map(w => [w.id, w]));
+  const items: PreviewItem[] = rec.sources.map(e => {
+    const views: NewView[] = [];
+    if (e.ref.kind === "shape" || e.ref.kind === "part") {
+      // a source owns spans of walls, not whole walls: each span is shown with its exact place on its wall
+      for (const pr of rec.provenance) for (const s of pr.spans) {
+        const mine = e.ref.kind === "shape" ? s.ref.kind === "shape" : s.ref.kind === "part" && s.ref.occurrence === e.ref.occurrence;
+        if (!mine) continue;
+        const w = wallById.get(pr.wallId)!;
+        views.push({ target: { kind: "wall", id: pr.wallId }, footprint: fp.get(pr.wallId) ?? null, from: s.from, to: s.to, a: at(w, s.from), b: at(w, s.to) });
+      }
+    } else for (const t of e.targets) views.push({ target: t, footprint: (t.kind === "wall" ? null : fp.get(t.id)) ?? null });
+    const item: PreviewItem = { ref: e.ref, savedId: e.savedId, disposition: e.disposition, reasons: e.reasons, old: old.get(refKey(e.ref)) ?? null, new: views };
+    if (e.range) item.range = e.range;
+    return item;
+  });
+  return { shape: rec.shape, geo: rec.geo, floor: rec.floor, floorStatus: rec.floorStatus, walls: rec.provenance, items, complete: rec.coverage.complete };
 }

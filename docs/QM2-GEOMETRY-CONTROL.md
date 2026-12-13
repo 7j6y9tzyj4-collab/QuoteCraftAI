@@ -95,3 +95,32 @@ Independent audit package for the oracle: `docs/QM2-GEO-ORACLE-AUDIT.md` (rule-b
 | B5-1 | Count answered `one`: the other drawn copies not listed, room could be `complete` | functional (wrong completeness) | confirmed | every dropped copy listed (`<key>#<n>`; one entry `<key>#<a>-<b>` above the limit); preview shows each copy's old place with its reason | §11 (partial, full, none, above the limit) |
 
 Invariants now checked on every random room (`verify`): every drawn copy of every old opening is migrated or listed; fixtures and tray ceilings are always listed; `complete` is true **exactly** when nothing is listed and the height was stored.
+
+### Round 6 (issue #34 plan v3, D1–D5) — systemic: preview integrity, inventory oracle, confirmation
+
+False passes reproduced first on `d7eedda` with its own checks (`verify`, `previewCheck`): FP-1 (partitions a / b
+swapped in `idMap` and preview) → `[]`, `[]`; FP-2 (run x = 0…40 substituted for 70…120) → `[]`. The new three-step
+check rejects both and accepts the correct results.
+
+| Item | Finding | Fix | Test (`geo_stage_b.test.mjs`) | Status |
+|---|---|---|---|---|
+| C1 / FP-1 | coupled swap of identical partitions passes | typed sources with targets; check compares physical attributes per source (label, glass, door, niche…); identical entities allocated by source order (D4) | §2 "FP-1", "C1 identical"; mutants "two sources swapped", "copies swapped" | fixed |
+| C2 / P-2 | part `x` shows door `x` | typed refs (`kind/occurrence/copy/sub`), no cross-kind lookup | §2 "C2" | fixed |
+| H1 / P-1 / P-3 / P-4 | shared-wall provenance lost; niche shown removed; `n` takes `n:x` walls | directed spans per wall (D1); preview of a part = its spans | §2 "H1" (flush cut / niche at every corner, 3 edges, wraparound, zero-length), §3; mutants "span given to the wrong source", "span dropped" | fixed |
+| H2 / FP-2 | wrong clipping run passes | midpoint run, else longest; tie asked; features trimmed / omitted (D2) | §2 "FP-2", "H2 tie", "H2 midpoint / features"; mutant "another clipping run" | fixed |
+| H3 / P-9 | per-view partition contract | 2D / 3D rules; float + door, glass + door / niche → questions; old view with thickness, 3D height, drawn-in-3D | §2 "H3" (10 combinations × 3 answer strategies), §3 "P-9" | fixed |
+| H4 / P-11 | malformed collections, triangle → rectangle reported complete; fixtures / tiers field-level | `collection` entries `damaged`; shape `partial` when the floor plan's outline is dropped; one entry per fixture / ceiling / tier | §2 "H4" | fixed |
+| H5 / P-10 | edited preview accepted with the old token | confirm needs `{token, payload}`: token = recomputed, token = fingerprint(payload), payload = recomputed; `ok` returns the payload | §2 "H5" (preview, record, no payload, moved room); every ready random room confirmed | fixed |
+| M1 | oracle domain, rounding | exact values; boundary golden; domain documented (`QM2-GEO-ORACLE-AUDIT.md` §8) | §2 "M1" | fixed |
+| M2 | floor layout | `floorStatus` saved / row / damaged; damaged breaks later row places (D3); part of `source`; `floorOk` | §2 "M2" (statuses, insertion before, row after a saved place, stale token, null room, repeated IDs) | fixed |
+| M3 / P-5 | key collisions, overlapping summaries, cursor reset | typed copies; `idMap` key `<kind>:<occurrence>`; copies 0…49 + one disjoint summary; spread reset after `t` | §2 "M3" (`d#1`, `x,x,x@1`, 1000 → one, reset, fractional) | fixed |
+| L1 | reporting, winding, weak partition checks, uncoupled mutants | coverage report per invariant / disposition / kind; directed comparison; 12 coupled mutants | §2 "L1", §7, §8 | fixed |
+| P-6 / P-7 | reasons attached to the wrong subject | typed reasons per source; mutant "reason attached to another subject" | §3 | fixed |
+| P-8 | old shape absent | old sketch view and floor-plan view per shape | §3 | fixed |
+| I1–I8 | acceptance invariants | checked on every ready room (4 585): walls, provenance (both ways), sources (key, disposition, codes, saved ID, range), relation (one source per canonical object, `idMap`), preview (items, targets, footprints, old geometry), `complete`, floor | §6, §8 | fixed |
+
+Found during round 6 and fixed in the engine and the oracle: a `skip` that removed an overlapping opening or a clamped
+part was dropped from the used answers (re-running the stored answers would ask again); partition attribute entries
+lacked the saved ID; a non-numeric thickness / unreadable height band showed as text / NaN in the old view (now
+`null`: the old view cannot draw it). Owner point 3: the round-5 record format was never stored outside tests, so
+`migrator` stays 1.

@@ -1,3 +1,6 @@
+// Round 6 (issue #34 v3): superseded as the migration oracle by inventoryOracle.mjs; kept as the audited port of the
+// sketch (its rule table is in docs/QM2-GEO-ORACLE-AUDIT.md). `sketch()` still uses the round-5 decision keys and is
+// not called by the tests; `floorPlan()` is.
 // Independent oracle for the Stage B migration (owner, 12 December 2026). It imports nothing from lib/ and does not
 // use the engine's parser: sizes come from the generator's own numbers (`val`). It is a direct port of how the current
 // app draws an old room — components/RoomSketch.tsx / lib/roomGeom.ts (rectangle, niches / cut corners, doors and

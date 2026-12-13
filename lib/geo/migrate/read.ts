@@ -1,120 +1,149 @@
 // QuoteMaister Geometry Engine v2 — Stage B: reading an old room into a canonical room (owner, 12 December 2026;
-// plan: issue #32, rules: docs/QM2-GEO-MIGRATION.md). Pure: no storage, network, randomness or clock.
+// plans: issues #32, #34 v3; rules: docs/QM2-GEO-MIGRATION.md). Pure: no storage, network, randomness or clock.
 //
-// readRoom(room, floor, decisions) places every old element exactly where the current app draws it, or asks:
-//   • the shape — the length × width rectangle with its niches / cut corners (the room sketch and 3D view,
-//     components/RoomSketch.tsx, lib/roomGeom.ts), or the drawn outline (the floor plan and roomAreas, when it
-//     matches length × width). Where these disagree, or the outline is not usable, the owner chooses;
-//   • niches / cut corners — as the sketch draws them (first cut per corner, sizes clamped to the wall); a part that
-//     is drawn differently from how it is stored, not drawn at all, or whose wall the app reads two ways, is a question;
-//   • doors / windows — the sketch's wall (letter or list place) and place (t, or an even spread, with copies for
-//     `count`), the 3D height band (doors from the floor, windows at the sill or 12" under the ceiling). The physical
-//     segment the sketch draws must lie on exactly one wall of the chosen shape; otherwise it is a question. Its kind
-//     is inferred only from a known name (kinds.ts);
-//   • partitions — their coordinates as stored; one that Stage A would refuse (outside the floor, longer door…) is a
-//     question, with a fitted proposal when there is one.
-// Nothing is ever placed by guessing: every question offers explicit options and the reader never picks one.
-import type { Lock, Opening, OpeningKind, P, Partition, RoomGeo, Wall } from "../types";
+// readRoom(room, decisions) places every old element exactly where the current app draws it, or asks. Every element
+// is a typed source (sources.ts: kind + place in its old list, copy, subfeature) with reason codes and one disposition;
+// every canonical wall carries the directed spans of the sources that made it (provenance). The order of the
+// questions is fixed: the shape; niches / cut corners (rectangle only); doors and windows (wall and count first, then
+// each opening); partitions; and a "skip" answer stops the questions that follow it for that element.
+import type { Lock, Opening, OpeningKind, P, Partition, PartitionFeature, RoomGeo, Wall } from "../types";
 import { GEO_VERSION } from "../types";
-import { TOL, add, lockOf, loopErrors, mul, samePoint } from "../walls";
+import { TOL, add, boundaryCuts, inside, lockOf, loopErrors, mul, samePoint } from "../walls";
 import { placeOnWall, overlapping, openingErrors } from "../openings";
-import { fitPartition, partitionErrors } from "../partitions";
+import { partitionErrors } from "../partitions";
 import { ROOM_ID, validate } from "../check";
 import { readKind, drawnFromFloor } from "./kinds";
 import { LIMITS, finite, isObj, length, list, str, validId, type LegacyInnerWall, type LegacyOpening, type LegacyPart, type LegacyRoom } from "./legacy";
+import { dispositionOf, mapKey, refKey, type Code, type Provenance, type Reason, type SourceEntry, type SourceRef, type Span, type TargetRef } from "./sources";
 
 export type Question = { id: string; element: string; topic: string; reason: string; options: string[] };
-export type Note = { id: string; what: string; note: string };
-export type Coverage = { complete: boolean; notMigrated: Note[]; inferred: Note[] };
-/** Where an element is drawn today (room frame), for the preview and the tests. */
-export type Drawn = { id: string; legacyId: string; what: "opening" | "partition" | "part"; a: P; b: P; z0?: number; z1?: number; pts?: P[] };   // id "" when not migrated
+/** Old geometry of a source, as the current app draws it before any answer (per view where they differ). */
+export type Old =
+  | { shape: { sketch: P[]; floorPlan: P[] } }
+  | { height: { value: number; stored: boolean } }
+  | { opening: { a: P; b: P; z0: number | null; z1: number | null } }
+  | { partition: { a: P; b: P; th2d: number | null; h3d: number; drawn3d: boolean } }
+  | { part: { pts: P[] } }
+  | { unavailable: string };
 export type Reading =
   | { status: "incomplete"; reasons: string[] }
   | { status: "questions"; questions: Question[]; used: Record<string, string> }
-  | { status: "built"; geo: RoomGeo; idMap: Record<string, string[]>; coverage: Coverage; used: Record<string, string>; drawn: Drawn[]; shape: "rectangle" | "outline" };
+  | { status: "built"; geo: RoomGeo; shape: "rectangle" | "outline"; sources: SourceEntry[]; provenance: Provenance[]; idMap: Record<string, string[]>;
+      old: Map<string, Old>; used: Record<string, string>; complete: boolean };
 
 const SIDES = ["A", "B", "C", "D"] as const, CORNERS = ["AB", "BC", "CD", "DA"] as const;
-const DEFAULT_HEIGHT = 96, DEFAULT_THICKNESS = 4.5;
+const DEFAULT_HEIGHT = 96, DEFAULT_THICKNESS = 4.5, MIN_PARTITION = 6;
 
-/** The owner's answers. An answer is used only when its question is asked and the option is offered; open questions
- *  are collected by ID (asking the same question twice keeps one). */
-/** Saved IDs are arbitrary text ("__proto__", "constructor" …): dictionaries keyed by them are written as own
- *  properties and read only as own properties, so no key can change or come from Object.prototype (Codex, PR #33). */
+/** Saved IDs are arbitrary text: dictionaries keyed by them are written and read as own properties only. */
 export function setOwn<T>(o: Record<string, T>, k: string, v: T): void { Object.defineProperty(o, k, { value: v, enumerable: true, writable: true, configurable: true }); }
 export const getOwn = <T,>(o: Record<string, T>, k: string): T | undefined => (Object.hasOwn(o, k) ? o[k] : undefined);
 
+/** The owner's answers: used only for a question that is asked, with an option that is offered. */
 class Answers {
   used: Record<string, string> = {};
   open = new Map<string, Question>();
   constructor(private given: Record<string, string>) {}
-  ask(q: Question): string | null {
-    const a = isObj(this.given) ? getOwn(this.given, q.id) : undefined;
-    if (typeof a === "string" && q.options.includes(a)) { setOwn(this.used, q.id, a); this.open.delete(q.id); return a; }
-    this.open.set(q.id, q);
+  ask(id: string, element: string, topic: string, reason: string, options: string[]): string | null {
+    const a = isObj(this.given) ? getOwn(this.given, id) : undefined;
+    if (typeof a === "string" && options.includes(a)) { setOwn(this.used, id, a); this.open.delete(id); return a; }
+    this.open.set(id, { id, element, topic, reason, options });
     return null;
   }
-  drop(topic: string) { for (const [id, q] of this.open) if (q.topic === topic) this.open.delete(id); }
+  drop(pred: (q: Question) => boolean) { for (const [id, q] of this.open) if (pred(q)) this.open.delete(id); for (const id of Object.keys(this.used)) if (pred({ id } as Question)) delete this.used[id]; }
   get asked(): Question[] { return [...this.open.values()]; }
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// The rectangle with its niches and cut corners, exactly as the room sketch builds it.
-type PartIn = { id: string; index: number; kind: "add" | "cut" | "unknown"; key: string; a: number; d: number; pos: string; rawA: number | null; rawD: number | null };
-type Tagged = { p: P; tag: string };
+/** The book of sources: reasons, targets and old geometry by typed reference. */
+class Book {
+  shape: "rectangle" | "outline" = "rectangle";
+  private m = new Map<string, { ref: SourceRef; savedId: string | null; reasons: Reason[]; targets: TargetRef[]; range?: [number, number] }>();
+  old = new Map<string, Old>();
+  get(ref: SourceRef, savedId?: unknown) {
+    const k = refKey(ref);
+    let e = this.m.get(k);
+    if (!e) { e = { ref, savedId: typeof savedId === "string" && savedId ? savedId : null, reasons: [], targets: [] }; this.m.set(k, e); }
+    return e;
+  }
+  why(ref: SourceRef, code: Code, text: string) { const e = this.get(ref); if (!e.reasons.some(r => r.code === code)) e.reasons.push({ code, text }); }
+  target(ref: SourceRef, t: TargetRef) { const e = this.get(ref); if (!e.targets.some(x => x.kind === t.kind && x.id === t.id)) e.targets.push(t); }
+  setOld(ref: SourceRef, o: Old) { this.old.set(refKey(ref), o); }
+  has(ref: SourceRef) { return this.m.has(refKey(ref)); }
+  entries(): SourceEntry[] { return [...this.m.values()].map(e => ({ ...e, disposition: dispositionOf(e.reasons) })); }
+}
 
-function rectLoop(L: number, W: number, parts: PartIn[]): { pts: Tagged[]; drawn: Map<string, { a: number; d: number }> } {
+// ---------------------------------------------------------------------------------------------------------------
+// The rectangle with its niches and cut corners, exactly as the room sketch builds it, with the source of every piece.
+type PartIn = { occ: number; kind: "add" | "cut"; key: string; a: number; d: number; pos: string };
+type Piece = { p: P; ref: SourceRef };
+
+function rectPieces(L: number, W: number, parts: PartIn[]): { pts: Piece[]; size: Map<PartIn, { a: number; d: number }> } {
   const corner: P[] = [{ x: 0, y: 0 }, { x: L, y: 0 }, { x: L, y: W }, { x: 0, y: W }];
   const dir: P[] = [{ x: 1, y: 0 }, { x: 0, y: 1 }, { x: -1, y: 0 }, { x: 0, y: -1 }];
   const nrm: P[] = [{ x: 0, y: -1 }, { x: 1, y: 0 }, { x: 0, y: 1 }, { x: -1, y: 0 }];
   const len = [L, W, L, W];
-  const drawn = new Map<string, { a: number; d: number }>();
-  const cut: ({ a: number; d: number; id: string } | undefined)[] = [undefined, undefined, undefined, undefined];
+  const size = new Map<PartIn, { a: number; d: number }>();
+  const cut: ({ a: number; d: number; p: PartIn } | undefined)[] = [undefined, undefined, undefined, undefined];
   for (const p of parts) {
     if (p.kind !== "cut") continue;
     const k = (CORNERS as readonly string[]).indexOf(p.key);
-    if (k < 0 || cut[k]) continue;                                 // the sketch draws only the first cut per corner
-    cut[k] = { a: Math.min(p.a, len[k]! - 1), d: Math.min(p.d, len[(k + 1) % 4]! - 1), id: p.id };
-    drawn.set(p.id, { a: cut[k]!.a, d: cut[k]!.d });
+    if (k < 0 || cut[k]) continue;                                    // the sketch draws only the first cut per corner
+    cut[k] = { a: Math.min(p.a, len[k]! - 1), d: Math.min(p.d, len[(k + 1) % 4]! - 1), p };
+    size.set(p, { a: cut[k]!.a, d: cut[k]!.d });
   }
-  const pts: Tagged[] = [];
+  const pts: Piece[] = [];
   for (let k = 0; k < 4; k++) {
-    const startOff = cut[(k + 3) % 4]?.d ?? 0, endOff = cut[k]?.a ?? 0, free = len[k]! - startOff - endOff;
-    pts.push({ p: add(corner[k]!, mul(dir[k]!, startOff)), tag: SIDES[k]! });
+    const s0 = cut[(k + 3) % 4]?.d ?? 0, e0 = cut[k]?.a ?? 0, free = len[k]! - s0 - e0;
+    const side: SourceRef = { kind: "shape", occurrence: 0, sub: SIDES[k]! };
+    pts.push({ p: add(corner[k]!, mul(dir[k]!, s0)), ref: side });
     const bays = parts.filter(p => p.kind === "add" && p.key === SIDES[k]).map(p => {
-      const a = Math.min(p.a, free), t = p.pos === "start" ? startOff : p.pos === "middle" ? startOff + (free - a) / 2 : len[k]! - endOff - a;
-      drawn.set(p.id, { a, d: p.d });
-      return { t, a, d: p.d, id: p.id };
+      const a = Math.min(p.a, free), t = p.pos === "start" ? s0 : p.pos === "middle" ? s0 + (free - a) / 2 : len[k]! - e0 - a;
+      size.set(p, { a, d: p.d });
+      return { p, a, t };
     }).sort((x, y) => x.t - y.t);
     for (const b of bays) {
-      const p1 = add(corner[k]!, mul(dir[k]!, b.t)), p2 = add(p1, mul(nrm[k]!, b.d)), p3 = add(p2, mul(dir[k]!, b.a)), p4 = add(p1, mul(dir[k]!, b.a));
-      pts.push({ p: p1, tag: `${b.id}:l` }, { p: p2, tag: `${b.id}:b` }, { p: p3, tag: `${b.id}:r` }, { p: p4, tag: SIDES[k]! });
+      const p1 = add(corner[k]!, mul(dir[k]!, b.t)), p2 = add(p1, mul(nrm[k]!, b.p.d)), p3 = add(p2, mul(dir[k]!, b.a)), p4 = add(p1, mul(dir[k]!, b.a));
+      const r = (sub: string): SourceRef => ({ kind: "part", occurrence: b.p.occ, sub });
+      pts.push({ p: p1, ref: r("l") }, { p: p2, ref: r("b") }, { p: p3, ref: r("r") }, { p: p4, ref: side });
     }
-    const endPt = add(corner[k]!, mul(dir[k]!, len[k]! - endOff));
-    const c = cut[k];
-    if (c) { const q = add(endPt, mul(dir[(k + 1) % 4]!, c.d)); pts.push({ p: endPt, tag: `${c.id}:1` }, { p: q, tag: `${c.id}:2` }, { p: add(q, mul(dir[k]!, c.a)), tag: SIDES[(k + 1) % 4]! }); }
-    else pts.push({ p: endPt, tag: SIDES[(k + 1) % 4]! });
+    const endPt = add(corner[k]!, mul(dir[k]!, len[k]! - e0)), c = cut[k], next: SourceRef = { kind: "shape", occurrence: 0, sub: SIDES[(k + 1) % 4]! };
+    if (c) {
+      const q = add(endPt, mul(dir[(k + 1) % 4]!, c.d)), r = (sub: string): SourceRef => ({ kind: "part", occurrence: c.p.occ, sub });
+      pts.push({ p: endPt, ref: r("1") }, { p: q, ref: r("2") }, { p: add(q, mul(dir[k]!, c.a)), ref: next });
+    } else pts.push({ p: endPt, ref: next });
   }
-  return { pts, drawn };
+  return { pts, size };
 }
-/** Corners → walls: repeated corners dropped, straight-through corners merged (the merged wall keeps the first tag),
- *  tags made unique in order (A, A~2 …). Deterministic: the same parts give the same wall IDs every time. */
-function taggedWalls(tagged: Tagged[]): Wall[] {
-  let t = tagged.filter((x, i) => !samePoint(x.p, tagged[(i + 1) % tagged.length]!.p, 1e-9));
-  for (let changed = true; changed && t.length > 3;) {
+/** Pieces → walls: zero-length pieces dropped, straight-through corners merged (the merged wall keeps the spans of
+ *  every piece it absorbed, in order). Wall IDs: rectangle sides A, B, C, D (pieces A~2 …), part walls p<n>.<sub>. */
+function piecesToWalls(pieces: Piece[]): { walls: Wall[]; provenance: Provenance[] } {
+  type Edge = { a: P; b: P; spans: { ref: SourceRef; len: number }[] };
+  let e: Edge[] = pieces.map((x, i) => ({ a: x.p, b: pieces[(i + 1) % pieces.length]!.p, spans: [{ ref: x.ref, len: Math.hypot(pieces[(i + 1) % pieces.length]!.p.x - x.p.x, pieces[(i + 1) % pieces.length]!.p.y - x.p.y) }] }))
+    .filter(x => !samePoint(x.a, x.b, 1e-9));
+  for (let changed = true; changed && e.length > 3;) {
     changed = false;
-    for (let i = 0; i < t.length; i++) {
-      const a = t[(i - 1 + t.length) % t.length]!.p, b = t[i]!.p, c = t[(i + 1) % t.length]!.p;
-      const cr = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x), dt = (b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y);
-      if (Math.abs(cr) < 1e-9 && dt > 0) { t = t.filter((_, k) => k !== i); changed = true; break; }   // wall i-1 absorbs wall i
+    for (let i = 0; i < e.length; i++) {
+      const p = e[(i - 1 + e.length) % e.length]!, c = e[i]!;
+      const ux = p.b.x - p.a.x, uy = p.b.y - p.a.y, vx = c.b.x - c.a.x, vy = c.b.y - c.a.y;
+      if (Math.abs(ux * vy - uy * vx) < 1e-9 && ux * vx + uy * vy > 0) {
+        const j = (i - 1 + e.length) % e.length;
+        e[j] = { a: p.a, b: c.b, spans: [...p.spans, ...c.spans] };
+        e = e.filter((_, k) => k !== i); changed = true; break;
+      }
     }
   }
   const seen = new Map<string, number>();
-  return t.map((x, i) => {
-    const n = (seen.get(x.tag) ?? 0) + 1; seen.set(x.tag, n);
-    const a = x.p, b = t[(i + 1) % t.length]!.p, lock = lockOf(a, b);
-    const w: Wall = { id: n === 1 ? x.tag : `${x.tag}~${n}`, a: { ...a }, b: { ...b } };
-    return lock ? { ...w, lock } : w;
-  });
+  const walls: Wall[] = [], provenance: Provenance[] = [];
+  for (const x of e) {
+    const r = x.spans[0]!.ref, base = r.kind === "part" ? `p${r.occurrence}.${r.sub}` : r.sub!;
+    const n = (seen.get(base) ?? 0) + 1; seen.set(base, n);
+    const id = n === 1 ? base : `${base}~${n}`, lock = lockOf(x.a, x.b);
+    const w: Wall = { id, a: { ...x.a }, b: { ...x.b } };
+    walls.push(lock ? { ...w, lock } : w);
+    let at = 0;
+    const spans: Span[] = x.spans.map(s => { const sp = { ref: s.ref, from: at, to: at + s.len }; at += s.len; return sp; });
+    provenance.push({ wallId: id, spans });
+  }
+  return { walls, provenance };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -122,6 +151,8 @@ export function readRoom(roomIn: unknown, decisions: Record<string, string> = {}
   try { return read(roomIn, decisions); }
   catch { return { status: "incomplete", reasons: ["damaged-data"] }; }   // never throw on a saved project
 }
+
+const wallText = (v: unknown) => (typeof v === "string" ? v : typeof v === "number" && Number.isFinite(v) ? String(v) : "");
 
 function read(roomIn: unknown, decisions: Record<string, string>): Reading {
   if (!isObj(roomIn)) return { status: "incomplete", reasons: ["not-a-room"] };
@@ -139,439 +170,538 @@ function read(roomIn: unknown, decisions: Record<string, string>): Reading {
   if (Array.isArray(outlinePts) && outlinePts.length > LIMITS.outlinePoints) reasons.push("too-many-corners");
   if (reasons.length || L === null || W === null) return { status: "incomplete", reasons };
 
-  const ans = new Answers(decisions);
-  const notMigrated: Note[] = [], inferred: Note[] = [];
+  const ans = new Answers(decisions), book = new Book();
+  for (const name of ["openings", "walls", "parts", "fixtures"] as const) {
+    const v = room[name];
+    if (v !== undefined && v !== null && !Array.isArray(v)) book.why({ kind: "collection", occurrence: 0, sub: name }, "damaged-collection", `"${name}" is not a list: nothing in it can be read`);
+  }
   const Hread = length(room.height), H = Hread ?? DEFAULT_HEIGHT;
-  if (Hread === null) inferred.push({ id: ROOM_ID, what: "height", note: `no usable height; ${DEFAULT_HEIGHT}" as the app shows it` });
+  book.get({ kind: "height", occurrence: 0 });
+  book.setOld({ kind: "height", occurrence: 0 }, { height: { value: H, stored: Hread !== null } });
+  if (Hread === null) book.why({ kind: "height", occurrence: 0 }, "height-missing", `no usable height: ${DEFAULT_HEIGHT}" as the app shows it`);
 
-  // ---- parts (niches / cut corners) as the sketch reads them, after the owner's answers
-  const all: PartIn[] = [], partKeys: string[] = [];
-  const partIds = new Set<string>();
-  partsIn.forEach((x, i) => {
-    const p = (isObj(x) ? x : {}) as LegacyPart;
-    let id = validId(p.id) && !partIds.has(p.id) && p.id !== ROOM_ID ? p.id : `part-${i}`;
-    while (partIds.has(id)) id = `${id}'`;
-    partIds.add(id); partKeys.push(id);
-    // the app draws only parts marked exactly "add" or "cut"; any other kind is never turned into a niche or a cut
-    const kind = p.kind === "cut" ? "cut" : p.kind === "add" ? "add" : "unknown";
-    const listKey = kind === "cut" ? CORNERS[i % 4]! : SIDES[i % 4]!, dropKey = kind === "cut" ? "AB" : "A";
-    const wall = str(p.wall), rawA = length(p.length), rawD = length(p.depth), pos = str(p.pos) || "end";
-    const part: PartIn = { id, index: i, kind, key: wall || listKey, a: rawA ?? 0, d: rawD ?? 0, pos, rawA, rawD };
-    if (!wall && listKey !== dropKey && kind !== "unknown") {
-      // contradiction 2: the sketch reads a part without a wall by its list place, the survey dropdown as A / AB
-      const a = ans.ask({ id: `part:${id}:wall`, element: id, topic: "part-wall", reason: `no saved wall: the sketch draws it on ${listKey}, the survey list shows ${dropKey}`, options: ["sketch", "survey", "skip"] });
-      if (a === "survey") part.key = dropKey;
-      if (a === "skip") { notMigrated.push({ id, what: "part", note: "left out by the owner" }); return; }
-    }
-    if (pos !== "start" && pos !== "middle" && pos !== "end") inferred.push({ id, what: "part", note: `unknown position "${pos}": drawn at the end of its wall, as the sketch does` });
-    all.push(part);
-  });
-  // every part where the sketch draws it today (its own reading, before any answer): the preview's "old" geometry
-  const sketchParts: PartIn[] = [];
-  partsIn.forEach((x, i) => {
-    const p = (isObj(x) ? x : {}) as LegacyPart;
-    if (p.kind !== "add" && p.kind !== "cut") return;
-    const a = length(p.length) ?? 0, d = length(p.depth) ?? 0;
-    if (a > 0 && d > 0) sketchParts.push({ id: partKeys[i]!, index: i, kind: p.kind, key: str(p.wall) || (p.kind === "cut" ? CORNERS[i % 4]! : SIDES[i % 4]!), a, d, pos: str(p.pos) || "end", rawA: a, rawD: d });
-  });
-  const partDrawn: Drawn[] = [];
-  {
-    const { pts } = rectLoop(L, W, sketchParts);
-    for (const sp of sketchParts) {
-      const idx = pts.map((t, k) => (t.tag.startsWith(`${sp.id}:`) ? k : -1)).filter(k => k >= 0);
-      if (!idx.length) continue;                                      // not drawn (second cut, no such wall)
-      const poly = [...idx.map(k => pts[k]!.p), pts[(idx[idx.length - 1]! + 1) % pts.length]!.p];
-      partDrawn.push({ id: "", legacyId: sp.id, what: "part", a: poly[0]!, b: poly[poly.length - 1]!, pts: poly });
-    }
-  }
-  // a part the sketch does not draw: no size, no valid wall / corner, or a second cut on one corner (contradiction 5)
-  const drawnCut = new Set<string>();
-  const parts: PartIn[] = [];
-  for (const p of all) {
-    const okKey = p.kind === "cut" ? (CORNERS as readonly string[]).includes(p.key) : (SIDES as readonly string[]).includes(p.key);
-    const second = p.kind === "cut" && okKey && drawnCut.has(p.key);
-    if (p.kind === "unknown" || !(p.a > 0 && p.d > 0) || !okKey || second) {
-      const kindText = str((partsIn[p.index] as LegacyPart | undefined)?.kind) || "none";
-      const why = p.kind === "unknown" ? `unknown kind "${kindText}" (kept in the old fields)` : second ? "a second cut on this corner" : !okKey ? "no such wall / corner" : "no usable size";
-      const a = ans.ask({ id: `part:${p.id}:undrawn`, element: p.id, topic: "part-undrawn", reason: `${why}: the sketch does not draw it, the areas may count it`, options: ["skip"] });
-      if (a === "skip") notMigrated.push({ id: p.id, what: "part", note: `not drawn by the app (${why}); left out by the owner` });
-      continue;
-    }
-    if (p.kind === "cut") drawnCut.add(p.key);
-    parts.push(p);
-  }
-
-  // ---- the shape: rectangle (sketch) or drawn outline (floor plan, areas)
-  const ptsOk = Array.isArray(outlinePts) && outlinePts.length >= 3
-    && outlinePts.every(q => Array.isArray(q) && q.length >= 2 && finite(q[0]) && finite(q[1]));
+  // ---- the shape (decided first: with the drawn outline the parts are not read at all)
+  const ptsOk = Array.isArray(outlinePts) && outlinePts.length >= 3 && outlinePts.every(q => Array.isArray(q) && q.length >= 2 && finite(q[0]) && finite(q[1]));
   const opts = ptsOk ? (outlinePts as [number, number][]).map(q => ({ x: q[0], y: q[1] })) : [];
-  const outlineNotes: Note[] = [];
-  const outlineWalls = ptsOk ? outlineToWalls(room, opts, outlineNotes) : null;
-  const outlineValid = !!outlineWalls && loopErrors(outlineWalls).length === 0;
-  let counts = false;
-  if (outlineValid && opts.length >= 4) {
-    const xs = opts.map(p => p.x), ys = opts.map(p => p.y);
-    counts = Math.abs(Math.max(...xs) - Math.min(...xs) - L) < 0.2 && Math.abs(Math.max(...ys) - Math.min(...ys) - W) < 0.2;
+  let box = false;
+  if (ptsOk) {
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const p of opts) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
+    box = Math.abs(x1 - x0 - L) < 0.2 && Math.abs(y1 - y0 - W) < 0.2;
   }
-  // the PR #29 engine's own walls, for openings already saved in its model (wallId + at): its outline whenever it
-  // counted there (4+ corners, box = length × width), otherwise the full rectangle A–D — whatever shape is chosen here
-  let pr29: Wall[] | null = null;
-  if (ptsOk && opts.length >= 4) {
-    const xs = opts.map(p => p.x), ys = opts.map(p => p.y);
-    if (Math.abs(Math.max(...xs) - Math.min(...xs) - L) < 0.2 && Math.abs(Math.max(...ys) - Math.min(...ys) - W) < 0.2) pr29 = outlineToWalls(room, opts, []);
-  }
+  const outline = ptsOk ? outlineToWalls(room, opts) : null;
+  const outlineValid = !!outline && loopErrors(outline.walls).length === 0;
+  const counts = outlineValid && opts.length >= 4 && box;
+  const shapeRef: SourceRef = { kind: "shape", occurrence: 0 };
+  book.get(shapeRef);
   let shape: "rectangle" | "outline" = "rectangle";
   if (room.outline !== undefined && room.outline !== null) {
-    if (counts && partsIn.length === 0) shape = "outline";
+    if (counts && partsIn.length === 0) { shape = "outline"; book.why(shapeRef, "outline-used", "the drawn outline, as the floor plan and the areas use it"); }
     else {
       const reason = counts ? "the floor plan and the areas use the drawn outline; the room sketch draws the rectangle with its niches / cut corners"
-        : outlineValid ? "the drawn outline does not match length × width: the app draws and measures the rectangle (H-4)"
-        : "the saved outline is not a usable shape";
-      const a = ans.ask({ id: "room:shape", element: ROOM_ID, topic: "shape", reason, options: outlineValid ? ["rectangle", "outline"] : ["rectangle"] });
+        : outlineValid ? "the drawn outline does not match length × width: the app draws and measures the rectangle (H-4)" : "the saved outline is not a usable shape";
+      const a = ans.ask("room/shape", ROOM_ID, "shape", reason, outlineValid ? ["rectangle", "outline"] : ["rectangle"]);
       if (a === null) return { status: "questions", questions: ans.asked, used: ans.used };
-      shape = a === "outline" ? "outline" : "rectangle";
+      if (a === "outline") { shape = "outline"; book.why(shapeRef, "outline-chosen", "the drawn outline was chosen"); }
+      else if (ptsOk && box) book.why(shapeRef, "outline-dropped", "the rectangle was chosen: the outline the floor plan draws is not kept");
+      else book.why(shapeRef, "outline-unused", "the rectangle was chosen: the saved outline (not drawn by the app) is not kept");
     }
   }
-  let walls: Wall[];
-  if (shape === "outline") {
-    walls = outlineWalls!;
-    inferred.push(...outlineNotes);
-    ans.drop("part-wall"); ans.drop("part-undrawn");   // the parts are not used with the outline
-    // every old part — drawn or not — is left out of the outline and listed, so the room is never complete by omission
-    for (const p of partKeys) notMigrated.push({ id: p, what: "part", note: "the drawn outline was chosen: this niche / cut corner is not added to it (the floor plan and areas leave it out too)" });
-  } else {
-    // contradiction 6: a part drawn clamped is measured in full. Clamping depends on the other parts, so the parts
-    // are drawn again after every part the owner leaves out.
-    let use = parts;
+  book.shape = shape;
+  if (shape === "outline") partsIn.forEach((p0, i) => (book.get({ kind: "part", occurrence: i }, isObj(p0) ? (p0 as LegacyPart).id : undefined), book.why({ kind: "part", occurrence: i }, isObj(p0) ? "part-outline-chosen" : "part-damaged", isObj(p0) ? "the drawn outline was chosen: niches / cut corners are not added to it" : "not a readable niche / cut corner")));
+
+  // ---- niches / cut corners as the sketch reads them, after the answers (rectangle only)
+  const parts: PartIn[] = [];
+  if (shape === "rectangle") partsIn.forEach((x, i) => {
+    const ref: SourceRef = { kind: "part", occurrence: i };
+    const p = (isObj(x) ? x : {}) as LegacyPart;
+    book.get(ref, p.id);
+    if (!isObj(x)) { book.why(ref, "part-damaged", "not a readable niche / cut corner"); return; }
+    if (p.kind !== "add" && p.kind !== "cut") { book.why(ref, "part-unknown-kind", `unknown kind "${wallText(p.kind) || "none"}": the app draws nothing (kept in the old fields)`); return; }
+    const listKey = p.kind === "cut" ? CORNERS[i % 4]! : SIDES[i % 4]!, dropKey = p.kind === "cut" ? "AB" : "A";
+    const wall = wallText(p.wall);
+    let key = wall || listKey;
+    if (!wall && listKey !== dropKey) {
+      // contradiction 2: the sketch reads a part without a wall by its list place, the survey dropdown as A / AB
+      const a = ans.ask(`part/${i}/wall`, `part ${i}`, "part-wall", `no saved wall: the sketch draws it on ${listKey}, the survey list shows ${dropKey}`, ["sketch", "survey", "skip"]);
+      if (a === "survey") { key = dropKey; book.why(ref, "part-survey-wall", `put on ${dropKey}, as the survey list shows it`); }
+      if (a === "skip") { book.why(ref, "part-skipped", "left out by the owner"); return; }
+    }
+    const pos = str(p.pos) || "end";
+    if (pos !== "start" && pos !== "middle" && pos !== "end") book.why(ref, "part-position-default", `unknown position "${pos}": drawn at the end of its wall, as the sketch does`);
+    parts.push({ occ: i, kind: p.kind, key, a: length(p.length) ?? 0, d: length(p.depth) ?? 0, pos });
+  });
+  const drawable: PartIn[] = [], cutSeen = new Set<string>();
+  for (const p of parts) {
+    const ref: SourceRef = { kind: "part", occurrence: p.occ };
+    const okKey = p.kind === "cut" ? (CORNERS as readonly string[]).includes(p.key) : (SIDES as readonly string[]).includes(p.key);
+    if (!(p.a > 0 && p.d > 0)) { book.why(ref, "part-no-size", "no usable size: the app draws nothing"); continue; }
+    if (!okKey) { if (ans.ask(`part/${p.occ}/undrawn`, `part ${p.occ}`, "part-undrawn", `no such wall / corner "${p.key}": the sketch does not draw it`, ["skip"])) book.why(ref, "part-no-wall", "on a wall / corner the app does not have; left out by the owner"); continue; }
+    if (p.kind === "cut" && cutSeen.has(p.key)) { if (ans.ask(`part/${p.occ}/undrawn`, `part ${p.occ}`, "part-undrawn", "a second cut on this corner: the sketch does not draw it, the areas subtract it", ["skip"])) book.why(ref, "part-second-cut", "second cut on one corner; left out by the owner"); continue; }
+    if (p.kind === "cut") cutSeen.add(p.key);
+    drawable.push(p);
+  }
+
+  // ---- the walls and their provenance
+  let walls: Wall[], provenance: Provenance[];
+  if (shape === "outline") { walls = outline!.walls; provenance = outline!.provenance; }
+  else {
+    // contradiction 6: a part drawn clamped is measured in full; clamping depends on the other parts, so the parts are
+    // drawn again after every part the owner leaves out
+    let use = drawable;
+    const left = new Set<string>();
     for (;;) {
-      ans.drop("part-size");
-      const { drawn } = rectLoop(L, W, use);
-      const out = use.find(p => {
-        const d = drawn.get(p.id)!;
-        if (Math.abs(d.a - p.a) <= TOL && Math.abs(d.d - p.d) <= TOL) return false;
-        return ans.ask({ id: `part:${p.id}:size`, element: p.id, topic: "part-size", reason: `drawn ${d.a}" × ${d.d}", stored ${p.a}" × ${p.d}"`, options: ["as-drawn", "skip"] }) === "skip";
-      });
+      ans.drop(q => q.id.endsWith("/size") && q.id.startsWith("part/") && !left.has(q.id));
+      for (const p of use) { const e = book.get({ kind: "part", occurrence: p.occ }); e.reasons = e.reasons.filter(r => r.code !== "part-clamped"); }
+      const { size } = rectPieces(L, W, use);
+      let out: PartIn | null = null;
+      for (const p of use) {
+        const d = size.get(p)!;
+        if (Math.abs(d.a - p.a) <= TOL && Math.abs(d.d - p.d) <= TOL) continue;
+        const a = ans.ask(`part/${p.occ}/size`, `part ${p.occ}`, "part-size", `drawn ${d.a}" × ${d.d}", stored ${p.a}" × ${p.d}"`, ["as-drawn", "skip"]);
+        if (a === "skip") { out = p; break; }
+        if (a === "as-drawn") book.why({ kind: "part", occurrence: p.occ }, "part-clamped", `drawn ${d.a}" × ${d.d}" (stored ${p.a}" × ${p.d}")`);
+      }
       if (!out) break;
-      notMigrated.push({ id: out.id, what: "part", note: "drawn smaller than stored; left out by the owner" });
+      book.why({ kind: "part", occurrence: out.occ }, "part-skipped", "drawn smaller than stored; left out by the owner");
+      left.add(`part/${out.occ}/size`);
       use = use.filter(p => p !== out);
     }
-    walls = taggedWalls(rectLoop(L, W, use).pts);
+    ({ walls, provenance } = piecesToWalls(rectPieces(L, W, use).pts));
   }
-  // open questions on the shape come first: an answer may well make the loop valid (Codex, PR #33)
+  // old geometry: the sketch's own drawing before any answer, and the floor plan's
+  {
+    const sk: PartIn[] = [];
+    partsIn.forEach((x, i) => {
+      const p = (isObj(x) ? x : {}) as LegacyPart;
+      if (p.kind !== "add" && p.kind !== "cut") return;
+      const a = length(p.length) ?? 0, d = length(p.depth) ?? 0;
+      if (a > 0 && d > 0) sk.push({ occ: i, kind: p.kind, key: wallText(p.wall) || (p.kind === "cut" ? CORNERS[i % 4]! : SIDES[i % 4]!), a, d, pos: str(p.pos) || "end" });
+    });
+    const { pts } = rectPieces(L, W, sk);
+    for (const p of sk) {
+      const idx = pts.map((t, k) => (t.ref.kind === "part" && t.ref.occurrence === p.occ ? k : -1)).filter(k => k >= 0);
+      if (idx.length) book.setOld({ kind: "part", occurrence: p.occ }, { part: { pts: [...idx.map(k => pts[k]!.p), pts[(idx[idx.length - 1]! + 1) % pts.length]!.p] } });
+    }
+    const Lf = length(room.length) ?? 120, Wf = length(room.width) ?? 96;
+    let fp: P[] = [{ x: 0, y: 0 }, { x: Lf, y: 0 }, { x: Lf, y: Wf }, { x: 0, y: Wf }];
+    if (ptsOk) { const xs = opts.map(p => p.x), ys = opts.map(p => p.y); if (Math.abs(Math.max(...xs) - Math.min(...xs) - Lf) < 0.2 && Math.abs(Math.max(...ys) - Math.min(...ys) - Wf) < 0.2) fp = opts; }
+    book.setOld(shapeRef, { shape: { sketch: pts.map(t => t.p), floorPlan: fp } });
+  }
   if (ans.asked.length) return { status: "questions", questions: ans.asked, used: ans.used };
   const loopErr = loopErrors(walls);
   if (loopErr.length) return { status: "incomplete", reasons: [`${shape}-${loopErr[0]}`] };
-  return place(room, walls, shape, pr29, partDrawn, L, W, H, ans, notMigrated, inferred, Hread === null);
+  for (const pr of provenance) for (const s of pr.spans) book.target(s.ref.kind === "part" ? { kind: "part", occurrence: s.ref.occurrence } : shapeRef, { kind: "wall", id: pr.wallId });
+  return place(room, walls, provenance, ptsOk && opts.length >= 4 && box ? outline!.walls : null, L, W, H, ans, book);
 }
 
 /** The drawn outline's walls: saved IDs when valid and unique, otherwise w0, w1 …; locks kept only where they hold. */
-function outlineToWalls(room: LegacyRoom, pts: P[], inferred: Note[]): Wall[] {
+function outlineToWalls(room: LegacyRoom, pts: P[]): { walls: Wall[]; provenance: Provenance[]; pr29: Wall[] } {
   const n = pts.length, o = room.outline as { ids?: unknown };
   const saved = Array.isArray(o.ids) && o.ids.length === n ? o.ids : null;
   const count = new Map<string, number>();
   for (const id of saved ?? []) if (validId(id)) count.set(id, (count.get(id) ?? 0) + 1);
   const taken = new Set([...count.keys(), ROOM_ID]);
   const locksIn = Array.isArray(room.locks) && room.locks.length === n ? room.locks : null;
-  return pts.map((a, i) => {
+  const walls = pts.map((a, i) => {
     const b = pts[(i + 1) % n]!, sid = saved?.[i];
     let id: string;
     if (validId(sid) && count.get(sid) === 1 && sid !== ROOM_ID) id = sid;
-    else { let k = i; id = `w${k}`; while (taken.has(id)) id = `w${++k}`; taken.add(id); if (saved) inferred.push({ id, what: "wall", note: "missing or repeated wall ID in the saved outline: a new one was given" }); }
+    else { let k = i; id = `w${k}`; while (taken.has(id)) id = `w${++k}`; taken.add(id); }
     const want = locksIn ? (locksIn[i] === "H" || locksIn[i] === "V" ? (locksIn[i] as Lock) : undefined) : lockOf(a, b);
     const holds = want === undefined || (want === "H" ? Math.abs(a.y - b.y) <= TOL : Math.abs(a.x - b.x) <= TOL);
-    if (!holds) inferred.push({ id, what: "lock", note: `saved lock ${want} is not kept by the outline (the floor plan's 0.5" tolerance, contradiction 10): left free` });
     const w: Wall = { id, a: { ...a }, b: { ...b } };
     return holds && want ? { ...w, lock: want } : w;
   });
+  const provenance = walls.map((w, i) => ({ wallId: w.id, spans: [{ ref: { kind: "shape" as const, occurrence: 0, sub: `edge-${i}` }, from: 0, to: Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y) }] }));
+  return { walls, provenance, pr29: walls };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
 // Doors, windows and partitions on the chosen walls.
-type OpenIn = { o: LegacyOpening; i: number; key: string; side: string; drawnSide: string; drawnCopies: number; ow: number | null; oh: number | null; copies: number; nNum: number; name: string };
+type OpenIn = { o: LegacyOpening; i: number; obj: boolean; placed: boolean; side: string; drawnSide: string; N: number; keep: number; nNum: number;
+  ow: number | null; oh: number | null; name: string; skip: Code | null; pending: boolean; countOne: boolean; countDrawn: boolean };
 
-function place(room: LegacyRoom, walls: Wall[], shape: "rectangle" | "outline", pr29Outline: Wall[] | null, partDrawn: Drawn[], L: number, W: number, H: number, ans: Answers,
-  notMigrated: Note[], inferred: Note[], heightInferred: boolean): Reading {
-  const taken = new Set<string>([ROOM_ID, ...walls.map(w => w.id)]);
-  const idMap: Record<string, string[]> = {};
-  const give = (want: string, fallback: string): string => {
-    let id = validId(want) && !taken.has(want) ? want : fallback, k = 1;
-    while (taken.has(id)) id = `${fallback}-${k++}`;
-    taken.add(id);
-    return id;
-  };
+function place(room: LegacyRoom, walls: Wall[], provenance: Provenance[], pr29Outline: Wall[] | null,
+  L: number, W: number, H: number, ans: Answers, book: Book): Reading {
   const corner: P[] = [{ x: 0, y: 0 }, { x: L, y: 0 }, { x: L, y: W }, { x: 0, y: W }];
   const dir: P[] = [{ x: 1, y: 0 }, { x: 0, y: 1 }, { x: -1, y: 0 }, { x: 0, y: -1 }];
   const len = [L, W, L, W];
-  const drawnList: Drawn[] = [];
+  const idMap: Record<string, string[]> = {};
 
-  // ---- read every opening: wall, copies, sizes (questions on the wall and the count first)
-  const keys = new Set<string>();
-  const items: OpenIn[] = [];
-  const skip = new Set<string>();
-  list(room.openings).forEach((x, i) => {
-    const o = (isObj(x) ? x : {}) as LegacyOpening;
-    let key = validId(o.id) ? o.id : `opening-${i}`;
-    if (keys.has(key)) { key = `${key}@${i}`; while (keys.has(key)) key = `${key}'`; }   // never a key already in use
-    keys.add(key);
-    const name = str(o.name), raw = o.count;
-    const rc = (raw as unknown) || 1, nNum = Number(rc);                  // the sketch's own `o.count || 1`
-    const copies = nNum > 0 ? Math.ceil(nNum) : 0;
-    let side = str(o.wall);
-    let drawnSide = side;
-    const placed = typeof o.wallId === "string" && finite(o.at);
-    if (!placed && !side) {
-      side = drawnSide = SIDES[i % 4]!;
-      if (side !== "A") {
-        // contradiction 1: no saved wall — the sketch / 3D draw it by list place, the survey list and areas assume A
-        const a = ans.ask({ id: `opening:${key}:wall`, element: key, topic: "opening-wall", reason: `no saved wall: the sketch draws it on ${side}, the survey list and areas put it on A`, options: ["sketch", "wall-A", "skip"] });
-        if (a === "wall-A") side = "A";
-        if (a === "skip") skip.add(key);
-      }
-    }
-    const countOk = raw === undefined || raw === null || (Number.isInteger(raw) && (raw as number) >= 1 && (raw as number) <= LIMITS.count);
-    let use = copies;
-    if (!countOk) {
-      // contradiction 8 and the technical limit: a count the app draws one way and measures another, or absurdly large
-      const options = copies >= 1 ? (copies > 1 && copies <= LIMITS.count ? ["drawn", "one", "skip"] : ["one", "skip"]) : ["skip"];
-      const a = ans.ask({ id: `opening:${key}:count`, element: key, topic: "opening-count", reason: `count ${String(raw)}: drawn ${Math.min(copies, LIMITS.count + 1) > LIMITS.count ? `more than ${LIMITS.count}` : copies} time(s)`, options });
-      if (a === "one") use = 1; else if (a === "skip") skip.add(key); else if (a === null) use = Math.min(copies, 1);
-    } else if (copies > 1) inferred.push({ id: key, what: "opening", note: `count ${copies}: ${copies} separate openings where the sketch draws them` });
-    items.push({ o, i, key, side: placed ? "" : side, drawnSide: placed ? "" : drawnSide, drawnCopies: copies, ow: length(o.w), oh: length(o.h), copies: use, nNum, name });
-  });
-
-  // the technical limit on the expanded openings (counts × entries): keeps every later check bounded (Codex, PR #33)
-  if (items.reduce((s, it) => s + (skip.has(it.key) ? 0 : it.copies), 0) > LIMITS.expanded) return { status: "incomplete", reasons: ["too-many-openings"] };
-  // ---- where the sketch draws each copy (on the length × width rectangle), and its height band (the 3D rule)
-  type Copy = { item: OpenIn; c: number; a: P; b: P; z0: number; z1: number };
-  const copies: Copy[] = [];
-  const band = (it: OpenIn, door: boolean) => {
-    const oh0 = it.oh ?? 0, sill = it.o.sill;
-    const z0 = door ? 0 : typeof sill === "number" ? Math.max(0, Math.min(H - oh0, sill)) : Math.max(0, Math.min(H - oh0, H - oh0 - 12));
-    return { z0, z1: door ? Math.min(oh0 || 80, H) : Math.min(H, z0 + oh0) };
+  // canonical IDs: every valid saved ID used exactly once is reserved first, for its own element; the rest get
+  // generated IDs that are never a reserved one (M3)
+  const taken = new Set<string>([ROOM_ID, ...walls.map(w => w.id)]);
+  const savedCount = new Map<string, number>();
+  for (const x of [...list(room.openings), ...list(room.walls)]) { const id = isObj(x) ? (x as { id?: unknown }).id : undefined; if (validId(id)) savedCount.set(id, (savedCount.get(id) ?? 0) + 1); }
+  const reserved = new Set([...savedCount].filter(([id, n]) => n === 1 && !taken.has(id)).map(([id]) => id));
+  const allocated = new Set<string>();
+  const give = (saved: unknown, fallback: string): string => {
+    if (validId(saved) && reserved.has(saved) && !allocated.has(saved)) { allocated.add(saved); taken.add(saved); return saved; }
+    let id = fallback, k = 1;
+    while (taken.has(id) || reserved.has(id)) id = `${fallback}~${k++}`;
+    taken.add(id); allocated.add(id);
+    return id;
   };
-  // The sketch's spread on each side, with every opening where the app has it (including ones the owner leaves
-  // out: leaving one out never moves the others). An opening the owner puts on wall A instead (contradiction 1) is
-  // placed where the sketch would draw it on A, the others on A keeping their drawn places.
-  const spread = (sideOf: (it: OpenIn) => string, emit: (it: OpenIn) => boolean, out: Copy[] = copies, all = false) => {
+
+  // ---- every opening: wall and count first
+  const items: OpenIn[] = list(room.openings).map((x, i) => {
+    const obj = isObj(x), o = (obj ? x : {}) as LegacyOpening;
+    const placed = typeof o.wallId === "string" && finite(o.at);
+    const wall = wallText(o.wall), drawnSide = placed ? "" : wall || SIDES[i % 4]!;
+    const nNum = Number((o.count as unknown) || 1), N = nNum > 0 ? Math.ceil(nNum) : 0;           // the sketch's `count || 1`
+    return { o, i, obj, placed, side: drawnSide, drawnSide, N, keep: N, nNum, ow: length(o.w), oh: length(o.h), name: wallText(o.name), skip: null, pending: false, countOne: false, countDrawn: false };
+  });
+  for (const it of items) {
+    if (!it.obj) continue;
+    if (!it.placed && !wallText(it.o.wall) && it.i % 4 !== 0) {
+      // contradiction 1: no saved wall — the sketch / 3D draw it by list place, the survey list and areas assume A
+      const a = ans.ask(`opening/${it.i}/wall`, `opening ${it.i}`, "opening-wall", `no saved wall: the sketch draws it on ${it.drawnSide}, the survey list and areas put it on A`, ["sketch", "wall-A", "skip"]);
+      if (a === "wall-A") it.side = "A";
+      if (a === "skip") it.skip = "opening-skipped";
+      if (a === null) it.pending = true;
+    }
+    const raw = it.o.count;
+    const ok = raw === undefined || raw === null || (Number.isInteger(raw) && (raw as number) >= 1 && (raw as number) <= LIMITS.count);
+    if (!ok) {
+      // contradiction 8 and the technical limit: a count drawn one way and measured another, or absurdly large
+      const options = it.N >= 1 ? (it.N > 1 && it.N <= LIMITS.count ? ["drawn", "one", "skip"] : ["one", "skip"]) : ["skip"];
+      const a = ans.ask(`opening/${it.i}/count`, `opening ${it.i}`, "opening-count", `count ${String(raw)}: drawn ${it.N > LIMITS.count ? `more than ${LIMITS.count}` : it.N} time(s)`, options);
+      if (a === "one") { it.keep = 1; it.countOne = true; } else if (a === "skip") it.skip = "opening-skipped"; else if (a === "drawn") it.countDrawn = true; else { it.pending = true; it.keep = Math.min(it.N, 1); }
+    }
+  }
+  if (items.reduce((s, it) => s + (it.skip || !it.obj ? 0 : it.keep), 0) > LIMITS.expanded) return { status: "incomplete", reasons: ["too-many-openings"] };
+
+  // ---- where the sketch draws each copy (on the length × width rectangle) and its 3D height band
+  type Copy = { c: number; a: P; b: P; z0: number; z1: number; door: boolean } | { c: number; unreadable: true };
+  const band = (it: OpenIn) => {
+    const oh0 = it.oh ?? 0, sill = it.o.sill, door = drawnFromFloor(it.name);
+    const z0 = door ? 0 : typeof sill === "number" ? Math.max(0, Math.min(H - oh0, sill)) : Math.max(0, Math.min(H - oh0, H - oh0 - 12));
+    return { z0, z1: door ? Math.min(oh0 || 80, H) : Math.min(H, z0 + oh0), door };
+  };
+  /** The spread on every wall with all openings where the app has them (leaving one out never moves the others). */
+  const spread = (sideOf: (it: OpenIn) => string, emit: (it: OpenIn) => boolean): Map<OpenIn, Copy[]> => {
+    const out = new Map<OpenIn, Copy[]>();
     for (let k = 0; k < 4; k++) {
       const onSide = items.filter(it => sideOf(it) === SIDES[k]);
       if (!onSide.some(emit)) continue;
-      const total = onSide.reduce((s, it) => s + (it.ow ?? 0) * it.nNum, 0);
-      const gap = Math.max(0, (len[k]! - total) / (onSide.length + 1));
+      const total = onSide.reduce((s, it) => s + (it.ow ?? 0) * it.nNum, 0), gap = Math.max(0, (len[k]! - total) / (onSide.length + 1));
       let cur = gap, broken = false;
       for (const it of onSide) {
-        const ow = it.ow ?? 0, n = it.nNum > 0 ? Math.min(Math.ceil(it.nNum), LIMITS.count + 1) : 0;
+        const ow = it.ow ?? 0, n = it.nNum > 0 ? Math.min(Math.ceil(it.nNum), LIMITS.count) : 0;
         for (let c = 0; c < n; c++) {
           const fromT = typeof it.o.t === "number" && c === 0;
+          if (fromT) broken = false;                                    // the app's cursor restarts at a place given by t (M3)
           const start = fromT ? Math.max(0, Math.min(len[k]! - ow, (it.o.t as number) * (len[k]! - ow))) : cur;
-          // after a count above the limit the app's spread is not followed further: later places are not computed
-          if ((all || c < it.copies) && emit(it) && (fromT || !broken)) { const z = band(it, drawnFromFloor(it.name)); out.push({ item: it, c, a: add(corner[k]!, mul(dir[k]!, start)), b: add(corner[k]!, mul(dir[k]!, start + ow)), ...z }); }
+          if (emit(it)) { const list = out.get(it) ?? []; out.set(it, list); list.push(broken || !Number.isFinite(start) ? { c, unreadable: true } : { c, a: add(corner[k]!, mul(dir[k]!, start)), b: add(corner[k]!, mul(dir[k]!, start + ow)), ...band(it) }); }
           cur = start + ow + gap;
         }
-        if (it.nNum > LIMITS.count) broken = true;
+        if (it.nNum > LIMITS.count) broken = true;                     // after a count above the limit the spread is not followed
       }
     }
+    return out;
   };
-  spread(it => it.drawnSide, it => it.side === it.drawnSide);
-  // the preview's "old" place of every opening: where the app draws it today (all its copies), whatever is answered
-  const oldCopies: Copy[] = [];
-  spread(it => it.drawnSide, () => true, oldCopies, true);
-  for (const it of items) if (it.side !== it.drawnSide && it.side !== "") spread(x => (x === it ? it.side : x.drawnSide), x => x === it);
-  // openings already in the PR #29 model (wallId + at): on that engine's walls (rectangle A–D or the outline)
-  for (const it of items) {
-    if (it.side !== "" || skip.has(it.key)) continue;
-    const pr29 = pr29Outline ?? ([0, 1, 2, 3].map(k => ({ id: SIDES[k]!, a: corner[k]!, b: corner[(k + 1) % 4]! })) as Wall[]);
-    const w = pr29.find(x => x.id === it.o.wallId);
-    const ow = it.ow ?? 0, at0 = it.o.at as number;
-    if (!w) { const a = ans.ask({ id: `opening:${it.key}:place`, element: it.key, topic: "opening-place", reason: `saved on wall "${String(it.o.wallId)}", which this room does not have`, options: ["skip"] }); if (a) skip.add(it.key); continue; }
-    const l = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y), u = { x: (w.b.x - w.a.x) / l, y: (w.b.y - w.a.y) / l };
-    const door = drawnFromFloor(it.name), oh0 = it.oh ?? 0, sill = it.o.sill;
-    const z0 = door ? 0 : typeof sill === "number" ? sill : H - oh0 - 12;
-    copies.push({ item: it, c: 0, a: add(w.a, mul(u, at0)), b: add(w.a, mul(u, at0 + ow)), z0, z1: z0 + oh0 });
-  }
+  const drawn = spread(it => it.drawnSide, () => true);
+  const moved = new Map<OpenIn, Copy[]>();
+  for (const it of items) if (it.side !== it.drawnSide) moved.set(it, spread(x => (x === it ? it.side : x.drawnSide), x => x === it).get(it) ?? []);
 
-  // ---- each opening: sizes, height band, kind, wall of the chosen shape
+  // ---- each opening: entries for every copy (concrete up to the limit, one disjoint summary above it)
   const openings: Opening[] = [];
-  const keyOf = new Map<string, string>();                              // canonical id -> legacy key
+  type Live = { it: OpenIn; ids: string[] };
+  const live: Live[] = [];
   for (const it of items) {
-    if (skip.has(it.key)) { notMigrated.push({ id: it.key, what: "opening", note: "left out by the owner" }); continue; }
-    if (ans.open.has(`opening:${it.key}:wall`) || ans.open.has(`opening:${it.key}:count`)) continue;   // answer those first
-    if (!(SIDES as readonly string[]).includes(it.side) && it.side !== "") {
-      const a = ans.ask({ id: `opening:${it.key}:place`, element: it.key, topic: "opening-place", reason: `saved on wall "${it.side}", which the sketch does not have`, options: ["skip"] });
-      if (a) notMigrated.push({ id: it.key, what: "opening", note: "on a wall the app does not draw; left out by the owner" });
+    if (!it.obj) { book.get({ kind: "opening", occurrence: it.i }, null); book.why({ kind: "opening", occurrence: it.i }, "opening-damaged", "not a readable door / window"); book.setOld({ kind: "opening", occurrence: it.i }, { unavailable: "damaged" }); continue; }
+    const conc = Math.min(it.N, LIMITS.count), copyRef = (c: number): SourceRef => ({ kind: "opening", occurrence: it.i, copy: c });
+    const refs: SourceRef[] = it.N === 0 ? [{ kind: "opening", occurrence: it.i }] : Array.from({ length: conc }, (_, c) => copyRef(c));
+    const dc = drawn.get(it) ?? [];
+    for (const r of refs) {
+      book.get(r, it.o.id);
+      const c = r.copy !== undefined ? dc[r.copy] : undefined;
+      book.setOld(r, c && !("unreadable" in c) ? { opening: { a: c.a, b: c.b, z0: Number.isFinite(c.z0) ? c.z0 : null, z1: Number.isFinite(c.z1) ? c.z1 : null } } : { unavailable: it.N === 0 ? "not-drawn" : "place-unreadable" });
+    }
+    let summary: SourceRef | null = null;
+    if (it.N > LIMITS.count) {
+      summary = copyRef(LIMITS.count);
+      const e = book.get(summary, it.o.id); e.range = [LIMITS.count, it.N - 1];
+      book.why(summary, "copies-summarized", `copies ${LIMITS.count + 1}–${it.N} of ${it.N} drawn by the app (above the limit of ${LIMITS.count})`);
+      book.setOld(summary, { unavailable: "summarized" });
+    }
+    const everyone = summary ? [...refs, summary] : refs;
+    const all = (code: Code, text: string) => everyone.forEach(r => book.why(r, code, text));
+    const kept = refs.slice(0, it.countOne ? 1 : refs.length);
+    const keptWhy = (code: Code, text: string) => kept.forEach(r => book.why(r, code, text));
+    if (it.skip) { all(it.skip, "left out by the owner"); continue; }
+    if (it.pending) continue;
+    if (it.countDrawn) keptWhy("count-drawn", `count ${String(it.o.count)}: ${it.N} copies as the app draws them`);
+    if (it.countOne) refs.slice(1).forEach(r => book.why(r, "copy-dropped", `copy ${r.copy! + 1} of ${it.N} drawn by the app: not migrated (the owner kept one)`));
+    if (!it.placed && !(SIDES as readonly string[]).includes(it.side)) {
+      if (ans.ask(`opening/${it.i}/place`, `opening ${it.i}`, "opening-place", `saved on wall "${it.side}", which the sketch does not have`, ["skip"])) all("no-such-wall", "on a wall the app does not have; left out by the owner");
       continue;
     }
-    const mine = copies.filter(c => c.item === it);
-    if (it.ow === null) {
-      const a = ans.ask({ id: `opening:${it.key}:width`, element: it.key, topic: "opening-size", reason: "no usable width: the sketch draws it with no width", options: ["skip"] });
-      if (a) notMigrated.push({ id: it.key, what: "opening", note: "no width; left out by the owner" });
+    if (it.ow === null) { if (ans.ask(`opening/${it.i}/width`, `opening ${it.i}`, "opening-size", "no usable width", ["skip"])) all("no-width", "no usable width"); continue; }
+    let copies: Copy[];
+    if (it.placed) {
+      // already in the PR #29 model (wallId + at): on that engine's own walls (its outline when it counted, else the rectangle)
+      const pr29 = pr29Outline ?? ([0, 1, 2, 3].map(k => ({ id: SIDES[k]!, a: corner[k]!, b: corner[(k + 1) % 4]! })) as Wall[]);
+      const w = pr29.find(x => x.id === it.o.wallId);
+      if (!w) { if (ans.ask(`opening/${it.i}/place`, `opening ${it.i}`, "opening-place", `saved on wall "${String(it.o.wallId)}", which this room does not have`, ["skip"])) all("no-such-wall", "on a wall this room does not have"); continue; }
+      const l = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y), u = { x: (w.b.x - w.a.x) / l, y: (w.b.y - w.a.y) / l }, ow = it.ow, oh0 = it.oh ?? 0, door = drawnFromFloor(it.name);
+      const z0 = door ? 0 : typeof it.o.sill === "number" ? it.o.sill : H - oh0 - 12, at0 = it.o.at as number;
+      copies = [{ c: 0, a: add(w.a, mul(u, at0)), b: add(w.a, mul(u, at0 + ow)), z0, z1: z0 + oh0, door }];
+    } else copies = (it.side === it.drawnSide ? dc : moved.get(it) ?? []).slice(0, kept.length);
+    if (copies.length < kept.length || copies.some(c => "unreadable" in c)) {
+      if (ans.ask(`opening/${it.i}/place`, `opening ${it.i}`, "opening-place", "its place cannot be read (after a count above the limit on its wall)", ["skip"])) all("place-unreadable", "place cannot be read");
       continue;
     }
-    if (mine.length < it.copies || !mine.length) {
-      const a = ans.ask({ id: `opening:${it.key}:place`, element: it.key, topic: "opening-place", reason: "its place cannot be read (after a count above the limit on its wall)", options: ["skip"] });
-      if (a) notMigrated.push({ id: it.key, what: "opening", note: "place cannot be read; left out by the owner" });
-      continue;
-    }
-    // the height band the app draws, against the stored sizes
-    const z0 = mine[0]!.z0, z1 = mine[0]!.z1;
-    if (!finite(z0) || !finite(z1) || !(z1 > z0)) {
-      const a = ans.ask({ id: `opening:${it.key}:height`, element: it.key, topic: "opening-height", reason: "the stored height / sill give no usable height band", options: ["skip"] });
-      if (a) notMigrated.push({ id: it.key, what: "opening", note: "no usable height; left out by the owner" });
-      continue;
-    }
-    const door = drawnFromFloor(it.name), sill = it.o.sill;
-    const mismatch = it.oh === null ? "no stored height" : Math.abs(z1 - z0 - it.oh) > TOL ? `stored height ${it.oh}", drawn ${z1 - z0}"`
-      : !door && typeof sill === "number" && Math.abs(z0 - sill) > TOL ? `stored sill ${sill}", drawn at ${z0}"` : "";
-    if (mismatch) {
+    const cs = copies as Exclude<Copy, { unreadable: true }>[];
+    const { z0, z1, door } = cs[0]!, sill = it.o.sill;
+    if (!finite(z0) || !finite(z1) || !(z1 > z0)) { if (ans.ask(`opening/${it.i}/height`, `opening ${it.i}`, "opening-height", "the stored height / sill give no usable height band", ["skip"])) all("no-height-band", "no usable height band"); continue; }
+    const mis = it.oh === null || Math.abs(z1 - z0 - it.oh) > TOL ? "height" : !door && typeof sill === "number" && Math.abs(z0 - sill) > TOL ? "sill" : "";
+    if (mis) {
       // contradiction 9 and its kin: the app draws something other than what is stored
-      const a = ans.ask({ id: `opening:${it.key}:height`, element: it.key, topic: "opening-height", reason: mismatch, options: ["as-drawn", "skip"] });
-      if (a === "skip") { notMigrated.push({ id: it.key, what: "opening", note: `${mismatch}; left out by the owner` }); continue; }
+      const text = mis === "height" ? `stored height ${it.oh ?? "none"}, drawn ${z1 - z0}"` : `stored sill ${String(sill)}", drawn at ${z0}"`;
+      const a = ans.ask(`opening/${it.i}/height`, `opening ${it.i}`, "opening-height", text, ["as-drawn", "skip"]);
+      if (a === "skip") { all("opening-skipped", `${text}; left out by the owner`); continue; }
       if (a === null) continue;
-    } else if (!door && typeof sill !== "number") inferred.push({ id: it.key, what: "opening", note: `no sill: ${z0}" (12" under the ceiling, as the 3D view draws it)` });
-    // the kind (H-1)
+      keptWhy(mis === "height" ? "height-as-drawn" : "sill-as-drawn", `${text}: as drawn`);
+    } else if (!door && typeof sill !== "number") keptWhy("sill-default", `no sill: ${z0}" (12" under the ceiling, as the 3D view draws it)`);
     const kr = readKind(it.name, sill);
     let kind: OpeningKind;
-    if (kr.status === "inferred") { kind = kr.kind; inferred.push({ id: it.key, what: "opening", note: `kind "${kind}" from the name "${it.name}"` }); }
+    if (kr.status === "inferred") { kind = kr.kind; keptWhy("kind-from-name", `kind "${kind}" from the name "${it.name}"`); }
     else {
-      const a = ans.ask({ id: `opening:${it.key}:kind`, element: it.key, topic: "opening-kind", reason: `name "${it.name}" (${kr.reason}); drawn ${kr.drawnAs === "floor" ? "from the floor" : "as a window"}`, options: ["door", "window", "passage"] });
+      const a = ans.ask(`opening/${it.i}/kind`, `opening ${it.i}`, "opening-kind", `name "${it.name}" (${kr.reason}); drawn ${kr.drawnAs === "floor" ? "from the floor" : "as a window"}`, ["door", "window", "passage"]);
       if (a === null) continue;
       kind = a as OpeningKind;
+      keptWhy("kind-chosen", `kind "${kind}" chosen by the owner`);
+      if (kind !== "window" && z0 > TOL) keptWhy("kind-to-floor", `chosen as ${kind}: stands on the floor (drawn ${z0}" up)`);
     }
-    // every copy must lie on exactly one wall of the chosen shape (contradiction 3: not in a cut corner or a niche mouth)
-    const spots: { wall: Wall; offset: number; c: number; a: P; b: P }[] = [];
+    if (it.side !== it.drawnSide) keptWhy("moved-to-A", `put on wall A by the owner (drawn on ${it.drawnSide})`);
+    // every copy must lie on exactly one wall of the chosen shape (contradiction 3: not a cut corner or a niche mouth)
+    const spots: { wall: Wall; offset: number; c: number }[] = [];
     let off = false;
-    for (const cp of mine) {
-      const on = walls.map(w => ({ w, t: placeOnWall([cp.a, cp.b], w) })).filter(x => x.t !== null);
-      if (on.length !== 1) { off = true; break; }
-      spots.push({ wall: on[0]!.w, offset: on[0]!.t!, c: cp.c, a: cp.a, b: cp.b });
-    }
-    if (off) {
-      const a = ans.ask({ id: `opening:${it.key}:place`, element: it.key, topic: "opening-place", reason: "where the sketch draws it is not on one wall of this shape (a cut corner, a niche mouth, or off the drawn outline)", options: ["skip"] });
-      if (a) notMigrated.push({ id: it.key, what: "opening", note: "not on a wall of the chosen shape; left out by the owner" });
-      continue;
-    }
+    for (const cp of cs) { const on = walls.map(w => ({ w, t: placeOnWall([cp.a, cp.b], w) })).filter(x => x.t !== null); if (on.length !== 1) { off = true; break; } spots.push({ wall: on[0]!.w, offset: on[0]!.t!, c: cp.c }); }
+    if (off) { if (ans.ask(`opening/${it.i}/place`, `opening ${it.i}`, "opening-place", "where the sketch draws it is not on one wall of this shape (a cut corner, a niche mouth, or off the drawn outline)", ["skip"])) all("not-on-wall", "not on a wall of the chosen shape; left out by the owner"); continue; }
     const swing = it.o.swing === "in" || it.o.swing === "out" ? it.o.swing : undefined, hinge = it.o.hinge === "left" || it.o.hinge === "right" ? it.o.hinge : undefined;
     const ids: string[] = [];
     for (const s of spots) {
-      const id = give(s.c === 0 ? it.key : `${it.key}#${s.c}`, `op-${it.i}${s.c ? `-${s.c}` : ""}`);
-      if (s.c === 0 && id !== it.key) inferred.push({ id, what: "opening", note: `the saved ID "${it.key}" is missing, repeated or taken: a new one was given` });
-      const height = z1 - z0, sillNew = kind === "window" ? z0 : 0;
-      if (kind !== "window" && z0 > TOL) inferred.push({ id, what: "opening", note: `chosen as ${kind}: stands on the floor (was drawn ${z0}" up)` });
-      const op: Opening = { id, kind, wallId: s.wall.id, offset: s.offset, width: it.ow, height, sill: sillNew };
+      const id = give(s.c === 0 ? it.o.id : undefined, `op${it.i}${s.c ? `.${s.c}` : ""}`);
+      const op: Opening = { id, kind, wallId: s.wall.id, offset: s.offset, width: it.ow, height: z1 - z0, sill: kind === "window" ? z0 : 0 };
       if (swing) op.swing = swing;
       if (hinge) op.hinge = hinge;
       if (it.name) op.label = it.name;
-      openings.push(op); ids.push(id); keyOf.set(id, it.key);
+      openings.push(op); ids.push(id);
+      const r = it.N === 0 ? { kind: "opening" as const, occurrence: it.i } : copyRef(s.c);
+      book.target(r, { kind: "opening", id });
+      if (s.c === 0 && validId(it.o.id) && id !== it.o.id) book.why(r, "id-renamed", `the saved ID "${it.o.id}" is repeated or taken: a new one was given`);
     }
-    setOwn(idMap, it.key, ids);
+    live.push({ it, ids });
   }
-  // two openings may not overlap (contradiction 4): each one involved is a question; leaving one out may settle it
+  // two openings may not overlap (contradiction 4): each one involved is asked; leaving one out may settle it
   let kept = openings;
+  const left = new Set<string>();                               // answered "skip" and acted on: those answers stay used
   for (;;) {
-    ans.drop("opening-overlap");
+    ans.drop(q => q.id.endsWith("/overlap") && !left.has(q.id));
     const draft: RoomGeo = { version: GEO_VERSION, height: H, walls, openings: kept, partitions: [] };
-    const bad = new Set<string>([...overlapping(kept), ...kept.filter(o => openingErrors(o, draft).length).map(o => o.id)]);
-    const out = kept.find(o => bad.has(o.id) && ans.ask({ id: `opening:${keyOf.get(o.id)}:overlap`, element: keyOf.get(o.id)!, topic: "opening-overlap", reason: "overlaps another opening, or is not valid on its wall", options: ["skip"] }) === "skip");
-    if (!out) break;
-    const key = keyOf.get(out.id)!;
-    notMigrated.push({ id: key, what: "opening", note: "overlapped another opening; left out by the owner" });
-    const gone = new Set(getOwn(idMap, key) ?? []);
-    const n0 = kept.length;
-    kept = kept.filter(o => !gone.has(o.id));
-    if (kept.length === n0) kept = kept.filter(o => o !== out);   // always progress, whatever the idMap holds
-    delete idMap[key];
+    const badIds = new Set<string>([...overlapping(kept), ...kept.filter(o => openingErrors(o, draft).length).map(o => o.id)]);
+    let gone: Live | null = null;
+    for (const x of live) {
+      if (!x.ids.some(id => badIds.has(id)) || !x.ids.some(id => kept.some(o => o.id === id))) continue;
+      const a = ans.ask(`opening/${x.it.i}/overlap`, `opening ${x.it.i}`, "opening-overlap", "overlaps another opening, or is not valid on its wall", ["skip"]);
+      if (a === "skip" && !gone) gone = x;
+    }
+    if (!gone) break;
+    const g = gone;
+    left.add(`opening/${g.it.i}/overlap`);
+    kept = kept.filter(o => !g.ids.includes(o.id));
+    for (const e of book.entries()) if (e.ref.kind === "opening" && e.ref.occurrence === g.it.i) { book.why(e.ref, "overlap", "overlapped another opening; left out by the owner"); const be = book.get(e.ref); be.targets = []; }
+    g.ids = [];
   }
+  for (const x of live) if (x.ids.length) setOwn(idMap, mapKey("opening", x.it.i), x.ids);
 
-  // every copy the app draws is migrated or listed: when the owner keeps one of several drawn copies, the others are
-  // listed one by one (as one entry above the technical limit), so the room is never complete by omission (Codex)
-  for (const it of items) {
-    const kept = getOwn(idMap, it.key)?.length ?? 0;
-    if (!kept || it.drawnCopies <= kept) continue;
-    if (it.drawnCopies <= LIMITS.count) for (let c = kept; c < it.drawnCopies; c++) notMigrated.push({ id: `${it.key}#${c}`, what: "opening", note: `copy ${c + 1} of ${it.drawnCopies} drawn by the app: not migrated (the owner kept ${kept})` });
-    else notMigrated.push({ id: `${it.key}#${kept}-${it.drawnCopies - 1}`, what: "opening", note: `copies ${kept + 1}–${it.drawnCopies} of ${it.drawnCopies} drawn by the app (above the limit of ${LIMITS.count}): not migrated` });
-  }
-
-  // ---- partitions
-  const draftRoom: RoomGeo = { version: GEO_VERSION, height: H, walls, openings: [], partitions: [] };
+  // ---- partitions (order of the checks fixed; a "skip" stops the questions after it)
   const partitions: Partition[] = [];
-  const pKeys = new Set<string>(keys);   // one key space for openings and partitions: idMap never mixes them
+  const corners = walls.map(w => w.a);
   list(room.walls).forEach((x, i) => {
-    const p = (isObj(x) ? x : {}) as LegacyInnerWall;
-    let key = validId(p.id) ? p.id : `partition-${i}`;
-    if (pKeys.has(key)) { key = `${key}@${i}`; while (pKeys.has(key)) key = `${key}'`; }
-    pKeys.add(key);
-    const q = (topic: string, reason: string, options: string[]) => ans.ask({ id: `partition:${key}:${topic}`, element: key, topic: `partition-${topic}`, reason, options });
-    const left = (note: string) => notMigrated.push({ id: key, what: "partition", note });
-    if (![p.x1, p.y1, p.x2, p.y2].every(finite)) { if (q("damaged", "no usable coordinates", ["skip"])) left("no usable coordinates; left out by the owner"); return; }
-    // where the sketch draws it today, whether it is migrated or left out (the preview shows both)
-    const old: Drawn = { id: "", legacyId: key, what: "partition", a: { x: p.x1 as number, y: p.y1 as number }, b: { x: p.x2 as number, y: p.y2 as number } };
-    drawnList.push(old);
+    const ref: SourceRef = { kind: "partition", occurrence: i }, w = (isObj(x) ? x : {}) as LegacyInnerWall;
+    book.get(ref, w.id);
+    if (!isObj(x)) { book.why(ref, "partition-damaged", "not a readable partition"); book.setOld(ref, { unavailable: "damaged" }); return; }
+    const subRef = (sub: string): SourceRef => ({ kind: "partition", occurrence: i, sub });
+    const hasDoor = w.door !== undefined && w.door !== null, hasNiche = w.niche !== undefined && w.niche !== null;
+    if (hasDoor) book.get(subRef("door"), w.id);
+    if (hasNiche) book.get(subRef("niche"), w.id);
+    if (w.glassTop) { book.get(subRef("glassTop"), w.id); book.why(subRef("glassTop"), "attribute-unsupported", "glass above the partition: kept in the old fields (not in the model yet)"); }
+    if (w.access) { book.get(subRef("access"), w.id); book.why(subRef("access"), "attribute-unsupported", "access hatch: kept in the old fields (not in the model yet)"); }
+    if (isObj(w.niche) && (w.niche as Record<string, unknown>).shelves !== undefined) { book.get(subRef("shelves"), w.id); book.why(subRef("shelves"), "attribute-unsupported", "niche shelves: kept in the old fields (not in the model yet)"); }
+    const whole = (code: Code, text: string) => { book.why(ref, code, text); if (hasDoor) book.why(subRef("door"), code, text); if (hasNiche) book.why(subRef("niche"), code, text); };
+    const q = (topic: string, reason: string, options: string[]) => ans.ask(`partition/${i}/${topic}`, `partition ${i}`, `partition-${topic}`, reason, options);
+    if (![w.x1, w.y1, w.x2, w.y2].every(finite)) { whole("partition-damaged", "no usable coordinates"); book.setOld(ref, { unavailable: "damaged" }); return; }
+    const a: P = { x: w.x1 as number, y: w.y1 as number }, b: P = { x: w.x2 as number, y: w.y2 as number }, l = Math.hypot(b.x - a.x, b.y - a.y);
+    book.setOld(ref, { partition: { a, b, th2d: (n => (Number.isFinite(n) ? n : null))(Number((w.th as unknown) || DEFAULT_THICKNESS)), // the sketch multiplies it: a string that is no number draws nothing usable
+      h3d: Math.min(H, (w.h as number) && (w.h as number) > 0 ? (w.h as number) : H), drawn3d: l >= 1 } });
     let thickness = DEFAULT_THICKNESS;
-    if (finite(p.th) && p.th > 0 && p.th < 48) thickness = p.th;
-    else if (!p.th) inferred.push({ id: key, what: "partition", note: `no thickness: ${DEFAULT_THICKNESS}" as the sketch draws it` });
-    else { if (q("thickness", `thickness ${String(p.th)} is not usable`, ["skip"])) left("unusable thickness; left out by the owner"); return; }
-    const part: Partition = { id: "", a: { x: p.x1 as number, y: p.y1 as number }, b: { x: p.x2 as number, y: p.y2 as number }, thickness };
-    if (p.h !== undefined && p.h !== null) {
-      if (finite(p.h) && p.h > 0) part.height = p.h;
-      else { if (q("height", `height ${String(p.h)} is not usable`, ["skip"])) left("unusable height; left out by the owner"); return; }
+    if (!w.th) book.why(ref, "thickness-default", `no thickness: ${DEFAULT_THICKNESS}" as both views draw it`);
+    else if (finite(w.th) && w.th > 0 && w.th < 48) thickness = w.th;
+    else { whole("partition-damaged", `thickness ${String(w.th)} is not usable`); return; }
+    const glass = w.glass === "panel" || w.glass === "door" ? w.glass : w.glass ? "panel" : undefined;
+    if (w.glass && w.glass !== "panel" && w.glass !== "door") book.why(ref, "glass-as-panel", `glass "${String(w.glass)}": drawn as a glass panel by both views`);
+    let height: number | undefined;
+    if (w.h !== undefined && w.h !== null) {
+      if (finite(w.h) && w.h > 0 && w.h <= H + TOL) height = w.h;
+      else {
+        const ans2 = q("height", `height ${String(w.h)}: the 3D view draws it ${finite(w.h) && w.h > H ? "at the ceiling" : "full height"}`, ["as-drawn", "skip"]);
+        if (ans2 === "skip") { whole("partition-skipped", "left out by the owner"); return; }
+        if (ans2 === null) return;
+        book.why(ref, "height-capped", `height ${String(w.h)}: as the 3D view draws it`);
+        height = finite(w.h) && w.h > H ? H : undefined;
+      }
     }
-    if (p.door !== undefined && p.door !== null) {
-      const d = p.door as Record<string, unknown>;
-      if (isObj(d) && [d.at, d.w, d.h].every(finite) && (d.w as number) > 0 && (d.h as number) > 0) part.door = { offset: d.at as number, width: d.w as number, height: d.h as number };
-      else { const a = q("door", "the doorway has no usable sizes", ["without-door", "skip"]); if (a === "skip") { left("damaged doorway; left out by the owner"); return; } if (a === null) return;
-        notMigrated.push({ id: key, what: "attribute", note: "damaged doorway: the partition is migrated without it (kept in the old fields)" }); }
+    const wh = height ?? H;
+    let float: number | undefined;
+    if (w.float !== undefined && w.float !== null && w.float !== 0) {
+      if (finite(w.float) && w.float > 0) {
+        if (w.float > wh + TOL) {
+          const ans2 = q("float", `bench slab ${w.float}" is thicker than the partition (${wh}"): the 3D view draws it from the floor`, ["as-drawn", "skip"]);
+          if (ans2 === "skip") { whole("partition-skipped", "left out by the owner"); return; }
+          if (ans2 === null) return;
+          book.why(ref, "float-capped", `slab ${w.float}" drawn as ${wh}"`); float = wh;
+        } else float = w.float;
+      } else {
+        const ans2 = q("float", `float ${String(w.float)}: the plan draws a bench, the 3D view a plain partition`, ["without-float", "skip"]);
+        if (ans2 === "skip") { whole("partition-skipped", "left out by the owner"); return; }
+        if (ans2 === null) return;
+        book.why(ref, "float-dropped", `float ${String(w.float)} not kept`);
+      }
     }
-    if (p.niche !== undefined && p.niche !== null) {
-      const n = p.niche as Record<string, unknown>;
+    if (l < MIN_PARTITION) { if (q("short", `${l}" long: shorter than ${MIN_PARTITION}"`, ["skip"])) whole("too-short", `shorter than ${MIN_PARTITION}"`); return; }
+    // the doorway: both views clamp it to the partition; glass hides it in both views; float hides it in 3D only
+    let door: PartitionFeature | null = null;
+    if (hasDoor) {
+      const d = w.door as Record<string, unknown>, dr = subRef("door");
+      const ok = isObj(d) && [d.at, d.w, d.h].every(finite) && (d.w as number) > 0 && (d.h as number) > 0;
+      if (!ok || glass) {
+        const ans2 = q("door", !ok ? "the doorway has no usable sizes" : "glass: neither view draws the doorway", ["without-door", "skip"]);
+        if (ans2 === "skip") { whole("partition-skipped", "left out by the owner"); return; }
+        if (ans2 === null) return;
+        book.why(dr, "door-dropped", !ok ? "damaged doorway: not migrated (kept in the old fields)" : "glass partition: the doorway is not drawn, not migrated");
+      } else {
+        const at = d.at as number, dw = d.w as number, dh0 = d.h as number;
+        const a0 = Math.max(0, Math.min(l, at)), a1 = Math.max(a0, Math.min(l, at + dw)), dh = Math.min(wh, dh0);
+        const clamped = Math.abs(a0 - at) > TOL || Math.abs(a1 - a0 - dw) > TOL, capped = Math.abs(dh - dh0) > TOL;
+        const options = float !== undefined ? ["keep-door", "without-door", "skip"] : clamped || capped ? (a1 - a0 > TOL ? ["as-drawn", "without-door", "skip"] : ["without-door", "skip"]) : null;
+        if (options) {
+          const text = [float !== undefined ? "the 3D view hides the doorway of a bench" : "", clamped ? `doorway ${at}…${at + dw}" drawn as ${a0}…${a1}"` : "", capped ? `doorway ${dh0}" high drawn ${dh}"` : ""].filter(Boolean).join("; ");
+          const ans2 = q("door", text, options);
+          if (ans2 === "skip") { whole("partition-skipped", "left out by the owner"); return; }
+          if (ans2 === null) return;
+          if (ans2 === "without-door") book.why(dr, "door-dropped", `${text}: not migrated`);
+          else {
+            if (ans2 === "keep-door") book.why(dr, "door-kept-float", "kept as the plan draws it (the 3D view hides it)");
+            if (clamped) book.why(dr, "door-clamped", `drawn as ${a0}…${a1}" (stored ${at}…${at + dw}")`);
+            if (capped) book.why(dr, "door-height-capped", `${dh}" high (stored ${dh0}")`);
+            door = { offset: a0, width: a1 - a0, height: dh };
+          }
+        } else door = { offset: at, width: dw, height: dh0 };
+      }
+    }
+    let niche: (PartitionFeature & { sill: number; side: 1 | -1 }) | null = null;
+    if (hasNiche) {
+      const n = w.niche as Record<string, unknown>, nr = subRef("niche");
       const side = n?.side === -1 ? -1 : n?.side === 1 || n?.side === undefined || n?.side === null ? 1 : 0;
-      if (isObj(n) && [n.at, n.w, n.h, n.y].every(finite) && (n.w as number) > 0 && (n.h as number) > 0 && side !== 0) {
-        part.niche = { offset: n.at as number, width: n.w as number, height: n.h as number, sill: n.y as number, side };
-        if (n.side === undefined || n.side === null) inferred.push({ id: key, what: "partition", note: "niche without a side: side 1, as the sketch draws it" });
-        if (n.shelves !== undefined) notMigrated.push({ id: key, what: "attribute", note: "niche shelves: kept in the old fields (not in the model yet)" });
-      } else { const a = q("niche", "the niche has no usable sizes", ["without-niche", "skip"]); if (a === "skip") { left("damaged niche; left out by the owner"); return; } if (a === null) return;
-        notMigrated.push({ id: key, what: "attribute", note: "damaged niche: the partition is migrated without it (kept in the old fields)" }); }
+      const ok = isObj(n) && [n.at, n.w, n.h, n.y].every(finite) && (n.w as number) > 0 && (n.h as number) > 0 && side !== 0;
+      const fits = ok && (n.at as number) >= -TOL && (n.at as number) + (n.w as number) <= l + TOL && (n.y as number) >= -TOL && (n.y as number) + (n.h as number) <= wh + TOL;
+      if (!ok || !fits) {
+        const ans2 = q("niche", !ok ? "the niche has no usable sizes" : "the niche does not fit in the partition", ["without-niche", "skip"]);
+        if (ans2 === "skip") { whole("partition-skipped", "left out by the owner"); return; }
+        if (ans2 === null) return;
+        book.why(nr, "niche-dropped", !ok ? "damaged niche: not migrated (kept in the old fields)" : "does not fit: not migrated");
+      } else {
+        if (n.side === undefined || n.side === null) book.why(nr, "niche-side-default", "no side: side 1, as both views draw it");
+        const nn = { offset: n.at as number, width: n.w as number, height: n.h as number, sill: n.y as number, side: side as 1 | -1 };
+        if (glass) {
+          const ans2 = q("niche", "glass: the plan draws the niche, the 3D view does not", ["keep-niche", "without-niche", "skip"]);
+          if (ans2 === "skip") { whole("partition-skipped", "left out by the owner"); return; }
+          if (ans2 === null) return;
+          if (ans2 === "without-niche") book.why(nr, "niche-dropped", "glass partition: not migrated");
+          else { book.why(nr, "niche-kept-glass", "kept as the plan draws it (the 3D view hides it)"); niche = nn; }
+        } else niche = nn;
+      }
     }
-    if (p.glass === "panel" || p.glass === "door") part.glass = p.glass;
-    else if (p.glass) notMigrated.push({ id: key, what: "attribute", note: `glass "${String(p.glass)}": kept in the old fields` });
-    if (p.glassTop) notMigrated.push({ id: key, what: "attribute", note: "glass above the partition: kept in the old fields (not in the model yet)" });
-    if (p.access) notMigrated.push({ id: key, what: "attribute", note: "access hatch: kept in the old fields (not in the model yet)" });
-    if (p.float !== undefined && p.float !== null && p.float !== 0) {
-      if (finite(p.float) && p.float > 0) part.float = p.float;
-      else { if (q("float", `float ${String(p.float)} is not usable`, ["skip"])) left("unusable float; left out by the owner"); return; }
+    // clipping (H2): the stretches of the stored segment inside the room, directed from its stored start; the run with
+    // the midpoint, else the longest; a tie is asked; features are kept, trimmed or omitted, never moved
+    let A = a, B = b;
+    const ts = boundaryCuts(corners, a, b), runs: [number, number][] = [];
+    const cuts = [...new Set(ts.map(t => Math.round(t * 1e12) / 1e12))].sort((x, y) => x - y);
+    for (let k = 0; k + 1 < cuts.length; k++) {
+      const t0 = cuts[k]!, t1 = cuts[k + 1]!;
+      if (t1 - t0 < 1e-12 || !inside(corners, add(a, mul({ x: b.x - a.x, y: b.y - a.y }, (t0 + t1) / 2)))) continue;
+      const last = runs[runs.length - 1];
+      if (last && Math.abs(last[1] - t0) < 1e-12) last[1] = t1; else runs.push([t0, t1]);
     }
-    if (str(p.label)) part.label = str(p.label);
-    // contradiction 7: Stage A refuses a partition outside the floor, too short, with a door longer than itself …
-    const errs = partitionErrors(part, draftRoom);
-    let final = part;
-    if (errs.length) {
-      const fit = fitPartition(part, draftRoom);
-      const fitOk = !!fit && partitionErrors(fit, draftRoom).length === 0;
-      const a = q("fit", `not valid as stored (${errs.join(", ")})`, fitOk ? ["fit", "skip"] : ["skip"]);
-      if (a === "skip") { left(`${errs[0]}; left out by the owner`); return; }
-      if (a === null) return;
-      final = fit!;
+    if (!(runs.length === 1 && runs[0]![0] === 0 && runs[0]![1] === 1)) {
+      const usable = runs.filter(r => (r[1] - r[0]) * l >= MIN_PARTITION - 1e-9);
+      let pick: [number, number][] = [], options = ["skip"];
+      if (usable.length) {
+        const mid = usable.find(r => r[0] < 0.5 - 1e-12 && r[1] > 0.5 + 1e-12);
+        if (mid) { pick = [mid]; options = ["fit", "skip"]; }
+        else { const best = Math.max(...usable.map(r => r[1] - r[0])); pick = usable.filter(r => Math.abs(r[1] - r[0] - best) < 1e-12); options = pick.length === 1 ? ["fit", "skip"] : [...pick.map((_, k) => `run-${k}`), "skip"]; }
+      }
+      const ans2 = q("fit", usable.length ? `partly outside the room: ${usable.length} stretch(es) inside` : "outside the room", options);
+      if (ans2 === "skip") { whole("partition-skipped", "left out by the owner"); return; }
+      if (ans2 === null) return;
+      const run = ans2 === "fit" ? pick[0]! : pick[Number(ans2.slice(4))]!;
+      const dv = { x: b.x - a.x, y: b.y - a.y };
+      A = add(a, mul(dv, run[0])); B = add(a, mul(dv, run[1]));
+      book.why(ref, "clipped", `clipped to ${(run[1] - run[0]) * l}" inside the room`);
+      const shift = run[0] * l, nl = (run[1] - run[0]) * l;
+      const fit = <F extends PartitionFeature>(f: F | null, s: string): F | null => {
+        if (!f) return f;
+        const o = f.offset - shift, lo = Math.max(0, o), hi = Math.min(nl, o + f.width);
+        if (hi - lo <= 1e-9) { book.why(subRef(s), "feature-omitted", "outside the clipped partition: not migrated"); return null; }
+        if (Math.abs(lo - o) > TOL || Math.abs(hi - lo - f.width) > TOL) book.why(subRef(s), "feature-trimmed", `trimmed to ${hi - lo}"`);
+        return { ...f, offset: lo, width: hi - lo };
+      };
+      door = fit(door, "door"); niche = fit(niche, "niche");
     }
-    const id = give(key.includes("@") ? "" : key, `pt-${i}`);
-    if (id !== key) inferred.push({ id, what: "partition", note: `the saved ID "${key}" is missing, repeated or taken: a new one was given` });
-    partitions.push({ ...final, id });
-    setOwn(idMap, key, [id]);
-    old.id = id;
+    const part: Partition = { id: "", a: A, b: B, thickness };
+    if (height !== undefined) part.height = height;
+    if (door) part.door = door;
+    if (niche) part.niche = niche;
+    if (glass) part.glass = glass;
+    if (float !== undefined) part.float = float;
+    if (str(w.label)) part.label = str(w.label);
+    const errs = partitionErrors(part, { version: GEO_VERSION, height: H, walls, openings: [], partitions: [] });
+    if (errs.length) { if (q("invalid", `not valid (${errs.join(", ")})`, ["skip"])) whole("partition-invalid", `not valid (${errs[0]})`); return; }
+    const id = give(w.id, `pt${i}`);
+    part.id = id;
+    partitions.push(part);
+    setOwn(idMap, mapKey("partition", i), [id]);
+    book.target(ref, { kind: "partition", id });
+    if (door) book.target(subRef("door"), { kind: "partition", id });
+    if (niche) book.target(subRef("niche"), { kind: "partition", id });
+    if (validId(w.id) && id !== w.id) book.why(ref, "id-renamed", `the saved ID "${w.id}" is repeated or taken: a new one was given`);
   });
 
-  // ---- what the model does not hold yet
-  const fixtures = list(room.fixtures);
-  if (fixtures.length) notMigrated.push({ id: "fixtures", what: "fixtures", note: `${fixtures.length} fixture(s) kept in the old fields (not in the model yet, L-3)` });
-  if (isObj(room.ceiling)) notMigrated.push({ id: "ceiling", what: "ceiling", note: "tray ceiling kept in the old fields (not in the model yet, L-2)" });
+  // ---- not in the model yet
+  list(room.fixtures).forEach((f, k) => {
+    book.get({ kind: "fixture", occurrence: k }, isObj(f) ? (f as { id?: unknown }).id : undefined);
+    book.why({ kind: "fixture", occurrence: k }, "unsupported", "fixture kept in the old fields (not in the model yet, L-3)");
+  });
+  if (room.ceiling !== undefined && room.ceiling !== null) {
+    if (isObj(room.ceiling)) {
+      book.why({ kind: "ceiling", occurrence: 0 }, "unsupported", "tray ceiling kept in the old fields (not in the model yet, L-2)");
+      list((room.ceiling as { tiers?: unknown }).tiers).forEach((_, k) => book.why({ kind: "ceiling", occurrence: 0, sub: `tier-${k}` }, "unsupported", `ceiling tier ${k + 1} kept in the old fields`));
+    } else if (room.ceiling) book.why({ kind: "collection", occurrence: 0, sub: "ceiling" }, "damaged-collection", "the ceiling is not readable");
+  }
 
   if (ans.asked.length) return { status: "questions", questions: ans.asked, used: ans.used };
   const geo: RoomGeo = { version: GEO_VERSION, height: H, walls, openings: kept, partitions };
   const errs = validate(geo);
   if (errs.length) return { status: "incomplete", reasons: errs.map(e => `invalid:${e}`) };
-  const dedupe = (xs: Note[]) => xs.filter((x, i) => xs.findIndex(y => y.id === x.id && y.what === x.what && y.note === x.note) === i);
-  const nm = dedupe(notMigrated), inf = dedupe(inferred).filter(x => !nm.some(n => n.id === x.id && n.what === x.what));
-  const keptIds = new Set(kept.map(o => o.id));
-  return { status: "built", geo, idMap, coverage: { complete: nm.length === 0 && !heightInferred, notMigrated: nm, inferred: inf }, used: ans.used,
-    drawn: [...partDrawn.map(d => ({ ...d, id: shape === "rectangle" && !nm.some(n => n.id === d.legacyId && n.what === "part") ? d.legacyId : "" })), ...drawnList,
-      ...[...oldCopies, ...copies.filter(c => c.item.side === "")]                    // PR #29 openings: their saved place
-        .map(c => { const id = getOwn(idMap, c.item.key)?.[c.c] ?? ""; return { id: keptIds.has(id) ? id : "", legacyId: c.c ? `${c.item.key}#${c.c}` : c.item.key, what: "opening" as const, a: c.a, b: c.b, z0: c.z0, z1: c.z1 }; })], shape };
+  for (const pr of provenance) if (pr.spans.some(s => s.ref.kind === "part")) {
+    const ids = [...new Set(pr.spans.filter(s => s.ref.kind === "part").map(s => s.ref.occurrence))];
+    for (const occ of ids) { const k = mapKey("part", occ), cur = getOwn(idMap, k) ?? []; if (!cur.includes(pr.wallId)) setOwn(idMap, k, [...cur, pr.wallId]); }
+  }
+  const sources = book.entries();
+  const complete = sources.every(e => e.disposition === "migrated" || e.disposition === "adjusted");
+  return { status: "built", geo, shape: book.shape, sources, provenance, idMap, old: book.old, used: ans.used, complete };
 }

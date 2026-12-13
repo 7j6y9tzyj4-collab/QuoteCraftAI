@@ -8,7 +8,7 @@
 // canonical room is edited (a later stage), the two differ and the record is never replaced or removed silently.
 import type { P, RoomGeo } from "../types";
 import { GEO_VERSION } from "../types";
-import type { Coverage } from "./read";
+import type { Disposition, Provenance, SourceEntry } from "./sources";
 import { GEOMETRY_FIELDS, UNSUPPORTED_FIELDS, finite, inches, isObj, list, type LegacyRoom } from "./legacy";
 
 /** Version of the migration rules. A rule change gets a new number; older records are reported, never rewritten. */
@@ -22,11 +22,16 @@ export type GeoRecord = {
   shape: "rectangle" | "outline";
   geo: RoomGeo;
   floor: P;                             // the room's place on the floor plan (saved floorPos or the app's row layout)
+  floorStatus: FloorStatus;             // separate from the room's geometry: a damaged place never blocks `complete`
   decisions: Record<string, string>;    // the owner's answers that were used
-  idMap: Record<string, string[]>;      // old element key -> canonical element IDs
-  coverage: Coverage;                   // complete only when nothing was left out and nothing that measures was guessed
+  keyFormat: 1;                         // idMap keys: "<kind>:<occurrence>" (never saved IDs)
+  idMap: Record<string, string[]>;      // old element -> canonical IDs (openings by copy, partitions, part walls)
+  sources: SourceEntry[];               // every old element, copy and subfeature with its disposition and reasons
+  provenance: Provenance[];             // every canonical wall: the directed spans of the sources that made it
+  coverage: { complete: boolean; counts: Record<Disposition, number> };   // complete ⇔ only migrated / adjusted
   migratedAt: string;                   // given by the caller
 };
+export type FloorStatus = "saved" | "row" | "damaged";
 export type RecordStatus = "none" | "current" | "stale" | "outdated" | "edited" | "damaged";
 
 /** A stable text of any value (object keys sorted; undefined keys dropped, as in saved JSON). */
@@ -50,9 +55,9 @@ export function hash(v: unknown): string {
 /** Where every room is on the floor plan, exactly as the current floor plan places it (components/FloorDraft.tsx):
  *  a saved floorPos, or the next place in a row, 36" after the widest point of the rooms before it. A room's default
  *  place therefore depends on the rooms before it — it is part of the room's migration source. */
-export function floorLayout(rooms: unknown[]): { pos: (P | null)[]; damaged: boolean[] } {
-  let x = 0;
-  const pos: (P | null)[] = [], damaged: boolean[] = [];
+export function floorLayout(rooms: unknown[]): { pos: P[]; status: FloorStatus[] } {
+  let x = 0, broken = false;
+  const pos: P[] = [], status: FloorStatus[] = [];
   for (const raw of rooms) {
     const r = (isObj(raw) ? raw : {}) as LegacyRoom;
     const L = inches(r.length) || 120, W = inches(r.width) || 96;
@@ -66,27 +71,31 @@ export function floorLayout(rooms: unknown[]): { pos: (P | null)[]; damaged: boo
     }
     const fp = r.floorPos as { x?: unknown; y?: unknown } | undefined;
     const saved = isObj(fp) && finite(fp.x) && finite(fp.y) ? { x: fp.x, y: fp.y } : null;
-    damaged.push(!!r.floorPos && !saved);
+    // sanitized (owner's decision D3): a damaged saved place — and every row place after it, which the current plan
+    // draws at NaN — or a room the plan cannot read, is placed in the row and marked damaged
+    const bad = (!!r.floorPos && !saved) || !isObj(raw);
+    status.push(saved ? "saved" : bad || broken ? "damaged" : "row");
+    if (bad) broken = true;
     pos.push(saved ?? { x, y: 0 });
     x = saved ? Math.max(x, saved.x + maxX + 36) : x + maxX + 36;
   }
-  return { pos, damaged };
+  return { pos, status };
 }
 
 /** The fingerprint of everything the migration reads: the old geometry, the items it reports as not in the model yet
  *  (they decide `coverage`), and the room's place on the floor plan. */
-export function sourceOf(room: LegacyRoom, floor: P): string {
+export function sourceOf(room: LegacyRoom, floor: P, floorStatus: FloorStatus): string {
   const g: Record<string, unknown> = {};
   for (const k of [...GEOMETRY_FIELDS, ...UNSUPPORTED_FIELDS]) g[k] = room[k];
-  return hash({ geometry: g, floor });
+  return hash({ geometry: g, floor, floorStatus });
 }
 
-export function recordStatus(room: LegacyRoom, floor: P): RecordStatus {
+export function recordStatus(room: LegacyRoom, floor: P, floorStatus: FloorStatus): RecordStatus {
   if (room.geo === undefined) return "none";
   const r = room.geo as Partial<GeoRecord>;
   if (!isObj(r) || !isObj(r.geo) || typeof r.produced !== "string" || typeof r.source !== "string" || typeof r.migrator !== "number") return "damaged";
   if (hash(r.geo) !== r.produced) return "edited";
   if (r.geoVersion !== GEO_VERSION || r.migrator !== MIGRATOR) return "outdated";
-  if (r.source !== sourceOf(room, floor)) return "stale";
+  if (r.source !== sourceOf(room, floor, floorStatus)) return "stale";
   return "current";
 }
