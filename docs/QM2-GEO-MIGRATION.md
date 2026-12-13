@@ -139,7 +139,13 @@ is false while any room is `damaged`. Migrating rooms in any order gives the sam
 
 count 50 per opening, 200 openings (300 after counts), 500 outline corners, 50 niches / cuts, 200 partitions, 12 000" per size.
 
-## 7. Not in Stage B
+## 7. Residual risks (owner, 13 December 2026)
+
+Before production: a dry run on an isolated copy of real data (separate permission); an independent test of the size
+parser; a second independent reading of the oracle (written in the same rounds as the engine); a review list of
+unusual numeric formats found in real data (`" 2"`, `"1e3"`, `"0x10"`). Recorded in `ROADMAP.md`.
+
+## 8. Not in Stage B
 
 Stage C (validated measurements), any screen, retiring the PR #29 lazy migration (M-4), fixtures in the model (L-3),
 door swing / corner conflicts (L-4), tray ceilings in the model (L-2), LiDAR, plumbing elements and door swing
