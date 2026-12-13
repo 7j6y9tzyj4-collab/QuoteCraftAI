@@ -55,7 +55,7 @@ function check(m, geo, ctx = {}, note = true) {
   const base = ctx.base ?? "exact", hgt = ctx.height ?? "exact", tray = ctx.tray ?? "exact";
   const cov = ctx.cov ?? { per: new Map(), missing: false };
   if (m.partitions.length !== geo.partitions.length) return ["partitions: count"];
-  const { O, R: X, amb, pairs: oPairs } = oracleOf(geo, ctx), H = geo.height;
+  const { O, R: X, amb } = oracleOf(geo, ctx), H = geo.height;
   const own = i => worst(base, cov.per.has(geo.partitions[i].id) ? "provisional" : "exact");
   const full = i => geo.partitions[i].height === undefined || geo.partitions[i].height >= H - 1e-6;
   const idx = new Map(geo.partitions.map((p, i) => [p.id, i]));
