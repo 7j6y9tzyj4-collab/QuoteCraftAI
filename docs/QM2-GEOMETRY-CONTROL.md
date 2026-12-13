@@ -1,6 +1,6 @@
 # Geometry audit — control table (21 findings)
 
-Source: the audit of `712a870` (PR #29 comment 7663154890); plan: issue #30. Updated at the end of every stage PR.
+Source: the audit of `712a870` (PR #29 comment 7663154890); plans: issue #30 (Stage A), issue #32 (Stage B). Updated at the end of every stage PR.
 
 Status:
 - **fixed** — implemented and covered by the tests named;
@@ -9,21 +9,21 @@ Status:
 - **accepted** — kept by the owner's decision;
 - **open** — not yet assigned.
 
-| ID | Severity | Finding | Stage | Tests | Status (after Stage A) |
+| ID | Severity | Finding | Stage | Tests | Status (after Stage B) |
 |---|---|---|---|---|---|
 | C-1 | critical | re-entered outline re-assigns openings to other walls | A | `geo_oracle.test.mjs` (detected in the old engine); `geo_stage_a.test.mjs` §1 "C-1: re-entry (start k, …)", §6 re-entries (random), §2 identity | fixed |
-| C-2 | critical | height change moves old doors (partial pinning) | A (model) + B (migration) | `geo_oracle.test.mjs`; §1 "C-2: …" | fixed (model) — old spreads are read once by the Stage B migration |
+| C-2 | critical | height change moves old doors (partial pinning) | A (model) + B (migration) | `geo_oracle.test.mjs`; Stage A §1 "C-2"; `geo_stage_b.test.mjs` §1 "12 / C-2" (a share becomes inches once; height and wall changes do not move it), §5 (every migrated opening where the sketch draws it) | fixed |
 | C-3 | critical | openings anchored to the wall start move when that corner moves | A | `geo_oracle.test.mjs`; §1 "C-3: …", §3 positions, §6 harness (independent oracle after every operation) | fixed |
-| H-1 | high | opening type from translated name | A (explicit `kind`) + B (inference with review list) | §4 "the label … changes nothing about the kind", "the kind must be one of …" | fixed (model) — inference for old data in Stage B |
+| H-1 | high | opening type from translated name | A (explicit `kind`) + B (inference with review list) | Stage A §4; Stage B §2 "H-1" (default names in uk / en / pl / es inferred; unknown, mixed, "Arch" drawn as a window → question), §5 kind check against the drawing | fixed |
 | H-2 | high | legacy quantity rules are the only formulas | C | — | planned |
 | H-3 | high | per-wall areas from length / width | C | — | planned (the model has real walls) |
-| H-4 | high | outline dropped silently on a 0.2" mismatch | B (reported) + C | — | planned (the model has no length / width to disagree with) |
+| H-4 | high | outline dropped silently on a 0.2" mismatch | B (reported) + C | Stage B §2 "H-4" (shape question, rectangle or outline), §5 random mismatched / 3-corner / damaged outlines | fixed for migration (question); measurement in C |
 | H-5 | high | `consistent()` ignores openings | A | §4 validity (openings off the wall, overlaps, kinds); harness `ownValidity` | fixed |
 | H-6 | high | tests cannot see silent movement | A | independent oracle; harness after every random operation; §7 ten mutants caught; §8 metamorphic | fixed |
 | M-1 | medium | partition end rule by bounding box | C | — | planned |
-| M-2 | medium | openings before sizes unchecked, later doubtful silently | A + B | §4 "a wall that does not exist is refused" (an opening always belongs to an existing wall) | fixed (model) |
-| M-3 | medium | "converted" rewrites data without confirmation | B | — | planned |
-| M-4 | medium | lazy migration inside operations | A + B | `lib/geo` imports no legacy module (isolation test) | fixed (model) — the PR #29 operations are retired in Stage B |
+| M-2 | medium | openings before sizes unchecked, later doubtful silently | A + B | Stage A §4; Stage B §2 "M-2", §5 (every old opening is migrated where drawn or listed as left out — never dropped) | fixed |
+| M-3 | medium | "converted" rewrites data without confirmation | B | Stage B §3 (ready changes nothing; ok only with the token of that preview; other answers / changed data → token refused) | fixed |
+| M-4 | medium | lazy migration inside operations | A + B | `lib/geo` imports no legacy module; Stage B is the explicit path (`migrateRoom`) | fixed (model) — the PR #29 lazy path is retired when the screens move to `lib/geo` (UI integration, separate approval) |
 | M-5 | medium | wall edit changes other walls silently | A | §1 "C-3 / M-5: the wall that follows is listed for confirmation" | fixed |
 | M-6 | medium | no-op detection by `JSON.stringify` | A | §5 "no change → the same object", token from a key-order-independent text | fixed |
 | L-1 | low | float noise in stored strings | A | numbers stored; display via `lib/geometry/units.ts` | fixed (model) |
@@ -31,7 +31,7 @@ Status:
 | L-3 | low | fixtures not fitted | later | spec §5 | open |
 | L-4 | low | door swings / corner conflicts not checked | later | — | open |
 | L-5 | low | history limit 100 silent | — | — | accepted: the owner asked to reuse `history.ts` unchanged; the caller can see `past.length === limit` |
-| L-6 | low | floor layout uses max x for unnormalized outlines | B | — | planned (floor layout moves to the model in Stage B) |
+| L-6 | low | floor layout uses max x for unnormalized outlines | B | Stage B §2 "L-6", §4 (order of migration, rooms after a changed room become stale), §5 floor check on every room | fixed for migration (record holds the floor plan's own place) |
 
 ## Codex review of PR #31 (Stage A), round 1 — commit 437cd38
 
@@ -43,3 +43,14 @@ Status:
 | R1-4 | Niche sill not validated (negative / NaN) | functional (invalid data accepted) | confirmed | `niche-not-a-sill` | §9d |
 | R1-5 | Full-height partition shortened silently with the ceiling | critical (silent change) | confirmed | footprint uses effective height; change listed and confirmed (`lowered` / `raised`); oracle fixed the same way | §9e |
 | R1-6 | `applyAll` with cancelling steps returns a new object | functional (spurious Undo step) | confirmed | net diff checked; original room returned | §9f |
+
+## Stage B (PR for issue #32) — migration findings recorded during the work
+
+| # | Finding | Handling |
+|---|---|---|
+| B-1 | The room sketch and 3D view (`RoomSketch.tsx`, `lib/roomGeom.ts`) draw the length × width rectangle even when a drawn outline exists; the floor plan and the areas use the outline (contradiction 13) | outline + niches → shape question; openings mapped physically: the segment the sketch draws must lie on one wall of the chosen shape, else a question |
+| B-2 | A part / opening without a wall: putting it on A (survey list) would re-spread the others | it is placed where the sketch would draw it on A, the others keep their drawn places (spec + oracle) |
+| B-3 | `count` above 50: the app loops over it (hang risk) and later openings' spread depends on it | never expanded; "one" or "skip"; later openings on that wall without `t` are not guessed (question) |
+| B-4 | Niches / cuts that make the rectangle cross itself | room not migrated (`rectangle-self-intersection`), nothing produced; the owner fixes the parts in the current app first |
+
+Codex findings for the Stage B PR are added below when the review runs.

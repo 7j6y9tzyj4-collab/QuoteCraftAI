@@ -252,6 +252,30 @@ sizes guessed as feet or inches from the words, and no partitions, niches or dra
 real door and window, keeps walls and ceiling apart and counts partitions and outlines. Unifying them changes estimate
 numbers, so it needs the owner's approval and a comparison on real past estimates first.
 
+## Geometry Engine v2 (`lib/geo`) — after the audit of PR #29 (owner, 12 December 2026)
+
+The audit of PR #29 (21 findings) led to a canonical model built in stages, each its own PR with a Codex review:
+
+| Stage | State | |
+|---|---|---|
+| A — canonical model | merged into `v2/geometry-engine` (PR #31) | stored walls with stable IDs, explicit opening kinds, one diff guard, confirmation bound to the preview (`docs/QM2-GEO-V2.md`) |
+| B — migration of old rooms | in review | `lib/geo/migrate/`, original kept, questions instead of guesses (`docs/QM2-GEO-MIGRATION.md`) |
+| C — validated measurements | not started (needs approval) | areas from real walls, independent references; `roomAreas` and estimate formulas unchanged until approved |
+| UI integration | not started (needs approval) | C05 / C06 move onto `lib/geo`; the PR #29 lazy migration is retired then |
+
+Control table of all findings: `docs/QM2-GEOMETRY-CONTROL.md`.
+
+**Residual risks kept on record (owner, 12 December 2026):**
+- **LiDAR / RoomPlan re-scans.** Wall matching uses a geometric tolerance; a noisy re-scan will give more "ambiguous"
+  matches. They are never resolved automatically (shown for confirmation); the tolerance must be tuned on real scans.
+- **Full-height partitions.** A partition without its own height follows the ceiling, so every ceiling change asks for
+  confirmation (safe by design; may feel noisy in the UI).
+- **Fixtures / plumbing (L-3).** Kept in the old fields, not fitted to walls; a migrated room with fixtures is marked
+  not complete.
+- **Door swing and corner conflicts (L-4).** Not checked yet.
+- **Tray ceilings (L-2).** Kept in the old fields; not in the model or the ceiling area yet.
+- **Niches / cuts that make an old rectangle cross itself.** Such rooms are not migrated until fixed in the current app.
+
 ## S02 first-run set-up — production-ready conditions (owner, 12 December 2026)
 
 The demo screen (PR #23) is **Demo Ready** only. It becomes Production Ready when all of these hold; most belong to
