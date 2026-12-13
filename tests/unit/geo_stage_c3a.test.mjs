@@ -248,6 +248,9 @@ const S2 = Math.SQRT2;
   // an end at a room corner
   const co = clean(room(R, [part("p", [0, 0], [50, 50])]), "end at a corner");
   ok(co.partitions[0].reasons.some(r => r.code === "partition-end-corner") && co.walls[0].contacts.union.status === "unavailable" && co.walls[3].contacts.union.status === "unavailable", "corner → unavailable; both walls blind");
+  // an end 1.5e-6" from a 60° corner on its bisector: 0.75e-6" from both walls, farther than 1e-6" from the corner
+  { const c = Math.cos(Math.PI / 6), sn = Math.sin(Math.PI / 6), g = room([[0, 0], [200, 0], [100, 100 * Math.sqrt(3)]], [part("p", [1.5e-6 * c, 1.5e-6 * sn], [50 * c, 50 * sn], 0.0625)]);
+    const m = clean(g, "two walls in reach near a 60° corner"); eq(m.partitions[0].ends[0].kind, "corner", "within reach of two walls → corner"); }
   // a low partition, full height, and a partition with float = its height (from the floor)
   const lo = clean(room(R, [part("p", [60, 0], [60, 40], 4, { height: 42 })]), "low partition");
   eq(lo.partitions[0].touchesCeiling.value, false, "low: does not touch the ceiling"); eq(lo.partitions[0].contacts[0].area.value, 168, "low: 4 × 42");
@@ -531,7 +534,7 @@ lap("6. Fuzz");
     fz++;
   }
   // holes in the partitions list
-  const h = roundTrip(samples[0].g); h.partitions = [h.partitions[0], , h.partitions[0]]; // eslint-disable-line no-sparse-arrays
+  const h = roundTrip(samples[0].g); h.partitions = [h.partitions[0], , h.partitions[0]];
   ok(measureRoom({ geo: h }).status === "unavailable", "fuzz: a hole in the list → unavailable");
   ok(fz > 1000, `fuzz cases (${fz})`);
   ok(Object.getPrototypeOf({}) === Object.prototype && !Object.prototype.polluted, "no prototype pollution");

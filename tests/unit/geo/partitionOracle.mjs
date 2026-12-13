@@ -75,7 +75,8 @@ export function partitionOracle(geo, p) {
     const E = which === "a" ? A : B, raw = p[which];
     let kind = "free", wall = null, gap2 = null;
     for (const w of geo.walls) { const d2 = segDist2(E, P(w.a), P(w.b)); if (gap2 === null || d2.cmp(gap2) < 0) gap2 = d2; if (d2.cmp(TOL2) <= 0 && !wall) wall = w; }
-    if (geo.walls.some(w => { const v = sub(E, P(w.a)); return dot(v, v).cmp(TOL2) <= 0; })) kind = "corner"; else if (wall) kind = "wall";
+    const onWalls = geo.walls.filter(w => segDist2(E, P(w.a), P(w.b)).cmp(TOL2) <= 0).length;
+    if (onWalls > 1 || geo.walls.some(w => { const v = sub(E, P(w.a)); return dot(v, v).cmp(TOL2) <= 0; })) kind = "corner"; else if (wall) kind = "wall";
     let angle = null;
     for (const s of [1, -1]) { corner[which + s] = rp(addp(E, scale(nrm, s === 1 ? ht : Z.sub(ht)))); axisS[which + s] = Z; }
     if (kind === "corner") problems.push("end-corner");

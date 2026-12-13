@@ -82,7 +82,10 @@ export type PartitionGeometry = {
 function classifyEnd(pt: P, walls: Wall[]): { kind: EndKind; wall: Wall | null; gap: number } {
   let gap = Infinity, on: Wall | null = null;
   for (const w of walls) { const d = segDist(pt, w.a, w.b); if (d < gap) gap = d; if (d <= GEO_TOL && !on) on = w; }
-  if (walls.some(w => len(sub(pt, w.a)) <= GEO_TOL)) return { kind: "corner", wall: null, gap };
+  // at a corner: within GEO_TOL of a room corner, or of two walls at once (near an acute corner the two lines are
+  // within reach farther than GEO_TOL from the corner itself — which wall it meets is then not defined either)
+  const onCount = walls.filter(w => segDist(pt, w.a, w.b) <= GEO_TOL).length;
+  if (onCount > 1 || walls.some(w => len(sub(pt, w.a)) <= GEO_TOL)) return { kind: "corner", wall: null, gap };
   return on ? { kind: "wall", wall: on, gap } : { kind: "free", wall: null, gap };
 }
 
