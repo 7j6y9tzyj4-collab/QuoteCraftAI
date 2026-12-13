@@ -232,7 +232,7 @@ C2 (owner, 13 December 2026; C1 risks stay): a missing opening makes every wall'
 later); `netOfOpenings` is not the exposed area (contacts in C3); records without an openings list are provisional
 (scale unknown until the dry run on a copy of real data); `crossKind` is shown, never shared out — a calculator must
 handle it. Recorded in `ROADMAP.md`.
-C3a (owner approval pending; C1 and C2 risks stay): a T junction drawn to the other partition's axis is a volume
+C3a (owner, 13 December 2026, approved and merged — PR #42; C1 and C2 risks stay): a T junction drawn to the other partition's axis is a volume
 overlap and makes both partitions unavailable — a joint rule for C3b/C3c is the owner's decision; a contact meeting an
 opening is flagged, not resolved (C3c); the oracle shares its author with the engine (independent audit before
 production). Recorded in `ROADMAP.md`.

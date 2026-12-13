@@ -315,7 +315,7 @@ Control table of all findings: `docs/QM2-GEOMETRY-CONTROL.md`.
   to more than the union; the difference (`crossKind`) is shown and never shared out, so a material calculator must
   handle it explicitly.
 
-**Stage C3a residual risks (13 December 2026, for the owner's review); the C1 and C2 risks above remain in force:**
+**Stage C3a residual risks (owner, 13 December 2026, recorded at the approval of C3a); the C1 and C2 risks above remain in force:**
 - **T junctions drawn to the axis.** The old app snaps a partition's end to another partition's line; the two solids
   then share volume and both partitions are `unavailable`. A joint rule (which partition owns the shared block) is
   needed before C3b/C3c can measure them — owner's decision.
