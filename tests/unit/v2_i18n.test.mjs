@@ -63,7 +63,7 @@ const TYPE_ONLY = { "lib/survey": ["lib/tiles"] };
 // lib/aiCredits/core: the business-independent AI credits rules (S05; no imports, no money, held to the same rules).
 // lib/company: the company profile's shape and cleanCompany, for the first-run set-up (S02; not a protected area,
 // no imports of its own; held to the same rules).
-const REUSED = ["lib/calcEngine", "lib/tiers", "lib/calcTypes", "lib/types", "lib/statement", "lib/receiptBatch", "lib/changeOrder", "lib/storeImport", "lib/company", "lib/aiCredits/core", "lib/survey", "lib/outline", "lib/floorGeo", "lib/geometry/units", "lib/geometry/shape", "lib/geometry/measure", "lib/geometry/fit", "lib/geometry/openings", "lib/geometry/model", "lib/geometry/ops", "lib/geometry/history", "lib/geometry/draft", "lib/geometry/floor"];
+const REUSED = ["lib/calcEngine", "lib/tiers", "lib/calcTypes", "lib/types", "lib/statement", "lib/receiptBatch", "lib/changeOrder", "lib/storeImport", "lib/company", "lib/aiCredits/core", "lib/survey", "lib/outline", "lib/floorGeo", "lib/geometry/units", "lib/geometry/shape", "lib/geometry/measure", "lib/geometry/fit", "lib/geometry/openings", "lib/geometry/model", "lib/geometry/ops", "lib/geometry/history", "lib/geometry/draft", "lib/geometry/floor", "lib/geo/types", "lib/geo/walls", "lib/geo/match", "lib/geo/openings", "lib/geo/partitions", "lib/geo/check", "lib/geo/build", "lib/geo/ops"];
 const PACKAGES = { "lib/storeImport": { fflate: ["unzipSync", "strFromU8"] } };
 const files = ["app/v2", "components/v2", "lib/v2"].flatMap(d => walk(path.join(root, d))).filter(f => /\.(tsx?|css)$/.test(f));
 for (const f of files) {
