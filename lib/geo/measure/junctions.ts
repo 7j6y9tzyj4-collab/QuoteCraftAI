@@ -60,7 +60,7 @@ export function resolveJunctions(parts: Partition[], pgs: PartitionGeometry[], p
   const overlapPairs = pairs.filter(x => x.kind === "volume-overlap");
   const res = (r: Partial<Resolution> & Pick<Resolution, "kind">): Resolution => ({ rule: null, main: null, butting: null, through: null, ok: true, code: null, text: "", ...r });
   const trims: { i: number; e: "a" | "b"; corners: [P, P]; main: number }[] = [];
-  const joins: { b: number; e: "a" | "b"; m: number; strip: Strip; cap: Cap }[] = [];    // every end that met a main
+  const joins: { b: number; e: "a" | "b"; m: number; strip: Strip; cap: Cap; key: string }[] = [];    // every end that met a main
 
   for (const { i, j } of overlapPairs) {
     const A = pgs[i]!, B = pgs[j]!, key = `${i}|${j}`, S = shared(i, j);
@@ -83,7 +83,7 @@ export function resolveJunctions(parts: Partition[], pgs: PartitionGeometry[], p
     if (!t.ok) { fail(key, i, j, res({ kind: "t", ok: false, main: pgs[m]!.id, butting: pgs[b]!.id, code: t.code, text: t.text })); continue; }
     out.set(key, res({ kind: "t", rule: "snapped-t", main: pgs[m]!.id, butting: pgs[b]!.id, text: `${pgs[b]!.id} measured to the face of ${pgs[m]!.id}` }));
     trims.push({ i: b, e: ends[0]!, corners: t.corners, main: m });
-    joins.push({ b, e: ends[0]!, m, strip: t.strip, cap: { kind: "trimmed", by: pgs[m]!.id, hidden: [pgs[b]!.z0, pgs[b]!.z1] } });
+    joins.push({ b, e: ends[0]!, m, strip: t.strip, cap: { kind: "trimmed", by: pgs[m]!.id, hidden: [pgs[b]!.z0, pgs[b]!.z1] }, key });
   }
   // vertical contacts: a butting end flush with a face hides a strip; a contact along a line hides nothing; any other
   // contact with length (faces side by side, an end against part of a face) is not modelled yet
@@ -93,7 +93,7 @@ export function resolveJunctions(parts: Partition[], pgs: PartitionGeometry[], p
     const bt = butt(parts, pgs, ax, i, j) ?? butt(parts, pgs, ax, j, i);
     if (bt) {
       out.set(key, res({ kind: "butt", rule: "butt-t", main: pgs[bt.m]!.id, butting: pgs[bt.b]!.id, text: `${pgs[bt.b]!.id} butts against the face of ${pgs[bt.m]!.id}` }));
-      joins.push({ b: bt.b, e: bt.e, m: bt.m, strip: bt.strip, cap: { kind: "butt", by: pgs[bt.m]!.id, hidden: bt.strip.up } });
+      joins.push({ b: bt.b, e: bt.e, m: bt.m, strip: bt.strip, cap: { kind: "butt", by: pgs[bt.m]!.id, hidden: bt.strip.up }, key });
       continue;
     }
     const r = res({ kind: "face", ok: false, code: "junction-contact-face", text: `${pgs[i]!.id} and ${pgs[j]!.id} touch along ${len2.toPrecision(4)}": the hidden surface is not modelled yet` });
@@ -110,6 +110,7 @@ export function resolveJunctions(parts: Partition[], pgs: PartitionGeometry[], p
       const text = `end ${x.e} of ${pgs[x.b]!.id} meets ${names}: which one it ends at is not defined`;
       if (!per[x.b]!.problems.some(q => q.text === text)) per[x.b]!.problems.push({ code: "junction-t-two-mains", text });
       per[x.m]!.hiddenUnknown.push({ code: "junction-t-two-mains", text });
+      out.set(x.key, { ...out.get(x.key)!, ok: false, code: "junction-t-two-mains", text });   // the pair is not resolved either
       continue;
     }
     per[x.m]!.strips.push(x.strip);

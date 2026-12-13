@@ -39,19 +39,19 @@ export function resolveOracle(geo, O, pairsIn) {
     const e = ends[0], t = tee(parts, O, ax, m, b, e, S);
     if (t.code) { fail(i, j, "t", t.code); continue; }
     pairs.set(`${i}|${j}`, { kind: "t", code: null, main: parts[m].id, butting: parts[b].id });
-    joins.push({ b, e, m, strip: t.strip, cap: "trimmed", trim: { e, corners: t.corners, S: num(convexOverlap(O[m].corners, O[b].corners).area) } });
+    joins.push({ key: `${i}|${j}`, b, e, m, strip: t.strip, cap: "trimmed", trim: { e, corners: t.corners, S: num(convexOverlap(O[m].corners, O[b].corners).area) } });
   }
   for (const { i, j, kind } of pairsIn) {
     if (kind !== "vertical-contact") continue;
     const bt = buttOf(parts, O, ax, i, j) ?? buttOf(parts, O, ax, j, i);
-    if (bt) { pairs.set(`${i}|${j}`, { kind: "butt", code: null }); joins.push({ b: bt.b, e: bt.e, m: bt.m, strip: bt.strip, cap: "butt" }); continue; }
+    if (bt) { pairs.set(`${i}|${j}`, { kind: "butt", code: null }); joins.push({ key: `${i}|${j}`, b: bt.b, e: bt.e, m: bt.m, strip: bt.strip, cap: "butt" }); continue; }
     if (sharedLen(O[i].corners, O[j].corners) <= T) { pairs.set(`${i}|${j}`, { kind: "edge", code: null }); continue; }
     pairs.set(`${i}|${j}`, { kind: "face", code: "junction-contact-face" }); for (const k of [i, j]) { per[k].hiddenUnknown = true; per[k].unknownCodes.add("junction-contact-face"); }
   }
   // an end meeting two partitions: never choose — that end is unmeasurable, the mains' hidden area unknown
   for (const x of joins) {
     const same = joins.filter(y => y.b === x.b && y.e === x.e);
-    if (same.length > 1) { per[x.b].problems.add("junction-t-two-mains"); per[x.m].hiddenUnknown = true; per[x.m].unknownCodes.add("junction-t-two-mains"); continue; }
+    if (same.length > 1) { per[x.b].problems.add("junction-t-two-mains"); per[x.m].hiddenUnknown = true; per[x.m].unknownCodes.add("junction-t-two-mains"); pairs.set(x.key, { ...pairs.get(x.key), code: "junction-t-two-mains" }); continue; }
     per[x.m].strips.push(x.strip); per[x.b].caps[x.e] = x.cap; if (x.trim) per[x.b].trims.push(x.trim);
   }
   // overlapping strips on one face would be subtracted twice

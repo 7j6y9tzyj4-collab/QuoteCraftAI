@@ -201,6 +201,8 @@ const res = (m, a, b) => P(m, a).junctions.find(j => j.with === b).resolution;
     const Bm = mm.partitions.find(p => Math.abs(p.footprint.area.value - 4 * 62) < 1e-9);
     ok(Bm.status === "unavailable" && Bm.reasons.some(r => r.code === "junction-t-two-mains") && Bm.effective.area.value === null, `${label}: the butting end is unavailable (no choice made)`);
     ok(mm.partitions.filter(p => p !== Bm).every(p => p.hidden.status === "unavailable" && p.hidden.strips.length === 0), `${label}: neither main gets a strip; their hidden areas unavailable`);
+    ok(Bm.junctions.every(j => j.resolution.ok === false && j.resolution.code === "junction-t-two-mains"), `${label}: neither junction reads as resolved`);
+    ok([Bm.effective.area, Bm.effective.volume].every(q => q.status === "unavailable" && q.value === null) && Bm.hidden.status === "unavailable", `${label}: nothing of the butting partition becomes exact`);
   }
   // vertical intervals: the strip is the real vertical contact
   const hang = clean(room(R, [part("P", [60, 0], [60, 96]), part("S", [0, 48], [60, 48], 4, { height: 96, float: 36 })]), "hanging slab into P");
