@@ -42,7 +42,7 @@ export const CODES = {
   "moved-to-A": "adjusted", "count-drawn": "adjusted", "height-as-drawn": "partial", "sill-as-drawn": "partial",
   "opening-skipped": "skipped", "copy-dropped": "skipped", "copies-summarized": "summarized", "not-on-wall": "skipped",
   "no-such-wall": "skipped", "overlap": "skipped", "place-unreadable": "damaged", "no-width": "damaged",
-  "no-height-band": "damaged", "opening-damaged": "damaged", "id-renamed": "migrated",
+  "no-height-band": "damaged", "opening-damaged": "damaged", "count-damaged": "damaged", "id-renamed": "migrated",
   // partitions
   "thickness-default": "adjusted", "niche-side-default": "adjusted", "height-capped": "partial", "door-clamped": "partial",
   "door-height-capped": "partial", "door-dropped": "skipped", "niche-dropped": "skipped", "door-kept-float": "adjusted",

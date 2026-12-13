@@ -319,8 +319,18 @@ function outlineToWalls(room: LegacyRoom, pts: P[]): { walls: Wall[]; provenance
 
 // ---------------------------------------------------------------------------------------------------------------
 // Doors, windows and partitions on the chosen walls.
+/** A saved count the migration cannot trust (B6-3): not a number or plain decimal string, not finite, beyond the safe
+ *  integers, or NaN. Empty / 0 / false keep the sketch's `count || 1` reading (asked like any odd count). */
+export function countDamaged(raw: unknown): boolean {
+  if (raw === undefined || raw === null || raw === 0 || raw === "" || raw === false) return false;
+  if (typeof raw === "number") return !Number.isFinite(raw) || Math.abs(raw) > Number.MAX_SAFE_INTEGER;
+  if (typeof raw === "string") return !/^-?\d+(\.\d+)?$/.test(raw) || !Number.isFinite(Number(raw)) || Math.abs(Number(raw)) > Number.MAX_SAFE_INTEGER;
+  return true;
+}
+const describe = (v: unknown): string => (typeof v === "number" ? String(v) : typeof v === "string" ? JSON.stringify(v.slice(0, 40)) : typeof v);
+
 type OpenIn = { o: LegacyOpening; i: number; obj: boolean; placed: boolean; side: string; drawnSide: string; N: number; keep: number; nNum: number;
-  ow: number | null; oh: number | null; name: string; skip: Code | null; pending: boolean; countOne: boolean; countDrawn: boolean };
+  ow: number | null; oh: number | null; name: string; skip: Code | null; pending: boolean; countOne: boolean; countDrawn: boolean; countBad: boolean };
 
 function place(room: LegacyRoom, walls: Wall[], provenance: Provenance[], pr29Outline: Wall[] | null,
   L: number, W: number, H: number, ans: Answers, book: Book): Reading {
@@ -349,11 +359,12 @@ function place(room: LegacyRoom, walls: Wall[], provenance: Provenance[], pr29Ou
     const obj = isObj(x), o = (obj ? x : {}) as LegacyOpening;
     const placed = typeof o.wallId === "string" && finite(o.at);
     const wall = wallText(o.wall), drawnSide = placed ? "" : wall || SIDES[i % 4]!;
-    const nNum = Number((o.count as unknown) || 1), N = nNum > 0 ? Math.ceil(nNum) : 0;           // the sketch's `count || 1`
-    return { o, i, obj, placed, side: drawnSide, drawnSide, N, keep: N, nNum, ow: length(o.w), oh: length(o.h), name: wallText(o.name), skip: null, pending: false, countOne: false, countDrawn: false };
+    const nNum = Number((o.count as unknown) || 1);                                               // the sketch's `count || 1`
+    const countBad = countDamaged(o.count), N = countBad ? 0 : nNum > 0 ? Math.ceil(nNum) : 0;
+    return { o, i, obj, placed, side: drawnSide, drawnSide, N, keep: countBad ? 0 : N, nNum, ow: length(o.w), oh: length(o.h), name: wallText(o.name), skip: null, pending: false, countOne: false, countDrawn: false, countBad };
   });
   for (const it of items) {
-    if (!it.obj) continue;
+    if (!it.obj || it.countBad) continue;                          // damaged: listed, never asked
     if (!it.placed && !wallText(it.o.wall) && it.i % 4 !== 0) {
       // contradiction 1: no saved wall — the sketch / 3D draw it by list place, the survey list and areas assume A
       const a = ans.ask(`opening/${it.i}/wall`, `opening ${it.i}`, "opening-wall", `no saved wall: the sketch draws it on ${it.drawnSide}, the survey list and areas put it on A`, ["sketch", "wall-A", "skip"]);
@@ -370,7 +381,7 @@ function place(room: LegacyRoom, walls: Wall[], provenance: Provenance[], pr29Ou
       if (a === "one") { it.keep = 1; it.countOne = true; } else if (a === "skip") it.skip = "opening-skipped"; else if (a === "drawn") it.countDrawn = true; else { it.pending = true; it.keep = Math.min(it.N, 1); }
     }
   }
-  if (items.reduce((s, it) => s + (it.skip || !it.obj ? 0 : it.keep), 0) > LIMITS.expanded) return { status: "incomplete", reasons: ["too-many-openings"] };
+  if (items.reduce((s, it) => s + (it.skip || !it.obj || it.countBad ? 0 : it.keep), 0) > LIMITS.expanded) return { status: "incomplete", reasons: ["too-many-openings"] };
 
   // ---- where the sketch draws each copy (on the length × width rectangle) and its 3D height band
   type Copy = { c: number; a: P; b: P; z0: number; z1: number; door: boolean } | { c: number; unreadable: true };
@@ -405,19 +416,38 @@ function place(room: LegacyRoom, walls: Wall[], provenance: Provenance[], pr29Ou
   const moved = new Map<OpenIn, Copy[]>();
   for (const it of items) if (it.side !== it.drawnSide) moved.set(it, spread(x => (x === it ? it.side : x.drawnSide), x => x === it).get(it) ?? []);
 
+  // PR #29 format (wallId + at): the saved place on that engine's own walls — the stored outline when it counted for
+  // that engine, else the rectangle — whatever shape the owner picks now (B6-2)
+  const pr29Walls = pr29Outline ?? ([0, 1, 2, 3].map(k => ({ id: SIDES[k]!, a: corner[k]!, b: corner[(k + 1) % 4]! })) as Wall[]);
+  const pr29Copy = (it: OpenIn): { c: number; a: P; b: P; z0: number; z1: number; door: boolean } | "no-such-wall" | "no-width" => {
+    const w = pr29Walls.find(x => x.id === it.o.wallId);
+    if (!w) return "no-such-wall";
+    if (it.ow === null) return "no-width";
+    const l = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y), u = { x: (w.b.x - w.a.x) / l, y: (w.b.y - w.a.y) / l }, oh0 = it.oh ?? 0, door = drawnFromFloor(it.name);
+    const z0 = door ? 0 : typeof it.o.sill === "number" ? it.o.sill : H - oh0 - 12, at0 = it.o.at as number;
+    return { c: 0, a: add(w.a, mul(u, at0)), b: add(w.a, mul(u, at0 + it.ow)), z0, z1: z0 + oh0, door };
+  };
   // ---- each opening: entries for every copy (concrete up to the limit, one disjoint summary above it)
   const openings: Opening[] = [];
   type Live = { it: OpenIn; ids: string[] };
   const live: Live[] = [];
   for (const it of items) {
     if (!it.obj) { book.get({ kind: "opening", occurrence: it.i }, null); book.why({ kind: "opening", occurrence: it.i }, "opening-damaged", "not a readable door / window"); book.setOld({ kind: "opening", occurrence: it.i }, { unavailable: "damaged" }); continue; }
+    if (it.countBad) {
+      // B6-3: a count that is no finite, safe, plainly written number is damaged — no copies, no range, no guess
+      const r: SourceRef = { kind: "opening", occurrence: it.i };
+      book.get(r, it.o.id); book.why(r, "count-damaged", `count ${describe(it.o.count)} is not a readable number`); book.setOld(r, { unavailable: "count-damaged" });
+      continue;
+    }
     const conc = Math.min(it.N, LIMITS.count), copyRef = (c: number): SourceRef => ({ kind: "opening", occurrence: it.i, copy: c });
     const refs: SourceRef[] = it.N === 0 ? [{ kind: "opening", occurrence: it.i }] : Array.from({ length: conc }, (_, c) => copyRef(c));
-    const dc = drawn.get(it) ?? [];
+    const p29 = it.placed ? pr29Copy(it) : null;
+    const dc: Copy[] = it.placed ? (typeof p29 === "object" && p29 ? [p29] : []) : drawn.get(it) ?? [];
     for (const r of refs) {
       book.get(r, it.o.id);
       const c = r.copy !== undefined ? dc[r.copy] : undefined;
-      book.setOld(r, c && !("unreadable" in c) ? { opening: { a: c.a, b: c.b, z0: Number.isFinite(c.z0) ? c.z0 : null, z1: Number.isFinite(c.z1) ? c.z1 : null } } : { unavailable: it.N === 0 ? "not-drawn" : "place-unreadable" });
+      const why = it.N === 0 ? "not-drawn" : typeof p29 === "string" ? p29 : "place-unreadable";
+      book.setOld(r, c && !("unreadable" in c) ? { opening: { a: c.a, b: c.b, z0: Number.isFinite(c.z0) ? c.z0 : null, z1: Number.isFinite(c.z1) ? c.z1 : null } } : { unavailable: why });
     }
     let summary: SourceRef | null = null;
     if (it.N > LIMITS.count) {
@@ -441,13 +471,9 @@ function place(room: LegacyRoom, walls: Wall[], provenance: Provenance[], pr29Ou
     if (it.ow === null) { if (ans.ask(`opening/${it.i}/width`, `opening ${it.i}`, "opening-size", "no usable width", ["skip"])) all("no-width", "no usable width"); continue; }
     let copies: Copy[];
     if (it.placed) {
-      // already in the PR #29 model (wallId + at): on that engine's own walls (its outline when it counted, else the rectangle)
-      const pr29 = pr29Outline ?? ([0, 1, 2, 3].map(k => ({ id: SIDES[k]!, a: corner[k]!, b: corner[(k + 1) % 4]! })) as Wall[]);
-      const w = pr29.find(x => x.id === it.o.wallId);
-      if (!w) { if (ans.ask(`opening/${it.i}/place`, `opening ${it.i}`, "opening-place", `saved on wall "${String(it.o.wallId)}", which this room does not have`, ["skip"])) all("no-such-wall", "on a wall this room does not have"); continue; }
-      const l = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y), u = { x: (w.b.x - w.a.x) / l, y: (w.b.y - w.a.y) / l }, ow = it.ow, oh0 = it.oh ?? 0, door = drawnFromFloor(it.name);
-      const z0 = door ? 0 : typeof it.o.sill === "number" ? it.o.sill : H - oh0 - 12, at0 = it.o.at as number;
-      copies = [{ c: 0, a: add(w.a, mul(u, at0)), b: add(w.a, mul(u, at0 + ow)), z0, z1: z0 + oh0, door }];
+      // already in the PR #29 model (wallId + at): on that engine's own walls (see pr29Copy)
+      if (p29 === "no-such-wall") { if (ans.ask(`opening/${it.i}/place`, `opening ${it.i}`, "opening-place", `saved on wall "${String(it.o.wallId)}", which this room does not have`, ["skip"])) all("no-such-wall", "on a wall this room does not have"); continue; }
+      copies = dc;
     } else copies = (it.side === it.drawnSide ? dc : moved.get(it) ?? []).slice(0, kept.length);
     if (copies.length < kept.length || copies.some(c => "unreadable" in c)) {
       if (ans.ask(`opening/${it.i}/place`, `opening ${it.i}`, "opening-place", "its place cannot be read (after a count above the limit on its wall)", ["skip"])) all("place-unreadable", "place cannot be read");

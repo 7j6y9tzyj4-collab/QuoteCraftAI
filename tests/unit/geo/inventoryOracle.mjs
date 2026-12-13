@@ -6,7 +6,7 @@
 // RoomSketch.tsx / roomGeom.ts / Room3D.tsx / FloorDraft.tsx (see docs/QM2-GEO-ORACLE-AUDIT.md); the dispositions and
 // questions follow the spec in docs/QM2-GEO-MIGRATION.md.
 const SIDES = ["A", "B", "C", "D"], CORNERS = ["AB", "BC", "CD", "DA"];
-const LIMIT = 50, MIN_PART = 6, DEFAULT_TH = 4.5;
+const OTOL = 1e-6, LIMIT = 50, MIN_PART = 6, DEFAULT_TH = 4.5;
 export const CODES = {
   "outline-used": "migrated", "outline-chosen": "migrated", "outline-dropped": "partial", "outline-unused": "partial", "height-missing": "damaged",
   "part-survey-wall": "adjusted", "part-position-default": "adjusted", "part-clamped": "partial", "part-skipped": "skipped", "part-second-cut": "skipped",
@@ -14,7 +14,7 @@ export const CODES = {
   "kind-from-name": "adjusted", "kind-chosen": "adjusted", "kind-to-floor": "partial", "sill-default": "adjusted", "moved-to-A": "adjusted",
   "count-drawn": "adjusted", "height-as-drawn": "partial", "sill-as-drawn": "partial", "opening-skipped": "skipped", "copy-dropped": "skipped",
   "copies-summarized": "summarized", "not-on-wall": "skipped", "no-such-wall": "skipped", "overlap": "skipped", "place-unreadable": "damaged",
-  "no-width": "damaged", "no-height-band": "damaged", "opening-damaged": "damaged", "id-renamed": "migrated",
+  "no-width": "damaged", "no-height-band": "damaged", "opening-damaged": "damaged", "count-damaged": "damaged", "id-renamed": "migrated",
   "thickness-default": "adjusted", "niche-side-default": "adjusted", "height-capped": "partial", "door-clamped": "partial", "door-height-capped": "partial",
   "door-dropped": "skipped", "niche-dropped": "skipped", "door-kept-float": "adjusted", "niche-kept-glass": "adjusted", "float-capped": "partial",
   "float-dropped": "partial", "glass-as-panel": "adjusted", "clipped": "partial", "feature-trimmed": "partial", "feature-omitted": "skipped",
@@ -64,6 +64,13 @@ export function validLoop(pts) {
 
 // ---------------------------------------------------------------------------------------------------------------
 /** The full expectation for one room. `dec` uses the migration's question IDs (kind / occurrence / topic). */
+// a saved count no finite, safe, plainly written number (B6-3): damaged. Empty / 0 / false: the sketch's `count || 1`.
+const badCount = raw => {
+  if (raw === undefined || raw === null || raw === 0 || raw === "" || raw === false) return false;
+  if (typeof raw === "number") return Number.isNaN(raw) || raw === Infinity || raw === -Infinity || raw > 9007199254740991 || raw < -9007199254740991;
+  if (typeof raw === "string") { if (!/^-?[0-9]+(\.[0-9]+)?$/.test(raw)) return true; const v = parseFloat(raw); return !(Math.abs(v) <= 9007199254740991); }
+  return true;
+};
 const fz = z => (Number.isFinite(z) ? z : null);         // a height band the 3D view cannot compute is not drawn
 export function expect(room, dec, val, floorInfo, wallIds = []) {
   // a saved ID is kept only when it is a non-empty string used once among openings and partitions and not the room's
@@ -225,12 +232,12 @@ export function expect(room, dec, val, floorInfo, wallIds = []) {
     const placed = typeof o.wallId === "string" && fin(o.at);
     const wall = typeof o.wall === "string" ? o.wall : typeof o.wall === "number" && fin(o.wall) ? String(o.wall) : "";
     const drawnWall = placed ? "" : wall || SIDES[i % 4];
-    const rc = o.count || 1, nNum = Number(rc);
-    return { o0, o, i, placed, wall, drawnWall, side: drawnWall, ow: val(o.w), oh: val(o.h), nNum, N: nNum > 0 ? Math.ceil(nNum) : 0, name: typeof o.name === "string" ? o.name : typeof o.name === "number" && fin(o.name) ? String(o.name) : "", skip: false, keep: null };
+    const rc = o.count || 1, nNum = Number(rc), bad = badCount(o.count);
+    return { o0, o, i, placed, wall, drawnWall, side: drawnWall, ow: val(o.w), oh: val(o.h), nNum, bad, N: bad ? 0 : nNum > 0 ? Math.ceil(nNum) : 0, name: typeof o.name === "string" ? o.name : typeof o.name === "number" && fin(o.name) ? String(o.name) : "", skip: false, keep: null };
   });
   // first-stage questions: wall and count
   for (const op of ops) {
-    if (!isObj(op.o0)) continue;
+    if (!isObj(op.o0) || op.bad) continue;
     if (!op.placed && !op.wall && op.i % 4 !== 0) {
       const a = ask(`opening/${op.i}/wall`, ["sketch", "wall-A", "skip"]);
       if (a === "wall-A") op.side = "A"; if (a === "skip") op.skip = "opening-skipped";
@@ -244,8 +251,31 @@ export function expect(room, dec, val, floorInfo, wallIds = []) {
       if (a === "one") { op.keep = 1; op.countOne = true; } else if (a === "skip") op.skip = "opening-skipped"; else if (a === "drawn") op.countDrawn = true; else { op.pending = true; op.keep = Math.min(op.N, 1); }
     }
   }
-  const expanded = ops.reduce((s, op) => s + (op.skip || !isObj(op.o0) ? 0 : op.keep ?? 0), 0);
+  const expanded = ops.reduce((s, op) => s + (op.skip || !isObj(op.o0) || op.bad ? 0 : op.keep ?? 0), 0);
   if (expanded > 300) return { status: "incomplete" };
+  // PR #29 format (wallId + at): the saved place on that engine's walls — the stored outline (IDs: saved when non-empty,
+  // unique and not "room", else w<k>) when it had 4+ corners matching the size, else the rectangle A–D
+  const pr29Walls = (() => {
+    if (!(ptsOk && opts.length >= 4 && box)) return [0, 1, 2, 3].map(k => ({ id: SIDES[k], a: corner[k], b: corner[(k + 1) % 4] }));
+    const ids = isObj(room.outline) && Array.isArray(room.outline.ids) && room.outline.ids.length === opts.length ? room.outline.ids : null;
+    const good = v => typeof v === "string" && v.length > 0;
+    const taken = new Set([...(ids ?? []).filter(good), "room"]);
+    return opts.map((a, i) => {
+      const sid = ids?.[i];
+      let id;
+      if (good(sid) && ids.filter(v => v === sid).length === 1 && sid !== "room") id = sid;
+      else { let k = i; id = `w${k}`; while (taken.has(id)) id = `w${++k}`; taken.add(id); }
+      return { id, a, b: opts[(i + 1) % opts.length] };
+    });
+  })();
+  const pr29Place = op => {
+    const w = pr29Walls.find(x => x.id === op.o.wallId);
+    if (!w) return "no-such-wall";
+    if (op.ow === null) return "no-width";
+    const l = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y), u = P((w.b.x - w.a.x) / l, (w.b.y - w.a.y) / l), oh0 = op.oh ?? 0;
+    const door = /двер|door|проріз|opening|арк/i.test(op.name), z0 = door ? 0 : typeof op.o.sill === "number" ? op.o.sill : H - oh0 - 12;
+    return { a: add(w.a, u, op.o.at), b: add(w.a, u, op.o.at + op.ow), z0, z1: z0 + oh0, door };
+  };
   // the sketch's spread: every opening on its drawn wall (also the ones left out), the moved one placed alone on A
   const band = (op) => {
     const oh0 = op.oh ?? 0, door = /двер|door|проріз|opening|арк/i.test(op.name), sill = op.o.sill;
@@ -283,8 +313,10 @@ export function expect(room, dec, val, floorInfo, wallIds = []) {
     const conc = Math.min(op.N, LIMIT);
     const all = [];
     if (!isObj(op.o0)) { code(ent({ kind: "opening", occurrence: op.i }, null), "opening-damaged"); continue; }
+    if (op.bad) { const e = ent({ kind: "opening", occurrence: op.i }, op.o.id); code(e, "count-damaged"); e.old = { unavailable: true }; continue; }
     if (op.N === 0) all.push(ent({ kind: "opening", occurrence: op.i }, op.o.id));
-    for (let c = 0; c < conc; c++) { const e = ent(copyRef(c), op.o.id); e.old = drawnCopies[c] && !drawnCopies[c].unreadable ? { a: drawnCopies[c].a, b: drawnCopies[c].b, z0: fz(drawnCopies[c].z0), z1: fz(drawnCopies[c].z1) } : { unavailable: true }; all.push(e); }
+    const p29 = op.placed ? pr29Place(op) : null;
+    for (let c = 0; c < conc; c++) { const e = ent(copyRef(c), op.o.id); if (op.placed) { e.old = c === 0 && p29 && typeof p29 === "object" ? { a: p29.a, b: p29.b, z0: fz(p29.z0), z1: fz(p29.z1) } : { unavailable: true }; all.push(e); continue; } e.old = drawnCopies[c] && !drawnCopies[c].unreadable ? { a: drawnCopies[c].a, b: drawnCopies[c].b, z0: fz(drawnCopies[c].z0), z1: fz(drawnCopies[c].z1) } : { unavailable: true }; all.push(e); }
     let summary = null;
     if (op.N > LIMIT) { summary = ent({ kind: "opening", occurrence: op.i, copy: LIMIT }, op.o.id); summary.range = [LIMIT, op.N - 1]; summary.old = { unavailable: true }; code(summary, "copies-summarized"); }
     const everyone = summary ? [...all, summary] : all;
@@ -297,9 +329,10 @@ export function expect(room, dec, val, floorInfo, wallIds = []) {
     if (!op.placed && !SIDES.includes(op.side)) { if (ask(`opening/${op.i}/place`, ["skip"])) codeAll("no-such-wall"); continue; }
     if (op.ow === null) { if (ask(`opening/${op.i}/width`, ["skip"])) codeAll("no-width"); continue; }
     let copies;
-    if (op.placed) copies = null;                          // PR #29 format: checked by golden cases only
-    else copies = (op.side === op.drawnWall ? drawnCopies : moved.get(op)).slice(0, keepN);
-    if (!copies) continue;
+    if (op.placed) {
+      if (p29 === "no-such-wall") { if (ask(`opening/${op.i}/place`, ["skip"])) codeAll("no-such-wall"); continue; }
+      copies = [p29];
+    } else copies = (op.side === op.drawnWall ? drawnCopies : moved.get(op)).slice(0, keepN);
     if (copies.length < keepN || copies.some(c => c.unreadable)) { if (ask(`opening/${op.i}/place`, ["skip"])) codeAll("place-unreadable"); continue; }
     const { z0, z1, door } = copies[0], sill = op.o.sill;
     if (!fin(z0) || !fin(z1) || !(z1 > z0)) { if (ask(`opening/${op.i}/height`, ["skip"])) codeAll("no-height-band"); continue; }
@@ -335,6 +368,8 @@ export function expect(room, dec, val, floorInfo, wallIds = []) {
       const [p0, p1] = [t(p.a), t(p.b)].sort((x, y) => x - y), [q0, q1] = [t(q.a), t(q.b)].sort((x, y) => x - y);
       if (p0 < q1 - 1e-6 && q0 < p1 - 1e-6 && p.z0 < q.z1 - 1e-6 && q.z0 < p.z1 - 1e-6) { bad.add(live[i].op); bad.add(live[j].op); }
     }
+    // an opening that does not fit its wall's height (only PR #29 places are not clamped by the sketch) is asked the same way
+    for (const x of live) { const e = x.e.expect; if (e.z0 < -OTOL || e.z1 > H + OTOL) bad.add(x.op); }
     let gone = null;
     for (const x of live) if (bad.has(x.op)) { const a = ask(`opening/${x.op.i}/overlap`, ["skip"]); if (a === "skip" && !gone) gone = x.op; }
     if (!gone) break;

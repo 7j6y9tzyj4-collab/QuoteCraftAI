@@ -117,10 +117,21 @@ check rejects both and accepts the correct results.
 | L1 | reporting, winding, weak partition checks, uncoupled mutants | coverage report per invariant / disposition / kind; directed comparison; 12 coupled mutants | §2 "L1", §7, §8 | fixed |
 | P-6 / P-7 | reasons attached to the wrong subject | typed reasons per source; mutant "reason attached to another subject" | §3 | fixed |
 | P-8 | old shape absent | old sketch view and floor-plan view per shape | §3 | fixed |
-| I1–I8 | acceptance invariants | checked on every ready room (4 585): walls, provenance (both ways), sources (key, disposition, codes, saved ID, range), relation (one source per canonical object, `idMap`), preview (items, targets, footprints, old geometry), `complete`, floor | §6, §8 | fixed |
+| I1–I8 | acceptance invariants | checked on every room through the full check (4 585 = 4 477 random ready rooms + 108 golden rooms): walls, provenance (both ways), sources (key, disposition, codes, saved ID, range), relation (one source per canonical object, `idMap`), preview (items, targets, footprints, old geometry), `complete`, floor | §6, §8 | fixed |
 
 Found during round 6 and fixed in the engine and the oracle: a `skip` that removed an overlapping opening or a clamped
 part was dropped from the used answers (re-running the stored answers would ask again); partition attribute entries
 lacked the saved ID; a non-numeric thickness / unreadable height band showed as text / NaN in the old view (now
 `null`: the old view cannot draw it). Owner point 3: the round-5 record format was never stored outside tests, so
 `migrator` stays 1.
+
+### Round 7 (owner approval 13 December 2026: B6-2, B6-3 and the testing gaps only)
+
+| Item | Finding | Fix | Test (`geo_stage_b.test.mjs`) | Status |
+|---|---|---|---|---|
+| B6-2 | PR #29 opening (`wallId` + `at`): old view `place-unreadable` although the saved place is readable | the saved place on that engine's walls (stored outline with its IDs when it counted, else the rectangle) is the old view whether or not the opening survives; an unknown wall shows `no-such-wall` | §2b: door, window (with / without sill), opening, passage-by-name; outline wall with the outline or the rectangle chosen; unknown `wallId`; outline ID on a rectangle room. Random: PR #29 openings in the generator and in the oracle (no longer "golden only") | fixed |
+| B6-3 | count `"1e309"` → `range [50, Infinity]`, `null` after JSON, serialized payload refused | a count that is not a finite, safe, plainly written number is `damaged` (`count-damaged`): no copies, no range, no question, never replaced by 0 / null | §2b: `Infinity`, `-Infinity`, `NaN`, `"1e309"`, `"-1e309"`, ±2⁶⁰, `"12345678901234567890"`, `"abc"`, `" 2"`, `"2x"`, `"1e3"`, `true`, `[2]`, `{n:2}`; readable odd counts still asked | fixed |
+| gap | no JSON round trip in the tests | every ready random room: payload JSON-safe, equal after a round trip, confirmed with the deserialized payload, `ok` = the reviewed payload; the stored survey read back: `current`, `unchanged`, rollback to the stored original (inputs that are not JSON themselves: their stored JSON form migrated end to end); `incomplete`, `needs-decision`, `invalid` results JSON-safe | §6 | fixed |
+| new (found while testing) | a PR #29 opening taller than the room was asked as an overlap by the engine but not expected by the oracle | the oracle now applies the same rule (an opening that does not fit its wall's height) | §6 | fixed |
+
+**Counts (round 6 report vs table).** The table's 4 585 was every room through the full check: 4 477 random ready rooms + 108 golden rooms. Round 7: 5 000 random rooms → 4 460 ready (all confirmed after JSON), 373 incomplete (159 no length, 115 no width, 4 neither, 95 the rectangle crosses itself), 167 refused (99 no room ID, 68 repeated room ID). Of the ready rooms: 463 complete, 2 042 not complete, 1 955 not complete with damaged data; 769 with a damaged count, 150 with a damaged floor place, 1 349 with a PR #29 opening (these overlap). Full check: 4 460 random + 139 golden = 4 599 rooms.

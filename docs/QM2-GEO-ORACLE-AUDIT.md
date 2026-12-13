@@ -72,8 +72,8 @@ The current app's drawing code is unchanged on this branch; links below are perm
 
 - Sizes are parsed by the migration with the exact grammar (`lib/geometry/units.ts`); the app rounds to 1/10 000".
   Positions can differ by less than 0.0001" — the generator uses sixteenths, so the tests see none.
-- The oracle reproduces the drawing of **old** rooms (no `wallId` / `at`). PR #29-format openings never reached
-  production; they are tested by golden cases only (§9c).
+- The oracle reproduces the drawing of **old** rooms; since round 7 it also reads PR #29-format openings (`wallId` /
+  `at`), which are in the random generator.
 - The oracle and the migration share the spec for the owner's answers (row 14). That part is not independent by design.
 - The oracle was written by the same author as the migration: a shared misreading of the drawing code is possible
   (B4-1 was one). This package exists so that a second reader checks rows 1–13 against the original lines.
@@ -116,6 +116,8 @@ and adds what the audit asked for:
 | partitions per view | 2D: `th‖4.5` (a non-numeric string → not drawable, `null`), glass hides the doorway, niche `side‖1`; 3D: glass → slab only, float hides the doorway, height `min(H, h>0?h:H)`, under 1" not drawn | `components/RoomSketch.tsx` inner walls, `components/Room3D.tsx` |
 | clipping (D2) | stretches inside the loop from the stored start; the run with the midpoint, else the longest usable run (≥ 6"); tie → `run-k`; features trimmed in place or omitted | spec (no current-app equivalent: the app draws the segment unclipped) |
 | floor (D3) | saved / row / damaged; a damaged place breaks every later row place | `components/FloorDraft.tsx` |
+| PR #29 openings (round 7) | saved place on that engine's walls: stored outline (IDs: saved when unique, non-empty, not `room`, else `w<k>`) when it had 4+ corners matching the size, else the rectangle; band `z0 = 0` (door by name) / sill / `H − h − 12`, not clamped; taller than the room → asked | `lib/geo/migrate/read.ts` PR #29 reading of round 5 (spec) |
+| counts (round 7) | not a finite, safe, plainly written number → `count-damaged` | spec |
 | IDs (D4) | a saved ID used once among openings and partitions, not `room` and not a wall ID, is kept; else `id-renamed` | spec |
 | codes | its own `CODES` → disposition table, the most severe wins | spec (`docs/QM2-GEO-MIGRATION.md` §3) |
 

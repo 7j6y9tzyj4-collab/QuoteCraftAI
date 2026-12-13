@@ -60,13 +60,15 @@ removed an overlapping opening or a clamped part stays among the used answers.
 | `migratedAt` | given by the caller |
 
 **Dispositions** (most severe wins): `migrated` < `adjusted` (documented, lossless transformation: a default thickness,
-a kind from the name, a default sill, glass type read as a panel, a new ID) < `partial` (kept with a loss: clamped,
+a kind from the name, a default sill, glass type read as a panel; a new ID alone stays `migrated`) < `partial` (kept with a loss: clamped,
 capped, clipped, trimmed, an outline dropped, a float dropped) < `summarized` (copies 50…N−1 in one disjoint range) <
 `unsupported` (kept in the old fields, not in the model) < `skipped` (left out) < `damaged` (unreadable). The code →
 disposition table is `CODES` in `lib/geo/migrate/sources.ts`; the oracle keeps its own copy.
 
 **`complete`** is true only when every source is `migrated` or `adjusted`. A damaged floor place does not affect it
 (owner point 1): the room's geometry can be complete while the plan is not (`floorOk` false).
+
+**JSON.** Every result (`ready`, `ok`, `incomplete`, `needs-decision`, `invalid`) holds only values JSON carries unchanged: no non-finite numbers, no holes. The preview and record survive `JSON.stringify` / `JSON.parse` and the deserialized payload confirms.
 
 **Copies (M3, owner point 4).** A counted opening has copies `0…min(N,50)−1`; above 50, copy 50 is one summary with
 `range [50, N−1]`. No gap, no overlap, no copy counted twice.
@@ -91,12 +93,14 @@ and `docs/QM2-GEOMETRY-COMPAT.md`. Question IDs: `room/shape`, `part/<i>/{wall,u
 | part: no such wall / corner, second cut on a corner | — | `part/<i>/undrawn` (skip) |
 | part drawn smaller than stored | — | `part/<i>/size` (as-drawn → `partial`, skip) |
 | opening without a wall, list place ≠ A | — | `opening/<i>/wall` (sketch, wall-A, skip) |
-| count not a whole 1…50 | — | `opening/<i>/count` (drawn, one, skip — as drawn allows); copies as in §3 |
+| count not a finite, safe, plainly written number (`Infinity`, `NaN`, `"1e309"`, `"abc"`, `" 2"`, beyond ±2⁵³−1, a boolean / list / object) | `damaged` (`count-damaged`): one entry, no copies, no range, no question; never replaced by 0 or null (B6-3) | — |
+| count readable but not a whole 1…50 (`0`, `""`, `-1`, `2.5`, `"2"`, `1000`) | — | `opening/<i>/count` (drawn, one, skip — as drawn allows); copies as in §3 |
+| PR #29 format (`wallId` + `at`) | placed on that engine's walls — the stored outline (saved IDs, else `w<k>`) when it had 4+ corners matching the size, else the rectangle A–D — whatever shape is chosen now; the old view is that saved place (B6-2); taller than the room → asked like an overlap | `opening/<i>/place` (skip) for an unknown wall |
 | drawn segment not on exactly one wall | — | `opening/<i>/place` (skip) |
 | no width / no height band | `damaged` | `opening/<i>/width` / `/height` (skip) |
 | drawn height band ≠ stored height / sill | — | `opening/<i>/height` (as-drawn → `partial`, skip) |
 | kind not clear from the name | — | `opening/<i>/kind` (door, window, passage) |
-| overlapping openings | — | `opening/<i>/overlap` (skip), repeated until none overlap |
+| overlapping openings, or one that does not fit its wall's height | — | `opening/<i>/overlap` (skip), repeated until none is left |
 | partition (2D: `th‖4.5`, glass hides the doorway, niche inset with `side‖1`, float dashed; 3D: glass draws only the slab, float hides the doorway, height `min(H, h>0?h:H)`, nothing under 1") | per view as listed below | — |
 | partition: damaged coordinates / thickness | `damaged` | — |
 | partition taller than the room / unusable height | — | `partition/<i>/height` (as-drawn → capped, skip) |

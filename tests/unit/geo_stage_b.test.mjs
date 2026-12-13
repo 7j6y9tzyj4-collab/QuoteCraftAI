@@ -22,6 +22,19 @@ const eq = (a, b, m) => { assert.deepStrictEqual(a, b, m); n++; };
 const deepFreeze = o => { if (o && typeof o === "object" && !Object.isFrozen(o)) { Object.freeze(o); for (const v of Object.values(o)) deepFreeze(v); } return o; };
 const clone = x => JSON.parse(JSON.stringify(x));
 const NOW = "2026-12-12T23:00:00Z";
+/** Values JSON cannot carry (B6-3): non-finite numbers, holes / undefined in arrays, functions, bigints, symbols. */
+function jsonIssues(x, path = "$", out = []) {
+  if (typeof x === "number") { if (!Number.isFinite(x)) out.push(`${path}=${x}`); }
+  else if (typeof x === "bigint" || typeof x === "function" || typeof x === "symbol") out.push(`${path}:${typeof x}`);
+  else if (Array.isArray(x)) for (let i = 0; i < x.length; i++) { if (!(i in x) || x[i] === undefined) out.push(`${path}[${i}]=undefined`); else jsonIssues(x[i], `${path}[${i}]`, out); }
+  else if (x && typeof x === "object") for (const [k, v] of Object.entries(x)) if (v !== undefined) jsonIssues(v, `${path}.${k}`, out);
+  return out;
+}
+/** The value as JSON keeps it: undefined properties dropped, -0 as 0 — used to compare data before / after a round trip. */
+const asJson = x => (typeof x === "number" ? (Object.is(x, -0) ? 0 : x) : Array.isArray(x) ? x.map(asJson) : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).filter(([, v]) => v !== undefined).map(([k, v]) => [k, asJson(v)])) : x);
+const roundTrip = x => JSON.parse(JSON.stringify(x));
+const jsonEq = (a, b, m) => { eq(jsonIssues(a), [], `${m}: JSON-safe`); eq(roundTrip(a), asJson(a), `${m}: same after a round trip`); if (b !== undefined) eq(asJson(a), asJson(b), m); };
+const outcome = {};
 const num = x => (typeof x === "number" ? (Number.isFinite(x) && x > 0 && x <= 12000 ? x : null) : typeof x === "string" && /^\d+(\.\d+)?$/.test(x) && Number(x) > 0 ? Number(x) : null);
 const T = 1e-6, near = (a, b, t = T) => typeof a === "number" && typeof b === "number" && Math.abs(a - b) <= t;
 const same = (a, b) => a === b || near(a, b);
@@ -202,7 +215,8 @@ function check(survey, idx, rec, pv, val, note = true) {
   if (stable(pv.geo) !== stable(rec.geo) || stable(pv.walls) !== stable(rec.provenance)) v.push("preview-geo");
   return v;
 }
-const clean = (s, idx, r, m) => { const v = check(s, idx, r.record, r.preview, num); eq(v, [], m); };
+let goldenChecks = 0;
+const clean = (s, idx, r, m) => { goldenChecks++; const v = check(s, idx, r.record, r.preview, num); eq(v, [], m); };
 
 // ---------------------------------------------------------------------------------------------------------------
 // 1. Contradictions of the current app (13), each against the oracle.
@@ -422,6 +436,51 @@ const clean = (s, idx, r, m) => { const v = check(s, idx, r.record, r.preview, n
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// 2b. Round 7: B6-2 (PR #29 openings: old place on the saved geometry) and B6-3 (damaged counts).
+{
+  const oldOf = (r, occ = 0) => r.preview.items.find(i => i.ref.kind === "opening" && i.ref.occurrence === occ).old;
+  // door / window / passage on the rectangle
+  for (const [name, sill, z] of [["Door", undefined, [0, 80]], ["Window", 30, [30, 70]], ["Opening", undefined, [0, 80]], ["Passage", undefined, [4, 84]], ["Window", undefined, [96 - 40 - 12, 96 - 12]]]) {
+    const h = name === "Window" ? "40" : "80";
+    const s = survey0(room0({ openings: [{ id: "d", name, w: "30", h, count: 1, wallId: "A", at: 10, ...(sill !== undefined ? { sill } : {}) }] }));
+    const x = ready(s, "r"); clean(s, 0, x.r, `B6-2 ${name} sill ${sill}`);
+    const o = oldOf(x.r);
+    ok(o.opening && samePt(o.opening.a, { x: 10, y: 0 }) && samePt(o.opening.b, { x: 40, y: 0 }) && near(o.opening.z0, z[0]) && near(o.opening.z1, z[1]), `B6-2 ${name}: old place = the saved one (${JSON.stringify(o)})`);
+  }
+  // on a stored outline wall (saved IDs), and the owner picks the rectangle: the old place stays on the saved outline
+  const out = { outline: { pts: [[0, 0], [120, 0], [120, 50], [70, 50], [70, 96], [0, 96]], ids: ["n", "e1", "s1", "e2", "s2", "w"] }, parts: [{ id: "c", kind: "add", length: "10", depth: "5", wall: "A" }] };
+  const so = survey0(room0({ ...out, openings: [{ id: "d", name: "Door", w: "30", h: "80", count: 1, wallId: "s1", at: 10 }] }));
+  for (const shape of ["outline", "rectangle"]) {
+    const x = ready(so, "r", { "room/shape": shape }); clean(so, 0, x.r, `B6-2 outline wall, ${shape} chosen`);
+    const o = oldOf(x.r);
+    ok(o.opening && samePt(o.opening.a, { x: 110, y: 50 }) && samePt(o.opening.b, { x: 80, y: 50 }), `B6-2 old place on the saved outline wall s1 (${shape} chosen)`);
+    const e = x.r.record.sources.find(e => e.ref.kind === "opening");
+    ok(shape === "outline" ? e.disposition !== "skipped" : e.targets.length === 0 || e.disposition !== "migrated", `B6-2 ${shape}: placed only where it lies (${e.disposition})`);
+  }
+  // an unknown wallId: asked, left out, old view says why — not "unreadable"
+  const sz = survey0(room0({ openings: [{ id: "d", name: "Door", w: "30", h: "80", count: 1, wallId: "Q", at: 10 }] }));
+  const xz = ready(sz, "r"); clean(sz, 0, xz.r, "B6-2 no such wall");
+  eq(oldOf(xz.r), { unavailable: "no-such-wall" }, "B6-2 no such wall: the reason, not place-unreadable");
+  const sx = survey0(room0({ openings: [{ id: "d", name: "Door", w: "30", h: "80", count: 1, wallId: "w2", at: 10 }] }));
+  clean(sx, 0, ready(sx, "r").r, "B6-2 outline ID on a rectangle room");
+  // B6-3: counts JSON / the app cannot carry: damaged, no copies, no range, never 0 / null in place of the value
+  for (const count of [Infinity, -Infinity, NaN, "1e309", "-1e309", 2 ** 60, -(2 ** 60), "12345678901234567890", "abc", " 2", "2x", "1e3", true, [2], { n: 2 }]) {
+    const s = survey0(room0({ openings: [{ id: "d", name: "Door", w: "30", h: "80", count, wall: "A" }, { id: "e", name: "Window", w: "20", h: "30", count: 1, wall: "A" }] }));
+    const r0 = migrateRoom(s, "r");
+    ok(!(r0.questions ?? []).some(q => q.id === "opening/0/count"), `B6-3 ${String(count)}: not asked`);
+    const x = ready(s, "r"); clean(s, 0, x.r, `B6-3 count ${String(count)}`);
+    const es = x.r.record.sources.filter(e => e.ref.kind === "opening" && e.ref.occurrence === 0);
+    ok(es.length === 1 && es[0].disposition === "damaged" && es[0].reasons[0].code === "count-damaged" && !es[0].range && es[0].targets.length === 0, `B6-3 ${String(count)}: one damaged entry, no range`);
+    ok(!x.r.record.coverage.complete, `B6-3 ${String(count)}: not complete`);
+    jsonEq({ record: x.r.record, preview: x.r.preview }, undefined, `B6-3 ${String(count)}`);
+    const back = roundTrip({ record: x.r.record, preview: x.r.preview });
+    eq(migrateRoom(s, "r", { decisions: x.decisions, confirm: { token: x.r.token, payload: back }, now: NOW }).status, "ok", `B6-3 ${String(count)}: confirmed after JSON`);
+  }
+  // readable odd counts keep their questions
+  for (const count of ["2", "2.5", 2.5, 0, "", -1, 1000]) { const s = survey0(room0({ openings: [{ id: "d", name: "Window", w: "10", h: "20", count, wall: "A" }] })); const q = migrateRoom(s, "r").questions?.some(q => q.id === "opening/0/count"); ok(count === "" || count === 0 ? q !== undefined : q === true, `B6-3 readable count ${JSON.stringify(count)} still asked`); clean(s, 0, ready(s, "r").r, `B6-3 readable ${JSON.stringify(count)}`); }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // 3. Preview defects P-1…P-11.
 {
   const s = survey0(room0({ parts: [{ id: "n", kind: "add", length: "20", depth: "10", wall: "A", pos: "middle" }, { id: "n:x", kind: "add", length: "20", depth: "10", wall: "C", pos: "start" }],
@@ -491,7 +550,7 @@ const clean = (s, idx, r, m) => { const v = check(s, idx, r.record, r.preview, n
 
 // ---------------------------------------------------------------------------------------------------------------
 // 6. Seeded random surveys: every room through the check; every ready room confirmed, repeated and rolled back.
-const rs = { rooms: 0, ready: 0, incomplete: 0, refused: 0, confirmed: 0, answers: 0 };
+const rs = { rooms: 0, ready: 0, incomplete: 0, refused: 0, confirmed: 0, answers: 0, storedRoundTrip: 0, inputNotJson: 0, questionsJson: 0 };
 const samples = [];
 {
   const G = generator(20261213);
@@ -499,24 +558,66 @@ const samples = [];
     const s = deepFreeze(G.survey()), before = stable(s), val = G.val;
     for (const [idx, room] of s.rooms.entries()) {
       rs.rooms++;
-      if (!room || typeof room.id !== "string" || !room.id || s.rooms.filter(r => r?.id === room.id).length > 1) { ok(migrateRoom(s, room?.id).status === "invalid", "no / repeated room ID refused"); rs.refused++; continue; }
+      if (!room || typeof room.id !== "string" || !room.id || s.rooms.filter(r => r?.id === room.id).length > 1) { const ref = migrateRoom(s, room?.id); ok(ref.status === "invalid", "no / repeated room ID refused"); jsonEq(ref, undefined, "refused result"); hit(outcome, `refused: ${ref.error}`); rs.refused++; continue; }
       const choose = q => (G.chance(0.6) ? q.options[0] : G.pick(q.options));
+      const first0 = migrateRoom(s, room.id);
+      if (first0.status === "needs-decision") { jsonEq(first0, undefined, "needs-decision result"); rs.questionsJson++; }
       const { r, decisions } = drive(s, room.id, choose);
       rs.answers += Object.keys(decisions).length;
       ok(stable(s) === before, "never changes its input");
-      if (r.status === "incomplete") { rs.incomplete++; const ex = oracle(room, decisions, val); ok(ex.status === "incomplete" || r.reasons.some(x => /too-many/.test(x)), `incomplete agrees with the oracle (${r.reasons} / ${ex.status})`); continue; }
+      if (r.status === "incomplete") {
+        rs.incomplete++; hit(outcome, `incomplete: ${r.reasons.join("+")}`);
+        const ex = oracle(room, decisions, val); ok(ex.status === "incomplete" || r.reasons.some(x => /too-many/.test(x)), `incomplete agrees with the oracle (${r.reasons} / ${ex.status})`);
+        jsonEq(r, undefined, "incomplete result"); continue;
+      }
       assert.equal(r.status, "ready", JSON.stringify(r).slice(0, 300));
       rs.ready++;
       const v = check(s, idx, r.record, r.preview, val);
       if (v.length) assert.fail(`room ${room.id}: ${v.slice(0, 8).join(", ")}\n${JSON.stringify(room)}\n${JSON.stringify(r.record.decisions)}`);
       n++;
-      const done = confirm(s, room.id, decisions, r);
-      ok(done.status === "ok" && stable(done.preview) === stable(r.preview) && stable({ ...done.record, migratedAt: "" }) === stable(r.record), "ok = the reviewed payload");
+      const dmg = r.record.sources.some(e => e.disposition === "damaged");
+      hit(outcome, r.record.coverage.complete ? "ready: complete" : dmg ? "ready: not complete, with damaged data" : "ready: not complete");
+      if (r.record.floorStatus === "damaged") hit(outcome, "ready: damaged floor place");
+      if (r.record.sources.some(e => e.reasons.some(x => x.code === "count-damaged"))) hit(outcome, "ready: damaged count");
+      if (r.record.sources.some(e => e.ref.kind === "opening" && typeof room.openings?.[e.ref.occurrence]?.wallId === "string")) hit(outcome, "ready: PR #29 opening");
+      // B6-3: the reviewed payload goes through JSON, as it would to the screen and back; the deserialized one confirms
+      const payload = { record: r.record, preview: r.preview };
+      jsonEq(payload, undefined, "payload");
+      const back = roundTrip(payload);
+      const done = migrateRoom(s, room.id, { decisions, confirm: { token: r.token, payload: back }, now: NOW });
+      ok(done.status === "ok", `confirmed with the deserialized payload (${done.error ?? ""})`);
+      eq(asJson(done.preview), back.preview, "ok preview = the reviewed preview");
+      eq(asJson({ ...done.record, migratedAt: undefined }), asJson({ ...back.record, migratedAt: undefined }), "ok record = the reviewed record");
       rs.confirmed++;
       ok(done.survey.rooms.every((x, i) => i === idx || x === s.rooms[i]), "other rooms untouched");
       const again = migrateRoom(done.survey, room.id);
       ok(again.status === "unchanged" && again.survey === done.survey, "idempotent");
       ok(stable(rollbackRoom(done.survey, room.id).survey) === before, "rollback exact");
+      // the stored survey read back from JSON: still current, unchanged, and rolled back to the stored original
+      if (jsonIssues(s).length === 0) {
+        const stored = roundTrip(done.survey);
+        eq(jsonIssues(done.survey.rooms[idx].geo), [], "stored record JSON-safe");
+        eq(surveyStatus(stored).rooms[idx].status, "current", "read back: current");
+        ok(migrateRoom(stored, room.id).status === "unchanged", "read back: unchanged");
+        eq(rollbackRoom(stored, room.id).survey, roundTrip(s), "read back: rollback to the stored original");
+        rs.storedRoundTrip++;
+      } else {
+        // the input itself is not JSON (NaN, Infinity in the old fields): storage would have turned it into JSON first —
+        // migrate that stored form end to end and read it back
+        rs.inputNotJson++;
+        const sj = roundTrip(s), ix = sj.rooms.findIndex(x => x?.id === room.id);
+        const dj = drive(sj, room.id, q => q.options[0]);
+        if (dj.r.status === "ready") {
+          eq(check(sj, ix, dj.r.record, dj.r.preview, val, false), [], "stored form: full check");
+          const bj = roundTrip({ record: dj.r.record, preview: dj.r.preview });
+          const dn = migrateRoom(sj, room.id, { decisions: dj.decisions, confirm: { token: dj.r.token, payload: bj }, now: NOW });
+          ok(dn.status === "ok", "stored form: confirmed after JSON");
+          const stored = roundTrip(dn.survey);
+          ok(surveyStatus(stored).rooms[ix].status === "current" && migrateRoom(stored, room.id).status === "unchanged", "stored form: read back current");
+          eq(rollbackRoom(stored, room.id).survey, sj, "stored form: rollback");
+          rs.storedRoundTrip++;
+        } else jsonEq(dj.r, undefined, "stored form: incomplete result");
+      }
       if (samples.length < 400) samples.push({ s, idx, r, val });
     }
   }
@@ -558,6 +659,9 @@ const samples = [];
 // 8. Coverage report (counts, not just a total).
 const fmt = o => Object.entries(o).map(([k, v]) => `${k} ${v}`).join(", ");
 console.log(`geo stage B: ${rs.rooms} random rooms (${rs.ready} ready and confirmed, ${rs.incomplete} incomplete, ${rs.refused} refused), ${rs.answers} answers`);
+console.log(`geo stage B: outcomes — ${Object.entries(outcome).sort().map(([k, v]) => `${k} ${v}`).join("; ")}`);
+console.log(`geo stage B: JSON — ${rs.confirmed} payloads confirmed after a round trip, ${rs.storedRoundTrip} stored surveys read back (${rs.inputNotJson} inputs not JSON themselves), ${rs.questionsJson} question lists`);
+console.log(`geo stage B: rooms through the full check — ${rs.ready} random + ${goldenChecks} golden = ${rs.ready + goldenChecks}`);
 console.log(`geo stage B: invariants checked — ${fmt(stats.inv)}`);
 console.log(`geo stage B: dispositions — ${fmt(stats.disp)}`);
 console.log(`geo stage B: kinds — ${fmt(stats.kind)}`);

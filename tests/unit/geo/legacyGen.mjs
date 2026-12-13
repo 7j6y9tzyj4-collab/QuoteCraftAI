@@ -62,9 +62,15 @@ export function generator(seed) {
     }
     for (let k = int(0, 5); k > 0; k--) {
       const name = pick(NAMES), o = { id: chance(0.04) ? pick(["", "dup-op", undefined, ...PROTO]) : `o${i}-${k}`, name, w: size(18, 48), h: chance(0.05) ? enc(s16(130, 150)) : size(20, 90) };
-      o.count = chance(0.8) ? pick([1, 1, 1, undefined, 2, 3]) : pick([0, -1, 2.5, 1000, "2", NaN]);
-      if (chance(0.7)) o.wall = pick(["A", "B", "C", "D", "A", "Z"]);
-      if (chance(0.5)) o.t = chance(0.03) ? NaN : int(0, 16) / 16;
+      o.count = chance(0.8) ? pick([1, 1, 1, undefined, 2, 3]) : chance(0.7) ? pick([0, -1, 2.5, 1000, "2", NaN]) :
+        pick([Infinity, -Infinity, "1e309", "-1e309", 2 ** 60, -(2 ** 60), "12345678901234567890", "abc", " 2", "2x", true, [2], { n: 2 }]);   // B6-3
+      if (chance(0.15)) {                                  // PR #29 format (wallId + at), B6-2
+        o.wallId = pick(["A", "B", "C", "D", "A", "w0", "w1", "w3", "e2", "Z", ""]);
+        o.at = chance(0.05) ? pick([NaN, "10"]) : s16(0, 110);
+      } else {
+        if (chance(0.7)) o.wall = pick(["A", "B", "C", "D", "A", "Z"]);
+        if (chance(0.5)) o.t = chance(0.03) ? NaN : int(0, 16) / 16;
+      }
       if (chance(0.4)) o.sill = chance(0.05) ? pick([200, -10, NaN]) : s16(0, 60);
       if (chance(0.2)) o.swing = pick(["in", "out", "sideways"]);
       if (chance(0.2)) o.hinge = pick(["left", "right"]);
