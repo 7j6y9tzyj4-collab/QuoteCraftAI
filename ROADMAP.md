@@ -260,7 +260,7 @@ The audit of PR #29 (21 findings) led to a canonical model built in stages, each
 |---|---|---|
 | A — canonical model | merged into `v2/geometry-engine` (PR #31) | stored walls with stable IDs, explicit opening kinds, one diff guard, confirmation bound to the preview (`docs/QM2-GEO-V2.md`) |
 | B — migration of old rooms | merged into `v2/geometry-engine` (PR #33, approved `ca80323`, merge `781e300`; 8 review rounds, final Codex review clean) | `lib/geo/migrate/`, original kept, questions instead of guesses (`docs/QM2-GEO-MIGRATION.md`) |
-| C — validated measurements | C1 merged (PR #37, merge `45174f4`); C2 merged (PR #40, approved `9e32332`, merge `a1c680f`; final Codex review clean); C3 split approved (C3a / C3b / C3c, issue #36); C3a partition geometry in review | loop, walls, openings and partition geometry with statuses (`docs/QM2-GEO-MEASURE.md`); `roomAreas` and estimate formulas unchanged until approved |
+| C — validated measurements | C1 merged (PR #37, merge `45174f4`); C2 merged (PR #40, approved `9e32332`, merge `a1c680f`; final Codex review clean); C3 split approved (C3a / C3b / C3c, issue #36); C3a merged (PR #42, approved `a0fc800`, merge `e63d8bc`; Codex review clean in round 1); C3b plan and junction proposal (C3a.1) for approval | loop, walls, openings and partition geometry with statuses (`docs/QM2-GEO-MEASURE.md`); `roomAreas` and estimate formulas unchanged until approved |
 | UI integration | not started (needs approval) | C05 / C06 move onto `lib/geo`; the PR #29 lazy migration is retired then |
 
 Control table of all findings: `docs/QM2-GEOMETRY-CONTROL.md`.
@@ -315,7 +315,7 @@ Control table of all findings: `docs/QM2-GEOMETRY-CONTROL.md`.
   to more than the union; the difference (`crossKind`) is shown and never shared out, so a material calculator must
   handle it explicitly.
 
-**Stage C3a residual risks (13 December 2026, for the owner's review); the C1 and C2 risks above remain in force:**
+**Stage C3a residual risks (owner, 13 December 2026, recorded at the approval of C3a); the C1 and C2 risks above remain in force:**
 - **T junctions drawn to the axis.** The old app snaps a partition's end to another partition's line; the two solids
   then share volume and both partitions are `unavailable`. A joint rule (which partition owns the shared block) is
   needed before C3b/C3c can measure them — owner's decision.
