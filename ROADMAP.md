@@ -259,8 +259,8 @@ The audit of PR #29 (21 findings) led to a canonical model built in stages, each
 | Stage | State | |
 |---|---|---|
 | A — canonical model | merged into `v2/geometry-engine` (PR #31) | stored walls with stable IDs, explicit opening kinds, one diff guard, confirmation bound to the preview (`docs/QM2-GEO-V2.md`) |
-| B — migration of old rooms | in review | `lib/geo/migrate/`, original kept, questions instead of guesses (`docs/QM2-GEO-MIGRATION.md`) |
-| C — validated measurements | not started (needs approval) | areas from real walls, independent references; `roomAreas` and estimate formulas unchanged until approved |
+| B — migration of old rooms | merged into `v2/geometry-engine` (PR #33, approved `ca80323`, merge `781e300`; 8 review rounds, final Codex review clean) | `lib/geo/migrate/`, original kept, questions instead of guesses (`docs/QM2-GEO-MIGRATION.md`) |
+| C — validated measurements | plan for approval (not implemented) | areas from real walls, independent references; `roomAreas` and estimate formulas unchanged until approved |
 | UI integration | not started (needs approval) | C05 / C06 move onto `lib/geo`; the PR #29 lazy migration is retired then |
 
 Control table of all findings: `docs/QM2-GEOMETRY-CONTROL.md`.
@@ -275,6 +275,18 @@ Control table of all findings: `docs/QM2-GEOMETRY-CONTROL.md`.
 - **Door swing and corner conflicts (L-4).** Not checked yet.
 - **Tray ceilings (L-2).** Kept in the old fields; not in the model or the ceiling area yet.
 - **Niches / cuts that make an old rectangle cross itself.** Such rooms are not migrated until fixed in the current app.
+
+**Stage B residual risks (owner, 13 December 2026) — conditions before the migration runs on production data:**
+- **Dry run on an isolated copy of real data.** Only generated and demo rooms were used. Before production the
+  migration must run on an isolated copy of real surveys (owner's separate permission), with a report of outcomes per
+  room (ready / incomplete / damaged / questions) and no writes to the live data.
+- **Independent test of the size parser.** Sizes ("5' 7 1/2", "62,5") are parsed by the shared units grammar in both
+  the migration and the tests; an independent parser test with known answers is still to be written.
+- **Shared history of oracle and engine.** The inventory oracle and the engine were changed in the same rounds by the
+  same author; independent Codex reviews were the external check. A second independent reading of the oracle against
+  the old drawing code is recommended before production.
+- **Unusual numeric formats.** Values the old views read with ToNumber (`" 2"`, `"1e3"`, `"0x10"` → 16) are read the
+  same way; real data may hold formats nobody intended. The dry run must list every such value for review.
 
 ## S02 first-run set-up — production-ready conditions (owner, 12 December 2026)
 
