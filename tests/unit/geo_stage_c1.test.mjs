@@ -56,7 +56,7 @@ function check(m, geo, exp, note = true) {
     if (m.walls.length !== geo.walls.length || m.walls.some((w, i) => w.id !== geo.walls[i].id)) v.push("walls: ids / order");
     else m.walls.forEach((w, i) => { if (w.length.status !== exp.walls) v.push(`wall ${w.id}: status`); if (w.length.value !== null && !close(w.length.value, wallLength(geo.walls[i]), ABS.length)) v.push(`wall ${w.id}: length`); });
   } else if (m.walls.length && m.walls.some(w => w.length.value !== null)) v.push("walls valued while unavailable");
-  for (const k of LATER) { const q = m.later[k]; if (q.value !== null || q.status !== "unavailable" || !/^planned-c[23]$/.test(q.reasons[0]?.code ?? "")) v.push(`later ${k} is not 'planned'`); }
+  for (const k of LATER) { const q = m.later[k]; if (q.value !== null || q.status !== "unavailable" || !/^planned-c(2|3|3b|3c)$/.test(q.reasons[0]?.code ?? "")) v.push(`later ${k} is not 'planned'`); }
   if (jsonIssues(m).length) v.push(`JSON: ${jsonIssues(m)}`);
   if (JSON.stringify(roundTrip(m)) !== JSON.stringify(m)) v.push("JSON round trip");
   const worst = [...C1.map(k => m[k].status), ...m.walls.map(w => w.length.status)];

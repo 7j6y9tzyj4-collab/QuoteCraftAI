@@ -18,8 +18,14 @@ export type MeasureInput = { geo: RoomGeo } | { survey: { rooms?: unknown[] }; r
 /** Stage C2: what the record says about openings — any old opening (or copy) not in the model, canonical openings that
  *  came partial or with a sill computed from the room height, and the sources of each canonical opening. */
 export type OpeningCoverage = { missing: Dep; partial: Map<string, Dep>; sillDefault: Set<string>; sources: Map<string, SourceRef[]> };
-export type Gate = { geo: RoomGeo | null; base: Dep; shape: Dep; height: Dep; ceiling: Dep; wallHeight: Dep; openings: OpeningCoverage; provenance: Provenance[] };
+/** Stage C3a: what the record says about partitions — any old partition not in the model (room-level), canonical
+ *  partitions migrated with a loss (main entry partial, or a part of it — doorway, niche, glass top, access, shelves —
+ *  not in the model), glass whose thickness is the default, and the sources of each canonical partition. A missing
+ *  list (field absent) means the app has no partitions (issue #36 Q3): none, 0 exact. */
+export type PartitionCoverage = { missing: Dep; per: Map<string, Dep>; sources: Map<string, SourceRef[]> };
+export type Gate = { geo: RoomGeo | null; base: Dep; shape: Dep; height: Dep; ceiling: Dep; wallHeight: Dep; openings: OpeningCoverage; partitions: PartitionCoverage; provenance: Provenance[] };
 const NO_OPENINGS = (): OpeningCoverage => ({ missing: { status: "exact", reasons: [] }, partial: new Map(), sillDefault: new Set(), sources: new Map() });
+const NO_PARTITIONS = (): PartitionCoverage => ({ missing: { status: "exact", reasons: [] }, per: new Map(), sources: new Map() });
 
 const EXACT: Dep = { status: "exact", reasons: [] };
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -27,7 +33,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 const each = (a: unknown, f: (x: unknown) => boolean): boolean => { if (!Array.isArray(a)) return false; for (let i = 0; i < a.length; i++) if (!f(a[i])) return false; return true; };
 const off = (code: MeasureReason["code"], text: string): Gate => {
   const d: Dep = { status: "unavailable", reasons: [{ code, text }] };
-  return { geo: null, base: d, shape: EXACT, height: EXACT, ceiling: EXACT, wallHeight: EXACT, openings: NO_OPENINGS(), provenance: [] };
+  return { geo: null, base: d, shape: EXACT, height: EXACT, ceiling: EXACT, wallHeight: EXACT, openings: NO_OPENINGS(), partitions: NO_PARTITIONS(), provenance: [] };
 };
 
 export function gate(input: MeasureInput): Gate {
@@ -76,7 +82,7 @@ export function gate(input: MeasureInput): Gate {
   const far = !(geo.height <= MAX_LENGTH) || geo.walls.some(w => [w.a.x, w.a.y, w.b.x, w.b.y].some(v => !(Math.abs(v) <= MAX_LENGTH)));
   if (far) return off("out-of-range", `a height or corner lies beyond ${MAX_LENGTH}" (the supported range)`);
   const cov = coverage(rec?.sources ?? [], legacyCeiling, noOpeningsList);
-  return { geo, base: { status, reasons }, ...cov, provenance: rec?.provenance ?? [] };
+  return { geo, base: { status, reasons }, ...cov, partitions: partitionCoverage(rec?.sources ?? [], geo), provenance: rec?.provenance ?? [] };
 }
 
 const MIGRATED = new Set(["migrated", "adjusted"]);
@@ -111,6 +117,29 @@ function coverage(sources: SourceEntry[], legacyCeiling: boolean, noOpeningsList
   };
 }
 
+function partitionCoverage(sources: SourceEntry[], geo: RoomGeo): PartitionCoverage {
+  const out = NO_PARTITIONS(), missing: string[] = [], idOf = new Map<number, string>();
+  const glass = new Set(geo.partitions.filter(p => p.glass !== undefined).map(p => p.id));
+  for (const e of sources) if (e.ref.kind === "partition" && e.ref.sub === undefined) for (const t of e.targets ?? []) if (t.kind === "partition") idOf.set(e.ref.occurrence, t.id);
+  const add = (id: string, d: Dep) => { const was = out.per.get(id); out.per.set(id, was ? { status: worstOf(was.status, d.status), reasons: [...was.reasons, ...d.reasons] } : d); };
+  for (const e of sources) {
+    if (e.ref.kind === "collection" && e.ref.sub === "walls") { missing.push("the list of partitions (unreadable)"); continue; }
+    if (e.ref.kind !== "partition") continue;
+    const id = idOf.get(e.ref.occurrence), n = e.ref.occurrence + 1, lost = !MIGRATED.has(e.disposition);
+    if (id) out.sources.set(id, [...(out.sources.get(id) ?? []), e.ref]);
+    if (e.ref.sub === undefined) {
+      if (!id) { missing.push(`partition ${n}`); continue; }
+      if (e.disposition === "partial") add(id, { status: "provisional", reasons: [{ code: "partition-partial", text: `partition ${n} was migrated with a loss: ${e.reasons.map(r => r.text).join("; ")}` }] });
+      if (glass.has(id) && e.reasons.some(r => r.code === "thickness-default")) add(id, { status: "provisional", reasons: [{ code: "glass-thickness-default", text: `glass partition ${n}: its thickness is the default, not a measured one` }] });
+    } else if (lost && id) add(id, { status: "provisional", reasons: [{ code: "partition-feature", text: `partition ${n}: its ${e.ref.sub} is not in the model (${e.reasons.map(r => r.text).join("; ")})` }] });
+    else if (lost) missing.push(`partition ${n} (${e.ref.sub})`);
+  }
+  if (missing.length) out.missing = { status: "provisional", reasons: [{ code: "partition-missing", text: `not in the model: ${missing.slice(0, 6).join(", ")}${missing.length > 6 ? ` (+${missing.length - 6})` : ""}` }] };
+  return out;
+}
+const RANK: Record<Status, number> = { exact: 0, provisional: 1, unavailable: 2 };
+const worstOf = (a: Status, b: Status): Status => (RANK[a] >= RANK[b] ? a : b);
+
 const DISPOSITIONS = new Set(["migrated", "adjusted", "partial", "summarized", "unsupported", "skipped", "damaged"]);
 /** Why a record's coverage / provenance cannot be relied on, or null. */
 function recordShapeError(r: Partial<GeoRecord>): string | null {
@@ -127,12 +156,13 @@ function recordShapeError(r: Partial<GeoRecord>): string | null {
 
 const num = (v: unknown) => typeof v === "number" && Number.isFinite(v);
 const pt = (v: unknown) => isObj(v) && num(v.x) && num(v.y);
+const feature = (f: unknown, niche: boolean) => f === undefined || (isObj(f) && num(f.offset) && num(f.width) && num(f.height) && (!niche || (num(f.sill) && (f.side === 1 || f.side === -1))));
 /** Why `geo` is not a readable canonical room (structure only; Stage A judges the geometry), or null. */
 function geoShapeError(geo: unknown): string | null {
   if (!isObj(geo)) return "no geometry";
   if (!num(geo.height)) return "no height";
   if (!each(geo.walls, w => isObj(w) && typeof w.id === "string" && pt(w.a) && pt(w.b))) return "walls unreadable";
   if (!each(geo.openings, o => isObj(o) && typeof o.id === "string" && typeof o.wallId === "string" && typeof o.kind === "string" && ["offset", "width", "height", "sill"].every(k => num(o[k])))) return "openings unreadable";
-  if (!each(geo.partitions, p => isObj(p) && typeof p.id === "string" && pt(p.a) && pt(p.b) && num(p.thickness))) return "partitions unreadable";
+  if (!each(geo.partitions, p => isObj(p) && typeof p.id === "string" && pt(p.a) && pt(p.b) && num(p.thickness) && (p.height === undefined || num(p.height)) && (p.float === undefined || num(p.float)) && (p.glass === undefined || p.glass === "panel" || p.glass === "door") && feature(p.door, false) && feature(p.niche, true))) return "partitions unreadable";
   return null;
 }
