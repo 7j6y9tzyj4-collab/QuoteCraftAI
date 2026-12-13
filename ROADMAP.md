@@ -260,7 +260,7 @@ The audit of PR #29 (21 findings) led to a canonical model built in stages, each
 |---|---|---|
 | A — canonical model | merged into `v2/geometry-engine` (PR #31) | stored walls with stable IDs, explicit opening kinds, one diff guard, confirmation bound to the preview (`docs/QM2-GEO-V2.md`) |
 | B — migration of old rooms | merged into `v2/geometry-engine` (PR #33, approved `ca80323`, merge `781e300`; 8 review rounds, final Codex review clean) | `lib/geo/migrate/`, original kept, questions instead of guesses (`docs/QM2-GEO-MIGRATION.md`) |
-| C — validated measurements | C1 merged (PR #37, merge `45174f4`); C2 merged (PR #40, approved `9e32332`, merge `a1c680f`; final Codex review clean); C3 split approved (C3a / C3b / C3c, issue #36); C3a partition geometry in review | loop, walls, openings and partition geometry with statuses (`docs/QM2-GEO-MEASURE.md`); `roomAreas` and estimate formulas unchanged until approved |
+| C — validated measurements | C1 merged (PR #37, merge `45174f4`); C2 merged (PR #40, approved `9e32332`, merge `a1c680f`; final Codex review clean); C3 split approved (C3a / C3b / C3c, issue #36); C3a merged (PR #42, approved `a0fc800`, merge `e63d8bc`); C3a.1 junction resolution merged (PR #44, approved `1649b1e`, merge `6ae35db`; Codex clean in round 3); C3a.2 (L / X) plan for approval; C3b after C3a.2 | loop, walls, openings and partition geometry with statuses (`docs/QM2-GEO-MEASURE.md`); `roomAreas` and estimate formulas unchanged until approved |
 | UI integration | not started (needs approval) | C05 / C06 move onto `lib/geo`; the PR #29 lazy migration is retired then |
 
 Control table of all findings: `docs/QM2-GEOMETRY-CONTROL.md`.
@@ -326,13 +326,19 @@ Control table of all findings: `docs/QM2-GEOMETRY-CONTROL.md`.
 - **Shared history of oracle and engine.** The C3a oracle uses different derivations, but the same author; an
   independent audit is required before production.
 
-**Stage C3a.1 residual risks (13 December 2026, for the owner's review):**
+**Stage C3a.1 residual risks (owner, 13 December 2026, recorded at the approval of C3a.1); the earlier risks remain:**
 - **L and X unavailable** until Stage C3a.2 (rules approved: mitre corner with the corner fill reported; X — taller,
   then thicker, a tie unavailable; an explicit owner choice later needs a model change).
 - **Contacts with length that are not a flush butt** (faces side by side, an end against part of a face): the hidden
   surface is not modelled; `hidden` is unavailable for both partitions (C3a numbers unchanged).
-- **Stepped ends** (a butting partition taller than, or starting below, its main) stay unavailable.
-- **Multiple partitions in one block** stay unavailable.
+- **Stepped ends** (a butting partition taller than, or starting below, a snapped main) stay unavailable.
+- **Doorways and niches at a joint:** a doorway at an oblique cut, a niche ending at a cut or at a flush butt, a main's
+  doorway / niche over a contact — unavailable; a doorway ending within 1e-6" of a cut is treated as ending at it.
+- **Multiple partitions in one block, one end meeting two partitions, overlapping strips on one face, contacts on a
+  cut-back face** stay unavailable with their reasons.
+- **Codex findings C3a.1-1 … C3a.1-4** (doorways at flush butts, strip bound statuses, strips on cut-back faces, a
+  doorway ending at a snapped-T cut) are fixed with regression tests; similar boundary cases may exist in shapes the
+  generator does not produce — the dry run on a copy of real data must list every unavailable reason by frequency.
 - **Shared author of oracle and engine** — the C3a.1 oracle walks along the main's face line and checks the
   "trimmed = drawn − shared block" identity; an independent audit is still required before production.
 

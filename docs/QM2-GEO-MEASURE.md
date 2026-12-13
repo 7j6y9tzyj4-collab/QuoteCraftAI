@@ -237,10 +237,11 @@ overlap and makes both partitions unavailable — a joint rule for C3b/C3c is th
 opening is flagged, not resolved (C3c); the oracle shares its author with the engine (independent audit before
 production). Recorded in `ROADMAP.md`.
 
-C3a.1 (13 December 2026, for the owner's review): L and X stay unavailable until Stage C3a.2; contacts with length
-other than a flush butt (faces side by side) leave `hidden` unavailable; a butting partition taller than its main
-(stepped end) stays unavailable; the shared-block test uses the axis end points, so an end within 1e-6" of a
-footprint counts as inside. Recorded in `ROADMAP.md`.
+C3a.1 (owner, 13 December 2026, approved and merged — PR #44): L and X stay unavailable until Stage C3a.2; contacts
+with length other than a flush butt (faces side by side) leave `hidden` unavailable; a butting partition taller than
+a snapped main (stepped end) stays unavailable; doorways / niches at a joint as listed in §2c are unavailable, and a
+doorway ending within 1e-6" of a cut counts as ending at it; the shared-block test uses the axis end points, so an end
+within 1e-6" of a footprint counts as inside; oracle and engine share an author. Recorded in `ROADMAP.md`.
 
 ## 7. Not in C1 / C2 / C3a
 
