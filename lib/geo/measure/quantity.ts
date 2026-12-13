@@ -1,0 +1,36 @@
+// QuoteMaister Geometry Engine v2 — Stage C: validated measurements (owner, 13 December 2026; plan: issue #36).
+// A measured quantity always says how far it can be trusted (Q8):
+//   exact        correct for the given canonical model within the stated numeric tolerance (docs/QM2-GEO-MEASURE.md);
+//                it does not promise that the room was measured correctly on site;
+//   provisional  computable, but rests on something unconfirmed (a default height, a record changed since migration…);
+//                never to be used automatically in a final estimate;
+//   unavailable  cannot be measured reliably from the model; no value.
+// Pure types and helpers: no UI, storage, network or AI.
+import type { SourceRef } from "../migrate/sources";
+
+export type Status = "exact" | "provisional" | "unavailable";
+export type Unit = "in" | "sqin" | "cuin";
+export type MeasureCode =
+  | "invalid-geometry" | "no-room" | "no-record" | "record-damaged" | "record-edited" | "record-stale" | "record-outdated" | "record-conflict"
+  | "shape-incomplete" | "height-default" | "tray-ceiling" | "planned-c2" | "planned-c3";
+export type MeasureReason = { code: MeasureCode; text: string };
+export type Quantity = { value: number | null; unit: Unit; status: Status; reasons: MeasureReason[]; sources: SourceRef[] };
+
+const RANK: Status[] = ["exact", "provisional", "unavailable"];
+export const worst = (...s: Status[]): Status => RANK[Math.max(0, ...s.map(x => RANK.indexOf(x)))]!;
+
+/** A quantity whose status and reasons come from its dependencies; an unavailable one carries no value. */
+export function quantity(value: number, unit: Unit, deps: { status: Status; reasons: MeasureReason[] }[], sources: SourceRef[] = []): Quantity {
+  const status = worst(...deps.map(d => d.status));
+  const reasons = dedupe(deps.flatMap(d => d.reasons));
+  return { value: status === "unavailable" ? null : value, unit, status, reasons, sources };
+}
+/** A quantity of a later stage: never zero, never exact (owner, C1). */
+export const planned = (unit: Unit, stage: "c2" | "c3"): Quantity =>
+  ({ value: null, unit, status: "unavailable", reasons: [{ code: stage === "c2" ? "planned-c2" : "planned-c3", text: `measured in Stage ${stage.toUpperCase()}` }], sources: [] });
+
+function dedupe(r: MeasureReason[]): MeasureReason[] {
+  const seen = new Set<string>(), out: MeasureReason[] = [];
+  for (const x of r) { const k = `${x.code}|${x.text}`; if (!seen.has(k)) { seen.add(k); out.push(x); } }
+  return out;
+}
