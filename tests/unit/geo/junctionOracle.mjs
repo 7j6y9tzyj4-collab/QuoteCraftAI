@@ -1,0 +1,137 @@
+// QuoteMaister Geometry Engine v2 — independent oracle for Stage C3a.1 (junction resolution). No lib/ imports.
+// Different derivations from the engine on purpose:
+//   - the butting partition's new end corners: WALK ALONG THE MAIN'S FACE LINE to the points whose signed distance from
+//     the butting axis is ±t/2 (the engine intersects each butting face line with the main face line);
+//   - no double counting checked as an identity: area(butting, trimmed) = area(butting) − Σ area(shared block), with the
+//     shared block from the exact convex hull of the intersection points;
+//   - classification from exact point-in-polygon of the axis ends;
+//   - the expected L / X numbers (for Stage C3a.2) from t·ℓ to the axis crossing.
+import { Q } from "./measureOracle.mjs";
+import { convexOverlap, qa, shoelace, where } from "./partitionOracle.mjs";
+
+const { P, sub, addp, scale, cross, dot, norm, rq, rp, num, Z, HALF } = qa;
+const SIN1 = Math.sin(Math.PI / 180), T = 1e-6;
+const inside = (pt, poly) => where(pt, poly) !== "out";
+const endCorners = (c, e) => (e === "a" ? [c[0], c[3]] : [c[1], c[2]]);
+
+function axis(p) { const A = P(p.a), B = P(p.b), D = sub(B, A), L = rq(norm(D)); return { A, B, D, L, u: rp({ x: D.x.div(L), y: D.y.div(L) }), n: rp({ x: Z.sub(D.y).div(L), y: D.x.div(L) }) }; }
+const vOver = (X, Y) => Math.min(X.z1, Y.z1) - Math.max(X.z0, Y.z0) > T;
+
+/** geo, O (partitionOracle per partition), J (junction table from the C3a oracle: Map per partition id → kind) →
+ *  per-partition { problems:Set<code>, effective (Q corners) | null, strips:[…], caps:{a,b}, hiddenUnknown } and pair results. */
+export function resolveOracle(geo, O, pairsIn) {
+  const parts = geo.partitions, ax = parts.map(axis);
+  const per = parts.map((p, i) => ({ problems: new Set(), effective: O[i].problems.length ? null : [...O[i].corners], strips: [], caps: { a: capKind(O[i], "a"), b: capKind(O[i], "b") }, hiddenUnknown: false, trims: [] }));
+  const pairs = new Map();
+  const fail = (i, j, kind, code) => { pairs.set(`${i}|${j}`, { kind, code }); per[i].problems.add(code); per[j].problems.add(code); };
+  for (const { i, j, kind } of pairsIn) {
+    if (kind !== "volume-overlap") continue;
+    const S = convexOverlap(O[i].corners, O[j].corners).hull;
+    const third = O.some((C, k) => k !== i && k !== j && !C.problems.length && vOver(C, O[i]) && vOver(C, O[j]) && S.length >= 3 && convexOverlap(S, C.corners).width > T);
+    if (third) { fail(i, j, "multiple", "junction-multiple"); continue; }
+    const endsIn = (x, y) => ["a", "b"].filter(e => inside(P(parts[x][e]), O[y].corners));
+    const inI = endsIn(i, j), inJ = endsIn(j, i);
+    if (inI.length && inJ.length) { fail(i, j, "l", "junction-l-pending"); continue; }
+    if (!inI.length && !inJ.length) { fail(i, j, "x", throughOf(parts, O, i, j) === null ? "junction-x-tie" : "junction-x-pending"); continue; }
+    const [m, b, ends] = inJ.length ? [i, j, inJ] : [j, i, inI];
+    if (ends.length === 2) { fail(i, j, "t", "junction-t-contained"); continue; }
+    const e = ends[0], t = tee(parts, O, ax, m, b, e, S);
+    if (t.code) { fail(i, j, "t", t.code); continue; }
+    pairs.set(`${i}|${j}`, { kind: "t", code: null, main: parts[m].id, butting: parts[b].id });
+    per[m].strips.push(t.strip);
+    per[b].trims.push({ e, corners: t.corners, S: num(convexOverlap(O[m].corners, O[b].corners).area) });
+    per[b].caps[e] = "trimmed";
+  }
+  for (const { i, j, kind } of pairsIn) {
+    if (kind !== "vertical-contact") continue;
+    const bt = buttOf(parts, O, ax, i, j) ?? buttOf(parts, O, ax, j, i);
+    if (bt) { pairs.set(`${i}|${j}`, { kind: "butt", code: null }); per[bt.m].strips.push(bt.strip); per[bt.b].caps[bt.e] = "butt"; continue; }
+    if (sharedLen(O[i].corners, O[j].corners) <= T) { pairs.set(`${i}|${j}`, { kind: "edge", code: null }); continue; }
+    pairs.set(`${i}|${j}`, { kind: "face", code: "junction-contact-face" }); per[i].hiddenUnknown = true; per[j].hiddenUnknown = true;
+  }
+  per.forEach((x, i) => {
+    if (!x.effective) return;
+    let shared = Z;
+    for (const tr of x.trims) { if (tr.e === "a") { x.effective[0] = tr.corners[0]; x.effective[3] = tr.corners[1]; } else { x.effective[1] = tr.corners[0]; x.effective[2] = tr.corners[1]; } shared = shared.add(Q.of(tr.S)); }
+    if (x.trims.length) {
+      const u = ax[i].u, f = x.effective;
+      if (num(dot(sub(f[1], f[0]), u)) <= T || num(dot(sub(f[2], f[3]), u)) <= T) x.problems.add("junction-t-length");
+      // no double counting: the trimmed footprint is the drawn one minus each shared block (exact)
+      else { const want = num(O[i].area) - num(shared), got = num(shoelace(f)); if (Math.abs(got - want) > 1e-7 * Math.max(1, want)) throw new Error(`oracle: trimmed area ${got} ≠ drawn − shared ${want} (${parts[i].id})`); }
+    }
+    if (x.problems.size) x.effective = null;
+  });
+  return { per, pairs };
+}
+const capKind = (o, e) => { const k = o.ends.find(x => x.end === e)?.kind; return k === "wall" ? "wall" : k === "corner" ? "corner" : "free"; };
+
+export function throughOf(parts, O, i, j) {
+  const A = O[i], B = O[j];
+  const aHas = A.z0 <= B.z0 + T && A.z1 >= B.z1 - T, bHas = B.z0 <= A.z0 + T && B.z1 >= A.z1 - T;
+  if (aHas && !bHas) return i; if (bHas && !aHas) return j; if (!aHas || !bHas) return null;
+  const d = parts[i].thickness - parts[j].thickness;
+  return Math.abs(d) <= T ? null : d > 0 ? i : j;
+}
+const straightOf = (o) => [num(o.zones.a[1]) + T, num(o.zones.b[0]) - T];
+const feats = p => [p.door, p.niche].filter(Boolean).map(f => [f.offset, f.offset + f.width]);
+
+function tee(parts, O, ax, m, b, e, S) {
+  const pm = parts[m], pb = parts[b], M = O[m], B = O[b], am = ax[m], ab = ax[b];
+  const [lo, hi] = straightOf(M), proj = S.map(q => num(dot(sub(q, am.A), am.D)) / num(am.L));
+  if (Math.min(...proj) < lo || Math.max(...proj) > hi) return { code: "junction-t-main-end" };
+  if (!endCorners(B.corners, e).every(q => inside(q, M.corners))) return { code: "junction-t-through" };
+  const crD = cross(ab.D, am.D), sinPhi = Math.abs(num(crD)) / (num(ab.L) * num(am.L));
+  if (sinPhi < SIN1) return { code: "junction-t-angle" };
+  if (B.z0 < M.z0 - T || B.z1 > M.z1 + T) return { code: "junction-t-height" };
+  if (M.glass) return { code: "junction-t-glass" };
+  // the near face: the side of the butting partition's other end
+  const other = P(pb[e === "a" ? "b" : "a"]), side = num(cross(am.D, sub(other, am.A))) >= 0 ? 1 : -1;
+  const tm = Q.of(pm.thickness).mul(HALF), tb = Q.of(pb.thickness).mul(HALF);
+  const F0 = rp(addp(am.A, scale(am.n, side === 1 ? tm : Z.sub(tm))));      // a point of the main's near face line
+  // walk along that line: μ such that the signed distance from the butting axis is σ·t_b/2
+  //   (D_b × (F0 + μ·u_m − A_b)) / |D_b| = σ t_b / 2   →   μ = (σ t_b/2 · |D_b| − D_b × (F0 − A_b)) / (D_b × u_m)
+  const dbu = cross(ab.D, am.u);
+  const corners = [1, -1].map(sg => { const mu = (sg === 1 ? tb : Z.sub(tb)).mul(ab.L).sub(cross(ab.D, sub(F0, ab.A))).div(dbu); return rp(addp(F0, scale(am.u, rq(mu)))); });
+  const along = corners.map(q => num(dot(sub(q, am.A), am.u))), s0 = Math.min(...along), s1 = Math.max(...along);
+  // the strip's width is t_b / |sin φ| (identity)
+  if (Math.abs((s1 - s0) - pb.thickness / sinPhi) > 1e-9 * Math.max(1, s1 - s0)) throw new Error("oracle: strip width identity failed");
+  if (feats(pm).some(([f0, f1]) => Math.min(f1, s1) - Math.max(f0, s0) > T)) return { code: "junction-t-door" };
+  const sb = corners.map(q => num(dot(sub(q, ab.A), ab.u)));
+  const keepTo = e === "b" ? Math.min(...sb) : Math.max(...sb);
+  if (feats(pb).some(([f0, f1]) => (e === "b" ? f1 > keepTo + T : f0 < keepTo - T))) return { code: "junction-t-door" };
+  return { corners, strip: { face: side, along: [s0, s1], up: [B.z0, B.z1], by: pb.id } };
+}
+
+function buttOf(parts, O, ax, m, b) {
+  const pm = parts[m], M = O[m], am = ax[m], [lo, hi] = straightOf(M);
+  for (const e of ["a", "b"]) {
+    const cs = endCorners(O[b].corners, e);
+    // signed distances of both end corners from the main's axis, = σ·t_m/2 within 1e-6"
+    const ds = cs.map(q => num(cross(am.D, sub(q, am.A))) / num(am.L));
+    for (const side of [1, -1]) {
+      if (!ds.every(d => Math.abs(d - side * pm.thickness / 2) <= T)) continue;
+      const other = P(parts[b][e === "a" ? "b" : "a"]);
+      if ((num(cross(am.D, sub(other, am.A))) >= 0 ? 1 : -1) !== side) continue;
+      const along = cs.map(q => num(dot(sub(q, am.A), am.u))), s0 = Math.min(...along), s1 = Math.max(...along);
+      if (s0 < lo || s1 > hi) continue;
+      const z0 = Math.max(M.z0, O[b].z0), z1 = Math.min(M.z1, O[b].z1);
+      if (z1 - z0 <= T) continue;
+      return { m, b, e, strip: { face: side, along: [s0, s1], up: [z0, z1], by: parts[b].id } };
+    }
+  }
+  return null;
+}
+/** Length along which two polygons' edges coincide (floats): collinear edges, overlap of their projections. */
+function sharedLen(A, B) {
+  const f = c => c.map(p => ({ x: num(p.x), y: num(p.y) })), a = f(A), b = f(B);
+  let s = 0;
+  for (let i = 0; i < a.length; i++) for (let j = 0; j < b.length; j++) {
+    const p0 = a[i], p1 = a[(i + 1) % a.length], q0 = b[j], q1 = b[(j + 1) % b.length];
+    const dx = p1.x - p0.x, dy = p1.y - p0.y, l = Math.hypot(dx, dy); if (l <= T) continue;
+    const dist = q => Math.abs(dx * (q.y - p0.y) - dy * (q.x - p0.x)) / l;
+    if (dist(q0) > T || dist(q1) > T) continue;
+    const t0 = ((q0.x - p0.x) * dx + (q0.y - p0.y) * dy) / l, t1 = ((q1.x - p0.x) * dx + (q1.y - p0.y) * dy) / l;
+    const o = Math.min(l, Math.max(t0, t1)) - Math.max(0, Math.min(t0, t1)); if (o > 0) s += o;
+  }
+  return s;
+}

@@ -326,6 +326,16 @@ Control table of all findings: `docs/QM2-GEOMETRY-CONTROL.md`.
 - **Shared history of oracle and engine.** The C3a oracle uses different derivations, but the same author; an
   independent audit is required before production.
 
+**Stage C3a.1 residual risks (13 December 2026, for the owner's review):**
+- **L and X unavailable** until Stage C3a.2 (rules approved: mitre corner with the corner fill reported; X — taller,
+  then thicker, a tie unavailable; an explicit owner choice later needs a model change).
+- **Contacts with length that are not a flush butt** (faces side by side, an end against part of a face): the hidden
+  surface is not modelled; `hidden` is unavailable for both partitions (C3a numbers unchanged).
+- **Stepped ends** (a butting partition taller than, or starting below, its main) stay unavailable.
+- **Multiple partitions in one block** stay unavailable.
+- **Shared author of oracle and engine** — the C3a.1 oracle walks along the main's face line and checks the
+  "trimmed = drawn − shared block" identity; an independent audit is still required before production.
+
 ## S02 first-run set-up — production-ready conditions (owner, 12 December 2026)
 
 The demo screen (PR #23) is **Demo Ready** only. It becomes Production Ready when all of these hold; most belong to

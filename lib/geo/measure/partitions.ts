@@ -17,7 +17,7 @@ const cross = (p: P, q: P) => p.x * q.y - p.y * q.x;
 const len = (p: P) => Math.hypot(p.x, p.y);
 
 /** Distance from a point to a segment. */
-function segDist(p: P, a: P, b: P): number {
+export function segDist(p: P, a: P, b: P): number {
   const ab = sub(b, a), l2 = dot(ab, ab), t = l2 > 0 ? Math.max(0, Math.min(1, dot(sub(p, a), ab) / l2)) : 0;
   return len(sub(p, add(a, mul(ab, t))));
 }
@@ -43,7 +43,7 @@ export function clipConvex(subject: P[], clip: P[]): P[] {
   return out;
 }
 /** Even–odd point in polygon (a point on the boundary may go either way; callers add the distance test). */
-function inPoly(pts: P[], p: P): boolean {
+export function inPoly(pts: P[], p: P): boolean {
   let c = false;
   for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
     const a = pts[i]!, b = pts[j]!;
@@ -51,7 +51,7 @@ function inPoly(pts: P[], p: P): boolean {
   }
   return c;
 }
-const boundaryDist = (pts: P[], p: P) => Math.min(...pts.map((a, i) => segDist(p, a, pts[(i + 1) % pts.length]!)));
+export const boundaryDist = (pts: P[], p: P) => Math.min(...pts.map((a, i) => segDist(p, a, pts[(i + 1) % pts.length]!)));
 function signedArea(pts: P[]) { let s = 0; for (let i = 0; i < pts.length; i++) s += cross(pts[i]!, pts[(i + 1) % pts.length]!); return s / 2; }
 /** Smallest distance between two polygons' boundaries (0 when they cross); callers handle containment via area. */
 function polyGap(A: P[], B: P[]): number {
@@ -190,7 +190,7 @@ export function junction(A: PartitionGeometry, B: PartitionGeometry): Junction |
   return { a: A.id, b: B.id, kind, overlapArea: over ? ov : 0, gap, verticalGap: v < 0 ? -v : 0 };
 }
 /** Smallest width of a convex polygon: over its edges, the farthest vertex from the edge's line; the least of those. */
-function minWidth(pts: P[]): number {
+export function minWidth(pts: P[]): number {
   let w = Infinity;
   for (let i = 0; i < pts.length; i++) {
     const a = pts[i]!, e = sub(pts[(i + 1) % pts.length]!, a), l = len(e);
@@ -199,4 +199,3 @@ function minWidth(pts: P[]): number {
   }
   return Number.isFinite(w) ? w : 0;
 }
-export const UNSUPPORTED: ReadonlySet<JunctionKind> = new Set(["volume-overlap"]);   // the model has no joint for two solids sharing volume
