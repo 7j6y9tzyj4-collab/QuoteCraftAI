@@ -260,7 +260,7 @@ The audit of PR #29 (21 findings) led to a canonical model built in stages, each
 |---|---|---|
 | A — canonical model | merged into `v2/geometry-engine` (PR #31) | stored walls with stable IDs, explicit opening kinds, one diff guard, confirmation bound to the preview (`docs/QM2-GEO-V2.md`) |
 | B — migration of old rooms | merged into `v2/geometry-engine` (PR #33, approved `ca80323`, merge `781e300`; 8 review rounds, final Codex review clean) | `lib/geo/migrate/`, original kept, questions instead of guesses (`docs/QM2-GEO-MIGRATION.md`) |
-| C — validated measurements | C1 merged into `v2/geometry-engine` (PR #37, merge `45174f4`); C2 in review (issue #36) | loop measurements with statuses (`docs/QM2-GEO-MEASURE.md`); `roomAreas` and estimate formulas unchanged until approved |
+| C — validated measurements | C1 merged (PR #37, merge `45174f4`); C2 merged (PR #40, approved `9e32332`, merge `a1c680f`; final Codex review clean); C3 plan for approval (issue #36) | loop, walls and openings with statuses (`docs/QM2-GEO-MEASURE.md`); `roomAreas` and estimate formulas unchanged until approved |
 | UI integration | not started (needs approval) | C05 / C06 move onto `lib/geo`; the PR #29 lazy migration is retired then |
 
 Control table of all findings: `docs/QM2-GEOMETRY-CONTROL.md`.
@@ -303,6 +303,17 @@ Control table of all findings: `docs/QM2-GEOMETRY-CONTROL.md`.
   quantities (e.g. a tray ceiling makes the room `unavailable` while floor and perimeter are `exact`). Consumers read
   each quantity's own status.
 - **Size parser (issue #38).** A fraction of a foot (`5 1/2'`) is not read; the 12 000" limit is applied by callers.
+
+**Stage C2 residual risks (owner, 13 December 2026); the C1 risks above remain in force:**
+- **Per-wall missing openings.** An opening Stage B could not place makes every wall's openings and net provisional,
+  because the wall it belonged to is not reliably known; later, only the walls it may belong to.
+- **Net of openings is not exposed area.** `netOfOpenings` excludes partition contacts, which come in C3; no consumer may
+  treat it as the final finish surface.
+- **Absent openings lists.** A migrated room whose old record stores no openings list is provisional; if real data
+  often lacks the field, many rooms will be provisional — to be seen in the dry run on a copy of real data.
+- **Cross-kind overlap.** Where openings of different kinds touch within Stage A's tolerance, the kinds' areas add up
+  to more than the union; the difference (`crossKind`) is shown and never shared out, so a material calculator must
+  handle it explicitly.
 
 ## S02 first-run set-up — production-ready conditions (owner, 12 December 2026)
 

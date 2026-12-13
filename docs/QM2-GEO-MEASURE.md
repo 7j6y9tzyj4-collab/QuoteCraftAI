@@ -128,6 +128,11 @@ server-side check before production (the client fingerprint is not enough); the 
 before production; provisional per wall instead of per loop later; consumers must read each quantity's own status, not
 the room's overall one; size parser findings in issue #38. Recorded in `ROADMAP.md`.
 
+
+C2 (owner, 13 December 2026; C1 risks stay): a missing opening makes every wall's openings / net provisional (per wall
+later); `netOfOpenings` is not the exposed area (contacts in C3); records without an openings list are provisional
+(scale unknown until the dry run on a copy of real data); `crossKind` is shown, never shared out — a calculator must
+handle it. Recorded in `ROADMAP.md`.
 ## 7. Not in C1 / C2
 
 Partitions, exposed floor / ceiling, occupied and net air volume (C3); the comparison
