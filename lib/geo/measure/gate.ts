@@ -19,6 +19,8 @@ export type Gate = { geo: RoomGeo | null; base: Dep; shape: Dep; height: Dep; ce
 
 const EXACT: Dep = { status: "exact", reasons: [] };
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+/** Every element, holes included (Array#every skips the holes a deleted element leaves). */
+const each = (a: unknown, f: (x: unknown) => boolean): boolean => { if (!Array.isArray(a)) return false; for (let i = 0; i < a.length; i++) if (!f(a[i])) return false; return true; };
 const off = (code: MeasureReason["code"], text: string): Gate => {
   const d: Dep = { status: "unavailable", reasons: [{ code, text }] };
   return { geo: null, base: d, shape: EXACT, height: EXACT, ceiling: EXACT, provenance: [] };
@@ -57,7 +59,12 @@ export function gate(input: MeasureInput): Gate {
     if (hasCeiling && !listed && !stale) return off("record-damaged", "the migration record cannot be trusted: the ceiling is not listed");
     legacyCeiling = hasCeiling;
   }
-  const errs = validate(geo);
+  // Stage A assumes typed input; the entry points accept unknown data (Codex C1-3): read the structure first, and
+  // treat anything Stage A cannot even inspect as not measurable — never a crash
+  const shapeErr = geoShapeError(geo);
+  if (shapeErr) return rec ? off("record-damaged", `the migration record cannot be trusted: ${shapeErr}`) : off("invalid-geometry", `the canonical room cannot be read: ${shapeErr}`);
+  let errs: string[];
+  try { errs = validate(geo); } catch { errs = ["unreadable"]; }
   if (errs.length) return off("invalid-geometry", `the canonical room is not valid: ${errs.slice(0, 8).join(", ")}${errs.length > 8 ? ` (+${errs.length - 8})` : ""}`);
   // supported range (Codex C1-2): Stage A accepts any positive finite height; measurements are defined within ±12 000"
   const far = !(geo.height <= MAX_LENGTH) || geo.walls.some(w => [w.a.x, w.a.y, w.b.x, w.b.y].some(v => !(Math.abs(v) <= MAX_LENGTH)));
@@ -87,13 +94,25 @@ function coverage(sources: SourceEntry[], legacyCeiling: boolean): { shape: Dep;
 const DISPOSITIONS = new Set(["migrated", "adjusted", "partial", "summarized", "unsupported", "skipped", "damaged"]);
 /** Why a record's coverage / provenance cannot be relied on, or null. */
 function recordShapeError(r: Partial<GeoRecord>): string | null {
-  const refOk = (x: unknown) => isObj(x) && typeof x.kind === "string" && Number.isInteger(x.occurrence);
-  if (!Array.isArray(r.sources) || !r.sources.every(e => isObj(e) && refOk(e.ref) && DISPOSITIONS.has(e.disposition as string))) return "sources unreadable";
-  if (!Array.isArray(r.provenance) || !r.provenance.every(p => isObj(p) && typeof p.wallId === "string" && Array.isArray(p.spans) && p.spans.every(sp => isObj(sp) && refOk(sp.ref) && Number.isFinite(sp.from) && Number.isFinite(sp.to)))) return "provenance unreadable";
+  const refOk = (x: unknown) => isObj(x) && typeof x.kind === "string" && Number.isInteger(x.occurrence) && (x.copy === undefined || Number.isInteger(x.copy)) && (x.sub === undefined || typeof x.sub === "string");
+  if (!each(r.sources, e => isObj(e) && refOk(e.ref) && DISPOSITIONS.has(e.disposition as string))) return "sources unreadable";
+  if (!each(r.provenance, p => isObj(p) && typeof p.wallId === "string" && each(p.spans, sp => isObj(sp) && refOk(sp.ref) && Number.isFinite(sp.from) && Number.isFinite(sp.to)))) return "provenance unreadable";
   if (!isObj(r.coverage) || typeof r.coverage.complete !== "boolean") return "coverage unreadable";
   const src = r.sources as SourceEntry[];
   // every record lists the shape and the height; complete must agree with the sources it summarizes
   if (!src.some(e => e.ref.kind === "shape" && e.ref.occurrence === 0) || !src.some(e => e.ref.kind === "height")) return "the shape or height entry is missing";
   if (r.coverage.complete !== src.every(e => e.disposition === "migrated" || e.disposition === "adjusted")) return "coverage does not match the sources";
+  return null;
+}
+
+const num = (v: unknown) => typeof v === "number" && Number.isFinite(v);
+const pt = (v: unknown) => isObj(v) && num(v.x) && num(v.y);
+/** Why `geo` is not a readable canonical room (structure only; Stage A judges the geometry), or null. */
+function geoShapeError(geo: unknown): string | null {
+  if (!isObj(geo)) return "no geometry";
+  if (!num(geo.height)) return "no height";
+  if (!each(geo.walls, w => isObj(w) && typeof w.id === "string" && pt(w.a) && pt(w.b))) return "walls unreadable";
+  if (!each(geo.openings, o => isObj(o) && typeof o.id === "string" && typeof o.wallId === "string" && typeof o.kind === "string" && ["offset", "width", "height", "sill"].every(k => num(o[k])))) return "openings unreadable";
+  if (!each(geo.partitions, p => isObj(p) && typeof p.id === "string" && pt(p.a) && pt(p.b) && num(p.thickness))) return "partitions unreadable";
   return null;
 }

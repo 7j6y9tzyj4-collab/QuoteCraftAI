@@ -45,7 +45,10 @@ Gate, in this order:
    - `record-conflict` — both of the above at once (never hidden);
    - `record-outdated` — migrated by an older migration version.
 3. **Canonical validity.** Stage A `validate(geo)`; any error → every quantity `unavailable` (`invalid-geometry`, the
-   errors listed). Nothing is clipped or repaired (an opening outside its wall stays an error). Then the supported
+   errors listed). Before Stage A sees it, the geometry's structure is read (walls, openings, partitions as lists of
+   readable entries, numbers where numbers belong; holes in lists count as damage): Stage A assumes typed input, and the
+   entry points accept unknown data (Codex, C1 round 2). Unreadable → `record-damaged` (record) or `invalid-geometry`.
+   Nothing is clipped or repaired (an opening outside its wall stays an error). Then the supported
    range: a height or corner beyond ±12 000" → every quantity `unavailable` (`out-of-range`; Stage A itself accepts any
    positive finite height). As a last guard a computed value that is not finite or beyond ±2⁵³−1 is never returned.
 4. **Coverage** — only the dependent quantities:

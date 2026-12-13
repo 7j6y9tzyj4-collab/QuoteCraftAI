@@ -251,6 +251,42 @@ function gateCase(label, s, flags, id = "r") {
     hit(cover.rooms, "out of range");
   }
   eq(measureRoom({ geo: rect(12000, 12000, 12000) }).status, "exact", "exactly 12 000\": in range");
+  // Codex C1-3: a saved geometry Stage A cannot even read is unavailable, never a crash — for both entry points
+  const geoCases = {
+    "openings removed": g => { delete g.openings; }, "walls not a list": g => { g.walls = { a: 1 }; }, "partitions null": g => { g.partitions = null; },
+    "a wall without a": g => { delete g.walls[0].a; }, "a wall with a text coordinate": g => { g.walls[1].b.x = "120"; }, "an opening as text": g => { g.openings = ["door"]; },
+    "an opening without a width": g => { g.openings = [{ id: "o", kind: "door", wallId: "w0", offset: 4, height: 80, sill: 0 }]; }, "a partition without points": g => { g.partitions = [{ id: "p", thickness: 4 }]; },
+    "a partition doorway as text": g => { g.partitions = [{ id: "p", a: { x: 20, y: 40 }, b: { x: 60, y: 40 }, thickness: 4, door: "x" }]; }, "height as text": g => { g.height = "96"; },
+    "geometry as a list": g => { for (const k of Object.keys(g)) delete g[k]; g.length = 0; }, "a wall id missing": g => { delete g.walls[2].id; },
+  };
+  for (const [label, f] of Object.entries(geoCases)) {
+    const r = structuredClone(recOf(s)); f(r.geo);
+    let m1, m2;
+    try { m1 = measureRoom({ survey: { ...s, rooms: [{ ...s.rooms[0], geo: { ...r, geo: label === "geometry as a list" ? [] : r.geo } }] }, roomId: "r" }); } catch (e) { assert.fail(`record ${label}: threw ${e.message}`); }
+    try { m2 = measureRoom({ geo: label === "geometry as a list" ? [] : r.geo }); } catch (e) { assert.fail(`canonical ${label}: threw ${e.message}`); }
+    ok(m1.status === "unavailable" && ["record-damaged", "invalid-geometry"].includes(m1.reasons[0]?.code) && jsonIssues(m1).length === 0, `record geometry ${label}: unavailable (${m1.reasons[0]?.code})`);
+    ok(m2.status === "unavailable" && m2.reasons[0]?.code === "invalid-geometry", `canonical geometry ${label}: unavailable`);
+    hit(cover.rooms, "unreadable geometry");
+  }
+  // fuzz: random damage anywhere in a saved record never throws; anything not unavailable rests on a valid model
+  const JUNK = [undefined, null, "x", 0, -1, NaN, Infinity, [], {}, true, 1e308];
+  const paths = (o, p = []) => (o && typeof o === "object" ? Object.keys(o).flatMap(k => [[...p, k], ...paths(o[k], [...p, k])]) : []);
+  const fz = rng(37);
+  let fuzzed = 0;
+  for (let t = 0; t < 3000; t++) {
+    const base = [s, tray, noH][t % 3], r = structuredClone(recOf(base)), all = paths(r);
+    for (let k = 0; k < 1 + Math.floor(fz() * 3); k++) {
+      const path = all[Math.floor(fz() * all.length)], v = JUNK[Math.floor(fz() * JUNK.length)];
+      let o = r; for (const key of path.slice(0, -1)) { if (!o || typeof o !== "object") { o = null; break; } o = o[key]; }
+      if (o && typeof o === "object") { if (v === undefined) delete o[path.at(-1)]; else o[path.at(-1)] = v; }
+    }
+    let m;
+    try { m = measureRoom({ survey: { ...base, rooms: [{ ...base.rooms[0], geo: r }] }, roomId: "r" }); } catch (e) { assert.fail(`fuzz ${t}: threw ${e.stack.split("\n").slice(0, 4).join(" / ")}`); }
+    if (jsonIssues(m).length) assert.fail(`fuzz ${t}: not JSON-safe ${jsonIssues(m).slice(0, 5)} ${m.status}`);
+    if (m.status !== "unavailable" || m.grossFloor.value !== null) { let errs; try { errs = validate(r.geo); } catch { errs = ["threw"]; } if (errs.length) assert.fail(`fuzz ${t}: measured an invalid model`); }
+    fuzzed++; hit(cover.rooms, `fuzzed ${m.status}`);
+  }
+  ok(fuzzed === 3000, "fuzzed records: none threw, none measured an invalid model");
 }
 
 // ---------------------------------------------------------------------------------------------------------------
