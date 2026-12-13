@@ -209,7 +209,7 @@ order, creation time or ID.
   (`junction-l-corner`); equal vertical intervals (`junction-l-height`), not equal only by an assumed room height
   (`junction-l-uncertain`); no glass (`junction-l-glass`); no doorway / niche reaching the joint (`junction-l-door`);
   the joint short of the far end (`junction-l-length`); judged on its own corner only: both cut footprints convex, the
-  corner zone (hull of both drawn ends, `O`, `I`) inside the room and clear of every third partition as measured, and
+  corner zone (hull of both drawn ends, `O`, `I`) inside the room — no zone corner outside and no room corner (a notch of a concave room) inside the zone (Codex round 1) — and clear of every third partition as measured, and
   no drawn area left with neither partition — a thin partition meeting a thick one at an angle can fail this
   (`junction-l-fill`). An L whose end also meets another partition is unavailable (`junction-t-two-mains`).
 - **X (through).** Neither end inside the other. The partition whose vertical interval contains the other's and is

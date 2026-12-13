@@ -229,7 +229,9 @@ export function resolveJunctions(parts: Partition[], pgs: PartitionGeometry[], p
     const local = (k: number, e: "a" | "b", cs: [P, P]) => { const c = [...pgs[k]!.corners!]; if (e === "a") { c[0] = cs[0]; c[3] = cs[1]; } else { c[1] = cs[0]; c[2] = cs[1]; } return c; };
     const li = local(i, ei, ci), lj = local(j, ej, cj), di = pgs[i]!.corners!, dj = pgs[j]!.corners!;
     const zone = hull([...endCorners(di, ei), ...endCorners(dj, ej), ...ci, ...cj]);
-    const outside = room.length >= 3 && zone.some(q => !inPoly(room, q) && boundaryDist(room, q) > GEO_TOL);
+    // the whole zone inside the room: no zone corner outside, and no room corner (a notch of a concave room) inside the
+    // zone — the zone is convex, so these two cover every way it can leave the room (Codex C3a.2-1)
+    const outside = room.length >= 3 && (zone.some(q => !inPoly(room, q) && boundaryDist(room, q) > GEO_TOL) || room.some(q => inPoly(zone, q) && boundaryDist(zone, q) > GEO_TOL));
     const third = pgs.some((Cg, k) => k !== i && k !== j && !!Cg.corners && (per[k]!.pieces ?? [per[k]!.effective ?? Cg.corners!]).some(q => { const sh = clipConvex(zone, q); return sh.length >= 3 && minWidth(sh) > GEO_TOL; }));
     const area0 = (q: P[]) => (q.length >= 3 ? polyArea(q) : 0);
     const inDrawn = (e: P[]) => { const a = clipConvex(e, di), b = clipConvex(e, dj); return area0(a) + area0(b) - area0(a.length >= 3 ? clipConvex(a, dj) : []); };

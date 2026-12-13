@@ -141,7 +141,7 @@ export function resolveOracle(geo, O, pairsIn, cert) {
     const local = (k, e, cs) => { const c = [...O[k].corners]; if (e === "a") { c[0] = cs[0]; c[3] = cs[1]; } else { c[1] = cs[0]; c[2] = cs[1]; } return c; };
     const li = local(i, ei, ci), lj = local(j, ej, cj), di = O[i].corners, dj = O[j].corners;
     const zone = hullQ([...endCorners(di, ei), ...endCorners(dj, ej), ...ci, ...cj]);
-    const outside = zone.some(q => where(q, room) === "out");
+    const outside = zone.some(q => where(q, room) === "out") || room.some(q => where(q, zone) === "in");
     const third = O.some((Cg, k) => k !== i && k !== j && !Cg.problems.length && (per[k].pieces ?? [per[k].effective ?? Cg.corners]).some(q => convexOverlap(zone, q).width > T));
     const inD = poly => { const a = convexOverlap(poly, di), b = convexOverlap(poly, dj), ab = a.hull.length >= 3 ? convexOverlap(a.hull, dj).area : Z; return num(a.area) + num(b.area) - num(ab); };
     const unionD = num(O[i].area) + num(O[j].area) - num(convexOverlap(di, dj).area);
