@@ -15,6 +15,7 @@ import { generator } from "./geo/legacyGen.mjs";
 import { expect as oracle, key as rk } from "./geo/inventoryOracle.mjs";
 import { floorPlan } from "./geo/sketchOracle.mjs";
 import { geoFootprint } from "./geo/oracle.mjs";
+import { parseLength } from "../../lib/geometry/units.ts";
 
 let n = 0;
 const ok = (c, m) => { assert.ok(c, m); n++; };
@@ -215,7 +216,7 @@ function check(survey, idx, rec, pv, val, note = true) {
   if (stable(pv.geo) !== stable(rec.geo) || stable(pv.walls) !== stable(rec.provenance)) v.push("preview-geo");
   return v;
 }
-let goldenChecks = 0;
+let goldenChecks = 0, matrixChecks = 0;
 const clean = (s, idx, r, m) => { goldenChecks++; const v = check(s, idx, r.record, r.preview, num); eq(v, [], m); };
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -464,7 +465,7 @@ const clean = (s, idx, r, m) => { goldenChecks++; const v = check(s, idx, r.reco
   const sx = survey0(room0({ openings: [{ id: "d", name: "Door", w: "30", h: "80", count: 1, wallId: "w2", at: 10 }] }));
   clean(sx, 0, ready(sx, "r").r, "B6-2 outline ID on a rectangle room");
   // B6-3: counts JSON / the app cannot carry: damaged, no copies, no range, never 0 / null in place of the value
-  for (const count of [Infinity, -Infinity, NaN, "1e309", "-1e309", 2 ** 60, -(2 ** 60), "12345678901234567890", "abc", " 2", "2x", "1e3", true, [2], { n: 2 }]) {
+  for (const count of [Infinity, -Infinity, NaN, "1e309", "-1e309", 2 ** 60, -(2 ** 60), "12345678901234567890", "abc", "2x", true, false, [2], { n: 2 }]) {
     const s = survey0(room0({ openings: [{ id: "d", name: "Door", w: "30", h: "80", count, wall: "A" }, { id: "e", name: "Window", w: "20", h: "30", count: 1, wall: "A" }] }));
     const r0 = migrateRoom(s, "r");
     ok(!(r0.questions ?? []).some(q => q.id === "opening/0/count"), `B6-3 ${String(count)}: not asked`);
@@ -477,7 +478,114 @@ const clean = (s, idx, r, m) => { goldenChecks++; const v = check(s, idx, r.reco
     eq(migrateRoom(s, "r", { decisions: x.decisions, confirm: { token: x.r.token, payload: back }, now: NOW }).status, "ok", `B6-3 ${String(count)}: confirmed after JSON`);
   }
   // readable odd counts keep their questions
-  for (const count of ["2", "2.5", 2.5, 0, "", -1, 1000]) { const s = survey0(room0({ openings: [{ id: "d", name: "Window", w: "10", h: "20", count, wall: "A" }] })); const q = migrateRoom(s, "r").questions?.some(q => q.id === "opening/0/count"); ok(count === "" || count === 0 ? q !== undefined : q === true, `B6-3 readable count ${JSON.stringify(count)} still asked`); clean(s, 0, ready(s, "r").r, `B6-3 readable ${JSON.stringify(count)}`); }
+  for (const count of ["2", "2.5", 2.5, 0, "", -1, 1000, " 2", "1e3", "0x10", "-1e3"]) { const s = survey0(room0({ openings: [{ id: "d", name: "Window", w: "10", h: "20", count, wall: "A" }] })); const q = migrateRoom(s, "r").questions?.some(q => q.id === "opening/0/count"); ok(count === "" || count === 0 ? q !== undefined : q === true, `B6-3 readable count ${JSON.stringify(count)} still asked`); clean(s, 0, ready(s, "r").r, `B6-3 readable ${JSON.stringify(count)}`); }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// 2c. Round 8: B7-1 (wall IDs), B7-2 (questions after a skip), B7-3 (numeric range), B7-4 (numeric fields as the views
+//     read them) — goldens and a matrix of boundary / damaged values per numeric field.
+const fieldCover = {};                                       // field → outcome → count (printed in §8)
+// sizes: the old views' parseInches grammar (shared units module), positive and within 12 000"
+const sizeVal = x => { const v = typeof x === "string" ? parseLength(x) : typeof x === "number" && Number.isFinite(x) ? parseLength(String(x)) : null; return v !== null && Number.isFinite(v) && v > 0 && v <= 12000 ? v : null; };
+function matrixRun(label, room, picks = [first, q => q.options[q.options.length - 1]]) {
+  const s = survey0(room);
+  for (const pick of picks) {
+    const { r, decisions } = drive(s, "r", pick);
+    jsonEq(r.status === "ready" ? { record: r.record, preview: r.preview } : r, undefined, label);
+    ok(!(r.status === "incomplete" && r.reasons.includes("numeric-overflow")), `${label}: never caught only by the safety net`);
+    let out = r.status;
+    if (r.status === "ready") {
+      matrixChecks++;
+      eq(check(s, 0, r.record, r.preview, sizeVal, false), [], label);
+      const back = roundTrip({ record: r.record, preview: r.preview });
+      eq(migrateRoom(s, "r", { decisions, confirm: { token: r.token, payload: back }, now: NOW }).status, "ok", `${label}: confirmed after JSON`);
+      const worst = r.record.sources.reduce((w, e) => Math.max(w, ["migrated", "adjusted", "partial", "summarized", "unsupported", "skipped", "damaged"].indexOf(e.disposition)), 0);
+      out = `ready/${["migrated", "adjusted", "partial", "summarized", "unsupported", "skipped", "damaged"][worst]}`;
+    } else ok(oracle(room, decisions, sizeVal).status === "incomplete", `${label}: incomplete as the oracle`);
+    const f = label.split(" = ")[0]; fieldCover[f] ??= {}; hit(fieldCover[f], out);
+  }
+}
+{
+  // B7-1: an outline wall saved as "room" (or any other awkward ID) keeps its PR #29 openings on that physical wall
+  const box = [[0, 0], [120, 0], [120, 96], [0, 96]];
+  for (const id of ["room", "__proto__", "constructor", "toString", "a b/c#1", "ключ", "d", "B", "w3"]) {
+    const s = survey0(room0({ outline: { pts: box, ids: [id, "B2", "C2", "D2"] }, openings: [{ id: "d", name: "Door", w: "30", h: "80", count: 1, wallId: id, at: 10 }], walls: [{ id: "B", x1: 20, y1: 50, x2: 60, y2: 50 }] }));
+    const r0 = migrateRoom(s, "r");
+    ok(!(r0.questions ?? []).some(q => q.id === "opening/0/place"), `B7-1 "${id}": not asked`);
+    const x = ready(s, "r"); clean(s, 0, x.r, `B7-1 "${id}"`);
+    const o = x.r.record.geo.openings[0], w = x.r.record.geo.walls.find(w => w.id === o?.wallId);
+    ok(o && w && samePt(w.a, { x: 0, y: 0 }) && samePt(w.b, { x: 120, y: 0 }) && near(o.offset, 10), `B7-1 "${id}": on the physical first wall at 10" (wall ${w?.id})`);
+  }
+  // repeated saved IDs: the PR #29 engine gave both edges w<k>; an opening saved on the repeated ID is asked, never guessed
+  const dup = survey0(room0({ outline: { pts: box, ids: ["dup", "dup", "C2", "D2"] }, openings: [{ id: "d", name: "Door", w: "30", h: "80", count: 1, wallId: "dup", at: 10 }] }));
+  const q = migrateRoom(dup, "r").questions?.find(q => q.id === "opening/0/place");
+  eq(q?.options, ["edge-0", "edge-1", "skip"], "B7-1 repeated wall ID asked");
+  for (const a of ["edge-0", "edge-1", "skip"]) {
+    const x = ready(dup, "r", { "opening/0/place": a }); clean(dup, 0, x.r, `B7-1 repeated ID ${a}`);
+    const it = x.r.preview.items.find(i => i.ref.kind === "opening");
+    if (a === "edge-1") ok(samePt(it.old.opening.a, { x: 120, y: 10 }) && x.r.record.sources.find(e => e.ref.kind === "opening").reasons.some(r => r.code === "wall-chosen"), "B7-1 edge-1: the chosen place, with the reason");
+    if (a === "skip") ok(it.disposition === "skipped" && it.reasons.some(r => r.code === "ambiguous-wall") && it.old.unavailable === "ambiguous-wall", "B7-1 skip: left out, the reason shown");
+  }
+  // fallback IDs colliding with saved ones: ["w1", "", …] — the PR #29 engine named edge 1 "w2"
+  const fb = survey0(room0({ outline: { pts: box, ids: ["w1", "", "C2", "D2"] }, openings: [{ id: "d", name: "Door", w: "30", h: "40", count: 1, wallId: "w2", at: 10, sill: 30 }] }));
+  const xf = ready(fb, "r"); clean(fb, 0, xf.r, "B7-1 fallback IDs");
+  ok(samePt(xf.r.preview.items.find(i => i.ref.kind === "opening").old.opening.a, { x: 120, y: 10 }), "B7-1 w2 = the second edge");
+}
+{
+  // B7-2: after a skip nothing more is asked about that element; its copies and the reason stay listed
+  for (const [count, extra] of [["2", {}], [1000, {}], [2.5, { w: "", h: "abc", sill: 500 }], ["1e3", { name: "Thing" }]]) {
+    const o = { id: "b", name: "Window", w: "20", h: "30", count, ...extra };
+    const s = survey0(room0({ openings: [{ id: "a", name: "Door", w: "30", h: "80", count: 1, wall: "A" }, o] }));
+    const r = migrateRoom(s, "r", { decisions: { "opening/1/wall": "skip" } });
+    ok(r.status === "ready" || !r.questions.some(q => q.id.startsWith("opening/1/")), `B7-2 count ${count}: nothing more asked (${r.questions?.map(q => q.id)})`);
+    const x = ready(s, "r", { "opening/1/wall": "skip" }); clean(s, 0, x.r, `B7-2 count ${count}`);
+    const es = x.r.record.sources.filter(e => e.ref.kind === "opening" && e.ref.occurrence === 1);
+    ok(es.length >= 1 && es.every(e => e.disposition === "skipped" && e.reasons.some(r => r.code === "opening-skipped")), `B7-2 count ${count}: every copy listed as skipped (${es.length})`);
+  }
+}
+{
+  // B7-3 / B7-4 matrix: every numeric field the migration reads, with boundary and damaged values
+  const V = [40, "40", " 2", "1e3", "1e309", "-1e309", "", null, true, false, NaN, Infinity, -Infinity, -5, 2.5, 0, 12000, 12000.5, -12000, 1e308, -1e308, 2 ** 60, "abc", [2]];
+  const R = (extra) => room0(extra);
+  const fields = {
+    "room.length": v => R({ length: v }), "room.width": v => R({ width: v }), "room.height": v => R({ height: v }),
+    "opening.w": v => R({ openings: [{ id: "o", name: "Window", w: v, h: "30", count: 1, wall: "A" }] }),
+    "opening.h": v => R({ openings: [{ id: "o", name: "Window", w: "20", h: v, count: 1, wall: "A" }] }),
+    "opening.sill": v => R({ openings: [{ id: "o", name: "Window", w: "20", h: "30", count: 1, wall: "A", sill: v }] }),
+    "opening.t": v => R({ openings: [{ id: "o", name: "Window", w: "20", h: "30", count: 1, wall: "A", t: v }, { id: "p", name: "Window", w: "20", h: "30", count: 1, wall: "A" }] }),
+    "opening.count": v => R({ openings: [{ id: "o", name: "Window", w: "10", h: "30", count: v, wall: "A" }, { id: "p", name: "Door", w: "20", h: "80", count: 1, wall: "A" }] }),
+    "opening.at (PR #29)": v => R({ openings: [{ id: "o", name: "Window", w: "20", h: "30", count: 1, wallId: "A", at: v }] }),
+    "opening.sill (PR #29)": v => R({ openings: [{ id: "o", name: "Window", w: "20", h: "30", count: 1, wallId: "B", at: 10, sill: v }] }),
+    "part.length": v => R({ parts: [{ id: "n", kind: "add", length: v, depth: "10", wall: "A" }] }),
+    "part.depth": v => R({ parts: [{ id: "c", kind: "cut", length: "20", depth: v, wall: "AB" }] }),
+    "outline.x": v => R({ outline: { pts: [[0, 0], [v, 0], [120, 96], [0, 96]] } }),
+    "outline.offset": v => (typeof v === "number" && Number.isFinite(v) ? R({ outline: { pts: [[v, 0], [v + 120, 0], [v + 120, 96], [v, 96]] } }) : R({ outline: { pts: [[0, 0], [120, 0], [120, 96], [0, v]] } })),
+    "partition.x1": v => R({ walls: [{ id: "p", x1: v, y1: 50, x2: 90, y2: 50 }] }),
+    "partition.th": v => R({ walls: [{ id: "p", x1: 10, y1: 50, x2: 90, y2: 50, th: v }] }),
+    "partition.h": v => R({ walls: [{ id: "p", x1: 10, y1: 50, x2: 90, y2: 50, h: v }] }),
+    "partition.float": v => R({ walls: [{ id: "p", x1: 10, y1: 50, x2: 90, y2: 50, h: 40, float: v }] }),
+    "partition.door.at": v => R({ walls: [{ id: "p", x1: 10, y1: 50, x2: 90, y2: 50, door: { at: v, w: 20, h: 70 } }] }),
+    "partition.door.w": v => R({ walls: [{ id: "p", x1: 10, y1: 50, x2: 90, y2: 50, door: { at: 5, w: v, h: 70 } }] }),
+    "partition.door.h": v => R({ walls: [{ id: "p", x1: 10, y1: 50, x2: 90, y2: 50, door: { at: 5, w: 20, h: v } }] }),
+    "partition.niche.at": v => R({ walls: [{ id: "p", x1: 10, y1: 50, x2: 90, y2: 50, niche: { at: v, w: 10, h: 20, y: 10 } }] }),
+    "partition.niche.y": v => R({ walls: [{ id: "p", x1: 10, y1: 50, x2: 90, y2: 50, niche: { at: 5, w: 10, h: 20, y: v } }] }),
+    "partition.niche.side": v => R({ walls: [{ id: "p", x1: 10, y1: 50, x2: 90, y2: 50, niche: { at: 5, w: 10, h: 20, y: 10, side: v } }] }),
+  };
+  for (const [f, mk] of Object.entries(fields)) for (const v of V) matrixRun(`${f} = ${typeof v === "string" ? JSON.stringify(v) : Array.isArray(v) ? "[2]" : String(v)}`, mk(v));
+  // the B7-4 regressions, stated directly
+  const ph = ready(survey0(room0({ walls: [{ id: "p", x1: 10, y1: 50, x2: 90, y2: 50, h: "40" }] })), "r").r;
+  ok(ph.record.geo.partitions[0].height === 40 && ph.preview.items.find(i => i.ref.kind === "partition" && !i.ref.sub).old.partition.h3d === 40, "B7-4 h \"40\": 40\" in the record and the old view, no question");
+  const pc = ready(survey0(room0({ walls: [{ id: "p", x1: 10, y1: 50, x2: 90, y2: 50, h: "1e3" }] })), "r", { "partition/0/height": "as-drawn" }).r;
+  ok(pc.record.geo.partitions[0].height === 96, "B7-4 h \"1e3\" as drawn: 96\" (the ceiling), as the 3D view");
+  const pt = ready(survey0(room0({ walls: [{ id: "p", x1: 10, y1: 50, x2: 90, y2: 50, th: "6", h: 40, float: "6" }] })), "r").r;
+  ok(pt.record.geo.partitions[0].thickness === 6 && pt.record.geo.partitions[0].float === 6, "B7-4 th \"6\", float \"6\": read as numbers");
+  const c2 = ready(survey0(room0({ openings: [{ id: "o", name: "Window", w: "10", h: "30", count: " 2", wall: "A" }] })), "r", { "opening/0/count": "drawn" }).r;
+  ok(c2.record.geo.openings.length === 2 && c2.record.sources.every(e => e.disposition !== "damaged"), "B7-4 count \" 2\": two copies, as the sketch draws");
+  // B7-3: the Codex example
+  const big = survey0(room0({ outline: { pts: [[-1e308, 0], [1e308, 0], [1e308, 1e308], [-1e308, 1e308]] } }));
+  const xb = drive(big, "r", first).r;
+  ok(xb.status === "ready" && xb.record.sources.find(e => e.ref.kind === "shape").reasons.some(r => r.code === "outline-out-of-range"), "B7-3 ±1e308 outline: reported, the rectangle kept");
+  ok(!(migrateRoom(big, "r").questions ?? []).find(q => q.id === "room/shape")?.options.includes("outline"), "B7-3 the outline is not offered");
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -661,7 +769,8 @@ const fmt = o => Object.entries(o).map(([k, v]) => `${k} ${v}`).join(", ");
 console.log(`geo stage B: ${rs.rooms} random rooms (${rs.ready} ready and confirmed, ${rs.incomplete} incomplete, ${rs.refused} refused), ${rs.answers} answers`);
 console.log(`geo stage B: outcomes — ${Object.entries(outcome).sort().map(([k, v]) => `${k} ${v}`).join("; ")}`);
 console.log(`geo stage B: JSON — ${rs.confirmed} payloads confirmed after a round trip, ${rs.storedRoundTrip} stored surveys read back (${rs.inputNotJson} inputs not JSON themselves), ${rs.questionsJson} question lists`);
-console.log(`geo stage B: rooms through the full check — ${rs.ready} random + ${goldenChecks} golden = ${rs.ready + goldenChecks}`);
+console.log(`geo stage B: numeric fields (field: outcome × count over both answer strategies) —\n${Object.entries(fieldCover).map(([f, o]) => `  ${f}: ${Object.entries(o).sort().map(([k, v]) => `${k} ${v}`).join(", ")}`).join("\n")}`);
+console.log(`geo stage B: rooms through the full check — ${rs.ready} random + ${goldenChecks} golden + ${matrixChecks} numeric-matrix = ${rs.ready + goldenChecks + matrixChecks} (invariant counts above: random + golden)`);
 console.log(`geo stage B: invariants checked — ${fmt(stats.inv)}`);
 console.log(`geo stage B: dispositions — ${fmt(stats.disp)}`);
 console.log(`geo stage B: kinds — ${fmt(stats.kind)}`);

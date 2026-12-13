@@ -8,7 +8,7 @@
 const SIDES = ["A", "B", "C", "D"], CORNERS = ["AB", "BC", "CD", "DA"];
 const OTOL = 1e-6, LIMIT = 50, MIN_PART = 6, DEFAULT_TH = 4.5;
 export const CODES = {
-  "outline-used": "migrated", "outline-chosen": "migrated", "outline-dropped": "partial", "outline-unused": "partial", "height-missing": "damaged",
+  "outline-used": "migrated", "outline-chosen": "migrated", "outline-dropped": "partial", "outline-unused": "partial", "outline-out-of-range": "damaged", "ambiguous-wall": "skipped", "wall-chosen": "adjusted", "height-missing": "damaged",
   "part-survey-wall": "adjusted", "part-position-default": "adjusted", "part-clamped": "partial", "part-skipped": "skipped", "part-second-cut": "skipped",
   "part-no-wall": "skipped", "part-no-size": "damaged", "part-unknown-kind": "unsupported", "part-outline-chosen": "skipped", "part-damaged": "damaged",
   "kind-from-name": "adjusted", "kind-chosen": "adjusted", "kind-to-floor": "partial", "sill-default": "adjusted", "moved-to-A": "adjusted",
@@ -64,13 +64,18 @@ export function validLoop(pts) {
 
 // ---------------------------------------------------------------------------------------------------------------
 /** The full expectation for one room. `dec` uses the migration's question IDs (kind / occurrence / topic). */
-// a saved count no finite, safe, plainly written number (B6-3): damaged. Empty / 0 / false: the sketch's `count || 1`.
+// a saved count the views cannot read consistently (B6-3, B7-4): damaged. Numeric strings (" 2", "1e3") read as numbers.
 const badCount = raw => {
-  if (raw === undefined || raw === null || raw === 0 || raw === "" || raw === false) return false;
-  if (typeof raw === "number") return Number.isNaN(raw) || raw === Infinity || raw === -Infinity || raw > 9007199254740991 || raw < -9007199254740991;
-  if (typeof raw === "string") { if (!/^-?[0-9]+(\.[0-9]+)?$/.test(raw)) return true; const v = parseFloat(raw); return !(Math.abs(v) <= 9007199254740991); }
-  return true;
+  if (raw === undefined || raw === null) return false;
+  if (typeof raw !== "number" && typeof raw !== "string") return true;                 // boolean, list, object
+  if (typeof raw === "number" && !Number.isFinite(raw)) return true;                   // NaN, ±Infinity
+  const n = +(raw || 1);                                                               // the sketch's count || 1 under ToNumber
+  return !Number.isFinite(n) || Math.abs(n) > 9007199254740991;
 };
+const MAXL = 12000;                                          // the documented size limit (lib/geometry/units MAX_LENGTH)
+const within = v => typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= MAXL;
+// what the old views compute from a field used with arithmetic / comparisons: ToNumber for numbers and strings, other types not numbers
+const toNum = v => (v === undefined || v === null ? undefined : typeof v === "number" ? v : typeof v === "string" ? +v : "bad");
 const fz = z => (Number.isFinite(z) ? z : null);         // a height band the 3D view cannot compute is not drawn
 export function expect(room, dec, val, floorInfo, wallIds = []) {
   // a saved ID is kept only when it is a non-empty string used once among openings and partitions and not the room's
@@ -96,13 +101,15 @@ export function expect(room, dec, val, floorInfo, wallIds = []) {
   const partsIn = arr(room.parts);
   const outlineGiven = room.outline !== undefined && room.outline !== null;
   const raw = isObj(room.outline) ? room.outline.pts : undefined;
-  const ptsOk = Array.isArray(raw) && raw.length >= 3 && raw.every(q => Array.isArray(q) && q.length >= 2 && fin(q[0]) && fin(q[1]));
+  const ptsFin = Array.isArray(raw) && raw.length >= 3 && raw.every(q => Array.isArray(q) && q.length >= 2 && fin(q[0]) && fin(q[1]));
+  const ptsOk = ptsFin && raw.every(q => within(q[0]) && within(q[1]));
   const opts = ptsOk ? raw.map(q => P(q[0], q[1])) : [];
   const box = ptsOk ? (() => { const xs = opts.map(p => p.x), ys = opts.map(p => p.y); return Math.abs(Math.max(...xs) - Math.min(...xs) - L) < 0.2 && Math.abs(Math.max(...ys) - Math.min(...ys) - W) < 0.2; })() : false;
   const outlineValid = ptsOk && validLoop(opts);
   const counts = outlineValid && opts.length >= 4 && box;
   const floorPlanDrawsOutline = ptsOk && box;               // FloorDraft: 3+ corners, box within 0.2"
   const shapeE = ent({ kind: "shape", occurrence: 0 });
+  if (ptsFin && !ptsOk) code(shapeE, "outline-out-of-range");
   let shape = "rectangle";
   if (outlineGiven) {
     if (counts && partsIn.length === 0) { shape = "outline"; code(shapeE, "outline-used"); }
@@ -243,6 +250,7 @@ export function expect(room, dec, val, floorInfo, wallIds = []) {
       if (a === "wall-A") op.side = "A"; if (a === "skip") op.skip = "opening-skipped";
       if (a === null) op.pending = true;
     }
+    if (op.skip) continue;                                   // nothing more is asked about a skipped opening
     const raw = op.o.count, ok = raw === undefined || raw === null || (Number.isInteger(raw) && raw >= 1 && raw <= LIMIT);
     op.keep = op.N;
     if (!ok) {
@@ -259,19 +267,21 @@ export function expect(room, dec, val, floorInfo, wallIds = []) {
     if (!(ptsOk && opts.length >= 4 && box)) return [0, 1, 2, 3].map(k => ({ id: SIDES[k], a: corner[k], b: corner[(k + 1) % 4] }));
     const ids = isObj(room.outline) && Array.isArray(room.outline.ids) && room.outline.ids.length === opts.length ? room.outline.ids : null;
     const good = v => typeof v === "string" && v.length > 0;
-    const taken = new Set([...(ids ?? []).filter(good), "room"]);
+    const taken = new Set((ids ?? []).filter(good));          // that engine's IDs: saved when unique ("room" too), else w<k>
     return opts.map((a, i) => {
       const sid = ids?.[i];
       let id;
-      if (good(sid) && ids.filter(v => v === sid).length === 1 && sid !== "room") id = sid;
+      if (good(sid) && ids.filter(v => v === sid).length === 1) id = sid;
       else { let k = i; id = `w${k}`; while (taken.has(id)) id = `w${++k}`; taken.add(id); }
-      return { id, a, b: opts[(i + 1) % opts.length] };
+      return { id, saved: typeof sid === "string" ? sid : undefined, a, b: opts[(i + 1) % opts.length] };
     });
   })();
-  const pr29Place = op => {
-    const w = pr29Walls.find(x => x.id === op.o.wallId);
-    if (!w) return "no-such-wall";
+  const pr29Place = (op, edge) => {
+    const w = edge !== undefined ? pr29Walls[edge] : pr29Walls.find(x => x.id === op.o.wallId);
+    if (!w) { const c = pr29Walls.map((x, k) => (x.saved !== undefined && x.saved === op.o.wallId ? k : -1)).filter(k => k >= 0); return c.length > 1 ? { ambiguous: c } : "no-such-wall"; }
     if (op.ow === null) return "no-width";
+    if (!within(op.o.at)) return "place-unreadable";
+    if (typeof op.o.sill === "number" && !within(op.o.sill)) return "no-height-band";
     const l = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y), u = P((w.b.x - w.a.x) / l, (w.b.y - w.a.y) / l), oh0 = op.oh ?? 0;
     const door = /двер|door|проріз|opening|арк/i.test(op.name), z0 = door ? 0 : typeof op.o.sill === "number" ? op.o.sill : H - oh0 - 12;
     return { a: add(w.a, u, op.o.at), b: add(w.a, u, op.o.at + op.ow), z0, z1: z0 + oh0, door };
@@ -295,7 +305,7 @@ export function expect(room, dec, val, floorInfo, wallIds = []) {
           const fromT = typeof op.o.t === "number" && c === 0;
           if (fromT) broken = false;                       // the app's cursor restarts at a place given by t
           const start = fromT ? Math.max(0, Math.min(len[k] - ow, op.o.t * (len[k] - ow))) : cur;
-          if (emit(op)) { if (!out.has(op)) out.set(op, []); out.get(op).push(broken || !fin(start) ? { c, unreadable: true } : { c, a: add(corner[k], dir[k], start), b: add(corner[k], dir[k], start + ow), ...band(op) }); }
+          if (emit(op)) { if (!out.has(op)) out.set(op, []); out.get(op).push(broken || !within(start) || !within(start + ow) ? { c, unreadable: true } : { c, a: add(corner[k], dir[k], start), b: add(corner[k], dir[k], start + ow), ...band(op) }); }
           cur = start + ow + gap;
         }
         if (op.nNum > LIMIT) broken = true;
@@ -316,7 +326,7 @@ export function expect(room, dec, val, floorInfo, wallIds = []) {
     if (op.bad) { const e = ent({ kind: "opening", occurrence: op.i }, op.o.id); code(e, "count-damaged"); e.old = { unavailable: true }; continue; }
     if (op.N === 0) all.push(ent({ kind: "opening", occurrence: op.i }, op.o.id));
     const p29 = op.placed ? pr29Place(op) : null;
-    for (let c = 0; c < conc; c++) { const e = ent(copyRef(c), op.o.id); if (op.placed) { e.old = c === 0 && p29 && typeof p29 === "object" ? { a: p29.a, b: p29.b, z0: fz(p29.z0), z1: fz(p29.z1) } : { unavailable: true }; all.push(e); continue; } e.old = drawnCopies[c] && !drawnCopies[c].unreadable ? { a: drawnCopies[c].a, b: drawnCopies[c].b, z0: fz(drawnCopies[c].z0), z1: fz(drawnCopies[c].z1) } : { unavailable: true }; all.push(e); }
+    for (let c = 0; c < conc; c++) { const e = ent(copyRef(c), op.o.id); if (op.placed) { e.old = c === 0 && p29 && p29.a ? { a: p29.a, b: p29.b, z0: fz(p29.z0), z1: fz(p29.z1) } : { unavailable: true }; all.push(e); continue; } e.old = drawnCopies[c] && !drawnCopies[c].unreadable ? { a: drawnCopies[c].a, b: drawnCopies[c].b, z0: fz(drawnCopies[c].z0), z1: fz(drawnCopies[c].z1) } : { unavailable: true }; all.push(e); }
     let summary = null;
     if (op.N > LIMIT) { summary = ent({ kind: "opening", occurrence: op.i, copy: LIMIT }, op.o.id); summary.range = [LIMIT, op.N - 1]; summary.old = { unavailable: true }; code(summary, "copies-summarized"); }
     const everyone = summary ? [...all, summary] : all;
@@ -330,8 +340,19 @@ export function expect(room, dec, val, floorInfo, wallIds = []) {
     if (op.ow === null) { if (ask(`opening/${op.i}/width`, ["skip"])) codeAll("no-width"); continue; }
     let copies;
     if (op.placed) {
-      if (p29 === "no-such-wall") { if (ask(`opening/${op.i}/place`, ["skip"])) codeAll("no-such-wall"); continue; }
-      copies = [p29];
+      let pl = p29;
+      if (pl && typeof pl === "object" && pl.ambiguous) {
+        const a = ask(`opening/${op.i}/place`, [...pl.ambiguous.map(k => `edge-${k}`), "skip"]);
+        if (a === "skip") { codeAll("ambiguous-wall"); continue; }
+        if (a === null) continue;
+        pl = pr29Place(op, Number(a.slice(5)));
+        all.slice(0, keepN).forEach(e => code(e, "wall-chosen"));
+        if (all[0] && pl && pl.a) all[0].old = { a: pl.a, b: pl.b, z0: fz(pl.z0), z1: fz(pl.z1) };
+      }
+      if (pl === "no-such-wall") { if (ask(`opening/${op.i}/place`, ["skip"])) codeAll("no-such-wall"); continue; }
+      if (pl === "place-unreadable") { if (ask(`opening/${op.i}/place`, ["skip"])) codeAll("place-unreadable"); continue; }
+      if (pl === "no-height-band") { if (ask(`opening/${op.i}/height`, ["skip"])) codeAll("no-height-band"); continue; }
+      copies = [pl];
     } else copies = (op.side === op.drawnWall ? drawnCopies : moved.get(op)).slice(0, keepN);
     if (copies.length < keepN || copies.some(c => c.unreadable)) { if (ask(`opening/${op.i}/place`, ["skip"])) codeAll("place-unreadable"); continue; }
     const { z0, z1, door } = copies[0], sill = op.o.sill;
@@ -391,24 +412,28 @@ export function expect(room, dec, val, floorInfo, wallIds = []) {
     if (w.access) code(sub("access"), "attribute-unsupported");
     if (isObj(w.niche) && w.niche.shelves !== undefined) code(sub("shelves"), "attribute-unsupported");
     const whole = c => { code(e, c); for (const s of ["door", "niche"]) if (subs[s]) code(subs[s], c); };
-    if (![w.x1, w.y1, w.x2, w.y2].every(fin)) { whole("partition-damaged"); return; }
+    if (![w.x1, w.y1, w.x2, w.y2].every(within)) { whole("partition-damaged"); return; }
     const a = P(w.x1, w.y1), b = P(w.x2, w.y2), l = dist(a, b);
-    e.old = { a, b, th2d: (n => (Number.isFinite(n) ? n : null))(Number(w.th || DEFAULT_TH)), h3d: Math.min(H, w.h && w.h > 0 ? w.h : H), drawn3d: l >= 1 };
+    const tN = w.th ? toNum(w.th) : undefined, hN = toNum(w.h);
+    e.old = { a, b, th2d: tN === undefined ? DEFAULT_TH : within(tN) ? tN : null, h3d: hN === "bad" ? null : Math.min(H, typeof hN === "number" && hN > 0 ? hN : H), drawn3d: l >= 1 };
     let th = DEFAULT_TH;
-    if (!w.th) code(e, "thickness-default"); else if (fin(w.th) && w.th > 0 && w.th < 48) th = w.th; else { whole("partition-damaged"); return; }
+    if (tN === undefined) code(e, "thickness-default"); else if (fin(tN) && tN > 0 && tN < 48) th = tN; else { whole("partition-damaged"); return; }
+    if (hN === "bad") { whole("partition-damaged"); return; }
     const glass = w.glass === "panel" || w.glass === "door" ? w.glass : w.glass ? "panel" : null;
     if (w.glass && glass === "panel" && w.glass !== "panel") code(e, "glass-as-panel");
     let height = undefined;
-    if (w.h !== undefined && w.h !== null) {
-      if (fin(w.h) && w.h > 0 && w.h <= H + 1e-6) height = w.h;
-      else { const ans = ask(`partition/${i}/height`, ["as-drawn", "skip"]); if (ans === "skip") { whole("partition-skipped"); return; } if (ans === null) return; code(e, "height-capped"); height = fin(w.h) && w.h > H ? H : undefined; }
+    if (typeof hN === "number" && !(typeof w.h === "string" && w.h.trim() === "")) {
+      if (fin(hN) && hN > 0 && hN <= H + 1e-6) height = hN;
+      else { const ans = ask(`partition/${i}/height`, ["as-drawn", "skip"]); if (ans === "skip") { whole("partition-skipped"); return; } if (ans === null) return; code(e, "height-capped"); height = hN > H ? H : undefined; }
     }
     const wh = height ?? H;
     let float = undefined;
-    if (w.float !== undefined && w.float !== null && w.float !== 0) {
-      if (fin(w.float) && w.float > 0) {
-        if (w.float > wh + 1e-6) { const ans = ask(`partition/${i}/float`, ["as-drawn", "skip"]); if (ans === "skip") { whole("partition-skipped"); return; } if (ans === null) return; code(e, "float-capped"); float = wh; }
-        else float = w.float;
+    const fN = toNum(w.float);
+    if (w.float !== undefined && w.float !== null && w.float !== 0 && w.float !== "") {
+      if (fN === "bad") { whole("partition-damaged"); return; }
+      if (fin(fN) && fN > 0) {
+        if (fN > wh + 1e-6) { const ans = ask(`partition/${i}/float`, ["as-drawn", "skip"]); if (ans === "skip") { whole("partition-skipped"); return; } if (ans === null) return; code(e, "float-capped"); float = wh; }
+        else float = fN;
       } else { const ans = ask(`partition/${i}/float`, ["without-float", "skip"]); if (ans === "skip") { whole("partition-skipped"); return; } if (ans === null) return; code(e, "float-dropped"); }
     }
     if (l < MIN_PART) { if (ask(`partition/${i}/short`, ["skip"])) whole("too-short"); return; }
@@ -416,7 +441,7 @@ export function expect(room, dec, val, floorInfo, wallIds = []) {
     let door = null;
     if (subs.door) {
       const d = w.door, de = subs.door;
-      const ok = isObj(d) && [d.at, d.w, d.h].every(fin) && d.w > 0 && d.h > 0;
+      const ok = isObj(d) && [d.at, d.w, d.h].every(within) && d.w > 0 && d.h > 0;
       if (!ok) { const ans = ask(`partition/${i}/door`, ["without-door", "skip"]); if (ans === "skip") { whole("partition-skipped"); return; } if (ans === null) return; code(de, "door-dropped"); }
       else if (glass) { const ans = ask(`partition/${i}/door`, ["without-door", "skip"]); if (ans === "skip") { whole("partition-skipped"); return; } if (ans === null) return; code(de, "door-dropped"); }
       else {
@@ -435,7 +460,7 @@ export function expect(room, dec, val, floorInfo, wallIds = []) {
     if (subs.niche) {
       const n = w.niche, ne = subs.niche;
       const side = n?.side === -1 ? -1 : n?.side === 1 || n?.side === undefined || n?.side === null ? 1 : 0;
-      const ok = isObj(n) && [n.at, n.w, n.h, n.y].every(fin) && n.w > 0 && n.h > 0 && side !== 0;
+      const ok = isObj(n) && [n.at, n.w, n.h, n.y].every(within) && n.w > 0 && n.h > 0 && side !== 0;
       const fits = ok && n.at >= -1e-6 && n.at + n.w <= l + 1e-6 && n.y >= -1e-6 && n.y + n.h <= wh + 1e-6;
       if (!ok || !fits) { const ans = ask(`partition/${i}/niche`, ["without-niche", "skip"]); if (ans === "skip") { whole("partition-skipped"); return; } if (ans === null) return; code(ne, "niche-dropped"); }
       else {
@@ -457,7 +482,7 @@ export function expect(room, dec, val, floorInfo, wallIds = []) {
     const runs = [];
     for (let k = 0; k + 1 < cuts.length; k++) { const t0 = cuts[k], t1 = cuts[k + 1]; if (t1 - t0 < 1e-12 || !inside(corners, add(a, P(dx, dy), (t0 + t1) / 2))) continue; const last = runs[runs.length - 1]; if (last && Math.abs(last[1] - t0) < 1e-12) last[1] = t1; else runs.push([t0, t1]); }
     if (!(runs.length === 1 && runs[0][0] === 0 && runs[0][1] === 1)) {
-      const usable = runs.filter(r => (r[1] - r[0]) * l >= MIN_PART - 1e-9);
+      const at = t => add(a, P(dx, dy), t), usable = runs.filter(r => dist(at(r[0]), at(r[1])) >= MIN_PART);   // as the model measures it
       let pick = null, options = ["skip"];
       if (usable.length) {
         const mid = usable.find(r => r[0] < 0.5 - 1e-12 && r[1] > 0.5 + 1e-12);

@@ -31,7 +31,7 @@ export const SEVERITY: Disposition[] = ["migrated", "adjusted", "partial", "summ
 /** Every reason code and the disposition it implies. Adjusted is only for documented changes without lost geometry. */
 export const CODES = {
   // shape and height
-  "outline-used": "migrated", "outline-chosen": "migrated", "outline-dropped": "partial", "outline-unused": "partial",
+  "outline-used": "migrated", "outline-chosen": "migrated", "outline-dropped": "partial", "outline-unused": "partial", "outline-out-of-range": "damaged", "ambiguous-wall": "skipped", "wall-chosen": "adjusted",
   "height-missing": "damaged",
   // niches / cut corners
   "part-survey-wall": "adjusted", "part-position-default": "adjusted", "part-clamped": "partial", "part-skipped": "skipped",

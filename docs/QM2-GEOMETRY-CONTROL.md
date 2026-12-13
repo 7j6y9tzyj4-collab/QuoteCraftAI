@@ -135,3 +135,36 @@ lacked the saved ID; a non-numeric thickness / unreadable height band showed as 
 | new (found while testing) | a PR #29 opening taller than the room was asked as an overlap by the engine but not expected by the oracle | the oracle now applies the same rule (an opening that does not fit its wall's height) | §6 | fixed |
 
 **Counts (round 6 report vs table).** The table's 4 585 was every room through the full check: 4 477 random ready rooms + 108 golden rooms. Round 7: 5 000 random rooms → 4 460 ready (all confirmed after JSON), 373 incomplete (159 no length, 115 no width, 4 neither, 95 the rectangle crosses itself), 167 refused (99 no room ID, 68 repeated room ID). Of the ready rooms: 463 complete, 2 042 not complete, 1 955 not complete with damaged data; 769 with a damaged count, 150 with a damaged floor place, 1 349 with a PR #29 opening (these overlap). Full check: 4 460 random + 139 golden = 4 599 rooms.
+
+### Round 8 (owner approval 13 December 2026: B7-1…B7-4 and their common causes)
+
+| Item | Finding | Common cause → fix | Test (`geo_stage_b.test.mjs`) | Status |
+|---|---|---|---|---|
+| B7-1 | outline wall saved as `room`: a PR #29 door on it could only be skipped | canonical IDs were used to find openings saved with **that engine's** IDs → an explicit mapping: per edge the PR #29 ID (`lib/geometry/model.ts` rule) and the raw saved ID; several edges with the saved ID → `opening/<i>/place` (`edge-k`…, skip), never guessed | §2c: `room`, `__proto__`, `constructor`, `toString`, `a b/c#1`, `ключ`, an opening's ID, a partition's ID, `w3`; repeated IDs (edge-0 / edge-1 / skip); fallback `w<k>` collisions | fixed |
+| B7-2 | count asked after `wall = skip` | the first stage went on after a skip → nothing more is asked about a skipped element; copies and reason stay listed | §2c: counts "2", 1000, 2.5 with damaged sizes, "1e3" | fixed |
+| B7-3 | ±1e308 outline: Infinity / NaN in the payload | only the input was checked for finiteness → coordinates / stored distances within ±12 000" (outline, partition coordinates, doorway / niche numbers, PR #29 `at` / sill, every spread place); out-of-range outline reported (`outline-out-of-range`), never clipped; last guard `numeric-overflow` (must never fire) | §2c matrix (12 000, 12 000.5, −12 000, ±1e308, 2⁶⁰, ±Infinity, NaN per field); the Codex example | fixed |
+| B7-4 | partition `h: "40"` + as-drawn → full height | numeric fields read with a stricter rule than the old views → every numeric field audited against RoomSketch / Room3D / roomGeom (table below); ToNumber where the views use arithmetic / comparisons, numbers only where they add (strings concatenate) | §2c matrix (24 fields × 24 values × 2 answer strategies) and direct regressions (h "40", h "1e3", th "6", float "6", count " 2") | fixed |
+| found | a clipped partition exactly 6" long passed the run filter (1e-9 tolerance) and was refused by the model's check | the run filter measures the clipped segment exactly as the model does | §6 (stored forms) | fixed |
+
+**Numeric fields (old views → migration).** All values in the matrix: `40, "40", " 2", "1e3", "1e309", "-1e309", "", null, true, false, NaN, ±Infinity, −5, 2.5, 0, 12000, 12000.5, −12000, ±1e308, 2⁶⁰, "abc", [2]`.
+
+| Field | Old views read it as | Migration |
+|---|---|---|
+| room length / width / height | `parseInches` (text grammar) | `length()`: same grammar, 0 < v ≤ 12 000; else not migrated (length / width) or 96" `damaged` (height) |
+| opening w / h | `parseInches(o.w) ‖ 0` | same; no width → asked (skip); no height → height question |
+| opening sill | used only when `typeof === "number"`, clamped to the wall | same; a string sill is ignored as by the views (`sill-default`) |
+| opening t | used only when `typeof === "number"`, clamped | same; a place beyond ±12 000" is not readable |
+| opening count | `count ‖ 1` under ToNumber (`*`, `<`) | same; boolean / list / object / NaN / ±Infinity / NaN-string / beyond 2⁵³ → `count-damaged`; others asked when not a whole 1…50 |
+| PR #29 at / sill | numbers (PR #29 engine) | numbers within ±12 000", else not readable |
+| part length / depth | `parseInches` | `length()` |
+| outline points | numbers | numbers within ±12 000", else `outline-out-of-range` |
+| partition x1…y2 | numbers added / averaged (`w.x1 + sx`: strings concatenate) | numbers within ±12 000", else `damaged` |
+| partition th | `(th ‖ 4.5) · k` (ToNumber) | ToNumber; 0 < th < 48, else `damaged`; other types `damaged` |
+| partition h | `min(H, h > 0 ? h : H)` (ToNumber) | ToNumber; ≤ H kept, else asked (as-drawn = H), other types `damaged` |
+| partition float | `float && float > 0`, `wh − float` (ToNumber) | ToNumber; other types `damaged` |
+| doorway at / w / h, niche at / w / h / y | added (`at + w`: strings concatenate) | numbers within ±12 000", else the doorway / niche question |
+| niche side | `side ‖ 1` | −1 / 1 / missing; other values → niche question |
+
+Outcome per field (both answer strategies) is printed by the test (`numeric fields — …`).
+
+**Counts (round 8 run).** 5 003 random rooms (the last survey completes the 5 000): 4 426 ready (all confirmed after JSON), 399 incomplete (160 no length, 147 no width, 6 both, 86 self-intersection), 178 refused (116 no room ID, 62 repeated). Ready: 418 complete, 2 065 not complete, 1 943 not complete with damaged data; 794 with a damaged count, 174 with a damaged floor place, 1 327 with a PR #29 opening (overlapping groups). Full check: 4 426 random + 159 golden + numeric-matrix rooms.

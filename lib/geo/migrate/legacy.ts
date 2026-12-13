@@ -44,6 +44,18 @@ export const str = (v: unknown): string => (typeof v === "string" ? v : typeof v
 export const validId = (v: unknown): v is string => typeof v === "string" && v.length > 0;
 
 /** A length from a text field, exact (lib/geometry/units grammar), or null when it is not a usable length. */
+/** Coordinates and stored distances the migration accepts: finite and within ±12 000" (the documented size limit,
+ *  `MAX_LENGTH`), so nothing derived from them (lengths, sums, areas) can overflow (B7-3). */
+export const inRange = (v: unknown): v is number => finite(v) && Math.abs(v) <= MAX_LENGTH;
+/** The value the old views compute from a field they use with arithmetic / comparisons (`h > 0`, `Math.min`, `* k`):
+ *  JavaScript's ToNumber for numbers and strings (" 40" → 40, "1e3" → 1000, "abc" → NaN, "" → 0). Any other type
+ *  (boolean, list, object) is reported as not a number: the views would coerce it inconsistently (B7-4). */
+export function coerced(v: unknown): number | "not-a-number" | undefined {
+  if (v === undefined || v === null) return undefined;
+  if (typeof v === "number") return v;
+  if (typeof v === "string") return Number(v);
+  return "not-a-number";
+}
 export function length(v: unknown): number | null {
   const s = str(v);
   if (!s) return null;

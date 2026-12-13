@@ -125,3 +125,10 @@ Still not independent by design: the owner's answers (questions and options) and
 the spec in both the engine and the oracle; the wall IDs are read from the record only to know which saved IDs are
 taken. Domain (M1): the oracle reproduces the stored values exactly; the app's own display rounding (1/10 000") is
 below the 1e-6" tolerance only for values within it, and `"120.00004"` is a boundary golden.
+
+Round 8 additions to the oracle: PR #29 wall IDs by that engine's rule (`room` kept) with the repeated-ID question;
+a skipped opening asked nothing more; coordinates / distances within ±12 000"; partition thickness / height / float by
+ToNumber as `RoomSketch.tsx` (`(w.th||4.5)*k`) and `Room3D.tsx` (`Math.min(H, w.h&&w.h>0?w.h:H)`, `wh-w.float`) compute
+them; doorway / niche numbers only (the views add them); counts by `count||1` under ToNumber; clipping runs measured
+as the model measures the clipped segment. Sizes in the numeric matrix use the old views' `parseInches` grammar
+(shared units module, by design).

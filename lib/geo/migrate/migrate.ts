@@ -82,6 +82,9 @@ function migrate(survey: unknown, roomId: string, opts: { decisions?: Record<str
   };
   const preview = previewOf(record, r.old);
   const payload: Payload = { record, preview };
+  // B7-3 safety net: a payload holding a value JSON cannot carry unchanged (NaN, ±Infinity, a hole) or a number beyond
+  // the safe integers is never offered — the room is reported, not repaired
+  if (numericIssue(payload)) return opts.confirm !== undefined ? stale : { status: "incomplete", reasons: ["numeric-overflow"] };
   const token = tokenOf(f, payload, prev);
   if (opts.confirm === undefined) return { status: "ready", record, preview, token, replaces: st };
   // the confirmation must carry the reviewed payload: its fingerprint must be the token, and it must equal what is
@@ -137,4 +140,12 @@ function previewOf(rec: GeoRecord, old: Map<string, Old>): Preview {
     return item;
   });
   return { shape: rec.shape, geo: rec.geo, floor: rec.floor, floorStatus: rec.floorStatus, walls: rec.provenance, items, complete: rec.coverage.complete };
+}
+
+/** True when the value holds a number JSON would change (non-finite) or beyond ±2⁵³−1, or an array hole / undefined. */
+export function numericIssue(x: unknown): boolean {
+  if (typeof x === "number") return !Number.isFinite(x) || Math.abs(x) > Number.MAX_SAFE_INTEGER;
+  if (Array.isArray(x)) { for (let i = 0; i < x.length; i++) if (!(i in x) || x[i] === undefined || numericIssue(x[i])) return true; return false; }
+  if (x && typeof x === "object") { for (const v of Object.values(x)) if (v !== undefined && numericIssue(v)) return true; return false; }
+  return false;
 }

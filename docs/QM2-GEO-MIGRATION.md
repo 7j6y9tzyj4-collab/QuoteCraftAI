@@ -35,7 +35,7 @@ the fingerprint of the submitted payload, and the submitted payload equals the r
 record with the old token, a token without its payload, or a changed room / floor place is `stale-confirmation`.
 `ok` returns exactly the confirmed payload (plus `migratedAt`).
 
-Questions come in a fixed order — the shape first (with the outline the parts are not read), then the parts, then
+After a `skip` nothing more is asked about that element (B7-2). Questions come in a fixed order — the shape first (with the outline the parts are not read), then the parts, then
 openings, then partitions — and an element's `skip` ends the questions after it for that element. An answer is used
 only for a question that is asked, with an option that is offered; only used answers are stored. A `skip` that
 removed an overlapping opening or a clamped part stays among the used answers.
@@ -68,6 +68,8 @@ disposition table is `CODES` in `lib/geo/migrate/sources.ts`; the oracle keeps i
 **`complete`** is true only when every source is `migrated` or `adjusted`. A damaged floor place does not affect it
 (owner point 1): the room's geometry can be complete while the plan is not (`floorOk` false).
 
+**Numbers (B7-3).** Every coordinate and stored distance is read only within ±12 000" (`MAX_LENGTH`, the documented size limit), so nothing derived can overflow; a place beyond it is not readable (`place-unreadable`). As a last guard a payload holding a non-finite number, a number beyond ±2⁵³−1 or a hole is never offered (`incomplete: numeric-overflow`); the tests require that this guard never fires.
+
 **JSON.** Every result (`ready`, `ok`, `incomplete`, `needs-decision`, `invalid`) holds only values JSON carries unchanged: no non-finite numbers, no holes. The preview and record survive `JSON.stringify` / `JSON.parse` and the deserialized payload confirms.
 
 **Copies (M3, owner point 4).** A counted opening has copies `0…min(N,50)−1`; above 50, copy 50 is one summary with
@@ -85,6 +87,7 @@ and `docs/QM2-GEOMETRY-COMPAT.md`. Question IDs: `room/shape`, `part/<i>/{wall,u
 | no / unusable length or width, too many elements | not migrated (`incomplete`) | — |
 | a collection that is not a list | its contents are not read; `collection` entry `damaged` (H4) | — |
 | height missing / unusable | 96" as the app shows it; `damaged` | — |
+| outline corner beyond ±12 000" | not usable (`outline-out-of-range`, shape `damaged`); never clipped (B7-3) | `room/shape` (rectangle) |
 | outline matching, ≥4 corners, valid, no parts | the outline as stored (`outline-used`) | — |
 | outline with parts, not matching, 3 corners or invalid | outline → every part `skipped` (`part-outline-chosen`); rectangle → shape `partial` when the floor plan draws that outline (`outline-dropped`), else `outline-unused` | `room/shape` (rectangle, outline — only when valid) |
 | part without a wall, list place ≠ A / AB | — | `part/<i>/wall` (sketch, survey, skip) |
@@ -93,16 +96,18 @@ and `docs/QM2-GEOMETRY-COMPAT.md`. Question IDs: `room/shape`, `part/<i>/{wall,u
 | part: no such wall / corner, second cut on a corner | — | `part/<i>/undrawn` (skip) |
 | part drawn smaller than stored | — | `part/<i>/size` (as-drawn → `partial`, skip) |
 | opening without a wall, list place ≠ A | — | `opening/<i>/wall` (sketch, wall-A, skip) |
-| count not a finite, safe, plainly written number (`Infinity`, `NaN`, `"1e309"`, `"abc"`, `" 2"`, beyond ±2⁵³−1, a boolean / list / object) | `damaged` (`count-damaged`): one entry, no copies, no range, no question; never replaced by 0 or null (B6-3) | — |
-| count readable but not a whole 1…50 (`0`, `""`, `-1`, `2.5`, `"2"`, `1000`) | — | `opening/<i>/count` (drawn, one, skip — as drawn allows); copies as in §3 |
-| PR #29 format (`wallId` + `at`) | placed on that engine's walls — the stored outline (saved IDs, else `w<k>`) when it had 4+ corners matching the size, else the rectangle A–D — whatever shape is chosen now; the old view is that saved place (B6-2); taller than the room → asked like an overlap | `opening/<i>/place` (skip) for an unknown wall |
+| count the views cannot read one way: a boolean / list / object, `NaN`, `±Infinity`, or a string the views read as NaN / ±Infinity / beyond ±2⁵³−1 (`"abc"`, `"2x"`, `"1e309"`) | `damaged` (`count-damaged`): one entry, no copies, no range, no question; never replaced by 0 or null (B6-3, B7-4) | — |
+| count readable but not a whole 1…50 (`0`, `""`, `-1`, `2.5`, `"2"`, `" 2"`, `"1e3"`, `1000`: read with ToNumber, as the sketch does) | — | `opening/<i>/count` (drawn, one, skip — as drawn allows); copies as in §3 |
+| PR #29 format (`wallId` + `at`) | placed on that engine's walls — the stored outline (saved IDs, else `w<k>`) when it had 4+ corners matching the size, else the rectangle A–D — whatever shape is chosen now, found by **that engine's** wall IDs (a saved `room` included; B7-1); the old view is that saved place (B6-2); taller than the room → asked like an overlap; `at` / sill beyond ±12 000" → not readable | `opening/<i>/place` (skip) for an unknown wall; (`edge-k`…, skip) when several walls carry the saved ID |
 | drawn segment not on exactly one wall | — | `opening/<i>/place` (skip) |
 | no width / no height band | `damaged` | `opening/<i>/width` / `/height` (skip) |
 | drawn height band ≠ stored height / sill | — | `opening/<i>/height` (as-drawn → `partial`, skip) |
 | kind not clear from the name | — | `opening/<i>/kind` (door, window, passage) |
 | overlapping openings, or one that does not fit its wall's height | — | `opening/<i>/overlap` (skip), repeated until none is left |
 | partition (2D: `th‖4.5`, glass hides the doorway, niche inset with `side‖1`, float dashed; 3D: glass draws only the slab, float hides the doorway, height `min(H, h>0?h:H)`, nothing under 1") | per view as listed below | — |
-| partition: damaged coordinates / thickness | `damaged` | — |
+| partition: coordinates not numbers within ±12 000" (the views add strings as text), thickness / height / float of a type other than number or string | `damaged` | — |
+| partition thickness, height, float as numeric strings (`"6"`, `"40"`, `" 40"`, `"1e3"`) | read with ToNumber, exactly as both views compute them (`(th‖4.5)·k`, `min(H, h>0?h:H)`, `wh − float`) (B7-4) | — |
+| partition doorway / niche numbers | numbers within ±12 000" (the views add them: strings would be concatenated) | as below |
 | partition taller than the room / unusable height | — | `partition/<i>/height` (as-drawn → capped, skip) |
 | float above the partition / unusable float | — | `partition/<i>/float` (as-drawn / without-float, skip) |
 | shorter than 6" | — | `partition/<i>/short` (skip) |
