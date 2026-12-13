@@ -11,7 +11,9 @@ import type { InnerWall, Opening, Part, Room, Survey } from "../survey";
 import { setEdgeLen, moveVertex, type Lock as FloorLock } from "../floorGeo";
 import { fitRoom, isDestructive, MIN_PARTITION, type Change } from "./fit";
 import { ensureIds, repeatedIds, repeatedRoomIds } from "./model";
-import { autoLock, clipSegment, isRect, normalize, openingTrouble, openingWall, partWall, rectParts, removeKeepingWalls, shapeOf, validOutline, type Lock, type P, type Shape } from "./shape";
+import { layout } from "./floor";
+import { isDoor, isPlaced, placeAt, readOpenings, usable, type Spot } from "./openings";
+import { autoLock, clipSegment, isRect, normalize, openingWall, partWall, rectParts, removeKeepingWalls, shapeOf, validOutline, type Lock, type P, type Shape } from "./shape";
 import { MAX_LENGTH, parseLength, same, storeLength, validLength, type Inches } from "./units";
 
 export type Op =
@@ -123,13 +125,25 @@ function step(r: Room, s: Shape | null, op: Op): { room: Room; explicit?: Change
       const o = op.opening;
       if (!o || typeof o.id !== "string" || !o.id) return { error: "no-id" };
       if (idTaken(r, o.id)) return { error: "id-taken" };
-      const room = { ...r, openings: [...(r.openings ?? []), { ...o }] };
-      const e = first(checkOpening(o, room, s)); if (e) return { error: e };
+      const placed = s ? placeNew(o, r, s) : { o };
+      if ("error" in placed) return { error: placed.error };
+      const room = { ...r, openings: [...(r.openings ?? []), placed.o] };
+      const e = first(checkOpening(placed.o, room, s)); if (e) return { error: e };
       return { room };
     }
     case "updateOpening": {
       const i = (r.openings ?? []).findIndex(x => x.id === op.id); if (i < 0) return { error: "no-such-element" };
-      const o = { ...r.openings[i]!, ...op.patch, id: op.id };
+      let o: Opening = { ...r.openings[i]!, ...op.patch, id: op.id };
+      if (o.review && !("review" in op.patch)) delete o.review;   // the owner has looked at it: checked as any other
+      // a placed opening moved to another side by letter goes to the only wall on that side; its wall letter and share
+      // are kept in step with its wall and place, so the current app still draws it where it is
+      if (s && isPlaced(o)) {
+        if (op.patch.wall && op.patch.wallId === undefined) { const on = s.walls.filter(x => x.side === op.patch.wall); if (on.length !== 1) return { error: on.length ? "ambiguous-wall" : "no-such-wall" }; o = { ...o, wallId: on[0]!.id }; }
+        const wall = s.walls.find(x => x.id === o.wallId), w = parseLength(o.w);
+        // a new share t (the current app's way of placing) moves it; otherwise its place in inches stays
+        if (wall && w !== null && typeof op.patch.t === "number" && op.patch.at === undefined) o = { ...o, at: op.patch.t * (wall.length - w) };
+        if (wall && w !== null) o = placeAt(o, wall, o.at!, w, isDoor(o) || typeof o.sill !== "number" ? null : o.sill);
+      }
       const room = { ...r, openings: r.openings.map((x, k) => (k === i ? o : x)) };
       const e = added(checkOpening(o, room, s), checkOpening(r.openings[i]!, r, s)); if (e) return { error: e };
       return { room };
@@ -184,24 +198,97 @@ function step(r: Room, s: Shape | null, op: Op): { room: Room; explicit?: Change
 // one the element already had.
 function checkOpening(o: Opening, room: Room, s: Shape | null): string[] {
   const errs: string[] = [];
-  const w = parseLength(o.w), h = parseLength(o.h), H = parseLength(room.height);
+  const w = parseLength(o.w), h = parseLength(o.h);
   if (!validLength(w) || !validLength(h)) return ["not-a-length"];
   // how many identical doors / windows: a whole number from 1 (a negative or endless count would add wall area)
-  const countOk = o.count === undefined || (Number.isInteger(o.count) && o.count >= 1 && o.count <= 99);
-  if (!countOk) errs.push("not-a-count");
-  // the wall: the saved one, else the one the sketch gives it by its place in the list
-  const index = (room.openings ?? []).findIndex(x => x.id === o.id), side = openingWall(o, Math.max(0, index));
-  const sideOk = SIDES.includes(side);
-  if (!sideOk) errs.push("no-such-wall");
+  if (o.count !== undefined && !(Number.isInteger(o.count) && o.count >= 1 && o.count <= 99)) errs.push("not-a-count");
   if (o.t !== undefined && (typeof o.t !== "number" || !Number.isFinite(o.t) || o.t < 0 || o.t > 1)) errs.push("not-a-position");
-  // all doors and windows of that wall together, where the sketch puts them: they must fit and must not overlap
-  if (s && sideOk) {                       // (an invalid count is read as 1, as the layout reads it)
-    const t = openingTrouble(s, room);
-    if (t.tooLong.has(side)) errs.push("wider-than-wall");
-    else if (t.overlap.has(side)) errs.push("openings-overlap");
-  }
-  if (H !== null && h > H + 1e-9) errs.push("taller-than-room");
+  if (o.at !== undefined && !(typeof o.at === "number" && Number.isFinite(o.at))) errs.push("not-a-position");
+  if (o.sill !== undefined && !(typeof o.sill === "number" && Number.isFinite(o.sill) && o.sill >= 0)) errs.push("not-a-height");
+  if ((o.wallId !== undefined) !== (o.at !== undefined)) errs.push("needs-wall-and-place");
+  if (!o.wallId && !SIDES.includes(openingWall(o, Math.max(0, (room.openings ?? []).findIndex(x => x.id === o.id))))) errs.push("no-such-wall");
+  // where it really is on a real wall, against every other opening of that wall (along it and in height)
+  if (s) { const st = readOpenings(s, room).get(o.id); if (st?.status === "review") errs.push(st.reason ?? "review"); }
   return errs;
+}
+/** A new door or window in the new model: on the wall given by ID (or the only wall on the side given by letter), at
+ *  `at` (or at the share `t`, as the sketch reads it, or else at the start of the first free stretch wide enough);
+ *  a window without a sill sits 12" under the ceiling, as the 3D view puts it. One opening per record. */
+function placeNew(o: Opening, r: Room, s: Shape): { o: Opening } | { error: string } {
+  const w = parseLength(o.w), h = parseLength(o.h);
+  if (!validLength(w) || !validLength(h)) return { error: "not-a-length" };
+  if (o.count !== undefined && o.count !== 1) return { error: "one-opening-per-record" };
+  let wall = o.wallId !== undefined ? s.walls.find(x => x.id === o.wallId) : undefined;
+  if (o.wallId !== undefined && !wall) return { error: "no-such-wall" };
+  if (!wall) {
+    const side = o.wall ?? "A", on = s.walls.filter(x => x.side === side);
+    if (!SIDES.includes(side) || !on.length) return { error: "no-such-wall" };
+    if (on.length > 1) return { error: "ambiguous-wall" };
+    wall = on[0]!;
+  }
+  const H = parseLength(r.height);
+  const sill = isDoor(o) ? null : typeof o.sill === "number" ? o.sill : Math.max(0, (H ?? h) - h - 12);
+  let at = typeof o.at === "number" ? o.at : typeof o.t === "number" && Number.isFinite(o.t) ? o.t * (wall.length - w) : NaN;
+  if (Number.isNaN(at)) {
+    // the first free stretch of the wall's real parts (from its start) that is wide enough, after the openings there
+    const z0 = sill ?? 0, z1 = z0 + h;
+    const busy = [...readOpenings(s, r).values()].flatMap(v => v.spots).filter(p => p.wallId === wall!.id && p.z0 < z1 && z0 < p.z1).sort((a, b) => a.start - b.start);
+    let found: number | null = null;
+    for (const [g0, g1] of usable(s, r, wall)) {
+      let c = g0;
+      for (const p of [...busy.filter(p => p.end > g0 && p.start < g1), { start: g1, end: g1 } as Spot]) {
+        if (p.start - c >= w - 1e-9) { found = c; break; }
+        c = Math.max(c, p.end);
+      }
+      if (found !== null) break;
+    }
+    if (found === null) return { error: "no-free-wall" };
+    at = found;
+  }
+  return { o: placeAt({ ...o, count: 1 }, wall, at, w, sill) };
+}
+/** Old openings (read from a wall letter and a share) rewritten in the new model at exactly the place they are drawn,
+ *  on the walls given ("all" for a change of the room's shape, which would otherwise shift them). A counted one
+ *  becomes one record per opening — the first keeps the ID — and that split is confirmed. Doubtful ones are left. */
+function pinLegacy(r: Room, s: Shape, walls: "all" | "windows" | Set<string>, keep?: string): { room: Room; changes: Change[] } {
+  const read = readOpenings(s, r), changes: Change[] = [];
+  const taken = new Set([...(r.openings ?? []), ...(r.walls ?? []), ...(r.parts ?? []), ...(r.fixtures ?? [])].map(x => x.id));
+  const out: Opening[] = [];
+  let shifted = false;                         // after a split, later openings without a saved wall keep theirs
+  for (const [index, o] of (r.openings ?? []).entries()) {
+    const st = read.get(o.id);
+    if (shifted && !o.wall && !isPlaced(o) && !(st?.spots.length && (walls === "all" || (walls === "windows" ? !isDoor(o) : st.spots.some(p => walls.has(p.wallId)))))) { out.push({ ...o, wall: openingWall(o, index) }); continue; }
+    // every old opening in a wall's spread is pinned together — a doubtful one too, at the very place it is drawn (its
+    // status does not change) — because taking one out of the spread would shift the others (Codex, PR #29)
+    if (!st || isPlaced(o) || !st.spots.length || o.id === keep || (walls === "windows" ? isDoor(o) : walls !== "all" && !st.spots.some(p => walls.has(p.wallId)))) { out.push(o); continue; }
+    const recs = st.spots.map((p, c) => {
+      const wall = s.walls.find(x => x.id === p.wallId)!;
+      let id = o.id;
+      if (c > 0) { let k = c + 1; id = `${o.id}-${k}`; while (taken.has(id)) id = `${o.id}-${++k}`; taken.add(id); }
+      const rec: Opening = placeAt({ ...o, id }, wall, p.start, p.end - p.start, isDoor(o) ? null : p.z0);
+      if (st.status === "review") rec.review = st.reason ?? "review";   // still to be checked by the owner
+      return parseLength(o.w) === null ? { ...rec, w: o.w } : rec;    // an unreadable width is kept as it was typed
+    });
+    if (recs.length > 1) shifted = true;
+    changes.push({ kind: "opening", id: o.id, action: recs.length > 1 ? "split" : "converted", before: o, after: recs });
+    out.push(...recs);
+  }
+  return changes.length ? { room: { ...r, openings: out }, changes } : { room: r, changes };
+}
+/** Which walls' old openings an operation would shift, so they are pinned first. */
+function wallsToPin(op: Op, r: Room, s: Shape): "all" | "windows" | Set<string> | null {
+  // a change of the room's height moves old windows drawn under the ceiling; a change of length, width or shape moves
+  // old openings drawn by share along the wall — so those are pinned first
+  if (op.type === "setSize" && op.dim === "height") return "windows";
+  if (["setSize", "setWall", "moveCorner", "setOutline", "clearOutline"].includes(op.type)) return "all";
+  const read = readOpenings(s, r), set = new Set<string>();
+  const wallOf = (o: Opening) => (o.wallId ? o.wallId : s.walls.filter(x => x.side === (o.wall ?? "A")).length === 1 ? s.walls.find(x => x.side === (o.wall ?? "A"))!.id : null);
+  if (op.type === "addOpening") { const id = op.opening ? wallOf(op.opening) : null; if (id) set.add(id); }
+  if (op.type === "updateOpening" || op.type === "removeOpening") {
+    for (const p of read.get(op.id)?.spots ?? []) set.add(p.wallId);
+    if (op.type === "updateOpening" && (op.patch.wall || op.patch.wallId)) { const id = wallOf({ ...(r.openings.find(x => x.id === op.id) ?? {}), ...op.patch } as Opening); if (id) set.add(id); }
+  }
+  return set.size ? set : null;
 }
 function checkPartition(w: InnerWall, s: Shape | null): string[] {
   if (![w.x1, w.y1, w.x2, w.y2].every(v => typeof v === "number" && Number.isFinite(v))) return ["not-a-number"];
@@ -265,15 +352,35 @@ export function apply(room: Room, op: Op, opts: ApplyOptions = {}): Result {
   let st: ReturnType<typeof step>;
   try { st = step(r, s, op); } catch { return bad("unknown-operation"); }
   if ("error" in st) return bad(st.error);
+  // old openings this change would shift (their place is a share of the wall) are first written in the new model at
+  // the place they are drawn, so nothing moves without being listed; then the operation runs on that room
+  let r2 = r, pinChanges: Change[] = [];
+  const which = s && st.room !== r && JSON.stringify(st.room) !== JSON.stringify(r) ? wallsToPin(op, r, s) : null;
+  if (s && which) {
+    // a doubtful old opening the owner is editing stays in the old form (its own fields change, nothing else)
+    const keep = op.type === "updateOpening" && readOpenings(s, r).get(op.id)?.status === "review" ? op.id : undefined;
+    const pin = pinLegacy(r, s, which, keep);
+    if (pin.changes.length) {
+      r2 = pin.room; pinChanges = pin.changes;
+      try { st = step(r2, s, op); } catch { return bad("unknown-operation"); }
+      if ("error" in st) return bad(st.error);
+    }
+  }
   const s2 = shapeOf(st.room);
   if (s2) { const e = validOutline(s2.pts); if (e) return bad(e); }
   if (s2 && (s2.box.x1 - s2.box.x0 > MAX_LENGTH || s2.box.y1 - s2.box.y0 > MAX_LENGTH)) return bad("not-a-length");
-  const fitted = s2 ? fitRoom(st.room, s2) : { room: st.room, changes: [] as Change[] };
+  const fitted = s2 ? fitRoom(st.room, s2, { room: r2, shape: s }) : { room: st.room, changes: [] as Change[] };
   // the real floor after fitting (cut corners and niche bays) must be a usable outline too: no overlapping bays, no
   // cuts that meet, no pinched corners — otherwise the operation is refused
   const s3 = s2 ? shapeOf(fitted.room) : null;
   if (s3) { const e = validOutline(s3.boundary); if (e) return bad(e === "walls-cross" ? "parts-overlap" : e); }
-  const changes = st.explicit ? [st.explicit, ...fitted.changes] : fitted.changes;
+  const changes = [...pinChanges, ...(st.explicit ? [st.explicit] : []), ...fitted.changes];
+  // no opening that was fine may end up doubtful unless that is listed for the owner (an edit to one doubtful opening
+  // can never push a fine one aside)
+  if (s && s3) {
+    const was = readOpenings(s, r2), now = readOpenings(s3, fitted.room);
+    for (const [id, v] of now) if (v.status === "review" && was.get(id) && was.get(id)!.status !== "review" && !changes.some(c => c.id === id && c.action === "needs-review")) return bad(v.reason ?? "openings-overlap");
+  }
   if (changes.some(isDestructive) && !opts.confirm) return { ok: false, reason: "needs-confirm", preview: fitted.room, changes };
   // nothing really changed (the same value again, an edit to what it already was): the room given is returned as it is
   // — the same object, without the IDs ensureIds would add to an old project — so callers keep their state, the work
@@ -301,13 +408,25 @@ export function applyToSurvey(survey: Survey, roomId: string, op: Op | Op[], opt
   if (repeatedRoomIds(survey).has(roomId)) return { ok: false, reason: "invalid", error: "ambiguous-room" };
   const i = survey.rooms.findIndex(r => r.id === roomId);
   if (i < 0) return { ok: false, reason: "invalid", error: "no-such-room" };
-  const res = Array.isArray(op) ? applyAll(survey.rooms[i]!, op, opts) : apply(survey.rooms[i]!, op, opts);
+  // the room's place on the floor plan is fixed before its shape changes (a room without a saved place takes the
+  // place the floor plan shows it at), so an outline whose origin moves keeps the room where it is (Codex, PR #29)
+  const orig = survey.rooms[i]!, unplaced = survey.rooms.some(r => !r.floorPos);
+  const lay = unplaced ? layout(survey.rooms) : new Map<string, P>();
+  const p0: P = orig.floorPos ? [orig.floorPos.x, orig.floorPos.y] : lay.get(orig.id)!;
+  const start = orig.floorPos ? orig : { ...orig, floorPos: { x: p0[0], y: p0[1] } };
+  const res = Array.isArray(op) ? applyAll(start, op, opts) : apply(start, op, opts);
   if (!res.ok) return res;
   // an operation that changed nothing (the same value committed again) leaves the survey — and the work plan — as is:
   // apply() then returns the very room it was given, so there is no new state and no extra Undo step
-  if (res.room === survey.rooms[i]) return { ok: true, changes: res.changes, survey };
-  const room: Room = { ...res.room, plan: undefined };
-  return { ok: true, changes: res.changes, survey: { ...survey, ...(opts.now ? { updatedAt: opts.now } : {}), rooms: survey.rooms.map((r, k) => (k === i ? room : r)) } };
+  if (res.room === start) return { ok: true, changes: res.changes, survey };
+  let room: Room = { ...res.room, plan: undefined };
+  // the place stays unsaved if it did not need to change
+  if (!orig.floorPos && room.floorPos && room.floorPos.x === p0[0] && room.floorPos.y === p0[1]) { const { floorPos: _f, ...rest } = room; room = rest as Room; }
+  let rooms = survey.rooms.map((r, k) => (k === i ? room : r));
+  // a change to this room never moves another: rooms without a saved place keep the place they were shown at
+  const after = unplaced ? layout(rooms) : lay;
+  if (unplaced) rooms = rooms.map(r => { if (r.floorPos || r.id === room.id) return r; const a = after.get(r.id)!, b = lay.get(r.id)!; return a[0] === b[0] && a[1] === b[1] ? r : { ...r, floorPos: { x: b[0], y: b[1] } }; });
+  return { ok: true, changes: res.changes, survey: { ...survey, ...(opts.now ? { updatedAt: opts.now } : {}), rooms } };
 }
 
 /** True when the room is in a state the engine can produce: parts fitted, outline usable. */

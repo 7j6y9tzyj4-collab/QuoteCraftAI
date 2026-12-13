@@ -1,7 +1,7 @@
 import {parseLength} from "./geometry/units";
 import {measureRoom} from "./geometry/measure";
 // Огляд об'єкта: кімнати з розмірами в дюймах (з дробами), фото, нотатки, AI-план робіт.
-export type Opening={id:string;name:string;w:string;h:string;count:number;/** стіна A/B/C/D на ескізі */wall?:string;/** двері: всередину/назовні */swing?:"in"|"out";/** петлі: ліворуч/праворуч (дивлячись з кімнати) */hinge?:"left"|"right";/** положення на стіні 0..1 */t?:number;/** вікно: низ над підлогою, дюйми (зі скану) */sill?:number};
+export type Opening={id:string;name:string;w:string;h:string;count:number;/** стіна A/B/C/D на ескізі */wall?:string;/** двері: всередину/назовні */swing?:"in"|"out";/** петлі: ліворуч/праворуч (дивлячись з кімнати) */hinge?:"left"|"right";/** положення на стіні 0..1 */t?:number;/** вікно: низ над підлогою, дюйми (зі скану) */sill?:number;/** геометричне ядро: стіна за її сталим ID і точне місце від початку стіни, дюйми (нова модель прорізів) */wallId?:string;at?:number;/** геометричне ядро: старий проріз, який треба перевірити власнику (причина) */review?:string};
 /** сантехніка й обладнання на плані */
 export type Fixture={id:string;type:string;wall:string;/** душ без власного скла (скло/двері намальовані окремо стінами) */noGlass?:boolean;/** 0..1 вздовж стіни */t:number;w:number;d:number;label?:string;fromPhoto?:boolean;/** зі LiDAR-скану (точне положення) */fromScan?:boolean;/** варіант 3D-моделі (див. FIXTURE_MODELS) */model?:string;/** висота предмета, дюйми (зі скану) */h?:number;/** низ над підлогою, дюйми (навісні: ТВ, шафки) */y?:number;/** відступ від стіни в кімнату, дюйми (окремостоячі: диван посеред кімнати, килим) */off?:number};
 export const FIXTURES:Record<string,{name:string;w:number;d:number}>={

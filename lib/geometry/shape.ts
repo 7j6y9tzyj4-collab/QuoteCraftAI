@@ -238,52 +238,10 @@ export function sideSpan(s: Shape, side: string): { a: P; b: P; length: number; 
   return { a: seg[0], b: seg[1], length: Math.hypot(seg[1][0] - seg[0][0], seg[1][1] - seg[0][1]), wallId: side };
 }
 
-/** How much wall side A–D has for doors and windows: on a drawn room the outline's wall on that side; on a length ×
- *  width room the wall left between its cut corners (a cut corner takes part of the wall away — Codex, PR #29). */
-export function openingSpan(s: Shape, r: Room, side: string): number {
-  if (s.drawn) return sideSpan(s, side).length;
-  const k = ["A", "B", "C", "D"].indexOf(side);
-  if (k < 0) return sideSpan(s, side).length;
-  return Math.max(0, rectParts(r, s.box.x1 - s.box.x0, s.box.y1 - s.box.y0).free(k).free);
-}
-
 /** Remove one element from a list whose elements may take their wall from their place in the list: every element
  *  after it that has no saved wall gets the wall it had, so removing one never moves another to a different wall. */
 export function removeKeepingWalls<T extends { wall?: string }>(list: T[], at: number, wallOf: (x: T, i: number) => string): T[] {
   return list.filter((_, i) => i !== at).map((x, j) => (j >= at && !x.wall ? { ...x, wall: wallOf(x, j + 1) } : x));
-}
-
-export type OpeningSpot = { id: string; index: number; copy: number; start: number; end: number };
-/** Where every door and window sits on its wall, placed exactly as the room sketch places them: an opening with a
- *  place t starts at t × (wall − width); the others (and further copies of a counted one) follow in order with equal
- *  gaps. The wall is the one doors and windows can use (openingSpan). Lengths along the wall from its start. */
-export function openingLayout(s: Shape, r: Room): Map<string, { span: number; spots: OpeningSpot[] }> {
-  const m = new Map<string, { span: number; spots: OpeningSpot[] }>();
-  const list = (r.openings ?? []).map((o, index) => ({ o, index, side: openingWall(o, index), w: parseLength(o.w) ?? 0, n: Number.isInteger(o.count) && o.count >= 1 ? o.count : 1 }));
-  for (const side of SIDE_KEYS) {
-    const on = list.filter(x => x.side === side);
-    if (!on.length) continue;
-    const span = openingSpan(s, r, side), total = on.reduce((a, x) => a + x.w * x.n, 0);
-    const gap = Math.max(0, (span - total) / (on.length + 1));
-    let cur = gap; const spots: OpeningSpot[] = [];
-    for (const x of on) for (let c = 0; c < x.n; c++) {
-      const start = typeof x.o.t === "number" && c === 0 ? Math.max(0, Math.min(span - x.w, x.o.t * (span - x.w))) : cur;
-      spots.push({ id: x.o.id, index: x.index, copy: c, start, end: start + x.w });
-      cur = start + x.w + gap;
-    }
-    m.set(side, { span, spots });
-  }
-  return m;
-}
-/** The sides where two doors / windows overlap, or where they do not all fit. */
-export function openingTrouble(s: Shape, r: Room): { overlap: Set<string>; tooLong: Set<string> } {
-  const overlap = new Set<string>(), tooLong = new Set<string>();
-  for (const [side, { span, spots }] of openingLayout(s, r)) {
-    if (spots.reduce((a, x) => a + (x.end - x.start), 0) > span + 1e-9) tooLong.add(side);
-    const sorted = [...spots].sort((a, b) => a.start - b.start);
-    for (let i = 1; i < sorted.length; i++) if (sorted[i]!.start < sorted[i - 1]!.end - 1e-9) { overlap.add(side); break; }
-  }
-  return { overlap, tooLong };
 }
 
 /** Shift the corners so the smallest x and y are 0; the shift is returned so the room's place on the floor moves with

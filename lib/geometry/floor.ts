@@ -3,7 +3,7 @@
 // a row, 36" apart, as the floor plan always did. Moving one room fixes every other room's current place in the same
 // step, so moving a room never moves another (Codex, PR #28 round 5). Exact: no rounding. Pure.
 import type { Room, Survey } from "../survey";
-import { shapeOf, type P } from "./shape";
+import { outlineCounts, type P } from "./shape";
 import { parseLength } from "./units";
 
 export const GAP = 36;
@@ -13,7 +13,7 @@ export function layout(rooms: Room[]): Map<string, P> {
   let x = 0; const m = new Map<string, P>();
   for (const r of rooms) {
     // a room still being measured keeps what is known: its length, else 120" (as the floor plan always did — Codex, #29)
-    const s = shapeOf(r), w = s ? s.box.x1 : (parseLength(r.length) ?? 120);
+    const w = outlineCounts(r) ? Math.max(...r.outline!.pts.map(p => p[0])) : (parseLength(r.length) ?? 120);
     const pos: P = r.floorPos ? [r.floorPos.x, r.floorPos.y] : [x, 0];
     m.set(r.id, pos);
     x = r.floorPos ? Math.max(x, r.floorPos.x + w + GAP) : x + w + GAP;

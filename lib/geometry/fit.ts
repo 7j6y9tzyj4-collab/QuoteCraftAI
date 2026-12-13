@@ -2,21 +2,24 @@
 // One check, run by the engine after a committed change to a room's size or shape (never while a size is being
 // typed): every partition, door, window, niche and cut corner is compared with the room's new shape.
 //   partition   cut to the stretch still inside the room; removed when less than 6" is left;
-//   door/window narrowed so all of them (count × width) fit the wall left between cut corners, lowered to the room's height (its place `t`
-//               is a share of the free length, so it always fits);
+//   door/window (openings.ts) one that was correctly placed before the change and is not any more is put back on its
+//               wall — slid along it, narrowed or lowered — or, when that is impossible, marked for the owner to check;
+//               old openings that were already doubtful are left exactly as they are (marked for checking);
 //   niche       shortened to the free part of its wall; cut corner shortened to 1" less than its walls (as the sketch
 //               draws them). Partitions are checked against the room's real floor: cut corners out, niche bays in.
-// Every adjustment is returned as a change, so nothing is altered silently: the engine asks for confirmation before
-// it keeps a removal or a resize, and Undo puts the whole room back. Exact: no rounding.
+// Every adjustment is returned as a change, and every change needs the owner's confirmation (moving a door included);
+// Undo puts the whole room back. Exact: no rounding.
 import type { InnerWall, Opening, Part, Room } from "../survey";
-import { clipSegment, openingLayout, openingTrouble, partWall, rectParts, shapeOf, type Shape } from "./shape";
+import { clipSegment, partWall, rectParts, shapeOf, type Shape } from "./shape";
+import { isDoor, placeAt, readOpenings, usable, type Spot } from "./openings";
 import { parseLength, storeLength, same } from "./units";
 
 export type ChangeKind = "partition" | "opening" | "niche" | "cut" | "outline";
-export type ChangeAction = "clipped" | "removed" | "narrowed" | "shortened" | "moved" | "corrected";
+export type ChangeAction = "clipped" | "removed" | "narrowed" | "shortened" | "moved" | "corrected" | "converted" | "split" | "needs-review";
 export type Change = { kind: ChangeKind; id: string; action: ChangeAction; before: unknown; after?: unknown };
-/** Removing or resizing something the owner placed needs their confirmation; sliding a door along its wall does not. */
-export const isDestructive = (c: Change) => c.action !== "moved";
+/** Every change to what the owner placed needs their confirmation — removing, resizing, moving, splitting, or marking
+ *  for review. Only rewriting an old opening in the new model at exactly the same place ("converted") does not. */
+export const isDestructive = (c: Change) => c.action !== "converted";
 
 export const MIN_PARTITION = 6;   // a partition shorter than 6" is not kept
 
@@ -31,7 +34,7 @@ function fitAlong<E extends { at: number; w: number }>(e: E, shift: number, len:
   return { e: { ...e, at, w }, action };
 }
 
-export function fitRoom(room: Room, s: Shape): { room: Room; changes: Change[] } {
+export function fitRoom(room: Room, s: Shape, before?: { room: Room; shape: Shape | null }): { room: Room; changes: Change[] } {
   const changes: Change[] = [];
   const L = s.box.x1 - s.box.x0, W = s.box.y1 - s.box.y0, H = parseLength(room.height);
 
@@ -92,52 +95,45 @@ export function fitRoom(room: Room, s: Shape): { room: Room; changes: Change[] }
     walls.push(after);
   }
 
-  // 3. doors and windows, each on its own: a whole-number count, a place on the wall, no taller than the room
-  let openings: Opening[] = (room.openings ?? []).map(o => {
-    const h = parseLength(o.h);
-    let next = o;
-    // an old project's count that is not a whole number from 1 would add wall area: corrected to 1, with confirmation
-    if (o.count !== undefined && !(Number.isInteger(o.count) && o.count >= 1 && o.count <= 99)) {
-      next = { ...next, count: 1 };
-      changes.push({ kind: "opening", id: o.id, action: "corrected", before: o, after: next });
-    }
-    // a place outside 0..1 is put back on the wall (the sketch draws it at the end anyway)
-    if (typeof next.t === "number" && !(next.t >= 0 && next.t <= 1)) {
-      const t = Number.isFinite(next.t) && next.t > 1 ? 1 : 0, moved = { ...next, t };
-      changes.push({ kind: "opening", id: o.id, action: "moved", before: next, after: moved });
-      next = moved;
-    }
-    if (h !== null && H !== null && h > H) {
-      const lower = { ...next, h: storeLength(H) };
-      changes.push({ kind: "opening", id: o.id, action: "shortened", before: next, after: lower });
-      next = lower;
-    }
-    return next;
-  });
-  // 4. doors and windows together, wall by wall (Codex, PR #29): all of them must fit the wall — if not, each is
-  //    narrowed in proportion (a resize: confirmed) — and none may overlap another — if they do, the ones placed by
-  //    hand are spread evenly along the wall instead (a move), as the sketch spreads openings without a place
-  const withOpenings = (list: Opening[]): Room => ({ ...fittedParts, openings: list });
-  for (const [side, { span, spots }] of openingLayout(s, withOpenings(openings))) {
-    const total = spots.reduce((x, p) => x + (p.end - p.start), 0);
-    if (total > span + 1e-9 && total > 0) {
-      const f = span / total, ids = new Set(spots.map(p => p.index));
-      openings = openings.map((o, i) => {
-        if (!ids.has(i)) return o;
-        const next = { ...o, w: storeLength((parseLength(o.w) ?? 0) * f) };
-        changes.push({ kind: "opening", id: o.id, action: "narrowed", before: o, after: next });
-        return next;
-      });
-    }
-    if (openingTrouble(s, withOpenings(openings)).overlap.has(side)) {
-      const ids = new Set(spots.map(p => p.index));
-      openings = openings.map((o, i) => {
-        if (!ids.has(i) || typeof o.t !== "number") return o;
-        const next = { ...o }; delete next.t;
-        changes.push({ kind: "opening", id: o.id, action: "moved", before: o, after: next });
-        return next;
-      });
-    }
+  // 3. doors and windows: only those this change made wrong are handled (put back on their wall, or marked)
+  let openings: Opening[] = room.openings ?? [];
+  if (before?.shape && openings.length) {
+    const was = readOpenings(before.shape, before.room);
+    // a doubtful opening stays doubtful until the owner looks at it: a change elsewhere (a longer wall, say) never
+    // quietly makes it count again, where it could collide with openings that are fine (Codex, PR #29)
+    openings = openings.map(o => { const b = was.get(o.id); return b && b.status === "review" && !o.review && b.spots.length ? { ...o, review: b.reason ?? "review" } : o; });
+    const now = readOpenings(s, { ...fittedParts, walls, openings });
+    const taken: Spot[] = [...now.values()].filter(v => v.status !== "review").flatMap(v => v.spots);
+    const overlaps = (sp: Spot) => taken.some(t => t.id !== sp.id && t.wallId === sp.wallId && sp.start < t.end - 1e-6 && t.start < sp.end - 1e-6 && sp.z0 < t.z1 - 1e-6 && t.z0 < sp.z1 - 1e-6);
+    openings = openings.map(o => {
+      const b0 = was.get(o.id), a0 = now.get(o.id);
+      if (!b0 || b0.status === "review" || !a0 || a0.status !== "review") return o;
+      const review = () => { changes.push({ kind: "opening", id: o.id, action: "needs-review", before: o }); return o; };
+      if (b0.spots.length !== 1) return review();                       // an old counted opening: the owner decides
+      const sp = b0.spots[0]!;
+      // its wall: the same wall ID, else (a new drawing) the only wall on the same side
+      const wall = s.walls.find(x => x.id === sp.wallId) ?? (o.wall ? (s.walls.filter(x => x.side === o.wall).length === 1 ? s.walls.find(x => x.side === o.wall) : undefined) : undefined);
+      if (!wall) return review();
+      const segs = usable(s, { ...fittedParts, openings }, wall);
+      if (!segs.length) return review();
+      const w0 = sp.end - sp.start, h0 = parseLength(o.h) ?? 0;
+      const seg = segs.reduce((best, g) => (Math.abs(Math.max(g[0], Math.min(sp.start, g[1])) - sp.start) < Math.abs(Math.max(best[0], Math.min(sp.start, best[1])) - sp.start) ? g : best));
+      const w = Math.min(w0, seg[1] - seg[0]), at = Math.max(seg[0], Math.min(sp.start, seg[1] - w));
+      let z0 = sp.z0, h = h0; const Hn = H ?? Infinity;
+      if (z0 + h > Hn) { if (!isDoor(o)) z0 = Math.max(0, Hn - h); if (z0 + h > Hn) h = Hn - z0; }
+      if (!(w > 0 && h > 0)) return review();
+      const spot: Spot = { ...sp, wallId: wall.id, start: at, end: at + w, z0, z1: z0 + h };
+      if (overlaps(spot)) return review();
+      const next = placeAt({ ...o, h: h !== h0 ? storeLength(h) : o.h }, wall, at, w, isDoor(o) ? null : z0);
+      taken.push(spot);
+      // the same place in the room (same wall start and direction, same offset, size and height) is only a rewrite
+      const ow = before.shape!.walls.find(x => x.id === sp.wallId);
+      const sameLine = !!ow && Math.abs(ow.a[0] - wall.a[0]) < 1e-6 && Math.abs(ow.a[1] - wall.a[1]) < 1e-6
+        && Math.abs((ow.b[0] - ow.a[0]) / ow.length - (wall.b[0] - wall.a[0]) / wall.length) < 1e-9 && Math.abs((ow.b[1] - ow.a[1]) / ow.length - (wall.b[1] - wall.a[1]) / wall.length) < 1e-9;
+      const still = sameLine && Math.abs(at - sp.start) < 1e-9 && Math.abs(w - w0) < 1e-9 && Math.abs(h - h0) < 1e-9 && Math.abs(z0 - sp.z0) < 1e-9;
+      changes.push({ kind: "opening", id: o.id, action: still ? "converted" : w < w0 - 1e-9 ? "narrowed" : h < h0 - 1e-9 ? "shortened" : "moved", before: o, after: next });
+      return next;
+    });
   }
 
   if (!changes.length) return { room, changes };

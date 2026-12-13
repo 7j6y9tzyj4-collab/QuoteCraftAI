@@ -12,7 +12,8 @@
 //   6. performance on a large floor plan.
 import assert from "node:assert/strict";
 import { parseLength, storeLength, fmtLength, round1, validLength } from "../../lib/geometry/units.ts";
-import { shapeOf, outlineCounts, validOutline, isRect, inside, polyArea, openingLayout, openingTrouble } from "../../lib/geometry/shape.ts";
+import { shapeOf, outlineCounts, validOutline, isRect, inside, polyArea } from "../../lib/geometry/shape.ts";
+import { readOpenings, openingsToReview, usable } from "../../lib/geometry/openings.ts";
 import { measureRoom, measureRooms } from "../../lib/geometry/measure.ts";
 import { fitRoom } from "../../lib/geometry/fit.ts";
 import { ensureIds, ensureSurveyIds, repeatedIds, wallIds } from "../../lib/geometry/model.ts";
@@ -191,7 +192,7 @@ for (let i = 0; i < 3000; i++) {
   eq({ ...fixed, openings: fixed.openings.map(({ id: _id, ...o }) => o), walls: fixed.walls.map(({ id: _id, ...o }) => o), parts: fixed.parts.map(({ id: _id, ...o }) => o) },
     { ...old, openings: old.openings.map(({ id: _id, ...o }) => o), walls: old.walls.map(({ id: _id, ...o }) => o), parts: old.parts.map(({ id: _id, ...o }) => o) }, "ensureIds changes nothing but IDs");
   eq(roomAreas(fixed), legacy.roomAreas(old), "an old room measures as before");
-  const res = apply(old, { type: "setSize", dim: "height", value: 100 });
+  const res = apply(old, { type: "setSize", dim: "height", value: 100 }, { confirm: true });   // its counted window is split: confirmed
   ok(res.ok && res.room.height === "100", "an old room without IDs can be edited"); }
 { const stale = { id: "s", name: "", length: "130", width: "96", height: "96", outline: { pts: [[0, 0], [120, 0], [120, 96], [0, 96]] }, openings: [], photos: [], notes: "" };
   ok(!outlineCounts(stale) && !shapeOf(stale).drawn && shapeOf(stale).box.x1 === 130, "an outline that no longer matches length × width is ignored, as before"); }
@@ -203,6 +204,27 @@ for (let i = 0; i < 3000; i++) {
 // =====================================================================================================================
 // 4. ≥ 10 000 random scenarios: atomic, no mutation, parts inside, confirmation, stable IDs, exact undo / redo
 // =====================================================================================================================
+/** The opening rules after an operation: an opening that was fine before is fine after (or its change says it needs
+ *  the owner's check); every opening that is fine sits on a real wall's existing part, under the ceiling, and no two
+ *  overlap (along the wall and in height); so no wall loses more area than it has. */
+function checkOpeningsAfter(before, after, s, changes) {
+  const sb = shapeOf(before), was = sb ? readOpenings(sb, before) : new Map(), now = readOpenings(s, after), Hh = parseLength(after.height);
+  for (const o of after.openings ?? []) {
+    const a = now.get(o.id), b = was.get(o.id);
+    if (a.status === "review") ok(!b || b.status === "review" || changes.some(c => (c.id === o.id && c.action === "needs-review") || (Array.isArray(c.after) && c.after.some(x => x.id === o.id))) || !(before.openings ?? []).some(x => x.id === o.id), "an opening that was fine is never silently made doubtful");
+    if (a.status === "review") continue;
+    for (const p of a.spots) {
+      const wall = s.walls.find(w => w.id === p.wallId);
+      ok(wall && usable(s, after, wall).some(([g0, g1]) => p.start >= g0 - 1e-6 && p.end <= g1 + 1e-6), "an opening sits on a part of a real wall that exists");
+      ok(Hh === null || p.z1 <= Hh + 1e-6, "under the ceiling");
+    }
+  }
+  const spots = [...now.values()].filter(v => v.status !== "review").flatMap(v => v.spots);
+  for (let i = 0; i < spots.length; i++) for (let j = i + 1; j < spots.length; j++) {
+    const a = spots[i], b = spots[j];
+    ok(a.wallId !== b.wallId || !(a.start < b.end - 1e-6 && b.start < a.end - 1e-6 && a.z0 < b.z1 - 1e-6 && b.z0 < a.z1 - 1e-6), "no two openings overlap");
+  }
+}
 const elementIds = r => new Map([...(r.openings ?? []).map(x => [x.id, "opening"]), ...(r.walls ?? []).map(x => [x.id, "partition"]), ...(r.parts ?? []).map(x => [x.id, x.kind === "cut" ? "cut" : "niche"])]);
 function randomOp(r) {
   const s = shapeOf(r);
@@ -213,7 +235,10 @@ function randomOp(r) {
     case 1: case 2: return { type: "setWall", wall: s ? pick(s.walls).id : "A", value: len() };
     case 3: return { type: "moveCorner", index: int(-1, (s?.pts.length ?? 4)), to: s ? [s.pts[0][0] + sixteenth(-24, 24), s.pts[0][1] + sixteenth(-24, 24)] : [0, 0] };
     case 4: { const o = randomOutline(); return { type: "setOutline", pts: R() < 0.05 ? [[0, 0], [10, 10], [10, 0], [0, 10]] : o.pts }; }
-    case 5: return { type: "addOpening", opening: { id: uid("o"), name: "Door", w: storeLength(len()), h: "80", count: 1, wall: pick(["A", "B", "C", "D", "E"]), t: R() } };
+    case 5: {
+      if (R() < 0.5 && s) { const wall = pick(s.walls); return { type: "addOpening", opening: { id: uid("o"), name: pick(["Door", "Window"]), w: storeLength(sixteenth(12, 48)), h: storeLength(sixteenth(12, 84)), count: 1, wallId: wall.id, at: R() * wall.length, ...(R() < 0.5 ? { sill: sixteenth(0, 60) } : {}) } }; }
+      return { type: "addOpening", opening: { id: uid("o"), name: "Door", w: storeLength(len()), h: "80", count: 1, wall: pick(["A", "B", "C", "D", "E"]), t: R() } };
+    }
     case 6: return { type: "updateOpening", id: someId(r.openings), patch: { w: storeLength(len()) } };
     case 7: return { type: "removeOpening", id: someId(r.openings) };
     case 8: { const x = s ? s.box.x1 * R() : 10, y = s ? s.box.y1 * R() : 10; return { type: "addPartition", partition: { id: uid("p"), x1: x, y1: y, x2: x, y2: y + sixteenth(-60, 120), th: 4.5 } }; }
@@ -227,6 +252,9 @@ function randomOp(r) {
 let scenarios = 0, refused = 0, confirmed = 0, plain = 0, noops = 0;
 for (let seq = 0; seq < 2500; seq++) {
   let room = ensureIds(furnish(randomRoom()));
+  // mixed formats: some rooms also carry old-style openings saved by the current app (wall letter / share / count,
+  // or nothing at all), added raw — the engine must read them without changing them unless an edit needs it
+  if (R() < 0.4) room = { ...room, openings: [...room.openings, ...Array.from({ length: int(1, 3) }, () => ({ id: uid("old"), name: pick(["Door", "Window", "Вікно"]), w: storeLength(sixteenth(12, 40)), h: storeLength(sixteenth(20, 80)), count: pick([1, 1, 2]), ...(R() < 0.7 ? { wall: pick(["A", "B", "C", "D"]) } : {}), ...(R() < 0.5 ? { t: R() } : {}) }))] };
   const states = [room];
   for (let k = 0; k < 5; k++) {
     const before = deepFreeze(room), snapshot = JSON.stringify(before), op = randomOp(before);
@@ -251,13 +279,7 @@ for (let seq = 0; seq < 2500; seq++) {
       for (const w of after.walls ?? []) ok(inside(s.boundary, (w.x1 + w.x2) / 2, (w.y1 + w.y2) / 2) && inside(s.boundary, w.x1, w.y1) && inside(s.boundary, w.x2, w.y2), "partition inside the room's real floor");
       ok(near(measureRoom(after).floorSqft * 144, refFloorIn2(after), 1e-9), "area = independent reference after the change");
       ok(near(scanArea(s.boundary), refFloorIn2(after), 1e-9), "the floor drawn (boundary) has exactly the measured area");
-      const tr = openingTrouble(s, after);
-      ok(tr.overlap.size === 0 && tr.tooLong.size === 0, "doors and windows never overlap and always fit their wall together");
-      const Hh = parseLength(after.height);
-      if (Hh) for (const [, { span, spots }] of openingLayout(s, after)) {
-        const area = spots.reduce((a, p) => a + (p.end - p.start) * Math.min(Hh, parseLength(after.openings[p.index].h) ?? 0), 0);
-        ok(area <= span * Hh + 1e-6, "no wall loses more area to its openings than it has (no double subtraction)");
-      }
+      checkOpeningsAfter(before, after, s, res.ok ? res.changes : res.changes);
     }
     // IDs: unique, unchanged for what stays, and nothing disappears without being listed as a removal
     const B = elementIds(before), A = elementIds(after);
@@ -356,7 +378,7 @@ const survey = rooms => ({ id: "sv", date: "", title: "", rooms, notes: "", crea
   ok(both.ok && parseLength(both.room.length) === 144 && both.room.openings.length === 2, "#28: both edits applied");
   const r0 = deepFreeze(base());
   const none = applyAll(r0, [{ type: "setWall", wall: "A", value: 144 }, { type: "addOpening", opening: { id: "w9", name: "Window", w: "500", h: "48", count: 1, wall: "B" } }]);
-  ok(!none.ok && none.error === "wider-than-wall", "#28: if one edit is impossible, none is kept"); }
+  ok(!none.ok && none.reason === "invalid" && none.error === "no-free-wall", "#28: if one edit is impossible, none is kept"); }
 { // #28-7 decimal commas
   eq([parseLength("10,5"), parseLength("120,25"), parseLength("7,75 in")], [10.5, 120.25, 7.75], "#28: decimal comma read as a point"); }
 { // #28-10 the resized size follows the wall's own direction (covered for every start above)
@@ -388,7 +410,7 @@ const survey = rooms => ({ id: "sv", date: "", title: "", rooms, notes: "", crea
 { // #28-14 (round 5, partitions) a drawn room that is resized by its length becomes a rectangle only after confirmation
   const r = deepFreeze({ ...base(), walls: [], parts: [], outline: { pts: [[0, 0], [72, 0], [72, 36], [120, 36], [120, 96], [0, 96]] } });
   const res = apply(r, { type: "setSize", dim: "length", value: 130 });
-  ok(!res.ok && res.reason === "needs-confirm" && res.changes[0].kind === "outline", "a drawn outline is not dropped without asking");
+  ok(!res.ok && res.reason === "needs-confirm" && res.changes.some(c => c.kind === "outline" && c.action === "removed"), "a drawn outline is not dropped without asking");
   const rect = { ...r, outline: { pts: [[0, 0], [120, 0], [120, 96], [0, 96]] } };
   const res2 = apply(rect, { type: "setSize", dim: "length", value: 130 });
   ok(res2.ok && parseLength(res2.room.length) === 130 && !res2.room.outline, "a drawn plain rectangle just takes the new length (nothing is lost)"); }
@@ -462,8 +484,8 @@ const survey = rooms => ({ id: "sv", date: "", title: "", rooms, notes: "", crea
   const r = deepFreeze(base());
   for (const count of [-1, 0, 1.5, Infinity, NaN, 1000]) ok(!apply(r, { type: "addOpening", opening: { id: "o" + count, name: "Door", w: "32", h: "80", count, wall: "B" } }).ok, `#29: count ${count} is refused`);
   ok(!apply(r, { type: "updateOpening", id: "door", patch: { count: -2 } }).ok, "#29: an update cannot make the count negative");
-  ok(apply(r, { type: "addOpening", opening: { id: "o2", name: "Window", w: "24", h: "36", count: 2, wall: "B" } }).ok, "two windows of 24\" fit a 96\" wall");
-  ok(!apply(r, { type: "addOpening", opening: { id: "o5", name: "Window", w: "24", h: "36", count: 5, wall: "B" } }).ok, "five of them do not");
+  let rw = r; for (let k = 0; k < 4; k++) { const res = apply(rw, { type: "addOpening", opening: { id: "ow" + k, name: "Window", w: "24", h: "36", count: 1, wall: "B" } }); ok(res.ok, `window ${k + 1} of 24\" fits the 96\" wall`); rw = res.room; }
+  ok(apply(rw, { type: "addOpening", opening: { id: "ow5", name: "Window", w: "24", h: "36", count: 1, wall: "B" } }).error === "no-free-wall", "a fifth does not");
   ok(!apply(r, { type: "addOpening", opening: { id: "oh", name: "Door", w: "32", h: "120", count: 1, wall: "B" } }).ok, "a door taller than the room is refused");
   const low = apply(r, { type: "setSize", dim: "height", value: 72 });
   ok(!low.ok && low.reason === "needs-confirm" && low.changes.some(c => c.id === "door" && c.action === "shortened"), "lowering the ceiling below a door asks first");
@@ -479,7 +501,9 @@ const survey = rooms => ({ id: "sv", date: "", title: "", rooms, notes: "", crea
   ok(!apply(r, { type: "addPart", part: { id: "c2", name: "Cut", kind: "cut", length: "10", depth: "10", wall: "AB" } }).ok, "a second cut on the same corner is refused");
   ok(apply(r, { type: "updatePart", id: "c1", patch: { length: "36" } }).ok, "the existing cut can still be changed");
   ok(!apply(r, { type: "addPart", part: { id: "n9", name: "Niche", kind: "add", length: "100", depth: "10", wall: "A" } }).ok, "a niche longer than the free 90\" of wall A is refused");
-  ok(apply(r, { type: "addPart", part: { id: "n9", name: "Niche", kind: "add", length: "90", depth: "10", wall: "A" } }).ok, "90\" fits");
+  const n90 = apply(r, { type: "addPart", part: { id: "n9", name: "Niche", kind: "add", length: "90", depth: "10", wall: "A" } });
+  ok(!n90.ok && n90.reason === "needs-confirm" && n90.changes.some(c => c.id === "door" && c.action === "needs-review"), "90\" fits, but its mouth takes the door's wall: the door is marked for the owner's check — confirmed first");
+  ok(apply(r, { type: "addPart", part: { id: "n9", name: "Niche", kind: "add", length: "90", depth: "10", wall: "A" } }, { confirm: true }).room.openings[0].id === "door", "and the door is kept, not removed");
   const two = { ...base(), walls: [], parts: [{ id: "na", name: "Niche", kind: "add", length: "60", depth: "10", wall: "A", pos: "start" }] };
   const over = apply(two, { type: "addPart", part: { id: "nb", name: "Niche", kind: "add", length: "70", depth: "10", wall: "A", pos: "end" } });
   ok(!over.ok && over.error === "parts-overlap", "two niches that would overlap are refused");
@@ -494,30 +518,30 @@ const survey = rooms => ({ id: "sv", date: "", title: "", rooms, notes: "", crea
   const same2 = applyToSurvey(sv, "c", { type: "setWall", wall: "A", value: 120 });
   ok(same2.ok && same2.survey === sv, "the same wall length changes nothing");
   const old = deepFreeze({ ...base(), height: "72", openings: [{ id: "od", name: "Door", w: "32", h: "80", count: -1, wall: "A", t: 1.4 }] });
+  // a doubtful old door stays editable; it is not corrected behind the owner's back — it stays marked for checking
   const edit1 = apply(old, { type: "updateOpening", id: "od", patch: { w: "30" } });
-  ok(!edit1.ok && edit1.reason === "needs-confirm", "an old door taller than the room can be edited; the fix is confirmed");
-  const fixed = edit1.preview.openings[0];
-  ok(fixed.w === "30" && fixed.h === "72" && fixed.count === 1 && fixed.t === 1, "count corrected to 1, height to the room, place back on the wall");
-  ok(edit1.changes.some(c => c.action === "corrected") && edit1.changes.some(c => c.action === "shortened"), "each correction is listed");
+  ok(edit1.ok && edit1.room.openings[0].w === "30" && edit1.room.openings[0].h === "80" && edit1.room.openings[0].count === -1, "an old door taller than the room can be edited; nothing else about it is changed");
+  ok(openingsToReview(shapeOf(edit1.room), edit1.room).some(x => x.id === "od"), "it stays marked for the owner to check");
   const wide = apply(old, { type: "updateOpening", id: "od", patch: { w: "500" } });
-  ok(!wide.ok && wide.reason === "invalid" && wide.error === "wider-than-wall", "a new problem the edit causes is still refused, even next to old ones"); }
+  ok(!wide.ok && wide.reason === "invalid" && wide.error === "outside-the-wall", "a new problem the edit causes is still refused, even next to old ones"); }
 
 // ---- Codex findings on PR #29 (round 3, fixed in the owner-approved 4th round) and the self-check ----
-{ // doors and windows fit the wall left between cut corners
+{ // doors and windows fit the wall left between cut corners (and outside niche mouths)
   const r = deepFreeze({ ...base(), walls: [], openings: [], parts: [{ id: "cq", name: "Cut", kind: "cut", length: "96", depth: "24", wall: "AB" }] });
   const res = apply(r, { type: "addOpening", opening: { id: "dq", name: "Door", w: "32", h: "80", count: 1, wall: "A" } });
-  ok(!res.ok && res.error === "wider-than-wall", "#29: a 32\" door does not fit the 24\" left of wall A");
+  ok(!res.ok && res.error === "no-free-wall", "#29: a 32\" door does not fit the 24\" left of wall A");
   ok(apply(r, { type: "addOpening", opening: { id: "dq", name: "Door", w: "24", h: "80", count: 1, wall: "A" } }).ok, "a 24\" door does");
   const withDoor = deepFreeze({ ...base(), walls: [], parts: [] });
   const cut = apply(withDoor, { type: "addPart", part: { id: "cq", name: "Cut", kind: "cut", length: "100", depth: "24", wall: "AB" } });
   ok(!cut.ok && cut.reason === "needs-confirm" && cut.changes.some(c => c.id === "door" && c.action === "narrowed"), "#29: a cut that leaves less wall than the door narrows it — after confirmation");
-  ok(consistent(apply(withDoor, { type: "addPart", part: { id: "cq", name: "Cut", kind: "cut", length: "100", depth: "24", wall: "AB" } }, { confirm: true }).room), "and the result is consistent");
-  ok(!consistent({ ...withDoor, parts: [{ id: "cq", name: "Cut", kind: "cut", length: "100", depth: "24", wall: "AB" }] }), "#29: consistent() sees a door wider than what is left of its wall");
-  // a niche does not take wall away from doors (the bay opens off the wall): openings and niches together
-  const both = apply({ ...base(), walls: [], openings: [], parts: [{ id: "nn", name: "Niche", kind: "add", length: "48", depth: "12", wall: "A" }, { id: "cc", name: "Cut", kind: "cut", length: "20", depth: "20", wall: "DA" }] },
-    { type: "addOpening", opening: { id: "dd", name: "Door", w: "32", h: "80", count: 3, wall: "A" } });
-  ok(both.ok, "three 32\" doors fit the 100\" left of wall A next to its niche and cut corner");
-  ok(!apply(both.room, { type: "updateOpening", id: "dd", patch: { count: 4 } }).ok, "four do not"); }
+  const cutYes = apply(withDoor, { type: "addPart", part: { id: "cq", name: "Cut", kind: "cut", length: "100", depth: "24", wall: "AB" } }, { confirm: true }).room;
+  ok(consistent(cutYes) && openingsToReview(shapeOf(cutYes), cutYes).length === 0, "and the result is consistent, nothing left to check");
+  const raw = { ...withDoor, parts: [{ id: "cq", name: "Cut", kind: "cut", length: "100", depth: "24", wall: "AB" }] };
+  ok(openingsToReview(shapeOf(raw), raw).some(x => x.id === "door" && x.reason === "outside-the-wall"), "#29: a saved door wider than what is left of its wall is marked for checking");
+  const both = { ...base(), walls: [], openings: [], parts: [{ id: "nn", name: "Niche", kind: "add", length: "48", depth: "12", wall: "A" }, { id: "cc", name: "Cut", kind: "cut", length: "20", depth: "20", wall: "DA" }] };
+  const one = apply(both, { type: "addOpening", opening: { id: "d1", name: "Door", w: "32", h: "80", count: 1, wall: "A" } });
+  ok(one.ok && one.room.openings[0].at === 20, "one 32\" door fits wall A between the cut corner (to 20\") and the niche mouth (from 72\")");
+  ok(apply(one.room, { type: "addOpening", opening: { id: "d2", name: "Door", w: "32", h: "80", count: 1, wall: "A" } }).error === "no-free-wall", "a second does not"); }
 { // the same value again: no geometry change, the work plan stays, no extra Undo step — also for old projects
   const legacy = deepFreeze({ ...base(), walls: [], parts: [], openings: [{ name: "Door", w: "32", h: "80", count: 1, wall: "A" }], outline: { pts: [[0, 0], [72, 0], [72, 36], [120, 36], [120, 96], [0, 96]] } });
   for (const op of [{ type: "setSize", dim: "height", value: 96 }, { type: "setSize", dim: "length", value: 120 }, { type: "setWall", wall: "w0", value: 72 }, { type: "moveCorner", index: 1, to: [72, 0] }, { type: "setOutline", pts: [[0, 0], [72, 0], [72, 36], [120, 36], [120, 96], [0, 96]] }]) {
@@ -655,35 +679,117 @@ const survey = rooms => ({ id: "sv", date: "", title: "", rooms, notes: "", crea
   ok(near(scanArea(bd), 120 * 96 - 20 * 20 + 12 * 6), "its floor = room − cut + the wall-less niche (on wall A)");
   const rm = apply(cuts, { type: "removePart", id: "a0" }, { confirm: true });
   ok(rm.ok && rm.room.parts[0].wall === "BC" && near(measureRoom(rm.room).floorSqft * 144, scanArea(shapeOf(rm.room).boundary)), "removing the first part keeps the cut on its corner (its wall is kept, not re-derived)"); }
-{ // doors / windows without a saved wall: by their place in the list, as the sketch draws them
+{ // old doors / windows without a saved wall: read by their place in the list, as the sketch draws them
   const r = deepFreeze({ ...base(), walls: [], parts: [], openings: [{ id: "o0", name: "Door", w: "32", h: "80", count: 1 }, { id: "o1", name: "Window", w: "90", h: "40", count: 1 }] });
-  ok(openingLayout(shapeOf(r), r).get("B").spots[0].id === "o1", "the second wall-less opening sits on wall B");
+  const st = readOpenings(shapeOf(r), r);
+  ok(st.get("o1").spots[0].wallId === "B" && st.get("o1").status === "legacy", "the second wall-less opening is read on wall B");
   ok(!apply(r, { type: "updateOpening", id: "o1", patch: { w: "100" } }).ok, "it is checked against wall B (96\"), not wall A");
   const rm = apply(r, { type: "removeOpening", id: "o0" }, { confirm: true });
-  ok(rm.ok && rm.room.openings[0].wall === "B", "removing the first opening does not move the second to wall A"); }
-{ // all openings of a wall together: no overlap, all fit, the area is subtracted once
+  ok(rm.ok && rm.room.openings[0].wall === "B" && readOpenings(shapeOf(rm.room), rm.room).get("o1").spots[0].start === st.get("o1").spots[0].start, "removing the first opening moves the second neither to wall A nor along wall B"); }
+
+// ---- PR #29 round 7: one model for doors and windows ----
+const placed = (id, wallId, at, w, h, extra = {}) => ({ id, name: extra.name ?? "Window", w: String(w), h: String(h), count: 1, wallId, at, ...extra });
+{ // the new model: a wall by ID, an exact place from the wall's start, width, height and sill
   const r = deepFreeze({ ...base(), walls: [], parts: [], openings: [] });
-  const d1 = apply(r, { type: "addOpening", opening: { id: "d1", name: "Door", w: "80", h: "80", count: 1, wall: "A", t: 0 } });
-  ok(d1.ok, "an 80\" door at the start of wall A");
-  const d2 = apply(d1.room, { type: "addOpening", opening: { id: "d2", name: "Door", w: "80", h: "80", count: 1, wall: "A", t: 1 } });
-  ok(!d2.ok && d2.error === "wider-than-wall", "#29: a second 80\" door on the 120\" wall is refused (they cannot both fit)");
-  const d3 = apply(d1.room, { type: "addOpening", opening: { id: "d3", name: "Door", w: "40", h: "80", count: 1, wall: "A", t: 0.2 } });
-  ok(!d3.ok && d3.error === "openings-overlap", "#29: a door placed over the first one is refused");
-  ok(apply(d1.room, { type: "addOpening", opening: { id: "d4", name: "Door", w: "40", h: "80", count: 1, wall: "A", t: 1 } }).ok, "one that fits beside it is accepted");
-  // an old project with two overlapping doors: fitting spreads them along the wall (a move), the area counts once
-  const old = { ...r, openings: [{ id: "x1", name: "Door", w: "50", h: "80", count: 1, wall: "A", t: 0 }, { id: "x2", name: "Door", w: "50", h: "80", count: 1, wall: "A", t: 0.1 }] };
-  ok(!consistent(old), "#29: overlapping doors are seen");
-  const fixed = apply(old, { type: "setSize", dim: "height", value: 97 });
-  ok(fixed.ok && fixed.changes.every(c => c.action === "moved") && openingTrouble(shapeOf(fixed.room), fixed.room).overlap.size === 0, "they are spread along the wall without overlapping (sizes unchanged, so no confirmation)");
-  // shrinking the wall below what its doors need narrows them in proportion — after confirmation
-  const two = apply(apply(r, { type: "addOpening", opening: { id: "a", name: "Door", w: "40", h: "80", count: 1, wall: "A" } }).room, { type: "addOpening", opening: { id: "b", name: "Door", w: "40", h: "80", count: 1, wall: "A" } }).room;
-  const small = apply(two, { type: "setSize", dim: "length", value: 60 });
-  ok(!small.ok && small.reason === "needs-confirm" && small.changes.filter(c => c.action === "narrowed").length === 2, "a 60\" wall cannot hold two 40\" doors: both are narrowed, after confirmation");
-  const ok2 = apply(two, { type: "setSize", dim: "length", value: 60 }, { confirm: true }).room;
-  eq(ok2.openings.map(o => parseLength(o.w)), [30, 30], "each gets its share of the wall");
-  ok(consistent(ok2), "consistent");
-  // counted copies take their share too
-  ok(!apply(r, { type: "addOpening", opening: { id: "w3", name: "Window", w: "36", h: "40", count: 3, wall: "B" } }).ok, "three 36\" windows do not fit a 96\" wall"); }
+  const add = apply(r, { type: "addOpening", opening: placed("w1", "A", 10, 36, 40, { sill: 40 }) });
+  ok(add.ok && add.room.openings[0].wallId === "A" && add.room.openings[0].at === 10 && add.room.openings[0].sill === 40, "a window is stored on wall A, 10\" from its start, 40\" above the floor");
+  eq([add.room.openings[0].wall, add.room.openings[0].t], ["A", 10 / (120 - 36)], "its wall letter and share stay in step, so the current app draws it in the same place");
+  // several on one wall, at different heights: a window above a low one is fine, an overlap is not
+  const two = apply(add.room, { type: "addOpening", opening: placed("w2", "A", 10, 36, 20, { sill: 0, name: "Window low" }) });
+  ok(two.ok, "a low window under the first one (no overlap in height) is accepted");
+  const clash = apply(add.room, { type: "addOpening", opening: placed("w3", "A", 30, 36, 40, { sill: 50 }) });
+  ok(!clash.ok && clash.error === "openings-overlap", "a window overlapping the first along the wall and in height is refused");
+  const door = apply(add.room, { type: "addOpening", opening: placed("d1", "A", 60, 32, 80, { name: "Door" }) });
+  ok(door.ok, "a door beside the window");
+  const doorOver = apply(add.room, { type: "addOpening", opening: placed("d2", "A", 0, 32, 80, { name: "Door" }) });
+  ok(!doorOver.ok && doorOver.error === "openings-overlap", "a door under the window (doors stand on the floor) overlaps it");
+  ok(!apply(r, { type: "addOpening", opening: placed("x", "A", 100, 36, 40) }).ok, "past the end of the wall is refused");
+  ok(!apply(r, { type: "addOpening", opening: placed("x", "A", -1, 36, 40) }).ok, "before its start too");
+  ok(apply(r, { type: "addOpening", opening: placed("x", "Z", 0, 36, 40) }).error === "no-such-wall", "a wall that does not exist is refused");
+  ok(apply(r, { type: "addOpening", opening: placed("x", "A", 0, 36, 60, { sill: 50 }) }).error === "taller-than-room", "a window reaching above the ceiling is refused");
+  ok(apply(r, { type: "addOpening", opening: { id: "x", name: "Window", w: "24", h: "36", count: 2, wall: "A" } }).error === "one-opening-per-record", "one record per opening");
+  const auto = apply(add.room, { type: "addOpening", opening: { id: "auto", name: "Door", w: "30", h: "80", count: 1, wall: "A" } });
+  ok(auto.ok && auto.room.openings[1].at === 46 && consistent(auto.room), "a door without a place goes at the start of the first free stretch wide enough (after the window)"); }
+{ // openings near corners, niches and cut corners: only on the wall that exists
+  const r = deepFreeze({ ...base(), walls: [], openings: [], parts: [{ id: "nm", name: "Niche", kind: "add", length: "24", depth: "12", wall: "A", pos: "middle" }, { id: "ct", name: "Cut", kind: "cut", length: "20", depth: "20", wall: "AB" }] });
+  eq(usable(shapeOf(r), r, shapeOf(r).walls[0]), [[0, 38], [62, 100]], "wall A exists from 0 to 38 and 62 to 100 (niche mouth 38–62, cut corner from 100)");
+  ok(apply(r, { type: "addOpening", opening: placed("a", "A", 0, 38, 80, { name: "Door" }) }).ok, "a door filling the stretch up to the niche fits");
+  ok(apply(r, { type: "addOpening", opening: placed("b", "A", 30, 36, 40) }).error === "outside-the-wall", "a window across the niche mouth is refused");
+  ok(apply(r, { type: "addOpening", opening: placed("c", "A", 80, 30, 40) }).error === "outside-the-wall", "one reaching into the cut corner is refused"); }
+{ // diagonal walls: an opening on a slanted wall of a drawn room
+  const pts = [[0, 0], [120, 0], [120, 60], [84, 96], [0, 96]];          // a 45° wall from (120,60) to (84,96)
+  const r = deepFreeze({ ...base(), walls: [], parts: [], openings: [], outline: { pts, ids: ["n", "e", "diag", "s", "w"] } });
+  const diag = shapeOf(r).walls.find(w => w.id === "diag");
+  ok(near(diag.length, Math.hypot(36, 36)) && diag.side === "", "the slanted wall has its own ID and its real length (≈ 50.9\")");
+  ok(apply(r, { type: "addOpening", opening: placed("dw", "diag", 5, 30, 40) }).ok, "a 30\" window fits on it");
+  ok(apply(r, { type: "addOpening", opening: placed("dw", "diag", 5, 50, 40) }).error === "outside-the-wall", "a 50\" window starting 5\" in does not");
+  ok(apply(r, { type: "addOpening", opening: { id: "x", name: "Door", w: "30", h: "80", count: 1, wall: "B" } }).ok, "side B (one wall there) still takes a door by letter");
+  const diamond = { ...base(), walls: [], parts: [], openings: [], outline: { pts: [[60, 0], [120, 48], [60, 96], [0, 48]] } };
+  const dres = apply(diamond, { type: "addOpening", opening: { id: "x", name: "Door", w: "120", h: "80", count: 1, wall: "A" } });
+  ok(!dres.ok && dres.error === "no-such-wall", "#29: a diamond has no wall on side A — no wall is invented");
+  ok(!apply(diamond, { type: "addOpening", opening: placed("x", "w0", 0, 120, 80, { name: "Door" }) }).ok, "and a 120\" door does not fit its ≈ 77\" walls"); }
+{ // changing a wall's length or direction: the openings keep their place in inches, or are put back with confirmation
+  const r = deepFreeze({ ...base(), walls: [], parts: [], openings: [placed("a", "A", 70, 40, 80, { name: "Door" })] });
+  const longer = apply(r, { type: "setSize", dim: "length", value: 150 });
+  ok(longer.ok && longer.room.openings[0].at === 70, "a longer wall keeps the door where it is (70\" from the wall's start)");
+  const shorter = apply(r, { type: "setSize", dim: "length", value: 100 });
+  ok(!shorter.ok && shorter.reason === "needs-confirm" && shorter.changes.some(c => c.id === "a" && c.action === "moved"), "a wall too short for the door's place slides it back — after confirmation");
+  eq(apply(r, { type: "setSize", dim: "length", value: 100 }, { confirm: true }).room.openings[0].at, 60, "to 60\", flush with the new end");
+  const tiny = apply(r, { type: "setSize", dim: "length", value: 30 }, { confirm: true });
+  ok(tiny.ok && parseLength(tiny.room.openings[0].w) === 30 && tiny.changes.some(c => c.action === "narrowed"), "a wall shorter than the door narrows it — confirmed");
+  const pts = [[0, 0], [120, 0], [120, 96], [0, 96]];
+  const d = { ...base(), walls: [], parts: [], openings: [placed("b", "w1", 20, 30, 40)], outline: { pts, ids: ["w0", "w1", "w2", "w3"] } };
+  const turn = apply(d, { type: "moveCorner", index: 2, to: [100, 96] }, { confirm: true });   // wall w1 becomes slanted
+  ok(turn.ok && turn.room.openings[0].wallId === "w1" && readOpenings(shapeOf(turn.room), turn.room).get("b").status === "placed", "the window stays on its wall when the wall turns diagonal"); }
+{ // old data: read without change; doubtful ones marked for review and never moved, narrowed or removed for that
+  const old = deepFreeze({ ...base(), walls: [], parts: [], openings: [{ id: "x1", name: "Door", w: "50", h: "80", count: 1, wall: "A", t: 0 }, { id: "x2", name: "Door", w: "50", h: "80", count: 1, wall: "A", t: 0.1 }, { id: "ok", name: "Window", w: "30", h: "40", count: 1, wall: "C" }] });
+  eq(openingsToReview(shapeOf(old), old).map(x => x.id).sort(), ["x1", "x2"], "#29: two overlapping old doors are marked for the owner to check");
+  ok(readOpenings(shapeOf(old), old).get("ok").status === "legacy", "an unambiguous old window is read as it is drawn");
+  const edit = apply(old, { type: "setSize", dim: "height", value: 97 });
+  ok(edit.ok && edit.room.openings.slice(0, 2).every((o, i) => JSON.stringify(o) === JSON.stringify(old.openings[i])), "an unrelated edit leaves them exactly as they were");
+  const sh = apply(old, { type: "setSize", dim: "length", value: 130 }, { confirm: true });
+  ok(sh.ok && sh.changes.filter(c => c.id === "x1" || c.id === "x2").every(c => c.action === "converted"), "a change of the room's shape only writes them down where they are drawn — not moved, narrowed or removed");
+  const st0 = readOpenings(shapeOf(old), old), st1 = readOpenings(shapeOf(sh.room), sh.room);
+  ok(["x1", "x2"].every(id => st1.get(id).status === "review" && st1.get(id).spots[0].start === st0.get(id).spots[0].start && st1.get(id).spots[0].end === st0.get(id).spots[0].end), "same place, still marked for the owner's check");
+  const conv = apply(old, { type: "setSize", dim: "width", value: 100 }, { confirm: true });
+  const okw = conv.room.openings.find(o => o.id === "ok");
+  ok(conv.ok && okw.wallId === "C" && typeof okw.at === "number" && conv.changes.some(c => c.id === "ok" && c.action === "converted"), "the unambiguous old window is written in the new model at its drawn place when the shape changes");
+  ok(readOpenings(shapeOf(old), old).get("ok").spots[0].start === okw.at, "exactly at the place it was drawn");
+  const counted = { ...base(), walls: [], parts: [], openings: [{ id: "cw", name: "Window", w: "24", h: "36", count: 2, wall: "B" }] };
+  const sp = apply(counted, { type: "setSize", dim: "width", value: 100 });
+  ok(!sp.ok && sp.reason === "needs-confirm" && sp.changes.some(c => c.action === "split"), "an old counted window is split into one record per window — only with confirmation");
+  const yes = apply(counted, { type: "setSize", dim: "width", value: 100 }, { confirm: true });
+  ok(yes.ok && yes.room.openings.length === 2 && yes.room.openings[0].id === "cw" && new Set(yes.room.openings.map(o => o.id)).size === 2, "the first keeps the ID, the copy gets its own");
+  ok(near(measureRoom(yes.room).openingsSqft, measureRoom(counted).openingsSqft), "the window area is the same after the split"); }
+{ // plan, future 3D and areas agree: each placed spot is what the 3D view draws, and the area is counted once
+  for (let i = 0; i < 400; i++) {
+    let r = ensureIds(furnish(randomRoom()));
+    for (let k = 0; k < 6; k++) { const wall = pick(shapeOf(r).walls); const w = sixteenth(12, 40), h = sixteenth(12, 80);
+      const res = apply(r, { type: "addOpening", opening: placed(uid("np"), wall.id, R() * wall.length, w, h, R() < 0.5 ? { name: "Door" } : { sill: sixteenth(0, 60) }) }); if (res.ok) r = res.room; }
+    const s = shapeOf(r), st = readOpenings(s, r), H = parseLength(r.height);
+    let spotsArea = 0;
+    for (const o of r.openings) { const v = st.get(o.id); for (const p of v.spots) spotsArea += (p.end - p.start) * (p.z1 - p.z0); if (o.wallId) ok(v.status === "placed", "every opening added through the engine is placed"); }
+    const counted = r.openings.reduce((a, o) => a + (parseLength(o.w) * Math.min(parseLength(o.h), H)) * (o.count || 1), 0);
+    ok(near(spotsArea, counted, 1e-9), "the drawn openings (plan / 3D) cover exactly the area the formulas subtract");
+    ok(near(measureRoom(r).openingsSqft * 144, r.openings.reduce((a, o) => a + parseLength(o.w) * parseLength(o.h) * (o.count || 1), 0), 1e-9), "and the formulas subtract each opening once");
+    checkOpeningsAfter(r, r, s, []);
+  } }
+
+// ---- PR #29 round 7: the floor place is fixed before an outline changes (Codex) ----
+{ const rooms = [{ ...base(), id: "r1", walls: [{ id: "pp", x1: 60, y1: 10, x2: 60, y2: 50 }], parts: [], openings: [], outline: { pts: [[0, 0], [120, 0], [120, 96], [0, 96]] } }, { ...base(), id: "r2", walls: [], parts: [], openings: [] }];
+  const sv = deepFreeze(survey(rooms)), before = layout(sv.rooms);
+  const res = applyToSurvey(sv, "r1", { type: "moveCorner", index: 0, to: [-24, 0] }, { confirm: true });
+  ok(res.ok, "moving corner 0 of a drawn room without a saved place");
+  const r1 = res.survey.rooms[0], w = r1.walls[0];
+  ok(r1.floorPos && r1.floorPos.x + w.x1 === before.get("r1")[0] + 60, "#29: the partition stays where it was on the floor (the room took its shown place first)");
+  ok(res.survey.rooms[1].floorPos?.x === before.get("r2")[0] || layout(res.survey.rooms).get("r2")[0] === before.get("r2")[0], "#29: the next room does not move");
+  let h = H.start(sv); h = H.commit(h, res.survey); h = H.undo(h);
+  ok(h.present === sv && layout(h.present.rooms).get("r1")[0] === before.get("r1")[0], "undo brings back the shape and the places");
+  h = H.redo(h); eq(h.present, res.survey, "redo brings them forward");
+  const wide = applyToSurvey(sv, "r1", { type: "setSize", dim: "length", value: 200 }, { confirm: true });
+  ok(wide.ok && layout(wide.survey.rooms).get("r2")[0] === before.get("r2")[0], "a wider first room does not push the next one along");
+  const same = applyToSurvey(sv, "r1", { type: "setSize", dim: "height", value: 100 });
+  ok(same.ok && !same.survey.rooms[0].floorPos && !same.survey.rooms[1].floorPos, "a change that does not move anything saves no places"); }
 
 // deletions and big resizes of elements need confirmation; refused operations keep the state
 { const r0 = deepFreeze(base());
@@ -695,13 +801,16 @@ const survey = rooms => ({ id: "sv", date: "", title: "", rooms, notes: "", crea
 // the bow-tie outline is refused as crossing walls
 eq(validOutline([[0, 0], [10, 10], [10, 0], [0, 10]]), "walls-cross");
 ok(polyArea([[0, 0], [4, 0], [4, 3], [0, 3]]) === 12, "polyArea");
-// a door's place on its wall (t) is a share of the free length, as the sketch draws it: it always fits, so shrinking
-// the room never moves it; only a door wider than its wall is narrowed (and that is confirmed)
-{ const r = { ...base(), openings: [{ id: "d", name: "Door", w: "32", h: "80", count: 1, wall: "A", t: 0.99 }] };
+// an old door near a corner (share t) is read where the sketch draws it; when the room gets shorter it is first written
+// in inches at that place, then slid back onto the shorter wall — a move, confirmed; a wall narrower than the door
+// narrows it, also confirmed
+{ const r = { ...base(), walls: [], openings: [{ id: "d", name: "Door", w: "32", h: "80", count: 1, wall: "A", t: 0.99 }] };
   const f = fitRoom(r, shapeOf(r));
   ok(f.changes.length === 0, "a door near the corner is where the owner put it");
+  const pre = apply(r, { type: "setSize", dim: "length", value: 40 });
+  ok(!pre.ok && pre.changes.some(c => c.id === "d" && c.action === "converted") && pre.changes.some(c => c.id === "d" && c.action === "moved"), "a shorter room: written in inches, then slid back — asked first");
   const res = apply(r, { type: "setSize", dim: "length", value: 40 }, { confirm: true });
-  ok(res.ok && res.room.openings[0].t === 0.99 && res.room.openings[0].w === "32", "a smaller room keeps the door's place");
+  ok(res.ok && res.room.openings[0].at === 8 && res.room.openings[0].w === "32", "confirmed: flush with the new end, same width");
   const tiny = apply(r, { type: "setSize", dim: "length", value: 24 });
   ok(!tiny.ok && tiny.reason === "needs-confirm" && tiny.changes.some(c => c.id === "d" && c.action === "narrowed"), "a door wider than the new wall is narrowed only after confirmation"); }
 

@@ -220,6 +220,7 @@ Architecture approved by the owner on 12 December 2026 after the five Codex roun
 | `shape.ts` | a room's shape (length × width or drawn outline), walls with stable IDs, polygon maths, outline validation |
 | `measure.ts` | the one set of area formulas: floor, ceiling, perimeter, gross and net walls, openings, partitions, volume, each wall A–D |
 | `fit.ts` | the one check that keeps partitions, doors, windows, niches and cut corners inside the shape, listing every adjustment |
+| `openings.ts` | one model for doors and windows: a wall by stable ID, an exact place from the wall's start, width, height, sill; straight and slanted walls; no overlap along the wall or in height; old openings read as the sketch draws them, doubtful ones marked for the owner |
 | `ops.ts` | the one way to change a room: validated, atomic, never mutating, confirmation before removing or resizing anything |
 | `model.ts` | stable, unique IDs for rooms, outline walls and every element (old projects get them once) |
 | `history.ts` | one Undo / Redo for all tools, as full snapshots of the survey |
