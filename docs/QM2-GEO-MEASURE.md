@@ -84,7 +84,7 @@ Invalid openings are not measured: the whole room is `unavailable` (C1 gate), no
 |---|---|
 | opening area | the C1 gate + its Stage B source (`partial` → provisional, Q3); `width · height` never depends on the room height |
 | wall gross | the gate + loop + height (default → provisional, Q5) + a tray ceiling (wall height uncertain → provisional, `tray-wall-height`, Q4) |
-| wall openings, byKind, corrections | the gate + its openings (partial) + any opening not placed (`opening-missing`, Q2) + a sill computed from a default height (`sill-from-default-height`) |
+| wall openings, byKind, corrections | the gate + its openings (partial) + any opening not placed or an openings list Stage B could not read (`opening-missing`, Q2) + a sill computed from a default height (`sill-from-default-height`) |
 | wall net of openings | gross + openings |
 | totals | their parts; missing openings never take `exact` from the gross (Q2) |
 

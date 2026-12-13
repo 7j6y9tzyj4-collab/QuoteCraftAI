@@ -81,6 +81,8 @@ const MIGRATED = new Set(["migrated", "adjusted"]);
 function coverage(sources: SourceEntry[], legacyCeiling: boolean): { shape: Dep; height: Dep; ceiling: Dep; wallHeight: Dep; openings: OpeningCoverage } {
   const openings = NO_OPENINGS(), missing: string[] = [];
   for (const e of sources) {
+    // an openings list Stage B could not read: none of its openings is known (Codex C2-1)
+    if (e.ref.kind === "collection" && e.ref.sub === "openings") { missing.push("the list of openings (unreadable)"); continue; }
     if (e.ref.kind !== "opening") continue;
     const ids = (e.targets ?? []).filter(t => t.kind === "opening").map(t => t.id);
     for (const id of ids) openings.sources.set(id, [...(openings.sources.get(id) ?? []), e.ref]);

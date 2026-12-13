@@ -278,6 +278,15 @@ function gateCase(label, s, flags = {}, id = "r") {
   ok(gateCase("stale + edited", both, { edited: true, stale: true }).totals.wallsGross.reasons.some(r => r.code === "record-conflict"), "conflict kept");
   const dmg = { ...s, rooms: [{ ...s.rooms[0], geo: { ...recOf(s), sources: "x" } }] };
   ok(measureRoom({ survey: dmg, roomId: "r" }).totals.wallsGross.status === "unavailable", "damaged record: unavailable");
+  // Codex C2-1: an unreadable openings list (not a list) — stated directly, independent of the oracle
+  for (const [label, bad] of [["an object", { d: { w: "32" } }], ["a string", "door"], ["a number", 3]]) {
+    const sb = migrated([legacy({ openings: bad })]);
+    const mb = measureRoom({ survey: sb, roomId: "r" });
+    ok(mb.totals.wallsGross.status === "exact" && mb.totals.wallsGross.value === 41472, `openings list ${label}: gross exact (41 472)`);
+    ok(mb.totals.openings.union.status === "provisional" && mb.totals.wallsNetOfOpenings.status === "provisional" && mb.walls.every(w => w.netOfOpenings.status === "provisional" && w.openings.union.status === "provisional"), `openings list ${label}: openings and net provisional, never 0 exact`);
+    ok(mb.totals.byKind.door.union.status === "provisional" && mb.totals.wallsNetOfOpenings.reasons.some(r => r.code === "opening-missing" && /unreadable/.test(r.text)), `openings list ${label}: kinds provisional, reason names the unreadable list`);
+    gateCase(`openings list ${label}`, sb);
+  }
   const none = migrated([legacy()]);
   const nm = gateCase("no openings", none);
   ok(nm.totals.openings.union.value === 0 && nm.totals.openings.union.status === "exact", "confirmed absence: 0 exact");

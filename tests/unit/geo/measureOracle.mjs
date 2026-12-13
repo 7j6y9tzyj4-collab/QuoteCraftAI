@@ -161,6 +161,7 @@ export function openingCoverage(record) {
   const partial = new Set(), sillDefault = new Set();
   let missing = false;
   for (const e of record?.sources ?? []) {
+    if (e.ref.kind === "collection" && e.ref.sub === "openings") { missing = true; continue; }   // the whole list unreadable
     if (e.ref.kind !== "opening") continue;
     const ids = (e.targets ?? []).filter(t => t.kind === "opening").map(t => t.id);
     if (e.disposition === "partial") ids.forEach(id => partial.add(id));
