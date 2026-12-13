@@ -28,7 +28,7 @@ export type LegacySurvey = { rooms?: unknown; [k: string]: unknown };
 /** Technical limits. A real room has a handful of walls, doors and niches; these bounds are far above any real room
  *  and keep a damaged or hostile record (count: 1e9, a 100 000-corner outline) from hanging the app. Above a limit the
  *  room is not migrated (count above its limit becomes a question, never an expansion). */
-export const LIMITS = { count: 50, openings: 200, outlinePoints: 500, parts: 50, partitions: 200 } as const;
+export const LIMITS = { count: 50, openings: 200, expanded: 300, outlinePoints: 500, parts: 50, partitions: 200 } as const;   // expanded: openings after counts
 
 /** The legacy fields that are the room's geometry. Their values (plus the room's place on the floor) are the
  *  migration's source: when any of them changes, an earlier migration is stale. Nothing else is read. */

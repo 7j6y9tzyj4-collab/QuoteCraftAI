@@ -361,6 +361,31 @@ function verify(survey, idx, dec, rec, val) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// 8. Regressions from the Codex review of PR #33, round 2 — each fails on 954428f.
+{
+  // (a) a partition migrated without its damaged doorway / niche is not complete, and says so
+  for (const [field, val, answer] of [["door", { at: 0, w: 0, h: 20 }, "without-door"], ["niche", { at: 0, w: 0, h: 20, y: 10, side: 1 }, "without-niche"]]) {
+    const s = survey0(room0({ walls: [{ id: "p", x1: 10, y1: 50, x2: 100, y2: 50, [field]: val }] }));
+    const x = ready(s, "r", { [`partition:p:${field}`]: answer });
+    ok(!x.r.record.coverage.complete && x.r.record.coverage.notMigrated.some(m => m.id === "p" && m.what === "attribute"), `8a ${answer}: listed, not complete`);
+  }
+}
+{
+  // (b) counts × entries are bounded: no long computation inside the limits
+  const doors = Array.from({ length: 200 }, (_, i) => ({ id: `d${i}`, name: "Door", w: "1", h: "80", count: 50, wall: "A", t: 0 }));
+  const s = survey0(room0({ length: "10000", openings: doors })), t0 = Date.now();
+  eq(migrateRoom(s, "r"), { status: "incomplete", reasons: ["too-many-openings"] }, "8b too many openings after counts");
+  ok(Date.now() - t0 < 2000, "8b quickly");
+}
+{
+  // (c) an open part question comes before the shape is judged invalid
+  const s = survey0(room0({ parts: [{ id: "n1", name: "niche", kind: "add", length: "20", depth: "10", wall: "B", pos: "middle" }, { id: "n2", name: "niche", kind: "add", length: "20", depth: "10", pos: "middle" }] }));
+  const r = migrateRoom(s, "r");
+  ok(r.status === "needs-decision" && r.questions.some(q => q.id === "part:n2:wall"), "8c the part question is asked");
+  for (const a of ["survey", "skip"]) ok(ready(s, "r", { "part:n2:wall": a }).r.status === "ready", `8c answer ${a} → ready`);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // 5. Seeded random surveys.
 const stats = { rooms: 0, ready: 0, incomplete: 0, confirmed: 0, openings: 0, partitions: 0, parts: 0, questions: 0, complete: 0 };
 const samples = [];

@@ -61,3 +61,11 @@ Status:
 | B1-2 | Outline chosen: parts the sketch does not draw vanish from coverage → "complete" | critical (silent omission) | confirmed | every old part listed when the outline is chosen | §7b |
 | B1-3 | A 200 000-corner outline in any room throws in the floor layout (argument spread) | critical (crash) | confirmed | floor layout uses loops; `migrateRoom` / `rollbackRoom` never throw (`damaged-data`) | §7c |
 | B1-4 | Generated opening key can equal a saved ID → overlap answers loop forever | critical (hang) | confirmed | keys generated until unused (openings, partitions; oracle the same); overlap loop always progresses | §7d |
+
+### Codex review of PR #33, round 2 — commit 954428f
+
+| # | Finding | Class | Verdict | Fix | Test (fails on 954428f) |
+|---|---|---|---|---|---|
+| B2-1 | Partition migrated "without-door" / "without-niche" counted as complete | functional (wrong completeness) | confirmed | the omitted feature is listed (`attribute`), room not complete | §8a |
+| B2-2 | 200 entries × count 50 = 10 000 openings: repeated all-pairs overlap scans (~45 s) | functional (blocking) | confirmed | limit on expanded openings (300) → `too-many-openings` | §8b |
+| B2-3 | An open part question hidden behind `rectangle-self-intersection` | functional (unreachable valid migration) | confirmed | open shape questions are returned before the loop is judged | §8c |

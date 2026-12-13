@@ -225,9 +225,10 @@ function read(roomIn: unknown, decisions: Record<string, string>): Reading {
     }
     walls = taggedWalls(rectLoop(L, W, use).pts);
   }
+  // open questions on the shape come first: an answer may well make the loop valid (Codex, PR #33)
+  if (ans.asked.length) return { status: "questions", questions: ans.asked, used: ans.used };
   const loopErr = loopErrors(walls);
   if (loopErr.length) return { status: "incomplete", reasons: [`${shape}-${loopErr[0]}`] };
-  if (ans.asked.length) return { status: "questions", questions: ans.asked, used: ans.used };
   return place(room, walls, shape, L, W, H, ans, notMigrated, inferred, Hread === null);
 }
 
@@ -306,6 +307,8 @@ function place(room: LegacyRoom, walls: Wall[], shape: "rectangle" | "outline", 
     items.push({ o, i, key, side: placed ? "" : side, drawnSide: placed ? "" : drawnSide, ow: length(o.w), oh: length(o.h), copies: use, nNum, name });
   });
 
+  // the technical limit on the expanded openings (counts × entries): keeps every later check bounded (Codex, PR #33)
+  if (items.reduce((s, it) => s + (skip.has(it.key) ? 0 : it.copies), 0) > LIMITS.expanded) return { status: "incomplete", reasons: ["too-many-openings"] };
   // ---- where the sketch draws each copy (on the length × width rectangle), and its height band (the 3D rule)
   type Copy = { item: OpenIn; c: number; a: P; b: P; z0: number; z1: number };
   const copies: Copy[] = [];
@@ -469,7 +472,8 @@ function place(room: LegacyRoom, walls: Wall[], shape: "rectangle" | "outline", 
     if (p.door !== undefined && p.door !== null) {
       const d = p.door as Record<string, unknown>;
       if (isObj(d) && [d.at, d.w, d.h].every(finite) && (d.w as number) > 0 && (d.h as number) > 0) part.door = { offset: d.at as number, width: d.w as number, height: d.h as number };
-      else { const a = q("door", "the doorway has no usable sizes", ["without-door", "skip"]); if (a === "skip") { left("damaged doorway; left out by the owner"); return; } if (a === null) return; }
+      else { const a = q("door", "the doorway has no usable sizes", ["without-door", "skip"]); if (a === "skip") { left("damaged doorway; left out by the owner"); return; } if (a === null) return;
+        notMigrated.push({ id: key, what: "attribute", note: "damaged doorway: the partition is migrated without it (kept in the old fields)" }); }
     }
     if (p.niche !== undefined && p.niche !== null) {
       const n = p.niche as Record<string, unknown>;
@@ -478,7 +482,8 @@ function place(room: LegacyRoom, walls: Wall[], shape: "rectangle" | "outline", 
         part.niche = { offset: n.at as number, width: n.w as number, height: n.h as number, sill: n.y as number, side };
         if (n.side === undefined || n.side === null) inferred.push({ id: key, what: "partition", note: "niche without a side: side 1, as the sketch draws it" });
         if (n.shelves !== undefined) notMigrated.push({ id: key, what: "attribute", note: "niche shelves: kept in the old fields (not in the model yet)" });
-      } else { const a = q("niche", "the niche has no usable sizes", ["without-niche", "skip"]); if (a === "skip") { left("damaged niche; left out by the owner"); return; } if (a === null) return; }
+      } else { const a = q("niche", "the niche has no usable sizes", ["without-niche", "skip"]); if (a === "skip") { left("damaged niche; left out by the owner"); return; } if (a === null) return;
+        notMigrated.push({ id: key, what: "attribute", note: "damaged niche: the partition is migrated without it (kept in the old fields)" }); }
     }
     if (p.glass === "panel" || p.glass === "door") part.glass = p.glass;
     else if (p.glass) notMigrated.push({ id: key, what: "attribute", note: `glass "${String(p.glass)}": kept in the old fields` });

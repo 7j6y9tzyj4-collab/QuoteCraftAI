@@ -69,7 +69,7 @@ corners, doors and windows), `components/FloorDraft.tsx` (floor plan) — and `d
 | part without a wall, list place ≠ A / AB (contradiction 2) | — | `part:<id>:wall` (sketch, survey, skip) |
 | part not drawn: no size, no such wall / corner, second cut on a corner (contradiction 5) | — | `part:<id>:undrawn` (skip) |
 | part drawn smaller than stored (contradiction 6) | — | `part:<id>:size` (as-drawn, skip) |
-| niches / cuts making the rectangle cross itself | not migrated (`rectangle-self-intersection`) | — |
+| niches / cuts making the rectangle cross itself | not migrated (`rectangle-self-intersection`) — only after every open part question is answered | — |
 | opening without a wall, list place ≠ A (contradiction 1) | — | `opening:<key>:wall` (sketch, wall-A, skip). wall-A: where the sketch would draw it on A; the others keep their places |
 | count 2…50 (integer) | that many openings where the sketch draws them | — |
 | count 0, negative, fractional, non-number, above 50 (contradiction 8) | never expanded above 50 | `opening:<key>:count` (drawn, one, skip — as drawn allows) |
@@ -82,7 +82,7 @@ corners, doors and windows), `components/FloorDraft.tsx` (floor plan) — and `d
 | kind: unknown name, two kinds, a door with a sill, a word the app draws the other way ("Arch") | — | `opening:<key>:kind` (door, window, passage) |
 | overlapping openings, or invalid on its wall (contradiction 4) | — | `opening:<key>:overlap` (skip) |
 | partition invalid in Stage A: outside the floor, door longer than it, taller than the room (contradiction 7) | — | `partition:<key>:fit` (fit — when a fitted version exists, skip) |
-| partition with damaged coordinates / thickness / height / doorway / niche / float | — | `partition:<key>:<topic>` (skip; without-door / without-niche where possible) |
+| partition with damaged coordinates / thickness / height / doorway / niche / float | without-door / without-niche: the feature is listed, room not complete | `partition:<key>:<topic>` (skip; without-door / without-niche where possible) |
 | partition without a thickness | 4.5" as the sketch draws it, listed | — |
 | partition glass above, access hatch, niche shelves; fixtures; tray ceiling | kept in the old fields, listed in `notMigrated`; room not complete | — |
 | repeated element IDs | each element kept, later ones get a new key / ID, listed | — |
@@ -100,7 +100,7 @@ point of the rooms before it. It is part of `source`, so a change to an earlier 
 
 ## 6. Limits
 
-count 50 per opening, 200 openings, 500 outline corners, 50 niches / cuts, 200 partitions, 12 000" per size. Above
+count 50 per opening, 200 openings (300 after counts), 500 outline corners, 50 niches / cuts, 200 partitions, 12 000" per size. Above
 them the room (or that count) is not expanded or migrated; a damaged record cannot hang the app.
 
 ## 7. Not in Stage B
