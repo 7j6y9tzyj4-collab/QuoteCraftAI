@@ -199,7 +199,7 @@ export function compareRoom(legacy, migrated, id = legacy.id, opts = {}) {
   if (chk.skipped) out.notes.push(chk.skipped);
   if (!o) return out;
   const W = chk.want;
-  const H = parseLength(legacy.height), Hn = m.height.value;
+  const H = parseLength(legacy.height);
   const idMap = roomRec.geo.idMap ?? {};
   const oldT = oldTerms(legacy);
   if (Math.abs(oldT.inner - o.innerWallsSqft) > 1e-9 * Math.max(1, o.innerWallsSqft) && !(Number.isNaN(oldT.inner) && Number.isNaN(o.innerWallsSqft)))

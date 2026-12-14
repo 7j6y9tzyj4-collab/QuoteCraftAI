@@ -8,7 +8,6 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { runAll, regressionData } from "./geo/c4Run.mjs";
 import { renderReport } from "./geo/c4Report.mjs";
 import { compareRoom, migrate, causeOf, displayRecord, statusViolation, close } from "./geo/c4Compare.mjs";
-import { SCENARIOS } from "./geo/c4Scenarios.mjs";
 import { FLAWS } from "./geo/c4Text.mjs";
 import { c4Generator } from "./geo/c4Gen.mjs";
 
