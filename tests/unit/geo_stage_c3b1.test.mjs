@@ -16,6 +16,7 @@ import { resolveOracle, certOf } from "./geo/junctionOracle.mjs";
 import { faceOracle } from "./geo/faceOracle.mjs";
 import { partitionFaces } from "../../lib/geo/measure/faces.ts";
 import { junctionRooms } from "./geo/junctionGen.mjs";
+import { tUnsureOf } from "./geo/tUnsure.mjs";
 
 let n = 0;
 const ok = (c, m) => { assert.ok(c, m); n++; };
@@ -40,7 +41,8 @@ function oracleOf(geo, ctx = {}) {
     if (k.ambiguous) { amb.add(i).add(j); continue; }
     if (k.kind !== "separated") pairs.push({ i, j, kind: k.kind });
   }
-  return { O, amb, X: resolveOracle(geo, O, pairs, certOf(geo, ctx)) };
+  const cert = certOf(geo, ctx), X = resolveOracle(geo, O, pairs, cert);
+  return { O, amb, X, tU: tUnsureOf(X, cert) };
 }
 const qv = (v, q, label, x, st) => {
   if (q.status !== st) v.push(`${label}: status ${q.status} ≠ ${st} (${codes(q)})`);
@@ -57,7 +59,7 @@ function check(m, geo, ctx = {}, note = true) {
   const base = ctx.base ?? "exact", hgt = ctx.height ?? "exact", tray = ctx.tray ?? "exact";
   const cov = ctx.cov ?? { per: new Map(), missing: false };
   if (m.partitions.length !== geo.partitions.length) return ["partitions: count"];
-  const { O, X, amb } = oracleOf(geo, ctx), H = geo.height;
+  const { O, X, amb, tU } = oracleOf(geo, ctx), H = geo.height;
   const sums = { false: { gross: 0, union: 0, net: 0, st: { gross: [], union: [], net: [] } }, true: { gross: 0, union: 0, net: 0, st: { gross: [], union: [], net: [] } } };
   m.partitions.forEach((pm, i) => {
     const p = geo.partitions[i], o = O[i], x = X.per[i], tag = `partition ${p.id}`, glass = p.glass !== undefined;
@@ -83,10 +85,13 @@ function check(m, geo, ctx = {}, note = true) {
     pm.faces.forEach((f, k) => {
       const w = fo?.[k], ft = `${tag} face ${f.face > 0 ? "+" : "−"}`;
       if (!w) { for (const q of ["gross", "union", "overlap", "net"]) qv(v, f[q], `${ft}.${q}`, null, "unavailable"); if (note) hit(cover.status, "face/unavailable (no footprint)"); return; }
-      const gSt = worst(effSt, topSt);
-      qv(v, f.gross, `${ft}.gross`, w.gross, gSt);
+      // C3b.2 Q1: the butting side of an uncertain snapped T loses every face; the main the face carrying its strip
+      const trimU = tU.some(t => t.kind === "t" && t.butting === p.id), stripU = tU.some(t => t.main === p.id && pm.hidden.strips.some(s => s.face === f.face && s.by === t.butting))
+        || pm.hidden.strips.some(s => s.face === f.face && !X.per[geo.partitions.findIndex(q => q.id === s.by)].pieces);   // C3b.2: a strip by a partner with no measured outline
+      const gSt = worst(effSt, topSt, trimU ? "unavailable" : "exact");
+      qv(v, f.gross, `${ft}.gross`, gSt === "unavailable" ? null : w.gross, gSt);
       const stripSt = pm.hidden.strips.filter(s => s.face === f.face).map(s => s.area.status);
-      const sSt = worst(gSt, ...stripSt, others.length || w.contact || w.outside ? "unavailable" : "exact");
+      const sSt = worst(gSt, ...stripSt, others.length || w.contact || w.outside || stripU ? "unavailable" : "exact");
       qv(v, f.union, `${ft}.union`, sSt === "unavailable" ? null : w.union, sSt);
       qv(v, f.overlap, `${ft}.overlap`, sSt === "unavailable" ? null : w.overlap, sSt);
       qv(v, f.net, `${ft}.net`, sSt === "unavailable" ? null : w.net, sSt);
@@ -124,7 +129,7 @@ function check(m, geo, ctx = {}, note = true) {
     const s = sums[gl], q = gl ? pf.glass : pf.finish;
     for (const k of ["gross", "union", "net"]) { const st = worst(base, cov.missing ? "provisional" : "exact", ...s.st[k]); if (q[k].status !== st && !(q[k].status === "unavailable" && st === "unavailable")) v.push(`${gl ? "glass" : "finish"}.${k}: status ${q[k].status} ≠ ${st}`); if (q[k].value !== null && !near(q[k].value, s[k], 1e-9)) v.push(`${gl ? "glass" : "finish"}.${k}: ${q[k].value} ≠ ${s[k]}`); }
   }
-  if (m.later.partitionSurfaces.status !== "unavailable" || !codes(m.later.partitionSurfaces).includes("planned-c3b2")) v.push("partitionSurfaces must stay planned (C3b.2)");
+  if ("partitionSurfaces" in m.later) v.push("partitionSurfaces is measured since C3b.2, not planned");
   if (JSON.stringify(roundTrip(m)) !== JSON.stringify(m)) v.push("JSON round trip");
   return v;
 }
@@ -322,7 +327,7 @@ const ctxOf = (rec, lr, flags = {}) => { const eff = coverageEffects(rec, lr); r
     "face of a split partition from its drawn length": [has(splitP), (m, g) => { const p = pick1(m, splitP), gp = g.partitions.find(x => x.id === p.id); p.faces[0].gross.value = Math.hypot(gp.b.x - gp.a.x, gp.b.y - gp.a.y) * (p.top.value - p.bottom.value); }],
     "oblique face measured as its 90° projection": [[oblG], m => { const f = m.partitions[0].faces[0]; f.gross.value = 60 * 50; f.net.value = 60 * 50; }],
     "wall face treated as finish": [[wallG], m => { const f = m.partitions[0].faces.find(x => codes(x.net).includes("partition-wall-face")); f.net = { ...f.net, value: f.gross.value, status: "exact", reasons: [] }; }],
-    "partial total presented as full": [samples, m => { m.later.partitionSurfaces = { ...m.partitionFaces.finish.net }; }],
+    "faces-only figure presented as planned total": [samples, m => { m.later.partitionSurfaces = { ...m.partitionFaces.finish.net }; }],
     "uncertain face made exact": [msamples, m => { const f = pick1(m, p => p.faces.some(x => x.net.status === "provisional")).faces.find(x => x.net.status === "provisional"); f.net = { ...f.net, status: "exact", reasons: [] }; }],
     "contact on an untold face dropped": [has(p => p.faces.some(f => codes(f.net).includes("junction-contact-face"))), m => { const f = pick1(m, p => p.faces.some(x => codes(x.net).includes("junction-contact-face"))).faces.find(x => codes(x.net).includes("junction-contact-face")); f.net = { ...f.net, value: f.gross.value, status: "exact", reasons: [] }; }],
     "resolved butt in a doorway taken as a contact": [[gold([part("M", [60, 0], [60, 96]), part("B", [0, 48], [58, 48], 4, { height: 40, door: { offset: 38, width: 20, height: 40 } })])], m => { const f = m.partitions[0].faces[0]; f.net = { ...f.net, value: null, status: "unavailable", reasons: [{ code: "face-contact-unmodelled", text: "" }] }; }],

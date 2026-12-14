@@ -67,7 +67,7 @@ export function resolveOracle(geo, O, pairsIn, cert) {
     const bt = buttOf(parts, O, ax, i, j) ?? buttOf(parts, O, ax, j, i);
     if (bt?.fail) { pairs.set(`${i}|${j}`, { kind: "butt", code: "junction-butt-door" }); for (const k of [i, j]) { per[k].hiddenUnknown = true; per[k].unknownCodes.add("junction-butt-door"); } continue; }
     if (bt && !bt.strip) { pairs.set(`${i}|${j}`, { kind: "edge", code: null }); continue; }
-    if (bt) { pairs.set(`${i}|${j}`, { kind: "butt", code: null }); joins.push({ key: `${i}|${j}`, b: bt.b, e: bt.e, m: bt.m, strip: bt.strip, cap: "butt" }); continue; }
+    if (bt) { pairs.set(`${i}|${j}`, { kind: "butt", code: null, main: parts[bt.m].id, butting: parts[bt.b].id }); joins.push({ key: `${i}|${j}`, b: bt.b, e: bt.e, m: bt.m, strip: bt.strip, cap: "butt" }); continue; }
     if (sharedLen(O[i].corners, O[j].corners) <= T) { pairs.set(`${i}|${j}`, { kind: "edge", code: null }); continue; }
     pairs.set(`${i}|${j}`, { kind: "face", code: "junction-contact-face" }); for (const k of [i, j]) { per[k].hiddenUnknown = true; per[k].unknownCodes.add("junction-contact-face"); }
   }

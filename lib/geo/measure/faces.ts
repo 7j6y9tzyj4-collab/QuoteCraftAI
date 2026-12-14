@@ -19,6 +19,7 @@ export type FaceNumbers = {
   face: 1 | -1;
   spans: [number, number][];                 // the face's stretches along the axis, one per piece
   gross: number; items: FaceItem[]; union: number; overlap: number; net: number;
+  openings: number;                          // C3b.2: doorway ∪ niche opening within the face (the part openings remove)
   outside: string | null;                    // an opening outside the face beyond 1e-6" (physically wrong)
   contact: { code: "partition-wall-face" | "face-contact-unmodelled"; text: string } | null;   // an unresolved contact on this face
   touching: string[];                        // partitions touching this face without a resolved junction
@@ -49,6 +50,7 @@ export function partitionFaces(p: Partition, pieces: P[][], z0: number, z1: numb
     }
     const items: FaceItem[] = raw.map(it => ({ kind: it.kind, by: it.by, nominal: areaOf(it.r), inFace: rects.reduce((t, r) => t + areaOf(clipTo(it.r, r)), 0) }));
     const union = rects.reduce((t, r) => t + unionArea(raw.map(it => clipTo(it.r, r))), 0);
+    const openings = rects.reduce((t, r) => t + unionArea(raw.filter(it => it.kind !== "strip").map(it => clipTo(it.r, r))), 0);
     const overlap = Math.max(0, items.reduce((t, it) => t + it.inFace, 0) - union);
     // contacts on this face the model does not resolve: along a room wall, or against another partition (a partner
     // whose junction with this one was resolved — T / butt / L / X / a doorway taking the whole contact — is not a contact;
@@ -65,7 +67,7 @@ export function partitionFaces(p: Partition, pieces: P[][], z0: number, z1: numb
         if (!contact) contact = { code: "face-contact-unmodelled", text: n.measured ? `face ${fs} of ${p.id} touches ${n.id} along its length: not modelled` : `face ${fs} of ${p.id} touches ${n.id}, whose own footprint is not measured` };
       }
     }
-    return { face, spans, gross, items, union, overlap, net: gross - union, outside, contact, touching };
+    return { face, spans, gross, items, union, overlap, net: gross - union, openings, outside, contact, touching };
   });
 }
 const clipTo = (r: Rect, f: Rect): Rect => ({ x0: Math.max(r.x0, f.x0), x1: Math.min(r.x1, f.x1), y0: Math.max(r.y0, f.y0), y1: Math.min(r.y1, f.y1) });
@@ -83,7 +85,7 @@ function collinearOverlap(a: P, b: P, c: P, d: P): number {
   return hi - lo;
 }
 /** Segment e0–e1 touches polygon pg (within 1e-6"): an end inside, or within the tolerance of an edge, or crossing one. */
-function touches(e0: P, e1: P, pg: P[]): boolean {
+export function touches(e0: P, e1: P, pg: P[]): boolean {
   const inside = (q: P) => { let c = false; for (let i = 0, j = pg.length - 1; i < pg.length; j = i++) { const a = pg[i]!, b = pg[j]!; if ((a.y > q.y) !== (b.y > q.y) && q.x < ((b.x - a.x) * (q.y - a.y)) / (b.y - a.y) + a.x) c = !c; } return c; };
   if (inside(e0) || inside(e1)) return true;
   return pg.some((a, k) => segDist(e0, e1, a, pg[(k + 1) % pg.length]!) <= GEO_TOL);
