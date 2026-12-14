@@ -307,7 +307,7 @@ partner rule below make a face unavailable.
   rationals), hand goldens, boundaries, ≥ 5000 random rooms, migrated rooms, order / ID independence, JSON round trip,
   frozen input, mutants.
 
-## 2g. C3c — exposed floor, ceiling and walls, occupied and net air volume (approved 14 December 2026, Q1–Q4 in issue #36)
+## 2g. C3c — exposed floor, ceiling and walls, occupied and net air volume (approved 14 December 2026, Q1–Q4 in issue #36; merged PR #54)
 
 Code: `lib/geo/measure/room.ts`; output: room `exposed` (`floor`, `ceiling`, `walls[]`, `wallsTotal`), `volume`
 (`gross`, `occupied.finish / glass`, `netAir.total / atMost`) and `partitions[].volume`. `later` is gone: every
@@ -409,7 +409,7 @@ C3b.2 (owner, 14 December 2026, approved and merged — PR #50, approved `e186e4
 unknown (totals unavailable, `known` only); unresolved partners and contacts make surfaces unavailable rather than
 guessed; the 3D surface oracle shares its author with the engine — part of the mandatory independent audit.
 
-C3c (14 December 2026, for approval): wall opening reveals not measured (no wall thickness); niche volumes and insides
+C3c (owner, 14 December 2026, approved and merged — PR #54, approved `2713b45`, merge `1bc9b2f`; Codex clean in round 1): wall opening reveals not measured (no wall thickness); niche volumes and insides
 unknown (totals unavailable, `known` / `atMost` only); a partition with no measured outline makes the floor, ceiling
 or wall it reaches unavailable; the room oracle shares its author with the engine — part of the mandatory independent
 audit. The C3b.2 helpers keep their approved `Math.max(0, …)` on exposed surfaces (unchanged formulas); C3c itself never

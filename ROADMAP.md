@@ -260,7 +260,7 @@ The audit of PR #29 (21 findings) led to a canonical model built in stages, each
 |---|---|---|
 | A — canonical model | merged into `v2/geometry-engine` (PR #31) | stored walls with stable IDs, explicit opening kinds, one diff guard, confirmation bound to the preview (`docs/QM2-GEO-V2.md`) |
 | B — migration of old rooms | merged into `v2/geometry-engine` (PR #33, approved `ca80323`, merge `781e300`; 8 review rounds, final Codex review clean) | `lib/geo/migrate/`, original kept, questions instead of guesses (`docs/QM2-GEO-MIGRATION.md`) |
-| C — validated measurements | C1 merged (PR #37, merge `45174f4`); C2 merged (PR #40, approved `9e32332`, merge `a1c680f`; final Codex review clean); C3 split approved (C3a / C3b / C3c, issue #36); C3a merged (PR #42, approved `a0fc800`, merge `e63d8bc`); C3a.1 junction resolution merged (PR #44, approved `1649b1e`, merge `6ae35db`; Codex clean in round 3); C3a.2 L / X junctions merged (PR #46, approved `a8feec5`, merge `7ab2f71`; Codex clean in round 2); C3b plan approved (two PRs); C3b.1 vertical faces merged (PR #48, approved `d77c9fa`, merge `a912fc6`; Codex clean in round 2); C3b.2 merged (PR #50, approved `e186e4f`, merge `7cb0aa3`; Codex clean after round 3); C3c plan approved (Q1–Q4), implementation in review | loop, walls, openings and partition geometry with statuses (`docs/QM2-GEO-MEASURE.md`); `roomAreas` and estimate formulas unchanged until approved |
+| C — validated measurements | C1 merged (PR #37, merge `45174f4`); C2 merged (PR #40, approved `9e32332`, merge `a1c680f`; final Codex review clean); C3 split approved (C3a / C3b / C3c, issue #36); C3a merged (PR #42, approved `a0fc800`, merge `e63d8bc`); C3a.1 junction resolution merged (PR #44, approved `1649b1e`, merge `6ae35db`; Codex clean in round 3); C3a.2 L / X junctions merged (PR #46, approved `a8feec5`, merge `7ab2f71`; Codex clean in round 2); C3b plan approved (two PRs); C3b.1 vertical faces merged (PR #48, approved `d77c9fa`, merge `a912fc6`; Codex clean in round 2); C3b.2 merged (PR #50, approved `e186e4f`, merge `7cb0aa3`; Codex clean after round 3); C3c merged (PR #54, approved `2713b45`, merge `1bc9b2f`; Codex clean in round 1); C4 plan for approval | loop, walls, openings and partition geometry with statuses (`docs/QM2-GEO-MEASURE.md`); `roomAreas` and estimate formulas unchanged until approved |
 | UI integration | not started (needs approval) | C05 / C06 move onto `lib/geo`; the PR #29 lazy migration is retired then |
 
 Control table of all findings: `docs/QM2-GEOMETRY-CONTROL.md`.
@@ -392,7 +392,12 @@ Control table of all findings: `docs/QM2-GEOMETRY-CONTROL.md`.
 
 **Mandatory before production (all three remain open):** (1) unconfirmed height in T ownership (C3b.2 Q1 marks the
 dependent surfaces unavailable, the T itself unchanged); (2) runtime spatial / double-count checks; (3) the independent
-audit of the geometry core and every oracle (C3a, C3a.1, C3a.2, C3b.1, C3b.2).
+audit — Geometry Core, Migration Engine and every measurement oracle (C1, C2, C3a, C3a.1, C3a.2, C3b.1, C3b.2, C3c),
+including the `Math.max(0, …)` of the C3b.2 helpers.
+
+**Branch protection is not yet technical:** the ruleset `.github/rulesets/v2-geometry-engine.json` is prepared but not
+active (owner, 14 December 2026); until the owner activates it and its five required checks, direct / force push and
+deletion bans and empty bypass list are verified, merging rests on the process only.
 
 No further geometry sub-stages are opened (owner, 13 December 2026); stepped L, side-by-side contacts and X ties stay
 unavailable until decided.
@@ -511,12 +516,13 @@ The demo screen is **Demo Ready** only. Authorization is a protected area: every
 4. When the repository becomes private.
 5. Items of the AI, commercial and Super Admin plans agreed elsewhere and not yet written in this file.
 
-**Stage C3c residual risks (14 December 2026, for approval):**
+**Stage C3c residual risks (owner, 14 December 2026, recorded at the approval of C3c); the earlier risks remain:**
 - **Wall opening reveals** are not measured (Q4: no wall thickness in the model) — listed, never assumed.
 - **Niches:** occupied volume and net air of a room with a niche are unavailable; only `known` / `atMost` (upper bound).
 - **Unresolved partitions** make the floor, ceiling or wall they reach unavailable — large parts of complex rooms.
-- **The C3b.2 exposed-surface helpers** keep their approved `Math.max(0, …)`; C3c never clamps (owner rule) — a change
-  of the C3b.2 formulas would need its own approval.
+- **`Math.max(0, …)` in the C3b.2 exposed-surface helpers** (`lib/geo/measure/surfaces.ts`) stays as approved and
+  unchanged — a documented risk for the independent audit (a negative result there would be hidden, not reported);
+  C3c itself never clamps.
 - **Shared author of the room oracle and the engine** — part of the mandatory independent audit.
 
 **CI: unit tests in their own job (owner, 14 December 2026):** cause of the `web` timeouts — `npm run test:unit` grew
