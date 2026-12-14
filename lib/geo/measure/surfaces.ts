@@ -41,6 +41,7 @@ export type HorizontalNumbers = {
 export type Unmeasured = { id: string; poly: P[]; z0: number; z1: number };
 export type SurfaceNumbers = {
   near: { a: string[]; b: string[]; top: string[]; bottom: string[]; jambs: string[]; head: string[] };   // unmeasured partitions touching each part
+  niche: { a: boolean; b: boolean; top: boolean; bottom: boolean; jambs: boolean; head: boolean };          // parts the niche (unknown depth) opens into
   ends: { a: EndNumbers; b: EndNumbers };
   cuts: number;                               // X cut ends (internal: on the through partition's faces)
   top: HorizontalNumbers | null;              // null: none (at the ceiling)
@@ -205,5 +206,19 @@ export function surfaceNumbers(p: Partition, pieces: P[][], z0: number, z1: numb
       if (zMeet(um, z0, hd) && pieces.some(pc => overlapsPoly(um, inSlab(pc, slab)))) { if (jambs.length && !near.jambs.includes(um.id)) near.jambs.push(um.id); if (head !== null && !near.head.includes(um.id)) near.head.push(um.id); }
     }
   }
-  return { near, ends, cuts, top, bottom, jambs, head, boundary: { solid, removed, added, after, exposed, hidden } };
+  // ---- a niche reaching another surface opens into it by its unknown depth: that surface is not known (Codex C3b.2-2)
+  const niche: SurfaceNumbers["niche"] = { a: false, b: false, top: false, bottom: false, jambs: false, head: false };
+  const nc = p.niche;
+  if (nc) {
+    const n0 = nc.offset, n1 = nc.offset + nc.width, m0 = nc.sill, m1 = nc.sill + nc.height, T = GEO_TOL;
+    for (const e of ["a", "b"] as const) { const [q0, q1] = edgeOf(e), s0 = dot(sub(q0, p.a), u), s1 = dot(sub(q1, p.a), u); niche[e] = Math.min(n1, Math.max(s0, s1)) - Math.max(n0, Math.min(s0, s1)) >= -T; }
+    niche.top = !!top && Math.abs(m1 - z1) <= T;
+    niche.bottom = !!bottom && Math.abs(m0 - z0) <= T;
+    if (slab && dh > T) {
+      const zOver = Math.min(m1, hd) - Math.max(m0, z0) >= -T;
+      niche.jambs = jambs.length > 0 && zOver && [slab.s0, slab.s1].some(x => x >= n0 - T && x <= n1 + T);
+      niche.head = head !== null && hd >= m0 - T && hd <= m1 + T && Math.min(n1, slab.s1) - Math.max(n0, slab.s0) >= -T;
+    }
+  }
+  return { near, niche, ends, cuts, top, bottom, jambs, head, boundary: { solid, removed, added, after, exposed, hidden } };
 }

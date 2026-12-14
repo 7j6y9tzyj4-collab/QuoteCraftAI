@@ -42,7 +42,7 @@ function oracleOf(geo, ctx = {}) {
     if (k.kind !== "separated") pairs.push({ i, j, kind: k.kind });
   }
   const cert = certOf(geo, ctx), X = resolveOracle(geo, O, pairs, cert);
-  return { O, amb, X, tU: tUnsureOf(X, cert), S: surfaceOracle(geo, O, X) };
+  return { O, amb, X, cert, tU: tUnsureOf(X, cert), S: surfaceOracle(geo, O, X) };
 }
 const qv = (v, q, label, x, st) => {
   if (q.status !== st) v.push(`${label}: status ${q.status} ≠ ${st} (${codes(q)})`);
@@ -67,7 +67,7 @@ function check(m, geo, ctx = {}, note = true) {
   const base = ctx.base ?? "exact", hgt = ctx.height ?? "exact", tray = ctx.tray ?? "exact";
   const cov = ctx.cov ?? { per: new Map(), missing: false };
   if (m.partitions.length !== geo.partitions.length) return ["partitions: count"];
-  const { O, X, amb, tU, S } = oracleOf(geo, ctx), H = geo.height, idx = new Map(geo.partitions.map((p, i) => [p.id, i]));
+  const { O, X, amb, tU, S, cert } = oracleOf(geo, ctx), H = geo.height, idx = new Map(geo.partitions.map((p, i) => [p.id, i]));
   const own = id => worst(base, cov.per.has(id) ? "provisional" : "exact");
   const full = q => q.height === undefined || q.height >= H - 1e-6;
   const fullSt = q => (full(q) || q.float !== undefined ? worst(hgt, tray) : "exact");
@@ -89,6 +89,16 @@ function check(m, geo, ctx = {}, note = true) {
       return;
     }
     const um = geo.partitions.some((q, k) => k !== i && !X.per[k].pieces);
+    // Codex C3b.2-2: a niche reaching another surface opens into it by its unknown depth
+    const nf = { a: false, b: false, top: false, bottom: false, jambs: false, head: false };
+    if (p.niche) {
+      const n0 = p.niche.offset, n1 = n0 + p.niche.width, m0 = p.niche.sill, m1 = m0 + p.niche.height, L = Math.hypot(p.b.x - p.a.x, p.b.y - p.a.y), sOf = q => ((q.x.num() - p.a.x) * (p.b.x - p.a.x) + (q.y.num() - p.a.y) * (p.b.y - p.a.y)) / L;
+      const pcs = X.per[i].pieces, first = pcs[0], last = pcs[pcs.length - 1];
+      for (const [e, q0, q1] of [["a", first[3], first[0]], ["b", last[1], last[2]]]) { const s0 = sOf(q0), s1 = sOf(q1); nf[e] = Math.min(n1, Math.max(s0, s1)) - Math.max(n0, Math.min(s0, s1)) >= -1e-6; }
+      nf.top = o.z1 < H - 1e-6 && Math.abs(m1 - o.z1) <= 1e-6; nf.bottom = o.z0 > 1e-6 && Math.abs(m0 - o.z0) <= 1e-6;
+      if (p.door) { const d0 = p.door.offset, d1 = d0 + p.door.width, hd = Math.min(p.door.height, o.z1); nf.jambs = s.jambs.value !== 0 && Math.min(m1, hd) - Math.max(m0, o.z0) >= -1e-6 && [d0, d1].some(x => x >= n0 - 1e-6 && x <= n1 + 1e-6); nf.head = p.door.height < o.z1 - 1e-6 && hd >= m0 - 1e-6 && hd <= m1 + 1e-6 && Math.min(n1, d1) - Math.max(n0, d0) >= -1e-6; }
+    }
+    const nU = k => (nf[k] ? "unavailable" : "exact");
     const c = sx.cats, trimU = tU.some(t => t.kind === "t" && t.butting === p.id);
     // an unresolved hidden contact not located on a face (C3b.1's safety net, checked by its suite) may lie on an end
     const endUnknown = [...X.per[i].unknownCodes].some(cd => cd !== "junction-contact-face") || pm.faces.some(f => codes(f.net).includes("junction-contact-face"));
@@ -98,7 +108,7 @@ function check(m, geo, ctx = {}, note = true) {
       const q = s.ends[e], cap = pm.caps[e], pk = cap.by && cap.kind !== "wall" ? idx.get(cap.by) : undefined, pp = pk !== undefined ? geo.partitions[pk] : null;
       const endU = tU.some(t => t.butting === p.id && t.main === cap.by && (cap.kind === "trimmed" || cap.kind === "butt"));
       const gone = ["trimmed", "butt", "mitre"].includes(cap.kind) && pk !== undefined && !X.per[pk].pieces;
-      const st = worst(gS, trimU ? "unavailable" : "exact", pp ? own(pp.id) : "exact", cap.kind === "butt" && pp ? fullSt(pp) : "exact", endU || endUnknown || gone ? "unavailable" : "exact", cap.kind === "corner" ? "unavailable" : "exact");
+      const st = worst(gS, trimU ? "unavailable" : "exact", pp ? own(pp.id) : "exact", cap.kind === "butt" && pp ? fullSt(pp) : "exact", endU || endUnknown || gone || nf[e] ? "unavailable" : "exact", cap.kind === "corner" ? "unavailable" : "exact");
       qvu(v, q.exposed, `${tag}.end ${e}`, exposedOf(c, `end-${e}`), st, c[`end-${e}`], um);
       if (q.internal !== (cap.kind === "mitre")) v.push(`${tag}.end ${e}: internal only at an L joint`);
       if (q.internal && q.exposed.value) v.push(`${tag}.end ${e}: an L joint exposed`);
@@ -124,15 +134,18 @@ function check(m, geo, ctx = {}, note = true) {
     });
     const tK = contactOwn("top"), bK = contactOwn("bottom");
     const blindOf = (ks, side) => ks.some(k => !S[k]) || failedOn(side) ? "unavailable" : "exact";
-    const topSt = worst(gS, trimU ? "unavailable" : "exact", full(p) && tray !== "exact" ? "unavailable" : "exact", !full(p) ? hgt : "exact", ...tK.map(k => own(geo.partitions[k].id)), blindOf(tK, "top"));
-    const botSt = worst(gS, trimU ? "unavailable" : "exact", ...bK.map(k => own(geo.partitions[k].id)), blindOf(bK, "bottom"));
+    // Codex C3b.2-1: a contact (or a possible one) resting on a slab bottom measured down from an assumed room height
+    const slabZ = k => (cert.bottom[k] ? worst(hgt, tray) : "exact");
+    const over = geo.partitions.map((q, k) => k !== i && cert.bottom[k] && O[k].corners && (X.per[k].pieces ?? [O[k].corners]).some(po => X.per[i].pieces.some(pc => convexOverlap(pc, po).area.num() > 1e-6)) ? slabZ(k) : "exact");
+    const topSt = worst(gS, trimU ? "unavailable" : "exact", full(p) && tray !== "exact" ? "unavailable" : "exact", !full(p) ? hgt : "exact", ...tK.map(k => own(geo.partitions[k].id)), ...tK.map(slabZ), ...(topExists ? over : []), blindOf(tK, "top"), nU("top"));
+    const botSt = worst(gS, trimU ? "unavailable" : "exact", ...bK.map(k => own(geo.partitions[k].id)), ...bK.map(slabZ), blindOf(bK, "bottom"), nU("bottom"));
     qvu(v, s.top.exposed, `${tag}.top`, topExists ? exposedOf(c, "top") : 0, topSt, topExists ? c.top : null, um);
     qvu(v, s.bottom.exposed, `${tag}.bottom`, botExists ? exposedOf(c, "bottom") : 0, botSt, botExists ? c.bottom : null, um);
     if (!topExists && c.top && c.top.by.ceiling + c.top.by.unresolved < c.top.total - 1e-6) v.push(`${tag}: no top, but the ceiling does not cover it`);
     if (!botExists && c.bottom && c.bottom.by.floor + c.bottom.by.unresolved < c.bottom.total - 1e-6) v.push(`${tag}: no bottom, but the floor does not cover it`);
     // ---- reveals
-    qvu(v, s.jambs, `${tag}.jambs`, exposedOf(c, "jamb"), gS, c.jamb, um);
-    qvu(v, s.head, `${tag}.head`, exposedOf(c, "head"), gS, c.head, um);
+    qvu(v, s.jambs, `${tag}.jambs`, exposedOf(c, "jamb"), worst(gS, nU("jambs")), c.jamb, um);
+    qvu(v, s.head, `${tag}.head`, exposedOf(c, "head"), worst(gS, nU("head")), c.head, um);
     if (c.jamb && c.jamb.by.unresolved <= 1e-9 && c.jamb.exposed < c.jamb.total - 1e-6) v.push(`${tag}: a jamb covered by something`);
     // ---- glass edges, totals, known
     if (glass) { const ge = [s.ends.a.exposed, s.ends.b.exposed, s.top.exposed, s.bottom.exposed]; qv(v, s.glassEdges, `${tag}.glassEdges`, ge.every(q => q.value !== null) ? ge.reduce((t, q) => t + q.value, 0) : null, worst(...ge.map(q => q.status))); }
@@ -232,6 +245,12 @@ const val = q => q.value;
   // oblique free partition: square ends 4 × 50 each
   m = gold("oblique", room(R, [part("P", [10, 10], [70, 90], 4, { height: 50 })]));
   ok(near(val(ps(m, "P").ends.a.exposed), 200, 1e-12) && near(val(ps(m, "P").ends.b.exposed), 200, 1e-12), "oblique: ends 200 each");
+  // Codex C3b.2-2: a niche reaching a free end opens into it by an unknown depth — the end is not known
+  m = gold("niche at a free end", room(R, [part("P", [60, 20], [60, 96], 4, { niche: { offset: 0, width: 10, height: 20, sill: 30, side: 1 } })]));
+  ok(ps(m, "P").ends.a.exposed.status === "unavailable" && codes(ps(m, "P").ends.a.exposed).includes("niche-depth-unknown") && ps(m, "P").ends.b.exposed.status === "exact", "niche at a free end: that end unavailable, the other exact");
+  ok(!ps(m, "P").finish.known.value || ps(m, "P").finish.unknown.some(u => u.part === "end a"), "niche at a free end: the end listed as unknown, not in known");
+  m = gold("niche to the top of a low partition", room(R, [part("P", [60, 0], [60, 48], 4, { height: 42, niche: { offset: 10, width: 10, height: 12, sill: 30, side: 1 } })]));
+  ok(ps(m, "P").top.exposed.status === "unavailable" && ps(m, "P").ends.b.exposed.status === "exact", "niche to the top: top unavailable");
   // req. 3: an oblique wall end with a doorway starting inside its mitre: the cut through the end is what lies in the doorway
   m = gold("doorway at an oblique wall end", room(R, [part("P", [0, 10], [60, 70], 4, { height: 50, door: { offset: 2, width: 20, height: 30 } })]));
   ok(ps(m, "P").jambs.value > 0 && ps(m, "P").ends.a.exposed.value === 0 || ps(m, "P").ends.a.exposed.value < 1e-9, "oblique wall end: hidden, jambs where material is");
@@ -360,6 +379,14 @@ const ctxOf = (rec, lr, flags = {}) => { const eff = coverageEffects(rec, lr); r
   // Q2: a stored height under an assumed room height → top provisional
   const q2 = mig([w("a", 60, 0, 60, 48, { h: 40 })], { height: "" });
   ok(q2.partitions[0].surfaces.top.exposed.status === "provisional" && codes(q2.partitions[0].surfaces.top.exposed).includes("height-default"), "Q2: top provisional");
+  // Codex C3b.2-1: a tray ceiling, a stored 40" bench and a slab (float 56, no height) resting on it: the slab's bottom
+  // rests on the assumed room height, so the contact — the bench top and its total — is never exact
+  const tr = migrated([legacy({ ceiling: { type: "tray" }, walls: [w("bench", 0, 40, 60, 40, { th: 12, h: 40 }), w("slab", 0, 40, 60, 40, { th: 4, float: 56 })] })]);
+  ok(!!tr, "tray room with a bench and a slab: migrated");
+  if (tr) { const mt = measureRoom({ survey: tr, roomId: "r" }), ctx = ctxOf(recOf(tr), tr.rooms[0]); eq(check(mt, recOf(tr).geo, ctx), [], "tray: bench + slab");
+    const bt = mt.partitions.find(p => p.surfaces.top.exists && p.surfaces.top.contact.value !== null);
+    ok(ctx.tray !== "exact" && !!bt && bt.surfaces.top.exposed.status !== "exact" && bt.surfaces.finish.total.status !== "exact", `tray: the bench top on an assumed contact is not exact (${bt && bt.surfaces.top.exposed.status})`);
+    msamples.push({ g: recOf(tr).geo, m: mt, ctx }); }
   // req. 6: a part not migrated (glass door lost) → never a confirmed absence
   const gd = migrated([legacy({ walls: [w("a", 60, 0, 60, 96, { glassTop: true })] })]);
   if (gd) { const mg = measureRoom({ survey: gd, roomId: "r" }); eq(check(mg, recOf(gd).geo, ctxOf(recOf(gd), gd.rooms[0])), [], "part not migrated"); ok(mg.partitions[0].surfaces.finish.total.status !== "exact" && mg.partitionSurfaces.finish.total.status !== "exact", "a part not migrated: totals never exact"); }
@@ -404,6 +431,8 @@ const ctxOf = (rec, lr, flags = {}) => { const eff = coverageEffects(rec, lr); r
     "glass edges in finish": [has(p => p.glass && av(p.surfaces.glassEdges) && p.surfaces.glassEdges.value > 0), m => { const p = pick1(m, x => x.glass && av(x.surfaces.glassEdges) && x.surfaces.glassEdges.value > 0); set(m.partitionSurfaces.finish.known, m.partitionSurfaces.finish.known.value + p.surfaces.glassEdges.value); }],
     "niche depth invented (total exact)": [[niche], m => { const t = m.partitions[0].surfaces.finish; t.total = { ...t.known, status: "exact", reasons: [] }; t.unknown = []; }],
     "known subtotal presented as exact": [[niche], m => { const t = m.partitions[0].surfaces.finish.known; t.status = "exact"; t.reasons = []; }],
+    "contact on an assumed slab bottom exact": [msamples.filter(s => s.ctx.tray !== "exact" && s.m.partitions.some(p => p.surfaces.top.exists && p.surfaces.top.contact.value > 0 && p.surfaces.top.exposed.status === "provisional")), m => { const p = pick1(m, x => x.surfaces.top.exists && x.surfaces.top.contact.value > 0 && x.surfaces.top.exposed.status === "provisional"); p.surfaces.top.exposed = { ...p.surfaces.top.exposed, status: "exact", reasons: [] }; }],
+    "niche at an end ignored": [[gold([part("P", [60, 20], [60, 96], 4, { niche: { offset: 0, width: 10, height: 20, sill: 30, side: 1 } })])], m => { const e = m.partitions[0].surfaces.ends.a; e.exposed = { ...e.exposed, value: 384, status: "exact", reasons: [] }; }],
     "tray top exact": [msamples.filter(s => s.ctx.tray !== "exact" && s.m.partitions.some(p => p.surfaces.top.exposed.status === "unavailable" && p.surfaces.top.exists === false)), m => { const p = pick1(m, x => x.surfaces.top.exposed.status === "unavailable" && x.surfaces.top.exists === false); p.surfaces.top.exposed = { ...p.surfaces.top.exposed, value: 0, status: "exact", reasons: [] }; }],
     "uncertain T exact": [msamples.filter(s => s.m.partitions.some(p => codes(p.surfaces.ends.a.exposed).concat(codes(p.surfaces.ends.b.exposed)).includes("junction-t-uncertain"))), m => { const p = pick1(m, x => codes(x.surfaces.ends.a.exposed).concat(codes(x.surfaces.ends.b.exposed)).includes("junction-t-uncertain")); const e = codes(p.surfaces.ends.a.exposed).includes("junction-t-uncertain") ? p.surfaces.ends.a : p.surfaces.ends.b; e.exposed = { ...e.exposed, value: 0, status: "exact", reasons: [] }; }],
     "room total exact over an unavailable partition": [has(p => p.surfaces.finish.total.status === "unavailable"), m => { const t = m.partitionSurfaces.finish.total; t.status = "exact"; t.reasons = []; t.value = m.partitionSurfaces.finish.known.value; }],

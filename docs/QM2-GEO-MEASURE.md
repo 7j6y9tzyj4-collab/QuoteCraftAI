@@ -294,7 +294,10 @@ partner rule below make a face unavailable.
   check 1 stays open. Q2 — a top that exists only because a stored height is below an assumed room height:
   provisional. A full-height partition under a tray ceiling: top unavailable. A surface hidden by, or touched by, a
   partition with no measured outline (its other junctions failed): `junction-partner-unresolved`. An unresolved hidden
-  contact not located on a face makes the ends unavailable too.
+  contact not located on a face makes the ends unavailable too. A horizontal contact resting on a slab bottom measured
+  down from an assumed room height (or such a slab over this footprint) is never exact (Codex round 1). A niche
+  reaching an end, the top, the bottom, a jamb or the head opens into it by its unknown depth: that surface is
+  unavailable (`niche-depth-unknown`, Codex round 1).
 - **Boundary identity (req. 4, 5, 9):** per partition `B_solid − removed + added = after = exposed + hidden(floor,
   ceiling, wall, partition)`; internal L / T / X contacts are hidden by a partition, never exposed. Niche insides are
   outside `after` (unknown) — the full physical boundary is never claimed verified with a niche.
