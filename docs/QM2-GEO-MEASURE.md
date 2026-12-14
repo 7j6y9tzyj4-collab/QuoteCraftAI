@@ -417,4 +417,5 @@ clamps.
 
 ## 7. Not in Stage C
 
-The comparison with the legacy formulas (C4); reveals of exterior openings (no wall thickness, Q3); tray ceilings (Q9).
+Reveals of exterior openings (no wall thickness, Q3); tray ceilings (Q9). The comparison with the formulas in use is Stage C4:
+`docs/QM2-GEO-C4-REPORT.md` (tests and the report only; no measurement or formula changed).
