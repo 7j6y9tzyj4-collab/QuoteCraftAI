@@ -385,8 +385,9 @@ Control table of all findings: `docs/QM2-GEOMETRY-CONTROL.md`.
   (often large parts of a room until its junctions are resolved).
 - **Niche insides** remain unknown without a depth field; the totals of partitions with niches stay unavailable.
 - **Shared author of the 3D surface oracle and the engine** — part of the mandatory independent audit before production.
-- **CI web job close to its 20-minute limit:** on `e186e4f` the job was cancelled once at 20 minutes during the
-  production build and passed on re-run in about 16 minutes (unit tests grow with each geometry stage). Tests are not
+- **CI web job close to its 20-minute limit:** the job was cancelled at its 20-minute limit twice — on `e186e4f`
+  (production build) and on the merge commit `7cb0aa3` (build without mobile / demo) — and passed on re-run in about
+  13–16 minutes (unit tests grow with each geometry stage). Tests are not
   to be shortened and the CI configuration not changed without the owner's separate approval.
 
 **Mandatory before production (all three remain open):** (1) unconfirmed height in T ownership (C3b.2 Q1 marks the
