@@ -228,7 +228,7 @@ order, creation time or ID.
   footprint is covered exactly once; nothing lies outside the drawn footprints except the L fills; the measured volumes
   equal the true 3D union of the drawn prisms (each with its own interval) plus fill × height.
 
-## 2e. C3b.1 — vertical faces of partitions (approved 13 December 2026, decisions Q1–Q4 in issue #36)
+## 2e. C3b.1 — vertical faces of partitions (approved 13 December 2026, decisions Q1–Q4 in issue #36; merged PR #48)
 
 Code: `lib/geo/measure/faces.ts` (`partitionFaces`); output: `partitions[].faces` (face `+1` = left of the stored axis
 a → b, `−1` = right), `partitions[].niche`, room `partitionFaces` (`scope: "faces"`, `finish` and `glass` apart).
@@ -323,12 +323,13 @@ partition meeting a thick one at an angle is often `junction-l-fill`. Recorded i
 
 **Mandatory before production (owner, 13 December 2026):** (1) an assumed room height must not decide who owns a
 shared block in a T (as it already cannot in L and X); (2) the spatial-coverage and 3D-union checks must run at
-runtime, failing closed to `unavailable`; (3) an independent audit of the geometry core and the oracles.
+runtime, failing closed to `unavailable`; (3) an independent audit of the geometry core and the oracles (including the C3b.1 face oracle).
 
-C3b.1 (13 December 2026, for approval): faces touching a room wall or another partition along their length stay
+C3b.1 (owner, 13 December 2026, approved and merged — PR #48, approved `d77c9fa`, merge `a912fc6`; Codex clean in round 2): faces touching a room wall or another partition along their length stay
 unavailable on that face (the contact rule is C3b.2 / C3c); niche insides need a depth field; an opening outside a
 measured stretch is reported, not resolved; the face totals are faces only — never present them as the full partition
-surface (C3b.2); the face oracle shares its author with the engine.
+surface (C3b.2); the face oracle shares its author with the engine — **an independent audit of all oracles (C3a, C3a.1,
+C3a.2, C3b.1) and the geometry core is mandatory before production**. Recorded in `ROADMAP.md`.
 
 ## 7. Not in C1 / C2 / C3a / C3b.1
 
