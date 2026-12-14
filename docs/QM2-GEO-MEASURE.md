@@ -192,6 +192,42 @@ The stored geometry is never changed; nothing is decided by element order or ID.
   partition, the room height and tray ceiling; `hidden.status`: the worst of its strips, or unavailable for an
   unmodelled contact or an unresolved junction.
 
+## 2d. C3a.2 — L and X junctions (approved 13 December 2026, issue #36)
+
+Code: `lib/geo/measure/junctions.ts` (`mitre`, `crossing`); output: `resolution.kind` `"l"` / `"x"` with `ok`,
+`effective.pieces`, `cornerFills` (room level), `caps.kind = "mitre"`, strips. Stored geometry never changed; never by
+order, creation time or ID.
+
+- **Ownership of a shared block:** T — the main; L — split along the joint `O–I`; X — the partition running through.
+- **L (mitre corner).** Both axis ends inside the other footprint, the axes meeting at a point inside both. The outer
+  face of each is the one away from the partner's far end. `O` = outer face lines' crossing, `I` = inner face lines'
+  crossing; each partition is cut along `O–I` (general angles and thicknesses — for unequal thicknesses the joint is
+  not the bisector). With one end mitred, the cut area is `t · ℓ*` (ℓ* to the axes' crossing). The **corner fill** —
+  the outer notch the drawn rectangles leave — lies inside the two cut footprints, is reported once per pair in
+  `cornerFills` and never added again to an area, volume, material or floor quantity.
+- **L conditions** (else unavailable): angle 1°…179° (`junction-l-angle`); axes meeting inside both
+  (`junction-l-corner`); equal vertical intervals (`junction-l-height`), not equal only by an assumed room height
+  (`junction-l-uncertain`); no glass (`junction-l-glass`); no doorway / niche reaching the joint (`junction-l-door`);
+  the joint short of the far end (`junction-l-length`); judged on its own corner only: both cut footprints convex, the
+  corner zone (hull of both drawn ends, `O`, `I`) inside the room — no zone corner outside and no room corner (a notch of a concave room) inside the zone (Codex round 1) — and clear of every third partition as measured, and
+  no drawn area left with neither partition — a thin partition meeting a thick one at an angle can fail this
+  (`junction-l-fill`). An L whose end also meets another partition is unavailable (`junction-t-two-mains`).
+- **X (through).** Neither end inside the other. The partition whose vertical interval contains the other's and is
+  larger runs through; equal intervals → the thicker; equal thickness → `junction-x-tie`; partial overlap without
+  containment → `junction-x-height`; intervals apart → not an overlap at all (nothing cut). The choice never rests on
+  an unconfirmed value: a full-height top from an assumed room height / tray ceiling against a stored height, a slab
+  bottom measured from such a top, or a default thickness → `junction-x-uncertain`. Two full-height tops compare equal
+  whatever the height. The other partition is cut at both faces of the through one (the C3a.1 cut, once per side) into
+  pieces; a strip `t / |sin φ|` × its height is hidden on each face of the through partition.
+- **X conditions:** the crossing on the straight parts of both (`junction-x-end`); φ ≥ 1° (`junction-x-angle`); no
+  glass (`junction-x-glass`); no doorway / niche of the through partition over a strip, none of the split one at the
+  crossing (`junction-x-door`). Several crossings on one partition: cut in axis order; zones overlapping each other or
+  reaching an end → `junction-x-zones`; a piece without length → `junction-x-length`.
+- **Doorways and niches** keep their stored offsets; each lies within one measured piece.
+- **Checks (tests):** besides the sums, the measured polygons never overlap; in a fully resolved room every drawn
+  footprint is covered exactly once; nothing lies outside the drawn footprints except the L fills; the measured volumes
+  equal the true 3D union of the drawn prisms (each with its own interval) plus fill × height.
+
 ## 3. Units and display
 
 Inches inside, never rounded. Factors are exact definitions: 1 ft = 12 in, 1 sq ft = 144 sq in, 1 cu ft = 1 728 cu in,
@@ -242,6 +278,12 @@ with length other than a flush butt (faces side by side) leave `hidden` unavaila
 a snapped main (stepped end) stays unavailable; doorways / niches at a joint as listed in §2c are unavailable, and a
 doorway ending within 1e-6" of a cut counts as ending at it; the shared-block test uses the axis end points, so an end
 within 1e-6" of a footprint counts as inside; oracle and engine share an author. Recorded in `ROADMAP.md`.
+
+C3a.2 (13 December 2026, for the owner's review): stepped L (different heights) and side-by-side contacts stay
+unavailable / hidden-unavailable (wanted before launch, no stage opened); X ties wait for an explicit owner choice (a
+model change); C3a.1's T height condition still compares an assumed room height with a stored one (the strip is
+provisional then, but the T is resolved) — consistent treatment with `junction-*-uncertain` is open; a thin
+partition meeting a thick one at an angle is often `junction-l-fill`. Recorded in `ROADMAP.md`.
 
 ## 7. Not in C1 / C2 / C3a
 
