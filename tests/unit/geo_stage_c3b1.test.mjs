@@ -129,7 +129,7 @@ function check(m, geo, ctx = {}, note = true) {
     const s = sums[gl], q = gl ? pf.glass : pf.finish;
     for (const k of ["gross", "union", "net"]) { const st = worst(base, cov.missing ? "provisional" : "exact", ...s.st[k]); if (q[k].status !== st && !(q[k].status === "unavailable" && st === "unavailable")) v.push(`${gl ? "glass" : "finish"}.${k}: status ${q[k].status} ≠ ${st}`); if (q[k].value !== null && !near(q[k].value, s[k], 1e-9)) v.push(`${gl ? "glass" : "finish"}.${k}: ${q[k].value} ≠ ${s[k]}`); }
   }
-  if ("partitionSurfaces" in m.later) v.push("partitionSurfaces is measured since C3b.2, not planned");
+  if ("later" in m) v.push("later quantities: all measured since C3c");
   if (JSON.stringify(roundTrip(m)) !== JSON.stringify(m)) v.push("JSON round trip");
   return v;
 }
@@ -327,7 +327,7 @@ const ctxOf = (rec, lr, flags = {}) => { const eff = coverageEffects(rec, lr); r
     "face of a split partition from its drawn length": [has(splitP), (m, g) => { const p = pick1(m, splitP), gp = g.partitions.find(x => x.id === p.id); p.faces[0].gross.value = Math.hypot(gp.b.x - gp.a.x, gp.b.y - gp.a.y) * (p.top.value - p.bottom.value); }],
     "oblique face measured as its 90° projection": [[oblG], m => { const f = m.partitions[0].faces[0]; f.gross.value = 60 * 50; f.net.value = 60 * 50; }],
     "wall face treated as finish": [[wallG], m => { const f = m.partitions[0].faces.find(x => codes(x.net).includes("partition-wall-face")); f.net = { ...f.net, value: f.gross.value, status: "exact", reasons: [] }; }],
-    "faces-only figure presented as planned total": [samples, m => { m.later.partitionSurfaces = { ...m.partitionFaces.finish.net }; }],
+    "faces-only figure presented as a planned total": [samples, m => { m.later = { partitionSurfaces: { ...m.partitionFaces.finish.net } }; }],
     "uncertain face made exact": [msamples, m => { const f = pick1(m, p => p.faces.some(x => x.net.status === "provisional")).faces.find(x => x.net.status === "provisional"); f.net = { ...f.net, status: "exact", reasons: [] }; }],
     "contact on an untold face dropped": [has(p => p.faces.some(f => codes(f.net).includes("junction-contact-face"))), m => { const f = pick1(m, p => p.faces.some(x => codes(x.net).includes("junction-contact-face"))).faces.find(x => codes(x.net).includes("junction-contact-face")); f.net = { ...f.net, value: f.gross.value, status: "exact", reasons: [] }; }],
     "resolved butt in a doorway taken as a contact": [[gold([part("M", [60, 0], [60, 96]), part("B", [0, 48], [58, 48], 4, { height: 40, door: { offset: 38, width: 20, height: 40 } })])], m => { const f = m.partitions[0].faces[0]; f.net = { ...f.net, value: null, status: "unavailable", reasons: [{ code: "face-contact-unmodelled", text: "" }] }; }],

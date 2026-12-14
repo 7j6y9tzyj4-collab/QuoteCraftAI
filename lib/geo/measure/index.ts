@@ -5,12 +5,13 @@
 // Measuring never changes the geometry it reads.
 import { loopArea, loopPerimeter, wallLengthOf } from "./area";
 import { gate, type Dep, type MeasureInput } from "./gate";
-import { planned, quantity, worst, type MeasureReason, type Quantity, type Status } from "./quantity";
+import { quantity, worst, type MeasureReason, type Quantity, type Status } from "./quantity";
 import { KINDS, wallNumbers } from "./walls";
 import { areaOf, correction, nominal, rectOf, unionArea, type Rect } from "./openings";
 import { GEO_TOL, clipConvex, junction, partitionGeometry, polyArea, type End, type JunctionKind, type PartitionGeometry } from "./partitions";
 import { resolveJunctions, type Cap, type Resolution, type Resolved } from "./junctions";
 import { partitionFaces, type Neighbour } from "./faces";
+import { coverOf, faceStretches, stretchSide, volumeOf, wallCover, type Solid } from "./room";
 import { inSlab, surfaceNumbers, type Stacked, type SurfaceNumbers, type Unmeasured } from "./surfaces";
 import type { OpeningKind, RoomGeo } from "../types";
 import type { SourceRef } from "../migrate/sources";
@@ -51,6 +52,7 @@ export type PartitionMeasurement = {
   niche: { opening: Quantity; inner: Quantity } | null;   // inner surfaces unavailable: the model has no niche depth
   // ---- C3b.2: ends, top, bottom, reveals; glass edges apart; the partition's totals
   surfaces: PartitionSurfaces;
+  volume: Quantity;                                 // C3c: pieces × interval − doorway box; unknown with a niche (no depth)
 };
 export type SurfaceTotal = {
   total: Quantity;                                  // unavailable while a required part is unknown (Q4)
@@ -94,8 +96,20 @@ export type RoomMeasurement = {
   partitionFaces: { scope: "faces"; finish: { gross: Quantity; union: Quantity; net: Quantity }; glass: { gross: Quantity; union: Quantity; net: Quantity } };
   // C3b.2: every finish surface of every partition (glass apart); total unavailable while any required part is unknown
   partitionSurfaces: { finish: SurfaceTotal; glass: SurfaceTotal };
-  later: Record<"wallsExposed" | "exposedFloor" | "exposedCeiling" | "occupiedVolume" | "netAirVolume", Quantity>;
+  // C3c: what the partitions leave of the room — floor, ceiling and walls exposed, occupied and net air volume
+  exposed: {
+    floor: CoverMeasurement; ceiling: CoverMeasurement;
+    walls: { id: string; gross: Quantity; openings: Quantity; contacts: Quantity; covered: Quantity; exposed: Quantity }[];
+    wallsTotal: Quantity;                             // Σ walls' exposed (reveals of wall openings not included: no wall thickness)
+  };
+  volume: {
+    gross: Quantity;                                  // = grossVolume (C1)
+    occupied: { finish: VolumeTotal; glass: VolumeTotal };
+    netAir: { total: Quantity; atMost: Quantity | null };   // atMost: an upper bound while some occupied volume is unknown — never the volume
+  };
 };
+export type CoverMeasurement = { gross: Quantity; covered: Quantity; coveredFinish: Quantity; coveredGlass: Quantity; exposed: Quantity; by: string[] };
+export type VolumeTotal = { total: Quantity; known: Quantity; unknown: { part: string; reasons: MeasureReason[] }[] };
 
 const NEAR_GAP = 1;                        // inches: separated partitions closer than this are listed with their gap
 const NEG_TOL = 1e-6;                      // sq in: a net area below 0 by no more than this is float rounding → 0
@@ -103,17 +117,15 @@ const corr = (q: (k: keyof Omit<Corrections, never>) => Quantity): Corrections =
 
 export function measureRoom(input: MeasureInput): RoomMeasurement {
   const g = gate(input);
-  const later: RoomMeasurement["later"] = {
-    wallsExposed: planned("sqin", "c3c"), exposedFloor: planned("sqin", "c3c"), exposedCeiling: planned("sqin", "c3c"),
-    occupiedVolume: planned("cuin", "c3c"), netAirVolume: planned("cuin", "c3c"),
-  };
   if (!g.geo) {
     const none = (unit: Quantity["unit"] = "sqin") => quantity(0, unit, [g.base]);
     const kinds = () => Object.fromEntries(KINDS.map(k => [k, { nominal: none(), union: none() }])) as ByKind;
     return {
       status: "unavailable", reasons: g.base.reasons, height: none("in"), perimeter: none("in"), walls: [], grossFloor: none(), grossCeiling: none(), grossVolume: none("cuin"),
       openings: [], totals: { wallsGross: none(), openings: corr(() => none()), byKind: kinds(), crossKind: none(), wallsNetOfOpenings: none() }, partitions: [], partitionsMissing: { status: "unavailable", reasons: g.base.reasons }, cornerFills: [], partitionFaces: { scope: "faces", finish: { gross: none(), union: none(), net: none() }, glass: { gross: none(), union: none(), net: none() } },
-      partitionSurfaces: { finish: { total: none(), known: none(), unknown: [] }, glass: { total: none(), known: none(), unknown: [] } }, later,
+      partitionSurfaces: { finish: { total: none(), known: none(), unknown: [] }, glass: { total: none(), known: none(), unknown: [] } },
+      exposed: { floor: noneCover(none), ceiling: noneCover(none), walls: [], wallsTotal: none() },
+      volume: { gross: none("cuin"), occupied: { finish: { total: none("cuin"), known: none("cuin"), unknown: [] }, glass: { total: none("cuin"), known: none("cuin"), unknown: [] } }, netAir: { total: none("cuin"), atMost: null } },
     };
   }
   const geo = g.geo;
@@ -254,13 +266,79 @@ export function measureRoom(input: MeasureInput): RoomMeasurement {
     return { total: quantity(ts.reduce((t, x) => t + (x.total.value ?? 0), 0), "sqin", deps, src), known, unknown };
   };
   const partitionSurfaces: RoomMeasurement["partitionSurfaces"] = { finish: roomTotal("finish"), glass: roomTotal("glass") };
+  // ---- C3c: floor, ceiling and walls exposed; occupied and net air volume (approved results only, one union each)
+  const c3c = (() => {
+    const solids: Solid[] = partitions.flatMap((pm, i) => (rj.per[i]!.pieces ? [{ id: pm.id, glass: pm.glass, p: geo.partitions[i]!, pieces: rj.per[i]!.pieces!, z0: pgs[i]!.z0, z1: pgs[i]!.z1 }] : []));
+    const byId = new Map(partitions.map(pm => [pm.id, pm]));
+    const H = geo.height;
+    const dep = (q: { status: Status; reasons: MeasureReason[] }): Dep => ({ status: q.status, reasons: q.reasons });
+    const trimU = (id: string): Dep[] => (tUnsure.some(t => t.kind === "t" && t.butting === id) ? [unavailable("junction-t-uncertain", `the footprint of ${id} is trimmed at a T whose comparison rests on an assumed room height`)] : []);
+    // partitions with no measured outline (failed junctions or geometry): their drawn reach
+    const lost = geo.partitions.flatMap((q, k) => {
+      if (rj.per[k]!.pieces) return [];
+      const hq = q.height ?? H, z0 = pgs[k]!.corners ? pgs[k]!.z0 : q.float !== undefined ? hq - q.float : 0, z1 = pgs[k]!.corners ? pgs[k]!.z1 : hq;
+      return [{ id: q.id, z0, z1, poly: pgs[k]!.corners ?? drawnRect(q) }];
+    });
+    const lostDep = (ids: string[], what: string): Dep[] => ids.map(id => unavailable("junction-partner-unresolved", `${id}, with no measured outline, may cover the ${what}`));
+    const nicheTo = (s: Solid, z: number) => !!s.p.niche && (Math.abs(s.p.niche.sill - z) <= GEO_TOL || Math.abs(s.p.niche.sill + s.p.niche.height - z) <= GEO_TOL);
+    const cover = (side: "floor" | "ceiling"): CoverMeasurement => {
+      const n = coverOf(solids, side, H), on = solids.filter(s => n.by.includes(s.id));
+      const gross = side === "floor" ? grossFloor : grossCeiling;
+      const deps: Dep[] = [dep(gross), pc.missing,
+        ...on.map(s => dep(byId.get(s.id)!.effective.area)), ...on.flatMap(s => trimU(s.id)),
+        ...(side === "ceiling" ? on.map(s => dep(byId.get(s.id)!.touchesCeiling)) : []),
+        // a stored height compared with an assumed room height (C3a touchesCeiling), or a slab whose bottom is measured
+        // from it: whether it meets the ceiling / floor rests on the assumption
+        ...(side === "ceiling" ? partitions.filter(pm => !n.by.includes(pm.id) && pm.touchesCeiling.status !== "exact").map(pm => dep(pm.touchesCeiling)) : []),
+        ...(side === "floor" ? geo.partitions.filter((_, k) => botU[k]).map(() => g.height) : []),
+        ...lostDep(lost.filter(l => (side === "floor" ? l.z0 <= GEO_TOL : l.z1 >= H - GEO_TOL)).map(l => l.id), side),
+        ...on.filter(s => nicheTo(s, side === "floor" ? 0 : H)).map(s => unavailable("niche-depth-unknown", `the niche of ${s.id} reaches the ${side}: the ${side} inside it is not known (no depth)`)),
+      ];
+      const src = gross.sources, cq = (v: number) => quantity(v, "sqin", deps, src);
+      const raw = (gross.value ?? 0) - n.covered;
+      return { gross, covered: cq(n.covered), coveredFinish: cq(n.finish), coveredGlass: cq(n.glass), exposed: netQuantity(raw, deps, src, `the partitions cover more than the ${side}`), by: n.by };
+    };
+    const wallsE = geo.walls.map((w, i) => {
+      const x = raw[i]!, wm = walls[i]!, L = wallLengthOf(w);
+      const ends = partitions.flatMap(pm => pm.contacts.filter(c => c.wallId === w.id).map(c => ({ x0: c.along[0], x1: c.along[1], y0: c.up[0], y1: c.up[1] })));
+      const st = solids.flatMap(s => faceStretches(s, w.a, w.b).map(r => ({ s, r })));
+      const stDeps: Dep[] = st.flatMap(({ s }) => {
+        const pm = byId.get(s.id)!, side = stretchSide(s, w.a, w.b), f = pm.faces.find(ff => ff.face === side)!;
+        // Q3: the wall behind a face along it — exact only with a reliable contact and height (the face's own gross)
+        return [dep(f.gross), ...(s.p.niche && s.p.niche.side === side ? [unavailable("niche-depth-unknown", `the niche of ${s.id} faces wall ${w.id}: the wall inside it is not known (no depth)`)] : [])];
+      });
+      const lostOn = lost.filter(l => l.poly && l.poly.some((q, k) => { const r = l.poly![(k + 1) % l.poly!.length]!; return Math.abs((w.b.x - w.a.x) * (q.y - w.a.y) - (w.b.y - w.a.y) * (q.x - w.a.x)) / L <= GEO_TOL && Math.abs((w.b.x - w.a.x) * (r.y - w.a.y) - (w.b.y - w.a.y) * (r.x - w.a.x)) / L <= GEO_TOL && Math.hypot(r.x - q.x, r.y - q.y) > GEO_TOL; })).map(l => l.id);
+      const n = wallCover(L, H, x.openings.map(rectOf), ends, st.map(({ r }) => r));
+      const deps: Dep[] = [dep(wm.gross), ...wallDeps[i]!, dep(wm.contacts.union), ...stDeps, ...lostDep(lostOn, `wall ${w.id}`)];
+      const src = uniq([...wm.gross.sources, ...wm.openings.union.sources]), cq = (v: number) => quantity(v, "sqin", deps, src);
+      return { id: w.id, gross: wm.gross, openings: wm.openings.union, contacts: cq(n.contacts), covered: cq(n.union), exposed: netQuantity(x.gross - n.union, deps, src, `the openings and contacts exceed wall ${w.id}`) };
+    });
+    const wallsTotal = quantity(wallsE.reduce((t, w) => t + (w.exposed.value ?? 0), 0), "sqin", wallsE.map(w => dep(w.exposed)), uniq(wallsE.flatMap(w => w.exposed.sources)));
+    const occ = (glass: boolean): VolumeTotal => {
+      const ps = partitions.filter(pm => pm.glass === glass), unknown = ps.filter(pm => pm.volume.status === "unavailable").map(pm => ({ part: pm.id, reasons: pm.volume.reasons }));
+      const kn = ps.filter(pm => pm.volume.status !== "unavailable"), sum = kn.reduce((t, pm) => t + pm.volume.value!, 0), src = uniq(ps.flatMap(pm => pm.volume.sources));
+      const incomplete: Dep[] = unknown.length ? [{ status: "provisional", reasons: [{ code: "known-incomplete", text: `known part only — missing: ${unknown.map(u2 => u2.part).join(", ")}; never the volume` }] }] : [];
+      return { total: quantity(sum, "cuin", [g.base, pc.missing, ...ps.map(pm => dep(pm.volume))], src), known: quantity(sum, "cuin", [g.base, pc.missing, ...kn.map(pm => dep(pm.volume)), ...incomplete], src), unknown };
+    };
+    const occupied = { finish: occ(false), glass: occ(true) };
+    const occSum = (occupied.finish.total.value ?? 0) + (occupied.glass.total.value ?? 0), vsrc = uniq([...grossVolume.sources, ...occupied.finish.total.sources, ...occupied.glass.total.sources]);
+    const netDeps: Dep[] = [dep(grossVolume), dep(occupied.finish.total), dep(occupied.glass.total)];
+    const netRaw = (grossVolume.value ?? 0) - occSum;
+    const total = netRaw < -NEG_TOL ? quantity(0, "cuin", [...netDeps, unavailable("out-of-range", "the partitions occupy more than the room")], vsrc) : quantity(netRaw, "cuin", netDeps, vsrc);
+    const someUnknown = occupied.finish.total.status === "unavailable" || occupied.glass.total.status === "unavailable";
+    const atMost = someUnknown && grossVolume.status !== "unavailable"
+      ? quantity((grossVolume.value ?? 0) - (occupied.finish.known.value ?? 0) - (occupied.glass.known.value ?? 0), "cuin", [dep(grossVolume), { status: "provisional", reasons: [{ code: "upper-bound", text: "an upper bound: the room volume less only the occupied volume that is known — never the net air volume" }] }], vsrc)
+      : null;
+    return { exposed: { floor: cover("floor"), ceiling: cover("ceiling"), walls: wallsE, wallsTotal }, volume: { gross: grossVolume, occupied, netAir: { total, atMost } } };
+  })();
   const all = [height, perimeter, grossFloor, grossCeiling, grossVolume, ...walls.flatMap(w => [w.length, w.gross, w.openings.union, w.netOfOpenings, w.contacts.union]), ...openings.map(o => o.area), totals.wallsGross, totals.openings.union, totals.wallsNetOfOpenings];
   const extra = [...partitions.map(p => ({ status: p.status, reasons: p.reasons })), pc.missing];
   return {
     status: worst(...all.map(q => q.status), ...extra.map(d => d.status)), reasons: uniqReasons([...all.flatMap(q => q.reasons), ...extra.flatMap(d => d.reasons)]),
-    height, perimeter, walls, grossFloor, grossCeiling, grossVolume, openings, totals, partitions, partitionsMissing: { status: pc.missing.status, reasons: pc.missing.reasons }, cornerFills, partitionFaces, partitionSurfaces, later,
+    height, perimeter, walls, grossFloor, grossCeiling, grossVolume, openings, totals, partitions, partitionsMissing: { status: pc.missing.status, reasons: pc.missing.reasons }, cornerFills, partitionFaces, partitionSurfaces, exposed: c3c.exposed, volume: c3c.volume,
   };
 }
+const noneCover = (none: () => Quantity): CoverMeasurement => ({ gross: none(), covered: none(), coveredFinish: none(), coveredGlass: none(), exposed: none(), by: [] });
 
 const PROBLEM_CODE = { "end-corner": "partition-end-corner", mitre: "partition-mitre", outside: "partition-outside", float: "partition-float", height: "partition-height", door: "partition-door" } as const;
 const EXACT_DEP: Dep = { status: "exact", reasons: [] };
@@ -410,8 +488,14 @@ function partitionMeasurement(g: ReturnType<typeof gate>, p: RoomGeo["partitions
     glass: pg.glass ? totalOf(allParts, nicheUnknown) : zero(),
     numbers: sn,
   };
+  // ---- C3c: occupied volume — the measured pieces × interval less the doorway box; a niche (no depth) leaves it unknown
+  // a float result within 1e-6 cu in below 0 is rounding (0); anything further below is reported, never clamped
+  const vRaw = rj.pieces ? volumeOf({ id: p.id, glass: pg.glass, p, pieces: rj.pieces, z0: pg.z0, z1: pg.z1 }) : 0;
+  const volume = quantity(vRaw < 0 && vRaw >= -NEG_TOL ? 0 : vRaw, "cuin",
+    [{ status: faces[0]!.gross.status, reasons: faces[0]!.gross.reasons }, ...(rj.pieces ? [] : [noFoot]), ...(p.niche ? [unavailable("niche-depth-unknown", `the niche of ${p.id} removes material to a depth the model does not store`)] : []),
+      ...(vRaw < -NEG_TOL ? [unavailable("out-of-range", `the doorway box of ${p.id} exceeds its solid`)] : [])], sources);
   return {
-    faces, niche, surfaces,
+    faces, niche, surfaces, volume,
     id: p.id, glass: pg.glass, bottom, top, touchesFloor: pg.problems.length ? false : pg.touchesFloor, touchesCeiling: tc, ends: pg.ends.map(e => ({ ...e, gap: Number.isFinite(e.gap) ? e.gap : 0 })),
     footprint: { corners: pg.corners, area }, penetration: pg.penetration, depth: pg.depth, contacts, junctions: joints, status, reasons: status === "exact" ? [] : uniqReasons(parts.flatMap(q => q.reasons)),
     effective: { corners: effArea.value !== null && rj.pieces?.length === 1 ? rj.pieces[0]! : null, pieces: effArea.value !== null ? rj.pieces : null, area: effArea, volume: effVolume },
@@ -434,8 +518,8 @@ function wallContacts(g: ReturnType<typeof gate>, wallId: string, openingRects: 
 }
 
 /** A net area: never negative — a float result below 0 by at most NEG_TOL is 0; anything below that is unavailable. */
-function netQuantity(v: number, deps: Dep[], sources: SourceRef[]): Quantity {
-  if (v < -NEG_TOL) return quantity(0, "sqin", [...deps, { status: "unavailable", reasons: [{ code: "out-of-range", text: "the openings exceed the wall" }] }], sources);
+function netQuantity(v: number, deps: Dep[], sources: SourceRef[], text = "the openings exceed the wall"): Quantity {
+  if (v < -NEG_TOL) return quantity(0, "sqin", [...deps, { status: "unavailable", reasons: [{ code: "out-of-range", text }] }], sources);
   return quantity(v < 0 ? 0 : v, "sqin", deps, sources);
 }
 const key = (r: SourceRef) => `${r.kind}/${r.occurrence}/${r.copy ?? ""}/${r.sub ?? ""}`;

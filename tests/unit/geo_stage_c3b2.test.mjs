@@ -194,7 +194,7 @@ function check(m, geo, ctx = {}, note = true) {
     if (!near(q.known.value ?? 0, r.known)) v.push(`room ${k} known ${q.known.value} ≠ ${r.known}`);
     if (r.unk && q.known.status === "exact") v.push(`room ${k}: a known subtotal with unknown parts must not be exact`);
   }
-  if ("partitionSurfaces" in m.later) v.push("partitionSurfaces is measured, not planned");
+  if ("later" in m) v.push("later quantities: all measured since C3c");
   if (JSON.stringify(roundTrip(m)) !== JSON.stringify(m)) v.push("JSON round trip");
   return v;
 }

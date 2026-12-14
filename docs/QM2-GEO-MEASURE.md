@@ -307,6 +307,37 @@ partner rule below make a face unavailable.
   rationals), hand goldens, boundaries, ≥ 5000 random rooms, migrated rooms, order / ID independence, JSON round trip,
   frozen input, mutants.
 
+## 2g. C3c — exposed floor, ceiling and walls, occupied and net air volume (approved 14 December 2026, Q1–Q4 in issue #36)
+
+Code: `lib/geo/measure/room.ts`; output: room `exposed` (`floor`, `ceiling`, `walls[]`, `wallsTotal`), `volume`
+(`gross`, `occupied.finish / glass`, `netAir.total / atMost`) and `partitions[].volume`. `later` is gone: every
+quantity once planned is measured. Built only on C1–C3b.2 results; their formulas are unchanged.
+
+- **Floor:** gross floor minus ONE union of the material standing on the floor — the measured pieces without the
+  doorway slab (the floor shows through a doorway). Finish and glass covered areas are reported apart (Q2: glass covers
+  like any partition).
+- **Ceiling:** gross ceiling minus ONE union of the material reaching the ceiling (the doorway slab only for a doorway
+  as tall as the partition). Tray ceiling: unavailable (C1), no known part.
+- **Walls:** per wall, ONE union in its plane of the openings (C2), the partitions' end contacts (C3a, the doorway cut
+  included) and the stretches where a partition face lies along the wall (Q3: geometry the model has — exact only when
+  that face's own gross is, i.e. a reliable outline and height; the face itself stays unavailable per C3b.1). Reveals of
+  doors and windows in the room walls are **not included** (Q4): the model stores no wall thickness.
+- **Occupied volume:** per partition Σ piece area × interval − the doorway box; a niche (no depth) makes it unavailable.
+  Totals `finish` / `glass`: `total` (unavailable while any is unknown), `known` (provisional, `known-incomplete`) and
+  `unknown`.
+- **Net air volume (Q1):** room volume − occupied. Unavailable while any occupied volume is unknown; beside it `atMost`
+  = room volume − the known occupied volume, provisional with `upper-bound` — never the volume.
+- **Statuses:** the gross quantities' own; missing partitions; each covering partition's footprint status; an uncertain
+  T's trimmed branch (`junction-t-uncertain`); a stored height against an assumed room height (`touchesCeiling`); a
+  slab whose bottom is measured from an assumed height (the floor provisional — it may or may not touch); a partition
+  with no measured outline reaching the surface (`junction-partner-unresolved`); a niche reaching the floor, the ceiling
+  or facing a wall (`niche-depth-unknown`). Unknown is never 0.
+- **No clamping:** a result below 0 by more than 1e-6 is `out-of-range` (unavailable); within 1e-6 it is float rounding.
+- **Checks (tests):** an independent room oracle (sums of touching material with the pairwise overlap volume of all
+  solids asserted 0, walls covered by every solid face on their line, net air by horizontal slices — exact rationals),
+  hand goldens, boundaries, ≥ 5000 seeded random rooms with wall openings, migrated rooms, order / ID independence,
+  JSON round trip, frozen input, mutants.
+
 ## 3. Units and display
 
 Inches inside, never rounded. Factors are exact definitions: 1 ft = 12 in, 1 sq ft = 144 sq in, 1 cu ft = 1 728 cu in,
@@ -378,7 +409,12 @@ C3b.2 (owner, 14 December 2026, approved and merged — PR #50, approved `e186e4
 unknown (totals unavailable, `known` only); unresolved partners and contacts make surfaces unavailable rather than
 guessed; the 3D surface oracle shares its author with the engine — part of the mandatory independent audit.
 
-## 7. Not in C1 / C2 / C3a / C3b
+C3c (14 December 2026, for approval): wall opening reveals not measured (no wall thickness); niche volumes and insides
+unknown (totals unavailable, `known` / `atMost` only); a partition with no measured outline makes the floor, ceiling
+or wall it reaches unavailable; the room oracle shares its author with the engine — part of the mandatory independent
+audit. The C3b.2 helpers keep their approved `Math.max(0, …)` on exposed surfaces (unchanged formulas); C3c itself never
+clamps.
 
-Exposed floor / ceiling, occupied and net air volume (C3c); the comparison
-with the legacy formulas (C4); reveals of exterior openings (no wall thickness, Q3); tray ceilings (Q9).
+## 7. Not in Stage C
+
+The comparison with the legacy formulas (C4); reveals of exterior openings (no wall thickness, Q3); tray ceilings (Q9).

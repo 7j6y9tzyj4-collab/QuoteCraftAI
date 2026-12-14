@@ -234,3 +234,6 @@ export function surfaceOracle(geo, O, X) {
     return { id: S.id, glass: S.glass, cats };
   });
 }
+
+// building blocks shared with the C3c room oracle (test code only; nothing from lib/)
+export const oracleParts = { parea, clipHalf, clipConvexQ, solidOf, material, verticalRegions, verticalCover, onLine, insideCover, uniqSorted };
