@@ -371,7 +371,10 @@ function partitionMeasurement(g: ReturnType<typeof gate>, p: RoomGeo["partitions
     // C3b.2-1); and a slab with such a bottom above this top may touch it or not — the contact is then not certain
     const pz = (id: string): Dep[] => { const o = other(id).p; return o.float !== undefined && isFull(o) ? [g.height, g.wallHeight] : []; };
     const unsureAbove: Dep[] = side === "top" ? assumedOver.flatMap(pz) : [];
-    const contactDeps: Dep[] = [...list.map(o => other(o.id).own ?? EXACT_DEP), ...list.flatMap(o => pz(o.id)), ...unsureAbove, ...blind.map(id => unavailable("contact-horizontal-unresolved", `${p.id}'s ${side} touches ${id}, whose own footprint is not measured`))];
+    // a partner's niche reaching the touching surface opens it by an unknown depth: this surface is not known (Codex
+    // C3b.2-3)
+    const pNiche = (id: string): Dep[] => { const o = other(id), n = o.p.niche; if (!n) return []; const reach = side === "top" ? Math.abs(n.sill - o.pg.z0) <= GEO_TOL : Math.abs(n.sill + n.height - o.pg.z1) <= GEO_TOL; return reach ? [unavailable("niche-depth-unknown", `the niche of ${id} opens into its contact with ${p.id} by a depth the model does not store`)] : []; };
+    const contactDeps: Dep[] = [...list.map(o => other(o.id).own ?? EXACT_DEP), ...list.flatMap(o => pz(o.id)), ...list.flatMap(o => pNiche(o.id)), ...unsureAbove, ...blind.map(id => unavailable("contact-horizontal-unresolved", `${p.id}'s ${side} touches ${id}, whose own footprint is not measured`))];
     const base: Dep[] = [...sDeps, ...trimUnsure, ...trayTop, ...assumed, ...bottomOfSlab];
     const nd = nearDeps(side);
     return { exists, gross: q(n?.gross, base), doorCut: q(n?.doorCut, base), contact: q(n?.contact, [...base, ...contactDeps, ...nd]), exposed: q(n?.exposed, [...base, ...contactDeps, ...nd]), by: n?.by ?? [] };
