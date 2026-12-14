@@ -17,6 +17,8 @@ export function renderReport(run, data) {
   L.push("Generated from **synthetic data only** (owner's decision Q4, issue #36) by `tests/unit/geo/c4Report.mjs`. Regenerate with");
   L.push("`C4_WRITE_REPORT=1 npx tsx tests/unit/geo_stage_c4.test.mjs`. No real project was read. Nothing under `lib/` or `app/` was");
   L.push("changed: the formulas in use were called as they are (F6 / F7 are run from their routes' source text).");
+  L.push("Reproducible: fixed seeds, no clock and no network — a second run gives this file byte for byte (the test checks it; only the");
+  L.push("`symbol:line` numbers of §3 follow the code and are masked in that check).");
   L.push("");
   L.push("## 1. Result");
   L.push("");
@@ -38,6 +40,15 @@ export function renderReport(run, data) {
   L.push("Display rounding is not a tolerance: `roomAreas` (F2) against F1 is its own class, `numeric` — 0.1 sq ft and the 1/10 000\" parse.");
   L.push("");
   // ---- migration counts
+  L.push("## 1a. Defects found in the formulas in use (legacy-error — recorded, not fixed)");
+  L.push("");
+  L.push("Each defect is a cause of the registry (§5) or a declared text flaw (§7), counted in this run. Nothing is fixed in C4: every");
+  L.push("fix changes a formula in use and needs the owner's approval first. D15 (F7 and the Ukrainian «висота») is a defect of its own.");
+  L.push("");
+  const cnt = keys => keys.reduce((t, k) => t + ["clean", "stageB", "scenarios"].reduce((u, pp) => u + Object.entries(P[pp].causes).filter(([c]) => c.startsWith(`${k}|`)).reduce((v, [, x]) => v + x, 0), 0), 0);
+  const textHits = flaw => run.texts.filter(t => t.parts.some(p => p.cls === "legacy-error" && p.cause === FLAWS[flaw])).map(t => `${t.formula.split(" ")[0]} ${t.text}`);
+  L.push(table(["#", "formula", "what goes wrong", "evidence in this run"], DEFECTS.map(d => [d.id, d.f, d.what, d.keys ? `${cnt(d.keys)} components (${d.keys.join(", ")})${d.ex ? `; ${d.ex}` : ""}` : d.flaw ? `${[...new Set(textHits(d.flaw))].join(", ") || "—"}${d.ex ? `; ${d.ex}` : ""}` : d.ex])));
+  L.push("");
   L.push("## 2. Migration path (decision Q1)");
   L.push("");
   L.push("Old room → Stage B migration → Geometry Engine. A question was answered with its first option — a synthetic choice, so a");
@@ -112,6 +123,19 @@ export function renderReport(run, data) {
   L.push("Flaws found (legacy-error): " + Object.entries(FLAWS).filter(([k]) => !["no-height", "no-depth"].includes(k)).map(([k, v]) => `**${k}** — ${v}`).join("; ") + ".");
   L.push("");
   // ---- scenarios
+  L.push("## 7a. Dimension text recognition in EN, UK, PL, ES — baseline for a future fix");
+  L.push("");
+  L.push("Regression cases for the text formulas in the four QuoteMaister languages (`tests/unit/geo/c4Lang.mjs`). `want` is what the");
+  L.push("person meant; `outcome` is what the formula reads **today**: `read` (right numbers), `wrong` (numbers, but wrong ones) or");
+  L.push("`nothing`. The regression keeps these outcomes, so a future fix shows as a reviewed change; the target is `read` everywhere.");
+  L.push("");
+  L.push(table(["lang", "case", "formula", "text", "outcome today", "reads", "meant"], run.lang.map(r => [r.lang, r.id, r.formula, r.text, r.outcome === "read" ? "read" : `**${r.outcome}**`, r.got ? Object.entries(r.got).map(([k, v]) => `${k} ${fmt(v)}`).join(", ") : "—", Object.entries(r.want).map(([k, v]) => `${k} ${fmt(v)}`).join(", ")])));
+  L.push("");
+  const tally = {}; for (const r of run.lang) { const k = `${r.lang} ${r.formula}`; tally[k] ??= { read: 0, wrong: 0, nothing: 0 }; tally[k][r.outcome]++; }
+  L.push(table(["language / formula", "read", "wrong", "nothing"], Object.entries(tally).map(([k, v]) => [k, v.read, v.wrong, v.nothing])));
+  L.push("");
+  L.push(`To fix later: ${run.lang.filter(r => r.outcome !== "read").length} of ${run.lang.length} cases.`);
+  L.push("");
   L.push("## 8. Eleven construction scenarios (requirement 7)");
   L.push("");
   for (const { sc, e } of run.scenarios) {
@@ -172,6 +196,26 @@ function calcValue(c, m) {
   return pick.map(qv).join(" + ");
 }
 
+const DEFECTS = [
+  { id: "D1", f: "F1", what: "a partition end within its thickness of the room's outline is taken for an end on a wall: the end surface and the wall behind it are lost", keys: ["end-near"] },
+  { id: "D2", f: "F1", what: "glass partitions are skipped, so the wall area behind a glass edge stays in the walls / paint area", keys: ["glass-contact"], ex: "S5: 48 sq in" },
+  { id: "D3", f: "F1", what: "at T / L / X junctions the hidden face strips, the end against the other partition and the full centre-line face length are counted", keys: ["strips", "end-junction", "face-length", "low-top"], ex: "S11 T: −384 sq in net; L: two errors that cancel" },
+  { id: "D4", f: "F1", what: "a doorway reaching a partition's end, or wider than the partition, is taken off in full (2 × width × height)", keys: ["end-door", "door-clipped"] },
+  { id: "D5", f: "F1", what: "a partition end on a door or window: the shared area is taken off twice", keys: ["contact-opening"] },
+  { id: "D6", f: "F1 / F2 / F4", what: "the per-wall table (walls A–D, sent to the AI room plan) uses the full length or width: wrong for a drawn outline and for a wall with a niche or a cut corner", keys: ["side-full", "side-outline"], ex: "S7" },
+  { id: "D7", f: "F1 / F2 / F4", what: "an opening without a wall letter is put on wall A in the per-wall table, wherever the sketch draws it", keys: ["opening-no-wall"] },
+  { id: "D8", f: "F1", what: "an implausible count (2⁶⁰, negative, infinite) multiplies an opening's area; the walls net is then clamped to 0", keys: ["opening-count", "net-clamp"] },
+  { id: "D9", f: "F1", what: "a partition thickness stored as text makes every wall total NaN", keys: ["old-nan"] },
+  { id: "D10", f: "F1", what: "a negative partition total is clamped to 0 (the error is hidden, not reported)", keys: ["partition-clamp"] },
+  { id: "D11", f: "F1", what: "an end on a wall that lies beyond its thickness from the old outline (a partition that ran past the wall) is counted as a free end", keys: ["end-unseen"] },
+  { id: "D12", f: "F6 / F7", what: "only the first group of doors and the first group of windows in a text are read", flaw: "second-group" },
+  { id: "D13", f: "F6 / F7", what: "a door or window written without a count (\"door 3x7\") is not read", flaw: "no-count" },
+  { id: "D14", f: "F6 / F7", what: "a text that mixes ft and inches is read entirely as ft (a 32 × 80-inch door becomes 32 × 80 ft; walls net clamped to 0)", flaw: "mixed-units" },
+  { id: "D15", f: "F7 (`app/api/parse-estimate/route.ts`)", what: "**the Ukrainian height word «висота» (and «стеля») is not read**: both height patterns use `\\w`, which does not match Cyrillic letters, so the estimate gets no verified room areas at all; F6 has a third pattern that does read it", flaw: "cyrillic-height", ex: "§7a: every UK room text — F7 nothing, F6 read" },
+  { id: "D16", f: "F5", what: "in a text that mixes ft and inches, a height in inches is read as ft (96 in → 96 ft)", flaw: "mixed-units-height" },
+  { id: "D17", f: "F5 / F6 / F7", what: "Polish and Spanish texts are not read at all (room, height, door, window and unit words are English / Ukrainian only); F5 reads a shower size only after the English word \"shower\"", ex: "§7a" },
+  { id: "D18", f: "F1", what: "overlapping openings are summed (the shared area counted twice) and an opening taller than its wall is counted in full — found by reading the code; not compared here because the migration asks about such openings and keeps none", ex: "code: lib/geometry/measure.ts openings sum" },
+];
 const READINESS = [
   ["C05 Survey", "every room quantity with status; the migration keeps the old room unchanged beside `geo`", "the screens still read F2 (roomAreas); survey totals (the engine measures one room at a time)", "the three production gates; real-data validation with the owner's permission", "no — integration not started (not in C4)"],
   ["C06 Floor Plan", "walls[], openings, partitions with pieces, exposed walls / floor", "rooms placed on one floor (floorPos) are not measured together; linear runs", "as C05", "partly — geometry yes, plan-level quantities no"],
@@ -209,5 +253,5 @@ const BLOCKERS = data => [
   [`new-suspect differences: ${data.suspects}`, "0 (C4 blocks otherwise)"],
   ["missing quantities (§11)", "each implemented or accepted as out of scope by the owner"],
   ["validation on real projects", "only with the owner's separate permission"],
-  ["CI unit job time (23 m 36 s of 30 on the C3c merge commit)", "measured again on the C4 pull request; no test reduced without the owner's approval"],
+  ["CI unit job time: 23 m 36 s of 30 on the C3c merge commit, 17 m 58 s on the PR #55 merge commit, 15 m 17 s on PR #56 (`7518dfb`, C4 included); runner speed varies", "no test reduced and no CI change without the owner's approval; watch the margin"],
 ];

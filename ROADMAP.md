@@ -546,8 +546,14 @@ fixed** — each fix needs the owner's approval):
 - F1 lets an implausible count (2⁶⁰, negative, infinite) multiply an opening; a partition thickness stored as text
   makes its wall totals NaN.
 - F6 / F7 read only the first group of doors and of windows, not a door written without a count, and read every number
-  as ft when a text mixes ft and inches; F7 does not read a Ukrainian height word («висота»: `\w` does not match
-  Cyrillic); F5 reads a height in inches as ft in a mixed text, and assumes a 30" shower depth.
+  as ft when a text mixes ft and inches; F5 reads a height in inches as ft in a mixed text, and assumes a 30" shower
+  depth.
+- **Defect D15 (separate): F7 (`app/api/parse-estimate/route.ts`, `calculateRoomAreas`) does not read the Ukrainian
+  height word «висота» / «стеля»** — both height patterns use `\w`, which does not match Cyrillic, so a Ukrainian room
+  text gets no verified areas at all; F6 (calculator) has a third pattern that reads it. Not fixed (owner's approval).
+- Polish and Spanish dimension texts are read by none of F5 / F6 / F7; F5 reads a shower size only after "shower".
+  Regression baseline for the future fix, all four languages (EN, UK, PL, ES): `tests/unit/geo/c4Lang.mjs` — today's
+  outcomes are stored; the target is "read" for every case. The full defect list D1–D18: report §1a.
 - F5 takes a fixed 20 sq ft for the door; `paint_room_floor_sqft` derives the walls from the floor with a fixed
   384 / 144 ratio — semantics, to be replaced by drawn rooms on integration (recommendation only).
 Residual risks of C4: the migration answers questions with their first option (synthetic) — such differences are

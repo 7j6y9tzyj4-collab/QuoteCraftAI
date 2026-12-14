@@ -6,6 +6,7 @@ import { generator } from "./legacyGen.mjs";
 import { compareRoom, migrate, causeOf, CLASSES } from "./c4Compare.mjs";
 import { SCENARIOS, evaluate, CALCULATORS } from "./c4Scenarios.mjs";
 import { routeFormula, ROOM_TEXTS, BATH_TEXTS, compareRoomText, compareBathText } from "./c4Text.mjs";
+import { langBaseline } from "./c4Lang.mjs";
 import { materialChecks, materialOf, FLOOR_RATIO } from "./c4Materials.mjs";
 import { FORMULAS, CALL_SITES, scan, inventoryGaps, definitionLine } from "./c4Inventory.mjs";
 
@@ -76,6 +77,7 @@ export function runAll({ cleanRooms = 5000, stageBRooms = 5000 } = {}) {
     ...ROOM_TEXTS.flatMap(T => [...compareRoomText("F6 calculator", F6.fn, T), ...compareRoomText("F7 estimates", F7.fn, T)]),
     ...BATH_TEXTS.flatMap(T => compareBathText(T)),
   ];
+  const lang = langBaseline(F6.fn, F7.fn);
   for (const t of texts) if (t.parts.some(p => p.cls === "unexplained")) unexplained.push({ text: t.text, formula: t.formula, q: t.q, parts: t.parts });
   // 5. materials
   const s1 = scenarios.find(x => x.sc.id === "S1").e.calculators[0].m;
@@ -83,7 +85,7 @@ export function runAll({ cleanRooms = 5000, stageBRooms = 5000 } = {}) {
   // 6. inventory
   const found = scan();
   const inventory = { formulas: FORMULAS.map(F => ({ ...F, def: undefined, line: definitionLine(F) })), sites: CALL_SITES.map(c => ({ ...c, lines: found.filter(o => o.file === c.file).map(o => `${o.symbol}:${o.line}`) })), gaps: inventoryGaps(found), routeLines: { F6: F6.line, F7: F7.line } };
-  return { P, top, suspects, unexplained, bad, inputs, scenarios, texts, materials, inventory, calculators: CALCULATORS, materialOf, FLOOR_RATIO };
+  return { P, top, suspects, unexplained, bad, inputs, scenarios, texts, lang, materials, inventory, calculators: CALCULATORS, materialOf, FLOOR_RATIO };
 }
 
 /** The numbers the regression keeps (tests/unit/geo/c4Expected.json) and the report embeds. */
@@ -92,6 +94,7 @@ export function regressionData(run) {
   return {
     clean: p(run.P.clean), stageB: p(run.P.stageB), scenarios: p(run.P.scenarios),
     texts: sortObj(Object.fromEntries(run.texts.map(t => [`${t.formula} ${t.text} ${t.q}`, t.cls]))),
+    lang: sortObj(Object.fromEntries(run.lang.map(r => [`${r.lang} ${r.id} ${r.formula}`, r.outcome]))),
     suspects: run.suspects.length, unexplained: run.unexplained.length, unregistered: run.bad.length,
   };
 }

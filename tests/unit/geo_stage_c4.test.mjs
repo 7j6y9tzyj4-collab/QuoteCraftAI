@@ -89,6 +89,14 @@ ok(run.texts.some(t => t.text === "t7" && t.parts.some(p => p.cls === "missing-p
 ok(run.texts.filter(t => ["t1", "t2", "t8"].includes(t.text)).every(t => t.cls === "agree"), "complete room texts agree with the engine");
 
 // ---------------------------------------------------------------------------------------------------------------
+// 4a. Dimension text recognition in EN, UK, PL, ES: today's outcomes are the baseline (kept in c4Expected.json); a
+// future fix of F5 / F6 / F7 changes them on purpose. Pinned here: English is read; D15 — F7 reads no Ukrainian height.
+ok(["EN", "UK", "PL", "ES"].every(l => run.lang.some(r => r.lang === l)), "cases in all four languages");
+ok(run.lang.filter(r => r.lang === "EN").every(r => r.outcome === "read"), "EN: every case read today");
+ok(run.lang.filter(r => r.lang === "UK" && r.formula === "F7").every(r => r.outcome === "nothing") && run.lang.filter(r => r.lang === "UK" && r.formula === "F6").every(r => r.outcome === "read"), "D15: F7 reads no Ukrainian height; F6 does");
+ok(run.lang.every(r => ["read", "wrong", "nothing"].includes(r.outcome) && r.want && Object.keys(r.want).length > 0), "every case has an intended value and an outcome");
+
+// ---------------------------------------------------------------------------------------------------------------
 // 5. Materials (requirement 8): read, never changed.
 for (const r of run.materials) ok(r.ok, `materials: ${r.check} — ${r.task}: ${r.detail}`);
 
@@ -170,5 +178,8 @@ const expected = JSON.parse(readFileSync(EXP, "utf8"));
 eq(data, expected, "C4 regression: class counts changed — review, then regenerate (C4_WRITE_REPORT=1)");
 const doc = readFileSync(DOC, "utf8"), block = doc.match(/<!-- c4-data\n([\s\S]*?)\n-->/);
 ok(!!block && JSON.stringify(JSON.parse(block[1])) === JSON.stringify(data), "the report's data block matches this run");
+// the whole report is reproduced by this run (only the inventory's symbol:line numbers, which follow the code, are masked)
+const mask = t => t.replace(/\b([A-Za-z_]+):\d+\b/g, "$1:N");
+ok(mask(doc) === mask(report), "docs/QM2-GEO-C4-REPORT.md is what this run generates — regenerate with C4_WRITE_REPORT=1");
 
 console.log(`geo stage C4: ${n} checks passed in ${((Date.now() - t0) / 1000).toFixed(1)} s — clean ${run.P.clean.compared}, Stage B ${run.P.stageB.compared}, scenarios ${run.P.scenarios.compared}; new-suspect ${data.suspects}, unexplained ${data.unexplained}; mutants ${Object.keys(mutants).length}/${Object.keys(mutants).length} caught`);
