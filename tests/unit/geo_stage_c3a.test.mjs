@@ -142,7 +142,7 @@ function check(m, geo, ctx = {}, note = true) {
     if (note) hit(cover.status, `wall.contacts/${st}`);
   });
   if (m.partitionsMissing.status !== worst(base === "unavailable" ? "unavailable" : "exact", cov.missing ? "provisional" : "exact") && base !== "unavailable") v.push(`partitionsMissing ${m.partitionsMissing.status}`);
-  for (const [k, q] of Object.entries(m.later)) { const want = "planned-c3c"; if (q.value !== null || q.status !== "unavailable" || q.reasons[0]?.code !== want) v.push(`later ${k} not ${want}`); }
+  if ("later" in m) v.push("later quantities: all measured since C3c");
   if (jsonIssues(m).length) v.push(`JSON ${jsonIssues(m).slice(0, 3)}`);
   if (JSON.stringify(roundTrip(m)) !== JSON.stringify(m)) v.push("JSON round trip");
   if (note) for (const p of m.partitions) for (const r of p.reasons) hit(cover.reason, r.code);
@@ -570,7 +570,7 @@ lap("7. Mutants");
     "a corner end measured": [[{ g: room(R, [part("p", [0, 0], [50, 50])]) }].map(x => ({ ...x, m: measureRoom({ geo: x.g }) })), m => { m.partitions[0].footprint.area = { value: 200, unit: "sqin", status: "exact", reasons: [], sources: [] }; }],
     "touchesCeiling exact under a tray": [recPool.filter(x => x.m.partitions.length), m => { m.partitions[0].touchesCeiling = { value: true, status: "exact", reasons: [] }; }],
     "missing partitions ignored": [recPool.filter(x => x.m.partitionsMissing.status === "provisional"), m => { const q = m.walls[0].contacts.union; q.status = "exact"; q.reasons = []; }],
-    "0 exact for a C3c quantity": [samples.slice(0, 50), m => { m.later.wallsExposed = { ...m.later.wallsExposed, value: 0, status: "exact", reasons: [] }; }],
+    "planned quantity reintroduced": [samples.slice(0, 50), m => { m.later = { wallsExposed: { value: 0, unit: "sqin", status: "exact", reasons: [], sources: [] } }; }],
     "contact on the wrong wall": [samples.filter(s => s.m.walls.length > 1 && firstOk(s.m)), m => { const p = firstOk(m); const w = m.walls.find(w => w.id !== p.contacts[0].wallId); p.contacts[0].wallId = w.id; }],
     "end kind lost": [samples.filter(s => firstOk(s.m)), m => { firstOk(m).ends.find(e => e.kind === "wall").kind = "free"; }],
     "footprint area rounded to 0.1 sq ft": [samples.filter(s => firstOk(s.m)), m => { const a = firstOk(m).footprint.area, r = Math.round(a.value / 14.4) * 14.4; if (Math.abs(r - a.value) < 1e-3) return false; a.value = r; }],

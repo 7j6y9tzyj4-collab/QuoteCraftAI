@@ -71,7 +71,7 @@ function check(m, geo, exp, note = true) {
   for (const k of KINDS) for (const f of ["nominal", "union"]) qv(v, t.byKind[k][f], `totals.${k}.${f}`, et.byKind[k][f], st.openings);
   qv(v, t.crossKind, "totals.crossKind", et.crossKind, st.openings);
   qv(v, t.wallsNetOfOpenings, "totals.net", et.net, st.net);
-  for (const [k, q] of Object.entries(m.later)) if (q.value !== null || q.status !== "unavailable" || !/^planned-c3(b2|c)$/.test(q.reasons[0]?.code ?? "")) v.push(`later ${k} not planned-c3b/c3c`);
+  if ("later" in m) v.push("later quantities: all measured since C3c");
   if (jsonIssues(m).length) v.push(`JSON ${jsonIssues(m).slice(0, 3)}`);
   if (JSON.stringify(roundTrip(m)) !== JSON.stringify(m)) v.push("JSON round trip");
   if (note) for (const q of [t.wallsGross, t.openings.union, t.wallsNetOfOpenings]) for (const r of q.reasons) hit(cover.reason, r.code);
@@ -400,7 +400,7 @@ while (rs.measured < 5000) {
     "an opening subtracted twice": m => { const w = m.walls.find(w => w.openingIds.length); if (!w) return false; w.netOfOpenings.value -= w.openings.union.value; },
     "sum instead of union in the band": (m, pool) => { if (pool !== "band") return false; const w = m.walls[0]; w.openings.union.value = w.openings.nominal.value; w.netOfOpenings.value = w.gross.value - w.openings.nominal.value; },
     "cross-kind area shared out": (m, pool) => { if (pool !== "band") return false; m.walls[0].byKind.window.union.value -= m.walls[0].crossKind.value; },
-    "0 for an unavailable quantity": m => { m.later.wallsExposed = { ...m.later.wallsExposed, value: 0, status: "exact", reasons: [] }; },
+    "planned quantity reintroduced": m => { m.later = { wallsExposed: { value: 0, unit: "sqin", status: "exact", reasons: [], sources: [] } }; },
     "a door counted as a window": m => { const t = m.totals.byKind; if (!t.door.nominal.value) return false; t.window.nominal.value += t.door.nominal.value; t.door.nominal.value = 0; },
     "gross of the wrong wall": m => { if (m.walls.length < 2 || m.walls[0].gross.value === m.walls[1].gross.value) return false; m.walls[0].gross.value = m.walls[1].gross.value; },
     "net exact while an opening is missing": (m, pool) => { if (pool !== "missing") return false; m.totals.wallsNetOfOpenings.status = "exact"; m.totals.wallsNetOfOpenings.reasons = []; },

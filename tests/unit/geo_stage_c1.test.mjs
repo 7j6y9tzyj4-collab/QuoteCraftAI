@@ -35,7 +35,7 @@ const rect = (L, W, H = 96) => room([[0, 0], [L, 0], [L, W], [0, W]], H);
 
 // ---- the full check of one measurement against the oracle -----------------------------------------------------------
 const C1 = ["height", "perimeter", "grossFloor", "grossCeiling", "grossVolume"];
-const LATER = ["wallsExposed", "exposedFloor", "exposedCeiling", "occupiedVolume", "netAirVolume"];   // C2 quantities are measured since C2, partition surfaces since C3b.2
+// every quantity once planned for later (C2, C3b, C3c) is measured since C3c
 function check(m, geo, exp, note = true) {
   const v = [];
   for (const k of C1) {
@@ -56,7 +56,7 @@ function check(m, geo, exp, note = true) {
     if (m.walls.length !== geo.walls.length || m.walls.some((w, i) => w.id !== geo.walls[i].id)) v.push("walls: ids / order");
     else m.walls.forEach((w, i) => { if (w.length.status !== exp.walls) v.push(`wall ${w.id}: status`); if (w.length.value !== null && !close(w.length.value, wallLength(geo.walls[i]), ABS.length)) v.push(`wall ${w.id}: length`); });
   } else if (m.walls.length && m.walls.some(w => w.length.value !== null)) v.push("walls valued while unavailable");
-  for (const k of LATER) { const q = m.later[k]; if (q.value !== null || q.status !== "unavailable" || !/^planned-c(2|3|3b|3b2|3c)$/.test(q.reasons[0]?.code ?? "")) v.push(`later ${k} is not 'planned'`); }
+  if ("later" in m) v.push("later quantities: all measured since C3c, none planned");
   if (jsonIssues(m).length) v.push(`JSON: ${jsonIssues(m)}`);
   if (JSON.stringify(roundTrip(m)) !== JSON.stringify(m)) v.push("JSON round trip");
   const worst = [...C1.map(k => m[k].status), ...m.walls.map(w => w.length.status)];
@@ -416,7 +416,7 @@ eq(parserFindings, KNOWN_PARSER_FINDINGS, "size parser: findings are exactly the
     "wrong metric factor 0.0000163871": m => { const bad = m.grossVolume.value * 0.0000163871, good = m.grossVolume.value * CUM_PER_CUIN; if (Math.abs(bad - good) < 1e-9) return false; m.grossVolume.value = bad / CUM_PER_CUIN; },
     "status not propagated": m => { m.grossVolume.status = "exact"; m.grossVolume.reasons = []; return true; },
     "ceiling exact despite a tray": m => { m.grossCeiling.status = "exact"; m.grossCeiling.reasons = []; m.grossCeiling.value = m.grossFloor.value; },
-    "later quantity returned as zero": m => { m.later.wallsExposed = { ...m.later.wallsExposed, value: 0, status: "exact", reasons: [] }; },
+    "planned quantity reintroduced": m => { m.later = { wallsExposed: { value: 0, unit: "sqin", status: "exact", reasons: [], sources: [] } }; },
     "walls reordered": m => { if (m.walls.length < 2) return false; m.walls = [...m.walls.slice(1), m.walls[0]]; },
   };
   const trayRec = migrated([legacy({ ceiling: { tiers: [{}] } })]);
