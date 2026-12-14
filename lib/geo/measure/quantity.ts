@@ -20,7 +20,8 @@ export type MeasureCode =
   | "junction-x-pending" | "junction-x-tie" | "junction-multiple" | "junction-contact-face" | "junction-t-two-mains" | "junction-strip-overlap" | "junction-butt-door" | "junction-strip-outside"
   | "junction-l-angle" | "junction-l-height" | "junction-l-glass" | "junction-l-door" | "junction-l-length" | "junction-l-fill"
   | "junction-l-uncertain" | "junction-l-corner" | "junction-x-height" | "junction-x-end" | "junction-x-angle" | "junction-x-glass"
-  | "junction-x-door" | "junction-x-length" | "junction-x-zones" | "junction-x-uncertain" | "planned-c2" | "planned-c3" | "planned-c3b" | "planned-c3c";
+  | "junction-x-door" | "junction-x-length" | "junction-x-zones" | "junction-x-uncertain"
+  | "partition-wall-face" | "face-contact-unmodelled" | "face-opening-outside" | "niche-depth-unknown" | "planned-c3b2" | "planned-c2" | "planned-c3" | "planned-c3b" | "planned-c3c";
 export type MeasureReason = { code: MeasureCode; text: string };
 export type Quantity = { value: number | null; unit: Unit; status: Status; reasons: MeasureReason[]; sources: SourceRef[] };
 
@@ -36,7 +37,7 @@ export function quantity(value: number, unit: Unit, deps: { status: Status; reas
   return { value: status === "unavailable" ? null : value, unit, status, reasons, sources };
 }
 /** A quantity of a later stage: never zero, never exact (owner, C1). */
-export const planned = (unit: Unit, stage: "c2" | "c3" | "c3b" | "c3c"): Quantity =>
+export const planned = (unit: Unit, stage: "c2" | "c3" | "c3b" | "c3b2" | "c3c"): Quantity =>
   ({ value: null, unit, status: "unavailable", reasons: [{ code: `planned-${stage}` as MeasureCode, text: `measured in Stage ${stage.toUpperCase()}` }], sources: [] });
 
 function dedupe(r: MeasureReason[]): MeasureReason[] {

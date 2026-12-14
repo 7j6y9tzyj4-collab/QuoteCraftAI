@@ -228,6 +228,42 @@ order, creation time or ID.
   footprint is covered exactly once; nothing lies outside the drawn footprints except the L fills; the measured volumes
   equal the true 3D union of the drawn prisms (each with its own interval) plus fill × height.
 
+## 2e. C3b.1 — vertical faces of partitions (approved 13 December 2026, decisions Q1–Q4 in issue #36)
+
+Code: `lib/geo/measure/faces.ts` (`partitionFaces`); output: `partitions[].faces` (face `+1` = left of the stored axis
+a → b, `−1` = right), `partitions[].niche`, room `partitionFaces` (`scope: "faces"`, `finish` and `glass` apart).
+Caps, tops, bottoms, reveals, glass edges, horizontal contacts and the full partition total are C3b.2:
+`later.partitionSurfaces` stays `planned-c3b2`, and `partitionFaces` is never the full surface total.
+
+- **Face length from the measured pieces** (C3a.1 trimmed / C3a.2 mitred / split): each piece's face edge, so oblique
+  angles, different thicknesses and several X cuts need no formula. `gross = Σ edge × (z1 − z0)`.
+- **One union per face** in the face plane (s along the stored axis from `a`, z up): the doorway (both faces, up to
+  `min(door height, top)`), the niche opening (its own side) and the hidden strips of that face (C3a.1 / C3a.2).
+  `items[]` shows each one's nominal area and the part inside the face; `overlap = Σ in-face − union` is shown;
+  `net = gross − union`. Nothing is subtracted twice.
+- **Invalid openings:** a doorway / niche taller than the partition is refused by validation (never measured); one
+  outside every measured stretch of the face by more than 1e-6" is reported (`face-opening-outside`, that face's
+  union / overlap / net unavailable) and never clipped silently. Within 1e-6" is numeric tolerance.
+- **Niches:** the opening `width × height` is a quantity; the inner surfaces (back, sides, sill, head) are
+  unavailable (`niche-depth-unknown`): the model stores no depth, none is assumed.
+- **Contacts the model does not resolve (Q2):** a face lying along a room wall (`partition-wall-face`) or touching
+  another partition's measured outline along its length (`face-contact-unmodelled`; a partner whose junction was
+  resolved — T, butt, L, X, or a doorway taking the whole contact — is not a contact; partitions apart in height do not
+  touch; collinearity is tested over the overlapping stretch only, so nearly parallel faces of different lengths are
+  found from both sides — Codex round 1) makes only that face's union / overlap / net unavailable —
+  its gross and the other face stay as they are. A partition whose own geometry failed still stands there: its drawn
+  rectangle (square ends, full room height) touching a face makes that face unavailable. Safety net: a side-by-side
+  contact C3a found (`junction-contact-face`) that no face locates keeps both faces' subtraction unavailable.
+- **Glass (Q3):** glass faces are flagged and summed apart (`partitionFaces.glass`), never in `finish`; a default glass
+  thickness keeps them provisional; glass edges are C3b.2.
+- **Statuses:** a face's gross rests on the effective footprint and, for a full-height or hanging partition, on the
+  room height / tray; union / overlap / net add the strips' own statuses, unknown hidden contacts of the partition
+  (both faces), the face's own contact and outside flag. Migration coverage (lost glass doors, parts not migrated) is
+  never a confirmed absence: those partitions' faces and the room sums are provisional.
+- **Checks (tests):** independent face oracle (Euclidean edge lengths of the oracle's pieces, inclusion–exclusion
+  unions in exact rationals, its own contact test), hand goldens, boundaries, ≥ 5000 random rooms, migrated rooms,
+  order / ID independence, JSON round trip, frozen input, mutants.
+
 ## 3. Units and display
 
 Inches inside, never rounded. Factors are exact definitions: 1 ft = 12 in, 1 sq ft = 144 sq in, 1 cu ft = 1 728 cu in,
@@ -289,7 +325,12 @@ partition meeting a thick one at an angle is often `junction-l-fill`. Recorded i
 shared block in a T (as it already cannot in L and X); (2) the spatial-coverage and 3D-union checks must run at
 runtime, failing closed to `unavailable`; (3) an independent audit of the geometry core and the oracles.
 
-## 7. Not in C1 / C2 / C3a
+C3b.1 (13 December 2026, for approval): faces touching a room wall or another partition along their length stay
+unavailable on that face (the contact rule is C3b.2 / C3c); niche insides need a depth field; an opening outside a
+measured stretch is reported, not resolved; the face totals are faces only — never present them as the full partition
+surface (C3b.2); the face oracle shares its author with the engine.
 
-Partition surfaces (C3b), exposed floor / ceiling, occupied and net air volume (C3c); the comparison
+## 7. Not in C1 / C2 / C3a / C3b.1
+
+Partition caps, tops, bottoms, reveals, glass edges and totals (C3b.2), exposed floor / ceiling, occupied and net air volume (C3c); the comparison
 with the legacy formulas (C4); reveals of exterior openings (no wall thickness, Q3); tray ceilings (Q9).
