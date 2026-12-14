@@ -137,7 +137,15 @@ function check(m, geo, ctx = {}, note = true) {
     // Codex C3b.2-1: a contact (or a possible one) resting on a slab bottom measured down from an assumed room height
     const slabZ = k => (cert.bottom[k] ? worst(hgt, tray) : "exact");
     // Codex C3b.2-3: a partner's niche reaching the touching surface
-    const pN = (k, side) => { const n = geo.partitions[k].niche; return n && (side === "top" ? Math.abs(n.sill - O[k].z0) <= 1e-6 : Math.abs(n.sill + n.height - O[k].z1) <= 1e-6) ? "unavailable" : "exact"; };
+    // — only where the niche's stretch of the partner (its full thickness) meets this footprint (Codex C3b.2-4)
+    const pN = (k, side) => {
+      const q = geo.partitions[k], n = q.niche;
+      if (!n || !(side === "top" ? Math.abs(n.sill - O[k].z0) <= 1e-6 : Math.abs(n.sill + n.height - O[k].z1) <= 1e-6) || !X.per[k].pieces) return "exact";
+      const dx = q.b.x - q.a.x, dy = q.b.y - q.a.y, l = Math.hypot(dx, dy), ux = dx / l, uy = dy / l, T2 = q.thickness * 2;
+      const rect = [[n.offset, -T2], [n.offset + n.width, -T2], [n.offset + n.width, T2], [n.offset, T2]].map(([a, b]) => ({ x: Q.of(q.a.x + ux * a - uy * b), y: Q.of(q.a.y + uy * a + ux * b) }));
+      const hit2 = X.per[k].pieces.some(pk => { const r = convexOverlap(pk, rect).hull; return r.length >= 3 && X.per[i].pieces.some(pc => convexOverlap(pc, r).area.num() > 1e-6); });
+      return hit2 ? "unavailable" : "exact";
+    };
     const over = geo.partitions.map((q, k) => k !== i && cert.bottom[k] && O[k].corners && (X.per[k].pieces ?? [O[k].corners]).some(po => X.per[i].pieces.some(pc => convexOverlap(pc, po).area.num() > 1e-6)) ? slabZ(k) : "exact");
     const topSt = worst(gS, trimU ? "unavailable" : "exact", full(p) && tray !== "exact" ? "unavailable" : "exact", !full(p) ? hgt : "exact", ...tK.map(k => own(geo.partitions[k].id)), ...tK.map(slabZ), ...tK.map(k => pN(k, "top")), ...(topExists ? over : []), blindOf(tK, "top"), nU("top"));
     const botSt = worst(gS, trimU ? "unavailable" : "exact", ...bK.map(k => own(geo.partitions[k].id)), ...bK.map(slabZ), ...bK.map(k => pN(k, "bottom")), blindOf(bK, "bottom"), nU("bottom"));
@@ -256,6 +264,9 @@ const val = q => q.value;
   // Codex C3b.2-3: a bench whose niche reaches its top, a slab resting on it: the slab's bottom is not known either
   m = gold("niche under a resting slab", room(R, [part("B", [0, 40], [80, 40], 4, { height: 40, niche: { offset: 10, width: 20, sill: 20, height: 20, side: 1 } }), part("S", [0, 40], [80, 40], 4, { height: 60, float: 20 })]));
   ok(ps(m, "B").top.exposed.status === "unavailable" && ps(m, "S").bottom.exposed.status === "unavailable" && codes(ps(m, "S").bottom.exposed).includes("niche-depth-unknown") && ps(m, "S").finish.total.status === "unavailable", "niche under a resting slab: both surfaces unavailable, the slab's total too");
+  // Codex C3b.2-4: the niche away from the contact footprint does not touch it: the slab's bottom stays exact
+  m = gold("niche away from a resting slab", room(R, [part("B", [20, 40], [100, 40], 4, { height: 40, niche: { offset: 10, width: 20, sill: 20, height: 20, side: 1 } }), part("S", [80, 40], [100, 40], 4, { height: 60, float: 20 })]));
+  eq([ps(m, "S").bottom.exposed.status, val(ps(m, "S").bottom.exposed), ps(m, "S").finish.total.status, val(ps(m, "S").finish.total)], ["exact", 0, "exact", 1040], "niche away from the contact: slab bottom exact 0, total 1040");
   // req. 3: an oblique wall end with a doorway starting inside its mitre: the cut through the end is what lies in the doorway
   m = gold("doorway at an oblique wall end", room(R, [part("P", [0, 10], [60, 70], 4, { height: 50, door: { offset: 2, width: 20, height: 30 } })]));
   ok(ps(m, "P").jambs.value > 0 && ps(m, "P").ends.a.exposed.value === 0 || ps(m, "P").ends.a.exposed.value < 1e-9, "oblique wall end: hidden, jambs where material is");
@@ -438,6 +449,7 @@ const ctxOf = (rec, lr, flags = {}) => { const eff = coverageEffects(rec, lr); r
     "known subtotal presented as exact": [[niche], m => { const t = m.partitions[0].surfaces.finish.known; t.status = "exact"; t.reasons = []; }],
     "contact on an assumed slab bottom exact": [msamples.filter(s => s.ctx.tray !== "exact" && s.m.partitions.some(p => p.surfaces.top.exists && p.surfaces.top.contact.value > 0 && p.surfaces.top.exposed.status === "provisional")), m => { const p = pick1(m, x => x.surfaces.top.exists && x.surfaces.top.contact.value > 0 && x.surfaces.top.exposed.status === "provisional"); p.surfaces.top.exposed = { ...p.surfaces.top.exposed, status: "exact", reasons: [] }; }],
     "resting bottom over a niche exact": [[gold([part("B", [0, 40], [80, 40], 4, { height: 40, niche: { offset: 10, width: 20, sill: 20, height: 20, side: 1 } }), part("S", [0, 40], [80, 40], 4, { height: 60, float: 20 })])], m => { const b = m.partitions[1].surfaces.bottom; b.exposed = { ...b.exposed, value: 0, status: "exact", reasons: [] }; }],
+    "niche away from a contact taken as touching": [[gold([part("B", [20, 40], [100, 40], 4, { height: 40, niche: { offset: 10, width: 20, sill: 20, height: 20, side: 1 } }), part("S", [80, 40], [100, 40], 4, { height: 60, float: 20 })])], m => { const b = m.partitions[1].surfaces.bottom; b.exposed = { ...b.exposed, value: null, status: "unavailable", reasons: [{ code: "niche-depth-unknown", text: "" }] }; }],
     "niche at an end ignored": [[gold([part("P", [60, 20], [60, 96], 4, { niche: { offset: 0, width: 10, height: 20, sill: 30, side: 1 } })])], m => { const e = m.partitions[0].surfaces.ends.a; e.exposed = { ...e.exposed, value: 384, status: "exact", reasons: [] }; }],
     "tray top exact": [msamples.filter(s => s.ctx.tray !== "exact" && s.m.partitions.some(p => p.surfaces.top.exposed.status === "unavailable" && p.surfaces.top.exists === false)), m => { const p = pick1(m, x => x.surfaces.top.exposed.status === "unavailable" && x.surfaces.top.exists === false); p.surfaces.top.exposed = { ...p.surfaces.top.exposed, value: 0, status: "exact", reasons: [] }; }],
     "uncertain T exact": [msamples.filter(s => s.m.partitions.some(p => codes(p.surfaces.ends.a.exposed).concat(codes(p.surfaces.ends.b.exposed)).includes("junction-t-uncertain"))), m => { const p = pick1(m, x => codes(x.surfaces.ends.a.exposed).concat(codes(x.surfaces.ends.b.exposed)).includes("junction-t-uncertain")); const e = codes(p.surfaces.ends.a.exposed).includes("junction-t-uncertain") ? p.surfaces.ends.a : p.surfaces.ends.b; e.exposed = { ...e.exposed, value: 0, status: "exact", reasons: [] }; }],

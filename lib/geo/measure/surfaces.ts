@@ -65,7 +65,7 @@ const half = (poly: P[], a: P, u: P, s: number, keep: 1 | -1): P[] => {
   }
   return out;
 };
-const inSlab = (poly: P[], sl: Slab) => half(half(poly, sl.a, sl.u, sl.s0, 1), sl.a, sl.u, sl.s1, -1);
+export const inSlab = (poly: P[], sl: Slab) => half(half(poly, sl.a, sl.u, sl.s0, 1), sl.a, sl.u, sl.s1, -1);
 const outSlab = (poly: P[], sl: Slab | null): P[][] => (sl ? [half(poly, sl.a, sl.u, sl.s0, -1), half(poly, sl.a, sl.u, sl.s1, 1)] : [poly]).filter(q => q.length >= 3 && polyArea(q) > 0);
 const area = (q: P[]) => (q.length >= 3 ? polyArea(q) : 0);
 /** Area of a union of convex polygons by inclusion–exclusion (empty intersections pruned). */

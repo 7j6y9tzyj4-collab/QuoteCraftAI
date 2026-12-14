@@ -11,7 +11,7 @@ import { areaOf, correction, nominal, rectOf, unionArea, type Rect } from "./ope
 import { GEO_TOL, clipConvex, junction, partitionGeometry, polyArea, type End, type JunctionKind, type PartitionGeometry } from "./partitions";
 import { resolveJunctions, type Cap, type Resolution, type Resolved } from "./junctions";
 import { partitionFaces, type Neighbour } from "./faces";
-import { surfaceNumbers, type Stacked, type SurfaceNumbers, type Unmeasured } from "./surfaces";
+import { inSlab, surfaceNumbers, type Stacked, type SurfaceNumbers, type Unmeasured } from "./surfaces";
 import type { OpeningKind, RoomGeo } from "../types";
 import type { SourceRef } from "../migrate/sources";
 
@@ -373,7 +373,15 @@ function partitionMeasurement(g: ReturnType<typeof gate>, p: RoomGeo["partitions
     const unsureAbove: Dep[] = side === "top" ? assumedOver.flatMap(pz) : [];
     // a partner's niche reaching the touching surface opens it by an unknown depth: this surface is not known (Codex
     // C3b.2-3)
-    const pNiche = (id: string): Dep[] => { const o = other(id), n = o.p.niche; if (!n) return []; const reach = side === "top" ? Math.abs(n.sill - o.pg.z0) <= GEO_TOL : Math.abs(n.sill + n.height - o.pg.z1) <= GEO_TOL; return reach ? [unavailable("niche-depth-unknown", `the niche of ${id} opens into its contact with ${p.id} by a depth the model does not store`)] : []; };
+    // — only where the niche's stretch of the partner (its full thickness there) meets this partition's footprint
+    const pNiche = (id: string): Dep[] => {
+      const o = other(id), n = o.p.niche, st = list.find(x => x.id === id);
+      if (!n || !st || !rj.pieces) return [];
+      if (!(side === "top" ? Math.abs(n.sill - o.pg.z0) <= GEO_TOL : Math.abs(n.sill + n.height - o.pg.z1) <= GEO_TOL)) return [];
+      const dx = o.p.b.x - o.p.a.x, dy = o.p.b.y - o.p.a.y, l = Math.hypot(dx, dy), sl = { a: o.p.a, u: { x: dx / l, y: dy / l }, s0: n.offset, s1: n.offset + n.width };
+      const meets = st.pieces.some(pc => { const r = inSlab(pc, sl); return r.length >= 3 && rj.pieces!.some(mine => { const sh = clipConvex(r, mine); return sh.length >= 3 && polyArea(sh) > GEO_TOL; }); });
+      return meets ? [unavailable("niche-depth-unknown", `the niche of ${id} opens into its contact with ${p.id} by a depth the model does not store`)] : [];
+    };
     const contactDeps: Dep[] = [...list.map(o => other(o.id).own ?? EXACT_DEP), ...list.flatMap(o => pz(o.id)), ...list.flatMap(o => pNiche(o.id)), ...unsureAbove, ...blind.map(id => unavailable("contact-horizontal-unresolved", `${p.id}'s ${side} touches ${id}, whose own footprint is not measured`))];
     const base: Dep[] = [...sDeps, ...trimUnsure, ...trayTop, ...assumed, ...bottomOfSlab];
     const nd = nearDeps(side);

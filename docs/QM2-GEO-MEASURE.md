@@ -298,7 +298,7 @@ partner rule below make a face unavailable.
   down from an assumed room height (or such a slab over this footprint) is never exact (Codex round 1). A niche
   reaching an end, the top, the bottom, a jamb or the head opens into it by its unknown depth: that surface is
   unavailable (`niche-depth-unknown`, Codex round 1) — and so is the surface of a partition resting on (or carrying) a
-  niche that reaches their contact (Codex round 2).
+  niche that reaches their contact where the niche's stretch meets this footprint (Codex rounds 2 and 3).
 - **Boundary identity (req. 4, 5, 9):** per partition `B_solid − removed + added = after = exposed + hidden(floor,
   ceiling, wall, partition)`; internal L / T / X contacts are hidden by a partition, never exposed. Niche insides are
   outside `after` (unknown) — the full physical boundary is never claimed verified with a niche.
