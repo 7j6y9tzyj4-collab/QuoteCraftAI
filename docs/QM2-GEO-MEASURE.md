@@ -264,7 +264,7 @@ Caps, tops, bottoms, reveals, glass edges, horizontal contacts and the full part
   unions in exact rationals, its own contact test), hand goldens, boundaries, ≥ 5000 random rooms, migrated rooms,
   order / ID independence, JSON round trip, frozen input, mutants.
 
-## 2f. C3b.2 — ends, tops, bottoms, reveals, glass edges, totals (approved 13 December 2026, Q1–Q4 in issue #36)
+## 2f. C3b.2 — ends, tops, bottoms, reveals, glass edges, totals (approved 13 December 2026, Q1–Q4 in issue #36; merged PR #50)
 
 Code: `lib/geo/measure/surfaces.ts` (`surfaceNumbers`); output: `partitions[].surfaces` (`ends.a / ends.b`, `top`,
 `bottom`, `jambs`, `head`, `cuts`, `glassEdges`, `finish`, `glass`, `numbers`) and room `partitionSurfaces`
@@ -374,7 +374,7 @@ measured stretch is reported, not resolved; the face totals are faces only — n
 surface (C3b.2); the face oracle shares its author with the engine — **an independent audit of all oracles (C3a, C3a.1,
 C3a.2, C3b.1) and the geometry core is mandatory before production**. Recorded in `ROADMAP.md`.
 
-C3b.2 (13 December 2026, for approval): Q1 uses the conservative rule (pre-production check 1 open); niche insides
+C3b.2 (owner, 14 December 2026, approved and merged — PR #50, approved `e186e4f`, merge `7cb0aa3`; Codex clean after round 3, 4 findings fixed): Q1 uses the conservative rule (pre-production check 1 open); niche insides
 unknown (totals unavailable, `known` only); unresolved partners and contacts make surfaces unavailable rather than
 guessed; the 3D surface oracle shares its author with the engine — part of the mandatory independent audit.
 

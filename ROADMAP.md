@@ -260,7 +260,7 @@ The audit of PR #29 (21 findings) led to a canonical model built in stages, each
 |---|---|---|
 | A — canonical model | merged into `v2/geometry-engine` (PR #31) | stored walls with stable IDs, explicit opening kinds, one diff guard, confirmation bound to the preview (`docs/QM2-GEO-V2.md`) |
 | B — migration of old rooms | merged into `v2/geometry-engine` (PR #33, approved `ca80323`, merge `781e300`; 8 review rounds, final Codex review clean) | `lib/geo/migrate/`, original kept, questions instead of guesses (`docs/QM2-GEO-MIGRATION.md`) |
-| C — validated measurements | C1 merged (PR #37, merge `45174f4`); C2 merged (PR #40, approved `9e32332`, merge `a1c680f`; final Codex review clean); C3 split approved (C3a / C3b / C3c, issue #36); C3a merged (PR #42, approved `a0fc800`, merge `e63d8bc`); C3a.1 junction resolution merged (PR #44, approved `1649b1e`, merge `6ae35db`; Codex clean in round 3); C3a.2 L / X junctions merged (PR #46, approved `a8feec5`, merge `7ab2f71`; Codex clean in round 2); C3b plan approved (two PRs); C3b.1 vertical faces merged (PR #48, approved `d77c9fa`, merge `a912fc6`; Codex clean in round 2); C3b.2 plan approved (Q1–Q4), implementation in review | loop, walls, openings and partition geometry with statuses (`docs/QM2-GEO-MEASURE.md`); `roomAreas` and estimate formulas unchanged until approved |
+| C — validated measurements | C1 merged (PR #37, merge `45174f4`); C2 merged (PR #40, approved `9e32332`, merge `a1c680f`; final Codex review clean); C3 split approved (C3a / C3b / C3c, issue #36); C3a merged (PR #42, approved `a0fc800`, merge `e63d8bc`); C3a.1 junction resolution merged (PR #44, approved `1649b1e`, merge `6ae35db`; Codex clean in round 3); C3a.2 L / X junctions merged (PR #46, approved `a8feec5`, merge `7ab2f71`; Codex clean in round 2); C3b plan approved (two PRs); C3b.1 vertical faces merged (PR #48, approved `d77c9fa`, merge `a912fc6`; Codex clean in round 2); C3b.2 merged (PR #50, approved `e186e4f`, merge `7cb0aa3`; Codex clean after round 3); C3c plan for approval | loop, walls, openings and partition geometry with statuses (`docs/QM2-GEO-MEASURE.md`); `roomAreas` and estimate formulas unchanged until approved |
 | UI integration | not started (needs approval) | C05 / C06 move onto `lib/geo`; the PR #29 lazy migration is retired then |
 
 Control table of all findings: `docs/QM2-GEOMETRY-CONTROL.md`.
@@ -376,7 +376,7 @@ Control table of all findings: `docs/QM2-GEOMETRY-CONTROL.md`.
 - **Shared author of the face oracle and the engine** — the independent audit of every oracle (C3a, C3a.1, C3a.2,
   C3b.1) and of the geometry core remains **mandatory before production**.
 
-**Stage C3b.2 residual risks (13 December 2026, for approval):**
+**Stage C3b.2 residual risks (owner, 14 December 2026, recorded at the approval of C3b.2); the earlier risks remain:**
 - **Q1 conservative:** surfaces depending on a T whose comparison rests on an assumed room height are unavailable; the
   T itself (C3a.1) is unchanged — pre-production check 1 remains open.
 - **Known subtotal:** `known` is explicitly incomplete (provisional, `known-incomplete`); a consumer must never use it
@@ -385,6 +385,14 @@ Control table of all findings: `docs/QM2-GEOMETRY-CONTROL.md`.
   (often large parts of a room until its junctions are resolved).
 - **Niche insides** remain unknown without a depth field; the totals of partitions with niches stay unavailable.
 - **Shared author of the 3D surface oracle and the engine** — part of the mandatory independent audit before production.
+- **CI web job close to its 20-minute limit:** the job was cancelled at its 20-minute limit twice — on `e186e4f`
+  (production build) and on the merge commit `7cb0aa3` (build without mobile / demo) — and passed on re-run in about
+  13–16 minutes (unit tests grow with each geometry stage). Tests are not
+  to be shortened and the CI configuration not changed without the owner's separate approval.
+
+**Mandatory before production (all three remain open):** (1) unconfirmed height in T ownership (C3b.2 Q1 marks the
+dependent surfaces unavailable, the T itself unchanged); (2) runtime spatial / double-count checks; (3) the independent
+audit of the geometry core and every oracle (C3a, C3a.1, C3a.2, C3b.1, C3b.2).
 
 No further geometry sub-stages are opened (owner, 13 December 2026); stepped L, side-by-side contacts and X ties stay
 unavailable until decided.
