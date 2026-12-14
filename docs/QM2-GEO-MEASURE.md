@@ -264,6 +264,45 @@ Caps, tops, bottoms, reveals, glass edges, horizontal contacts and the full part
   unions in exact rationals, its own contact test), hand goldens, boundaries, ≥ 5000 random rooms, migrated rooms,
   order / ID independence, JSON round trip, frozen input, mutants.
 
+## 2f. C3b.2 — ends, tops, bottoms, reveals, glass edges, totals (approved 13 December 2026, Q1–Q4 in issue #36)
+
+Code: `lib/geo/measure/surfaces.ts` (`surfaceNumbers`); output: `partitions[].surfaces` (`ends.a / ends.b`, `top`,
+`bottom`, `jambs`, `head`, `cuts`, `glassEdges`, `finish`, `glass`, `numbers`) and room `partitionSurfaces`
+(`finish`, `glass`). `later.partitionSurfaces` is gone (measured). C3b.1 rules unchanged, except where Q1 and the
+partner rule below make a face unavailable.
+
+- **Ends:** the measured piece's actual end edge × interval (oblique ends: the edge length, never t). A room wall, a
+  main's face (snapped T), a butt contact (its real interval — the part above / below the main stays exposed) and the
+  doorway's actual cut through the edge are subtracted as one union in the end plane. An L joint is internal (no
+  surface), an X cut end is hidden on the through partition (`cuts`, 0).
+- **Top / bottom:** top only below the ceiling, bottom only above the floor. The doorway footprint comes off the bottom
+  always and off the top only when the doorway reaches it (req. 2). Horizontal contacts: the material actually present
+  on both sides after both doorway cuts, as one union (req. 1) — e.g. a bench with a doorway gap under a resting wall
+  loses its gap and the contact once each, and the wall's bottom stays exposed over the gap. A doorway in a raised
+  partition is refused by C3a; a failed partition resting on a surface makes it unavailable.
+- **Reveals:** a jamb at a doorway side only where the piece extends beyond it by more than 1e-6" (a doorway within
+  1e-6" of an end reaches it: no jamb, the end cut); the jamb is the piece's chord there. A head only when material is
+  above the doorway (Q3: a full-height doorway at an end has the real jamb, no end, no head; never both jamb and end).
+- **Glass:** ends, top and bottom of a glass partition are `glassEdges`; glass totals apart from finish.
+- **Totals (Q4):** per partition `finish` (or `glass`) = faces net + ends + top + bottom + jambs + head (+ X cuts, 0).
+  `total` is unavailable while any required part is unknown (niche insides, a tray top, an unresolved contact);
+  `known` is the sum of the measurable parts, provisional with `known-incomplete` — never a total, never for purchasing
+  or a final estimate (req. 7); `unknown` lists part and reasons. Room sums the same way.
+- **Statuses:** Q1 — a T whose comparison rests on an assumed room height (one side's top / slab bottom assumed, the
+  other's stored) → `junction-t-uncertain` on every dependent surface of both partitions (the snapped branch's faces,
+  ends and top / bottom, the main's strip face, a butt branch's end, and every total built on them); pre-production
+  check 1 stays open. Q2 — a top that exists only because a stored height is below an assumed room height:
+  provisional. A full-height partition under a tray ceiling: top unavailable. A surface hidden by, or touched by, a
+  partition with no measured outline (its other junctions failed): `junction-partner-unresolved`. An unresolved hidden
+  contact not located on a face makes the ends unavailable too.
+- **Boundary identity (req. 4, 5, 9):** per partition `B_solid − removed + added = after = exposed + hidden(floor,
+  ceiling, wall, partition)`; internal L / T / X contacts are hidden by a partition, never exposed. Niche insides are
+  outside `after` (unknown) — the full physical boundary is never claimed verified with a niche.
+- **Checks (tests):** an independent 3D oracle (solids minus doorway boxes, every boundary face, coverage by floor,
+  ceiling, walls, other solids' faces and interiors — including partitions without a measured outline — in exact
+  rationals), hand goldens, boundaries, ≥ 5000 random rooms, migrated rooms, order / ID independence, JSON round trip,
+  frozen input, mutants.
+
 ## 3. Units and display
 
 Inches inside, never rounded. Factors are exact definitions: 1 ft = 12 in, 1 sq ft = 144 sq in, 1 cu ft = 1 728 cu in,
@@ -331,7 +370,11 @@ measured stretch is reported, not resolved; the face totals are faces only — n
 surface (C3b.2); the face oracle shares its author with the engine — **an independent audit of all oracles (C3a, C3a.1,
 C3a.2, C3b.1) and the geometry core is mandatory before production**. Recorded in `ROADMAP.md`.
 
-## 7. Not in C1 / C2 / C3a / C3b.1
+C3b.2 (13 December 2026, for approval): Q1 uses the conservative rule (pre-production check 1 open); niche insides
+unknown (totals unavailable, `known` only); unresolved partners and contacts make surfaces unavailable rather than
+guessed; the 3D surface oracle shares its author with the engine — part of the mandatory independent audit.
 
-Partition caps, tops, bottoms, reveals, glass edges and totals (C3b.2), exposed floor / ceiling, occupied and net air volume (C3c); the comparison
+## 7. Not in C1 / C2 / C3a / C3b
+
+Exposed floor / ceiling, occupied and net air volume (C3c); the comparison
 with the legacy formulas (C4); reveals of exterior openings (no wall thickness, Q3); tray ceilings (Q9).

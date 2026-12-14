@@ -35,7 +35,7 @@ const rect = (L, W, H = 96) => room([[0, 0], [L, 0], [L, W], [0, W]], H);
 
 // ---- the full check of one measurement against the oracle -----------------------------------------------------------
 const C1 = ["height", "perimeter", "grossFloor", "grossCeiling", "grossVolume"];
-const LATER = ["wallsExposed", "exposedFloor", "exposedCeiling", "occupiedVolume", "netAirVolume", "partitionSurfaces"];   // C2 quantities are measured since C2
+const LATER = ["wallsExposed", "exposedFloor", "exposedCeiling", "occupiedVolume", "netAirVolume"];   // C2 quantities are measured since C2, partition surfaces since C3b.2
 function check(m, geo, exp, note = true) {
   const v = [];
   for (const k of C1) {

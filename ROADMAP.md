@@ -260,7 +260,7 @@ The audit of PR #29 (21 findings) led to a canonical model built in stages, each
 |---|---|---|
 | A — canonical model | merged into `v2/geometry-engine` (PR #31) | stored walls with stable IDs, explicit opening kinds, one diff guard, confirmation bound to the preview (`docs/QM2-GEO-V2.md`) |
 | B — migration of old rooms | merged into `v2/geometry-engine` (PR #33, approved `ca80323`, merge `781e300`; 8 review rounds, final Codex review clean) | `lib/geo/migrate/`, original kept, questions instead of guesses (`docs/QM2-GEO-MIGRATION.md`) |
-| C — validated measurements | C1 merged (PR #37, merge `45174f4`); C2 merged (PR #40, approved `9e32332`, merge `a1c680f`; final Codex review clean); C3 split approved (C3a / C3b / C3c, issue #36); C3a merged (PR #42, approved `a0fc800`, merge `e63d8bc`); C3a.1 junction resolution merged (PR #44, approved `1649b1e`, merge `6ae35db`; Codex clean in round 3); C3a.2 L / X junctions merged (PR #46, approved `a8feec5`, merge `7ab2f71`; Codex clean in round 2); C3b plan approved (two PRs); C3b.1 vertical faces merged (PR #48, approved `d77c9fa`, merge `a912fc6`; Codex clean in round 2); C3b.2 plan for approval | loop, walls, openings and partition geometry with statuses (`docs/QM2-GEO-MEASURE.md`); `roomAreas` and estimate formulas unchanged until approved |
+| C — validated measurements | C1 merged (PR #37, merge `45174f4`); C2 merged (PR #40, approved `9e32332`, merge `a1c680f`; final Codex review clean); C3 split approved (C3a / C3b / C3c, issue #36); C3a merged (PR #42, approved `a0fc800`, merge `e63d8bc`); C3a.1 junction resolution merged (PR #44, approved `1649b1e`, merge `6ae35db`; Codex clean in round 3); C3a.2 L / X junctions merged (PR #46, approved `a8feec5`, merge `7ab2f71`; Codex clean in round 2); C3b plan approved (two PRs); C3b.1 vertical faces merged (PR #48, approved `d77c9fa`, merge `a912fc6`; Codex clean in round 2); C3b.2 plan approved (Q1–Q4), implementation in review | loop, walls, openings and partition geometry with statuses (`docs/QM2-GEO-MEASURE.md`); `roomAreas` and estimate formulas unchanged until approved |
 | UI integration | not started (needs approval) | C05 / C06 move onto `lib/geo`; the PR #29 lazy migration is retired then |
 
 Control table of all findings: `docs/QM2-GEOMETRY-CONTROL.md`.
@@ -375,6 +375,16 @@ Control table of all findings: `docs/QM2-GEOMETRY-CONTROL.md`.
   outside a measured stretch is reported, not resolved.
 - **Shared author of the face oracle and the engine** — the independent audit of every oracle (C3a, C3a.1, C3a.2,
   C3b.1) and of the geometry core remains **mandatory before production**.
+
+**Stage C3b.2 residual risks (13 December 2026, for approval):**
+- **Q1 conservative:** surfaces depending on a T whose comparison rests on an assumed room height are unavailable; the
+  T itself (C3a.1) is unchanged — pre-production check 1 remains open.
+- **Known subtotal:** `known` is explicitly incomplete (provisional, `known-incomplete`); a consumer must never use it
+  as a total, for purchasing or in a final estimate.
+- **Unresolved partners:** a partition with no measured outline makes every surface it hides or touches unavailable
+  (often large parts of a room until its junctions are resolved).
+- **Niche insides** remain unknown without a depth field; the totals of partitions with niches stay unavailable.
+- **Shared author of the 3D surface oracle and the engine** — part of the mandatory independent audit before production.
 
 No further geometry sub-stages are opened (owner, 13 December 2026); stepped L, side-by-side contacts and X ties stay
 unavailable until decided.

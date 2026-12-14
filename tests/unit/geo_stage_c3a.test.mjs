@@ -142,7 +142,7 @@ function check(m, geo, ctx = {}, note = true) {
     if (note) hit(cover.status, `wall.contacts/${st}`);
   });
   if (m.partitionsMissing.status !== worst(base === "unavailable" ? "unavailable" : "exact", cov.missing ? "provisional" : "exact") && base !== "unavailable") v.push(`partitionsMissing ${m.partitionsMissing.status}`);
-  for (const [k, q] of Object.entries(m.later)) { const want = k === "partitionSurfaces" ? "planned-c3b2" : "planned-c3c"; if (q.value !== null || q.status !== "unavailable" || q.reasons[0]?.code !== want) v.push(`later ${k} not ${want}`); }
+  for (const [k, q] of Object.entries(m.later)) { const want = "planned-c3c"; if (q.value !== null || q.status !== "unavailable" || q.reasons[0]?.code !== want) v.push(`later ${k} not ${want}`); }
   if (jsonIssues(m).length) v.push(`JSON ${jsonIssues(m).slice(0, 3)}`);
   if (JSON.stringify(roundTrip(m)) !== JSON.stringify(m)) v.push("JSON round trip");
   if (note) for (const p of m.partitions) for (const r of p.reasons) hit(cover.reason, r.code);
