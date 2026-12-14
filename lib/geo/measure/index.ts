@@ -141,9 +141,10 @@ export function measureRoom(input: MeasureInput): RoomMeasurement {
   const drawnRect = (q: RoomGeo["partitions"][number]) => { const dx = q.b.x - q.a.x, dy = q.b.y - q.a.y, l = Math.hypot(dx, dy), t = q.thickness; if (!(l > GEO_TOL) || !(t > 0) || !Number.isFinite(t)) return null; const nx = (-dy / l) * (t / 2), ny = (dx / l) * (t / 2); return [{ x: q.a.x + nx, y: q.a.y + ny }, { x: q.b.x + nx, y: q.b.y + ny }, { x: q.b.x - nx, y: q.b.y - ny }, { x: q.a.x - nx, y: q.a.y - ny }]; };
   const neighbours = (i: number): Neighbour[] => geo.partitions.flatMap((q, k): Neighbour[] => {
     if (k === i) return [];
-    if (pgs[k]!.corners) return [{ id: q.id, polygons: rj.per[k]!.pieces ?? [pgs[k]!.corners!], z0: pgs[k]!.z0, z1: pgs[k]!.z1, measured: true }];
+    const pr = rj.pairs.get(i < k ? `${i}|${k}` : `${k}|${i}`), resolved = !!pr && pr.ok && ["t", "butt", "l", "x", "edge"].includes(pr.kind);
+    if (pgs[k]!.corners) return [{ id: q.id, polygons: rj.per[k]!.pieces ?? [pgs[k]!.corners!], z0: pgs[k]!.z0, z1: pgs[k]!.z1, measured: true, resolved }];
     const r = drawnRect(q), H0 = geo.height, hq = q.height ?? H0;
-    return r ? [{ id: q.id, polygons: [r], z0: 0, z1: Math.max(hq, H0), measured: false }] : [];
+    return r ? [{ id: q.id, polygons: [r], z0: 0, z1: Math.max(hq, H0), measured: false, resolved: false }] : [];
   });
   const partitions = geo.partitions.map((p, i) => partitionMeasurement(g, p, pgs[i]!, joints[i]!, pc.per.get(p.id), pc.sources.get(p.id) ?? [], rj.per[i]!, geo.walls, neighbours(i), id => {
     const k = idx.get(id)!; return { p: geo.partitions[k]!, pg: pgs[k]!, own: pc.per.get(id) };
@@ -232,11 +233,16 @@ function partitionMeasurement(g: ReturnType<typeof gate>, p: RoomGeo["partitions
   // ---- C3b.1: faces from the measured pieces; doorway, niche opening and strips as one union per face
   const faceDeps: Dep[] = [...effDeps, ...(fullHeight ? [g.height, g.wallHeight] : []), ...(p.float !== undefined ? topDeps : [])];
   const others: Dep[] = rj.hiddenUnknown.filter(x => x.code !== "junction-contact-face").map(x => unavailable(x.code, x.text));   // side not known → both faces
+  // safety net: a side-by-side contact C3a found (junction-contact-face) that no face of this partition locates keeps
+  // both faces' subtraction unavailable — a contact is never dropped because its face could not be told
+  const faceContacts = joints.filter(j => j.resolution.kind === "face").map(j => j.with);
   const fn = effArea.value !== null && rj.pieces ? partitionFaces(p, rj.pieces, pg.z0, pg.z1, rj.strips.filter(st => strips.some(s2 => s2.by === st.by && s2.face === st.face)), walls, nbs) : null;
   const faces: FaceMeasurement[] = ([1, -1] as const).map(face => {
     const f = fn?.find(x => x.face === face) ?? null;
     const stripDeps: Dep[] = strips.filter(st => st.face === face).map(st => ({ status: st.area.status, reasons: st.area.reasons }));
-    const subDeps: Dep[] = [...faceDeps, ...stripDeps, ...others, ...(f?.contact ? [unavailable(f.contact.code, f.contact.text)] : []), ...(f?.outside ? [unavailable("face-opening-outside", f.outside)] : [])];
+    const lost = fn ? faceContacts.filter(id => !fn.some(x => x.touching.includes(id))) : [];
+    const lostDeps = lost.map(id => unavailable("junction-contact-face", `${p.id} touches ${id} along its length, on a face that could not be told: both faces kept unavailable`));
+    const subDeps: Dep[] = [...faceDeps, ...stripDeps, ...others, ...lostDeps, ...(f?.contact ? [unavailable(f.contact.code, f.contact.text)] : []), ...(f?.outside ? [unavailable("face-opening-outside", f.outside)] : [])];
     return {
       face, glass: pg.glass, gross: quantity(f?.gross ?? 0, "sqin", f ? faceDeps : [...faceDeps, unavailable("invalid-geometry", "no measured footprint")], sources),
       items: f?.items ?? [], union: quantity(f?.union ?? 0, "sqin", f ? subDeps : [...subDeps, unavailable("invalid-geometry", "no measured footprint")], sources),

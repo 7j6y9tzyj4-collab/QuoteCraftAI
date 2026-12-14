@@ -33,16 +33,19 @@ export function unionIE(rects) {
   walk(0, null, 0);
   return total;
 }
-/** Overlap length of segment c–d with segment a–b when both ends of a–b lie within 1e-6" of c–d's line. */
+/** Length of face edge a–b lying on segment c–d: the stretch of a–b between c and d's projections, whose two end points
+ *  are within 1e-6" of the SEGMENT c–d (exact squared distances). Symmetric in extent: far ends never matter. */
 function along(a, b, c, d) {
-  const cd = sub(d, c), l2 = dot(cd, cd);
+  const ab = sub(b, a), l2 = dot(ab, ab);
   if (l2.cmp(T2) <= 0) return 0;
-  for (const q of [a, b]) { const x = cross(cd, sub(q, c)); if (x.mul(x).cmp(T2.mul(l2)) > 0) return 0; }
-  const ta = dot(sub(a, c), cd).div(l2), tb = dot(sub(b, c), cd).div(l2);
-  const lo = maxQ(Z, minQ(ta, tb)), hi = minQ(new Q(1n), maxQ(ta, tb));
-  return hi.cmp(lo) > 0 ? hi.sub(lo).num() * Math.sqrt(l2.num()) : 0;
+  const tc = dot(sub(c, a), ab).div(l2), td = dot(sub(d, a), ab).div(l2);
+  const lo = maxQ(Z, minQ(tc, td)), hi = minQ(new Q(1n), maxQ(tc, td));
+  if (hi.cmp(lo) <= 0) return 0;
+  const len = hi.sub(lo).num() * Math.sqrt(l2.num());
+  if (len <= 1e-6) return 0;
+  const pt = t => ({ x: a.x.add(ab.x.mul(t)), y: a.y.add(ab.y.mul(t)) });
+  return segDist2(pt(lo), c, d).cmp(T2) <= 0 && segDist2(pt(hi), c, d).cmp(T2) <= 0 ? len : 0;
 }
-
 /** The drawn rectangle of a partition (square ends), exact up to the unit normal (2^-120). */
 function drawn(p) {
   const A = P(p.a), B = P(p.b), D = sub(B, A);
@@ -83,21 +86,25 @@ export function faceOracle(geo, O, X, i) {
     const union = spans.reduce((t, sp) => t.add(unionIE(raw.map(it => meet(it.r, sp)))), Z);
     const overlap = items.reduce((t, it) => t.add(it.inFace), Z).sub(union);
     // contacts the model does not resolve, edge by edge: a room wall first, then another partition's measured outline
-    const authors = new Set(x.strips.filter(st => st.face === face).map(st => st.by));
+    // a partner whose junction with i was resolved (T / butt / L / X, with or without a strip) is not a contact here
+    const resolved = k => { const w = X.pairs.get(i < k ? `${i}|${k}` : `${k}|${i}`); return !!w && !w.code && ["t", "butt", "l", "x", "edge"].includes(w.kind); };
     let contact = null;
+    const touching = [];
     for (const [e0, e1] of edges) {
-      if (geo.walls.some(w => along(e0, e1, P(w.a), P(w.b)) > 1e-6)) { contact = "partition-wall-face"; break; }
-      const hit = O.some((ok, k) => {
-        if (k === i || authors.has(geo.partitions[k].id)) return false;
+      if (!contact && geo.walls.some(w => along(e0, e1, P(w.a), P(w.b)) > 1e-6)) contact = "partition-wall-face";
+      O.forEach((ok, k) => {
+        if (k === i || resolved(k) || touching.includes(geo.partitions[k].id)) return;
+        if (hits(ok, k, e0, e1)) { touching.push(geo.partitions[k].id); contact ??= "face-contact-unmodelled"; }
+      });
+    }
+    function hits(ok, k, e0, e1) {
         if (ok.problems.length) {   // its own geometry failed: the drawn rectangle, any touch, over the room's full height
           const r = drawn(geo.partitions[k]);
           return !!r && Math.max(geo.partitions[k].height ?? geo.height, geo.height) - Math.max(0, o.z0) > 1e-6 && o.z1 > 1e-6 && touch(e0, e1, r);
         }
         if (Math.min(ok.z1, o.z1) - Math.max(ok.z0, o.z0) <= 1e-6) return false;
         return (X.per[k].pieces ?? [ok.corners]).some(pg => pg.some((q, j) => along(e0, e1, q, pg[(j + 1) % pg.length]) > 1e-6));
-      });
-      if (hit) { contact = "face-contact-unmodelled"; break; }
     }
-    return { face, gross: gross.num(), items: items.map(it => ({ ...it, nominal: it.nominal.num(), inFace: it.inFace.num() })), union: union.num(), overlap: overlap.num(), net: gross.sub(union).num(), outside, contact };
+    return { face, gross: gross.num(), items: items.map(it => ({ ...it, nominal: it.nominal.num(), inFace: it.inFace.num() })), union: union.num(), overlap: overlap.num(), net: gross.sub(union).num(), outside, contact, touching };
   });
 }

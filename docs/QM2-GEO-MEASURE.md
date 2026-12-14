@@ -247,10 +247,13 @@ Caps, tops, bottoms, reveals, glass edges, horizontal contacts and the full part
 - **Niches:** the opening `width × height` is a quantity; the inner surfaces (back, sides, sill, head) are
   unavailable (`niche-depth-unknown`): the model stores no depth, none is assumed.
 - **Contacts the model does not resolve (Q2):** a face lying along a room wall (`partition-wall-face`) or touching
-  another partition's measured outline along its length (`face-contact-unmodelled`; a strip author on that face is
-  resolved already, partitions apart in height do not touch) makes only that face's union / overlap / net unavailable —
+  another partition's measured outline along its length (`face-contact-unmodelled`; a partner whose junction was
+  resolved — T, butt, L, X, or a doorway taking the whole contact — is not a contact; partitions apart in height do not
+  touch; collinearity is tested over the overlapping stretch only, so nearly parallel faces of different lengths are
+  found from both sides — Codex round 1) makes only that face's union / overlap / net unavailable —
   its gross and the other face stay as they are. A partition whose own geometry failed still stands there: its drawn
-  rectangle (square ends, full room height) touching a face makes that face unavailable.
+  rectangle (square ends, full room height) touching a face makes that face unavailable. Safety net: a side-by-side
+  contact C3a found (`junction-contact-face`) that no face locates keeps both faces' subtraction unavailable.
 - **Glass (Q3):** glass faces are flagged and summed apart (`partitionFaces.glass`), never in `finish`; a default glass
   thickness keeps them provisional; glass edges are C3b.2.
 - **Statuses:** a face's gross rests on the effective footprint and, for a full-height or hanging partition, on the

@@ -76,6 +76,10 @@ function check(m, geo, ctx = {}, note = true) {
     if (effSt !== "unavailable" && !fo) { v.push(`${tag}: effective area without pieces`); return; }
     const full = p.height === undefined || p.height >= H - 1e-6, topSt = full || p.float !== undefined ? worst(hgt, tray) : "exact";
     const others = [...x.unknownCodes].filter(c => c !== "junction-contact-face");
+    // a side-by-side contact (C3a "face" pair) no face locates keeps both faces unavailable (safety net)
+    const facePartners = fo ? [...X.pairs.entries()].filter(([key, w]) => w.kind === "face" && key.split("|").map(Number).includes(i)).map(([key]) => { const [a, b2] = key.split("|").map(Number); return geo.partitions[a === i ? b2 : a].id; }) : [];
+    const lost = facePartners.filter(id => !fo.some(f => f.touching.includes(id)));
+    if (lost.length) others.push("junction-contact-face");
     pm.faces.forEach((f, k) => {
       const w = fo?.[k], ft = `${tag} face ${f.face > 0 ? "+" : "−"}`;
       if (!w) { for (const q of ["gross", "union", "overlap", "net"]) qv(v, f[q], `${ft}.${q}`, null, "unavailable"); if (note) hit(cover.status, "face/unavailable (no footprint)"); return; }
@@ -107,6 +111,7 @@ function check(m, geo, ctx = {}, note = true) {
         if (x.pieces.length > 1) hit(cover.kind, "face of a split partition");
         if (x.trims.length) hit(cover.kind, "face of a trimmed partition");
         if (w.contact) hit(cover.kind, `contact ${w.contact}`);
+        if (lost.length) hit(cover.kind, "contact kept on both faces (face not told)");
         if (w.outside) hit(cover.kind, "opening outside the face");
         if (glass) hit(cover.kind, "glass face");
       }
@@ -168,6 +173,13 @@ const vals = f => [f.gross.value, f.union.value, f.net.value, f.net.status];
   // default room height: full-height faces provisional, a low partition's faces exact
   m = gold("default height", room(R, [part("P", [60, 0], [60, 96]), part("Q", [0, 70], [40, 70], 4, { height: 40 })]));
   ok(face(m, "P", 1).gross.status === "exact", "geometry-only input: exact (statuses come from the record)");
+  // Codex C3b.1-1: a butting partition whose doorway takes its whole contact is resolved (nothing hidden): not a contact
+  m = gold("butt fully in a doorway", room(R, [part("M", [60, 0], [60, 96]), part("B", [0, 48], [58, 48], 4, { height: 40, door: { offset: 38, width: 20, height: 40 } })]));
+  ok(m.partitions[0].faces.every(f => f.net.status === "exact" && f.net.value === 9216) && m.partitionFaces.finish.net.status === "exact", "butt fully in a doorway: M's faces exact 9216");
+  // Codex C3b.1-2: nearly parallel faces of different lengths — the contact is found from both sides, never falsely exact
+  m = gold("near-parallel contact", room(R, [part("A", [20, 10], [20, 86]), part("B", [23.9999995, 40], [24.0000005, 56])]));
+  ok(face(m, "A", -1).net.status === "unavailable" && face(m, "B", 1).net.status === "unavailable", `near-parallel contact: both touching faces unavailable (${JSON.stringify(m.partitions.map(p => p.faces.map(f => f.net.status)))})`);
+  ok(face(m, "A", 1).net.status === "exact" && face(m, "B", -1).net.status === "exact", "near-parallel contact: the outer faces exact");
   // doorway and a strip on the same face, apart: union = 2400 + 4 × 40 on that face, 2400 on the other
   m = gold("door and a strip", room(R, [part("P", [60, 0], [60, 96], 4, { door: { offset: 40, width: 30, height: 80 } }), part("B", [0, 10], [58, 10], 4, { height: 40 })]));
   eq(m.partitions[0].faces.map(f => f.union.value).sort((a, b) => a - b), [2400, 2560], "door and a strip: 2400 / 2560");
@@ -312,6 +324,8 @@ const ctxOf = (rec, lr, flags = {}) => { const eff = coverageEffects(rec, lr); r
     "wall face treated as finish": [[wallG], m => { const f = m.partitions[0].faces.find(x => codes(x.net).includes("partition-wall-face")); f.net = { ...f.net, value: f.gross.value, status: "exact", reasons: [] }; }],
     "partial total presented as full": [samples, m => { m.later.partitionSurfaces = { ...m.partitionFaces.finish.net }; }],
     "uncertain face made exact": [msamples, m => { const f = pick1(m, p => p.faces.some(x => x.net.status === "provisional")).faces.find(x => x.net.status === "provisional"); f.net = { ...f.net, status: "exact", reasons: [] }; }],
+    "contact on an untold face dropped": [has(p => p.faces.some(f => codes(f.net).includes("junction-contact-face"))), m => { const f = pick1(m, p => p.faces.some(x => codes(x.net).includes("junction-contact-face"))).faces.find(x => codes(x.net).includes("junction-contact-face")); f.net = { ...f.net, value: f.gross.value, status: "exact", reasons: [] }; }],
+    "resolved butt in a doorway taken as a contact": [[gold([part("M", [60, 0], [60, 96]), part("B", [0, 48], [58, 48], 4, { height: 40, door: { offset: 38, width: 20, height: 40 } })])], m => { const f = m.partitions[0].faces[0]; f.net = { ...f.net, value: null, status: "unavailable", reasons: [{ code: "face-contact-unmodelled", text: "" }] }; }],
     "overlap not shown": [has(overP), m => { pick1(m, overP).faces.find(x => x.overlap.value > 1e-6).overlap.value = 0; }],
     "in-face area replaced by the nominal": [has(p => p.faces.some(f => f.items.some(it => it.nominal - it.inFace > 1e-6))), m => { const it = m.partitions.flatMap(p => p.faces.flatMap(f => f.items)).find(x => x.nominal - x.inFace > 1e-6); it.inFace = it.nominal; }],
   };
