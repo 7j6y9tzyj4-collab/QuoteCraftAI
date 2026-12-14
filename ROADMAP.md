@@ -502,3 +502,12 @@ The demo screen is **Demo Ready** only. Authorization is a protected area: every
 3. Final plans, prices and limits of the subscription (the three-plan table above is only a proposal).
 4. When the repository becomes private.
 5. Items of the AI, commercial and Super Admin plans agreed elsewhere and not yet written in this file.
+
+**CI: unit tests in their own job (owner, 14 December 2026):** cause of the `web` timeouts — `npm run test:unit` grew
+to 11–18 minutes (runner speed varies; the geometry suites C1–C3b.2 dominate) and, with typecheck, lint and three builds,
+passed the 20-minute limit of `web` three times. Fix: a parallel job `unit` (30 minutes, the same command, nothing
+skipped); `web` keeps 20 minutes for typecheck, lint and builds. Required checks: `unit`, `web`, `sql`, `mobile`,
+`secrets` — the repository has no branch protection yet; `.github/rulesets/v2-geometry-engine.json` is prepared for the
+owner to import (Settings → Rules → Rulesets → Import), with no bypass actors. Before production: confirm CI timing
+stays stable with C3c added.
+
