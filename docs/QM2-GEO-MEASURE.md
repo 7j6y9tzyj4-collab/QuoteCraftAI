@@ -279,11 +279,15 @@ a snapped main (stepped end) stays unavailable; doorways / niches at a joint as 
 doorway ending within 1e-6" of a cut counts as ending at it; the shared-block test uses the axis end points, so an end
 within 1e-6" of a footprint counts as inside; oracle and engine share an author. Recorded in `ROADMAP.md`.
 
-C3a.2 (13 December 2026, for the owner's review): stepped L (different heights) and side-by-side contacts stay
+C3a.2 (owner, 13 December 2026, approved and merged — PR #46): stepped L (different heights) and side-by-side contacts stay
 unavailable / hidden-unavailable (wanted before launch, no stage opened); X ties wait for an explicit owner choice (a
 model change); C3a.1's T height condition still compares an assumed room height with a stored one (the strip is
 provisional then, but the T is resolved) — consistent treatment with `junction-*-uncertain` is open; a thin
 partition meeting a thick one at an angle is often `junction-l-fill`. Recorded in `ROADMAP.md`.
+
+**Mandatory before production (owner, 13 December 2026):** (1) an assumed room height must not decide who owns a
+shared block in a T (as it already cannot in L and X); (2) the spatial-coverage and 3D-union checks must run at
+runtime, failing closed to `unavailable`; (3) an independent audit of the geometry core and the oracles.
 
 ## 7. Not in C1 / C2 / C3a
 
