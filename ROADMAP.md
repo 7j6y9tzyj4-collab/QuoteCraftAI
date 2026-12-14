@@ -260,7 +260,7 @@ The audit of PR #29 (21 findings) led to a canonical model built in stages, each
 |---|---|---|
 | A — canonical model | merged into `v2/geometry-engine` (PR #31) | stored walls with stable IDs, explicit opening kinds, one diff guard, confirmation bound to the preview (`docs/QM2-GEO-V2.md`) |
 | B — migration of old rooms | merged into `v2/geometry-engine` (PR #33, approved `ca80323`, merge `781e300`; 8 review rounds, final Codex review clean) | `lib/geo/migrate/`, original kept, questions instead of guesses (`docs/QM2-GEO-MIGRATION.md`) |
-| C — validated measurements | C1 merged (PR #37, merge `45174f4`); C2 merged (PR #40, approved `9e32332`, merge `a1c680f`; final Codex review clean); C3 split approved (C3a / C3b / C3c, issue #36); C3a merged (PR #42, approved `a0fc800`, merge `e63d8bc`); C3a.1 junction resolution merged (PR #44, approved `1649b1e`, merge `6ae35db`; Codex clean in round 3); C3a.2 L / X junctions merged (PR #46, approved `a8feec5`, merge `7ab2f71`; Codex clean in round 2); C3b plan approved (two PRs); C3b.1 vertical faces merged (PR #48, approved `d77c9fa`, merge `a912fc6`; Codex clean in round 2); C3b.2 merged (PR #50, approved `e186e4f`, merge `7cb0aa3`; Codex clean after round 3); C3c merged (PR #54, approved `2713b45`, merge `1bc9b2f`; Codex clean in round 1); C4 plan for approval | loop, walls, openings and partition geometry with statuses (`docs/QM2-GEO-MEASURE.md`); `roomAreas` and estimate formulas unchanged until approved |
+| C — validated measurements | C1 merged (PR #37, merge `45174f4`); C2 merged (PR #40, approved `9e32332`, merge `a1c680f`; final Codex review clean); C3 split approved (C3a / C3b / C3c, issue #36); C3a merged (PR #42, approved `a0fc800`, merge `e63d8bc`); C3a.1 junction resolution merged (PR #44, approved `1649b1e`, merge `6ae35db`; Codex clean in round 3); C3a.2 L / X junctions merged (PR #46, approved `a8feec5`, merge `7ab2f71`; Codex clean in round 2); C3b plan approved (two PRs); C3b.1 vertical faces merged (PR #48, approved `d77c9fa`, merge `a912fc6`; Codex clean in round 2); C3b.2 merged (PR #50, approved `e186e4f`, merge `7cb0aa3`; Codex clean after round 3); C3c merged (PR #54, approved `2713b45`, merge `1bc9b2f`; Codex clean in round 1); C4 comparison with the formulas in use — plan and decisions Q1–Q4 approved (issue #36), PR open, not merged (synthetic data only; `docs/QM2-GEO-C4-REPORT.md`) | loop, walls, openings and partition geometry with statuses (`docs/QM2-GEO-MEASURE.md`); `roomAreas` and estimate formulas unchanged until approved |
 | UI integration | not started (needs approval) | C05 / C06 move onto `lib/geo`; the PR #29 lazy migration is retired then |
 
 Control table of all findings: `docs/QM2-GEOMETRY-CONTROL.md`.
@@ -532,4 +532,26 @@ skipped); `web` keeps 20 minutes for typecheck, lint and builds. Required checks
 `secrets` — the repository has no branch protection yet; `.github/rulesets/v2-geometry-engine.json` is prepared for the
 owner to import (Settings → Rules → Rulesets → Import), with no bypass actors. Before production: confirm CI timing
 stays stable with C3c added.
+
+**Stage C4 — comparison with the formulas in use (owner, 14 December 2026; PR open, not merged).** Synthetic data
+only (5 000 clean random rooms, every Stage B generator room that migrates, 11 scenarios, generated texts); report
+`docs/QM2-GEO-C4-REPORT.md`, regression counts `tests/unit/geo/c4Expected.json`. No `new-suspect`, no unexplained
+difference. Nothing under `lib/` or `app/` changed. Findings in the formulas in use (legacy-error, recorded, **not
+fixed** — each fix needs the owner's approval):
+- F1 takes a partition end within its thickness of the room's outline for an end on a wall (wall area and end lost);
+  it skips glass, so a glass edge on a wall stays in the paint area; it counts the hidden strips and ends at T / L / X
+  junctions; it counts a doorway that reaches a partition's end, or is wider than the partition, in full.
+- F1's per-wall table (A–D) uses the full length or width: wrong for a drawn outline and for walls with a niche or a
+  cut corner; an opening without a wall letter is put on wall A wherever the sketch draws it.
+- F1 lets an implausible count (2⁶⁰, negative, infinite) multiply an opening; a partition thickness stored as text
+  makes its wall totals NaN.
+- F6 / F7 read only the first group of doors and of windows, not a door written without a count, and read every number
+  as ft when a text mixes ft and inches; F7 does not read a Ukrainian height word («висота»: `\w` does not match
+  Cyrillic); F5 reads a height in inches as ft in a mixed text, and assumes a 30" shower depth.
+- F5 takes a fixed 20 sq ft for the door; `paint_room_floor_sqft` derives the walls from the floor with a fixed
+  384 / 144 ratio — semantics, to be replaced by drawn rooms on integration (recommendation only).
+Residual risks of C4: the migration answers questions with their first option (synthetic) — such differences are
+`missing-parameter`, not verdicts; causes that cannot arise on the migration path (overlapping openings) are in the
+registry but never compared; the C4 classification shares its author with the engine — part of the mandatory
+independent audit; missing quantities (linear runs, shower zone, niche insides, survey totals) are listed, not built.
 
