@@ -145,8 +145,8 @@ type AIItem={
 
 export default function QuoteCraftApp(){
  const [screen,setScreen]=useState<"home"|"new"|"saved"|"prices"|"calc"|"pay"|"clients">("home");
- // a new tab opens at its top, as on iOS (otherwise the previous screen's scroll hides the top bar)
- useEffect(()=>{try{window.scrollTo(0,0)}catch{}},[screen]);
+ // a new tab opens at its top, as on iOS. `.shell.app>main` is the scroll container (globals.css), not the window.
+ useEffect(()=>{try{document.querySelector(".shell.app>main")?.scrollTo(0,0);window.scrollTo(0,0)}catch{}},[screen]);
  const [all,setAll]=useState<Estimate[]>([]);
  const [prices,setPrices]=useState<PriceRule[]>(defaults);
  const [cur,setCur]=useState<Estimate>(fresh());
@@ -1956,6 +1956,8 @@ export default function QuoteCraftApp(){
  const biz=ui.theme==="business";const apple=ui.theme==="apple";
  const ms=(k:string)=>!apple||moreSec===k;
  const APPLE_TABS:{k:string;label:string;to:typeof screen}[]=[{k:"home",label:"Головна",to:"home"},{k:"pay",label:"Проєкти",to:"pay"},{k:"saved",label:"Естімейти",to:"saved"},{k:"clients",label:"Клієнти",to:"clients"},{k:"more",label:"Ще",to:"prices"}];
+ // «?» help and the new-version button inside the new screens' own top bar (the old header is hidden there)
+ const topExtra=<span className="qmh-legacy" style={{display:"inline-flex",gap:6,alignItems:"center"}}><HelpPanel screen={screen}/><UpdateButton onlyFresh/></span>;
  const onSiteEl=user?<OnSiteCard names={sid=>{const s=payStatements.find(x=>x.id===sid);return s?`${s.client||""}${s.project?` — ${s.project}`:""}`:""}}
      onLog={p=>{(window as unknown as {__qcPendingHours?:unknown}).__qcPendingHours=p;setPayOpenTab("crew");setPayOpenFlash(null);setPayOpenId(p.sid);setScreen("pay");setTimeout(()=>window.dispatchEvent(new Event("qc-log-hours")),300)}}/>:null;
  return <div className={`shell app${ui.text==="large"?" large":""}${biz?" biz":""}${apple?" apple":""}`}><AutoTranslate on={ui.lang==="en"} strip={biz||apple}/>{needSetup&&!ui.onboarded&&user&&<Onboarding user={user} ui={ui} saveUi={saveUi} onDone={()=>{setNeedSetup(false);setCompanyTick(t=>t+1)}} onTry={p=>{clearCalcFields();setCalcItems([]);setCalcPrompt(p);setScreen("calc");void generateCalc(undefined,p)}}/>}
@@ -1966,7 +1968,7 @@ export default function QuoteCraftApp(){
       dueSlot={<PaymentsDue embed user={user} statements={payStatements} clients={clients} zelle={ownerPrefs.zelle} onOpen={id=>{setPayOpenId(id);setScreen("pay")}}/>}
       draftLabel={calcItems.length>0&&!calcSavedId?(calcClient||calcProject||"поточний розрахунок"):""}
       onNew={()=>{if(!calcItems.length||calcSavedId){clearCalc()}else if(!confirm("У калькуляторі є незбережений розрахунок. Почати новий? (Скасувати — відкрити поточний)")){setScreen("calc");return}else{setCalcItems([]);clearCalcFields()}setScreen("calc")}}
-      onContinue={()=>setScreen("calc")} onOpenProject={(id,tab,flash)=>{setPayOpenTab(tab||null);setPayOpenFlash(flash||null);setPayOpenId(id);setScreen("pay")}} onGo={s=>{if(s==="cal"){setPayOpenCal(true);setScreen("pay")}else setScreen(s)}} onMore={()=>{setMoreSec("");setScreen("prices")}} onSiteSlot={onSiteEl}/>}
+      onContinue={()=>setScreen("calc")} onOpenProject={(id,tab,flash)=>{setPayOpenTab(tab||null);setPayOpenFlash(flash||null);setPayOpenId(id);setScreen("pay")}} onGo={s=>{if(s==="cal"){setPayOpenCal(true);setScreen("pay")}else setScreen(s)}} onMore={()=>{setMoreSec("");setScreen("prices")}} onSiteSlot={onSiteEl} topExtra={topExtra}/>}
    {screen==="home"&&apple&&<div className="apHomeExtra"><SiteLeads user={user}/></div>}
    {screen==="home"&&!apple&&<>
     {ui.home.hero&&<><section className="hero"><span>{companyName().toUpperCase()} · ESTIMATOR</span><h1>Скажи, що потрібно зробити.</h1><p>AI розділить роботи й порахує працю, матеріали та оздоблення за твоїми цінами. Можна голосом або з фото-замірами.</p><button className="primary huge" onClick={()=>{if(!calcItems.length||calcSavedId){clearCalc()}else if(!confirm("У калькуляторі є незбережений розрахунок. Почати новий? (Скасувати — відкрити поточний)")){setScreen("calc");return}else{setCalcItems([]);clearCalcFields()}setScreen("calc")}}>＋ New estimate</button>{calcItems.length>0&&<div className="actions" style={{marginTop:10}}><button className="secondary" onClick={()=>setScreen("calc")}>↩ Продовжити: {calcClient||calcProject||"поточний розрахунок"}</button></div>}</section></>}
@@ -2171,7 +2173,7 @@ export default function QuoteCraftApp(){
     <p className="muted noPrint" style={{marginTop:8}}>Ставки праці й матеріалів — у вкладці <b>Prices</b>; калькулятор і кошториси рахують за однією таблицею.</p>
    </>}
 
-   {screen==="pay"&&<PaymentsScreen apple={apple} user={user} calcs={calcSaved} clients={clients} onAddClient={saveClient} incoming={payIncoming} onIncomingDone={()=>setPayIncoming(null)} openCal={payOpenCal} onCalOpened={()=>setPayOpenCal(false)} openTab={payOpenTab} openFlash={payOpenFlash} openId={payOpenId} onOpened={()=>setPayOpenId(null)}/>}
+   {screen==="pay"&&<PaymentsScreen apple={apple} topExtra={apple?topExtra:undefined} user={user} calcs={calcSaved} clients={clients} onAddClient={saveClient} incoming={payIncoming} onIncomingDone={()=>setPayIncoming(null)} openCal={payOpenCal} onCalOpened={()=>setPayOpenCal(false)} openTab={payOpenTab} openFlash={payOpenFlash} openId={payOpenId} onOpened={()=>setPayOpenId(null)}/>}
    {screen==="clients"&&<ClientsScreen clients={clients} calcs={calcSaved} statements={payStatements} onSave={saveClient} onDelete={deleteClient} onOpenCalc={openCalc} onOpenStatement={id=>{setPayOpenId(id);setScreen("pay")}} onShareBundle={shareClientBundle} onNewEstimate={c=>{if(calcItems.length&&!calcSavedId&&!confirm("Поточний розрахунок у калькуляторі не збережений. Почати новий?"))return;clearCalc();setCalcClient(c.name);setCalcClientId(c.id);setScreen("calc")}}
      user={user} tasks={calcTasks}
      onMeetingToEstimate={(c,m)=>{

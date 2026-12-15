@@ -1,6 +1,7 @@
 // Generates app/qm2-app.css from the approved QuoteMaister 2.0 demo stylesheet (branch redesign-v2, app/v2/v2.css).
 // The demo's rules are kept 1:1; only the selectors change so they apply inside the current app:
 //   .qm2 (theme root)  -> .qmh            (light theme variables)
+//   base resets        -> .shell.app .qmh <selector>:where(:not(.qmh-legacy, .qmh-legacy *))  (legacy components keep their styles)
 //   everything else    -> .shell.app .qmh <selector>   (strong enough to beat the app's .shell.app.apple h1/h2/input rules)
 // Dark-theme selectors and the demo's full-screen root layout are dropped (the current app is light only and has its own shell).
 // Usage: git show origin/redesign-v2:app/v2/v2.css > /tmp/v2.css && node scripts/gen-qm2-app-css.mjs /tmp/v2.css <commit>
@@ -17,7 +18,16 @@ root.walkRules(rule => {
     if (s.startsWith(".qm2[data-theme")) continue;
     if (/^(html|body)\b/.test(s)) continue;
     if (s === ".qm2") { out.push(".qmh"); continue; }
-    if (s.startsWith(".qm2 ")) { out.push(".shell.app .qmh " + s.slice(5)); continue; }
+    if (s.startsWith(".qm2 ")) {
+      // base resets (`.qm2 :where(button)`, `.qm2 a`, `.qm2 *` …) must not reach legacy app components embedded in
+      // a new screen: those sit inside `.qmh-legacy`. The guard is wrapped in :where() so specificity stays the same.
+      const rest = s.slice(5);
+      if (rest.startsWith(".qm2-")) { out.push(".shell.app .qmh " + rest); continue; }
+      const guard = ":where(:not(.qmh-legacy, .qmh-legacy *))";
+      const at = rest.indexOf("::");
+      out.push(".shell.app .qmh " + (at >= 0 ? rest.slice(0, at) + guard + rest.slice(at) : rest + guard));
+      continue;
+    }
     out.push(".shell.app .qmh " + s);
   }
   if (!out.length) rule.remove(); else rule.selectors = out;

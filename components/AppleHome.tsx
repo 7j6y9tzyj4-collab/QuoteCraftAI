@@ -20,8 +20,8 @@ type Job={client?:string;title?:string;start?:string;days?:number;sid?:string;ad
 type PTab="over"|"rec"|"pay"|"crew"|"photo";
 const Chevron=()=><svg width="8" height="14" viewBox="0 0 8 14" fill="none" aria-hidden><path d="M1 1l6 6-6 6" stroke="#c7c7cc" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>;
 
-export default function AppleHome({user,statements,clients=[],draftLabel,inbox,onNew,onContinue,onOpenProject,onGo,onMore,onSiteSlot,awaitingSlot,dueSlot,onStatements}:{
-  onMore?:()=>void;/** «На об'єкті» (OnSiteCard) — під фінансовою карткою, як у демо */onSiteSlot?:React.ReactNode;
+export default function AppleHome({user,statements,clients=[],draftLabel,inbox,onNew,onContinue,onOpenProject,onGo,onMore,onSiteSlot,topExtra,awaitingSlot,dueSlot,onStatements}:{
+  onMore?:()=>void;/** «?» help and the new-version button */topExtra?:React.ReactNode;/** «На об'єкті» (OnSiteCard) — під фінансовою карткою, як у демо */onSiteSlot?:React.ReactNode;
   awaitingSlot?:React.ReactNode;/** «Пора нагадати» з кнопками SMS (PaymentsDue) — всередині плитки «Клієнти винні» */dueSlot?:React.ReactNode;onStatements?:(next:Statement[])=>void;
   user:User|null;statements:Statement[];clients?:Client[];draftLabel:string;inbox:{total:number;text:string;detail?:{text:string;sid:string;id:string;tab:"crew"|"rec"|"photo"}[]};
   onNew:()=>void;onContinue:()=>void;onOpenProject:(id:string,tab?:PTab,flash?:string)=>void;onGo:(s:"pay"|"saved"|"clients"|"cal")=>void}){
@@ -113,6 +113,7 @@ export default function AppleHome({user,statements,clients=[],draftLabel,inbox,o
     <div className="qm2-top">
       <div className="qm2-brand">{brand}</div>
       <div className="qm2-top-actions">
+        {topExtra}
         <button className="qm2-icon-btn" aria-label="Сповіщення" onClick={()=>scrollTo("qmh-attention")}><Bell size={22}/>{attention>0&&<span className="qm2-dot"/>}</button>
         {onMore&&<button className="qm2-icon-btn" aria-label="Профіль" onClick={onMore}><CircleUserRound size={24}/></button>}
       </div>
@@ -140,23 +141,23 @@ export default function AppleHome({user,statements,clients=[],draftLabel,inbox,o
         <Row icon={<FileClock size={18}/>} iconBg="#FF9500" title="Чекають відповіді" sub={awaiting.n>0?`${awaiting.viewed} відкрили`:"немає"} end={String(awaiting.n)} onClick={()=>awaitingSlot?toggle("await"):onGo("saved")}/>
       </div>
     </>}
-    {open==="await"&&<div style={{marginTop:10}}>{awaitingSlot}</div>}
-    {open==="help"&&(v.helpers.length?<CrewOwed list={statements} onPay={onStatements?payHelper:undefined}/>:<div className="apCard apEmpty" style={{marginTop:10}}>Помічникам нічого не винен.</div>)}
-    {open==="earn"&&<MonthEarnings list={statements}/>}
-    {open==="owed"&&<div className="apCard" style={{marginTop:10}}>
+    {open==="await"&&<div className="qmh-legacy" style={{marginTop:10}}>{awaitingSlot}</div>}
+    {open==="help"&&<div className="qmh-legacy">{v.helpers.length?<CrewOwed list={statements} onPay={onStatements?payHelper:undefined}/>:<div className="apCard apEmpty" style={{marginTop:10}}>Помічникам нічого не винен.</div>}</div>}
+    {open==="earn"&&<div className="qmh-legacy"><MonthEarnings list={statements}/></div>}
+    {open==="owed"&&<div className="apCard qmh-legacy" style={{marginTop:10}}>
       {dueSlot}
       {v.dueNow.filter(x=>x.id.startsWith("s")).map(x=><button key={x.id} className="apRow" onClick={()=>onOpenProject(x.sid,"pay")}><span style={{flex:1,minWidth:0}}><b>{x.client}</b><small>{x.what}</small></span><span className="apAmt"><b className="apWarn">{money(x.amount)}</b></span><Chevron/></button>)}
       <div className="apRow" style={{display:"block",borderTop:"6px solid #f2f2f7"}}><b>Усі залишки по проєктах</b><small style={{display:"block"}}>Вся сума (робота + матеріали) мінус те, що клієнт уже заплатив.</small></div>
       {v.future.length>0&&<div className="apRow" style={{display:"block",background:"#f9fafb"}}><small style={{display:"block"}}>Не рахуються — роботу ще не почали: {v.future.map(({s,t})=>`${s.client||"Без імені"} ${money(t.total)}`).join(" · ")}</small></div>}
       {v.owedList.map(({s,t})=><button key={s.id} className="apRow" onClick={()=>onOpenProject(s.id)}><span style={{flex:1,minWidth:0}}><b>{s.client||"Без імені"}</b><small>{s.project||""}</small><small style={{display:"block"}}>всього {money(t.total)} · заплатили {money(t.paid)}</small></span><span className="apAmt"><b className="apWarn">{money(t.balance)}</b><small>залишок</small></span><Chevron/></button>)}
     </div>}
-    {open==="recv"&&<div className="apCard" style={{marginTop:10}}>
+    {open==="recv"&&<div className="apCard qmh-legacy" style={{marginTop:10}}>
       <div className="apRow" style={{display:"block"}}><b>Оплати від клієнтів за {month}</b><small style={{display:"block"}}>Усі гроші, що прийшли цього місяця (за роботу і за матеріали разом). Це не твій заробіток — чеки і помічник звідси не відняті.</small></div>
       {v.recvList.length===0&&<div className="apRow"><small>Цього місяця оплат ще не внесено.</small></div>}
       {v.recvList.map(p=><button key={p.id} className="apRow" onClick={()=>onOpenProject(p.sid)}><span style={{flex:1,minWidth:0}}><b>{p.client}</b><small>{p.project}</small><small style={{display:"block"}}>{p.date}{p.method?` · ${p.method}`:""}</small></span><span className="apAmt"><b className="apGood">{money(p.amount)}</b></span><Chevron/></button>)}
     </div>}
 
-    {onSiteSlot}
+    {onSiteSlot&&<div className="qmh-legacy">{onSiteSlot}</div>}
 
     <div className="qm2-space"/>
     <button className="qm2-primary" onClick={onNew}><Plus size={22} strokeWidth={2.4}/>Новий естімейт</button>
@@ -219,7 +220,7 @@ export default function AppleHome({user,statements,clients=[],draftLabel,inbox,o
       </div>
       <div className="qm2-sub" style={{fontSize:13,margin:"8px 4px 0"}}>Тримається 36 годин. У проєкті новий запис підсвічений.</div>
     </>}
-    <div style={{marginTop:10}}><FindPurchase onOpenProject={sid=>onOpenProject(sid,"rec")}/></div>
+    <div className="qmh-legacy" style={{marginTop:10}}><FindPurchase onOpenProject={sid=>onOpenProject(sid,"rec")}/></div>
   </div></div>;
 }
 

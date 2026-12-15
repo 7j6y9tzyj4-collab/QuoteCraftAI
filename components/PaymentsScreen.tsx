@@ -83,7 +83,7 @@ function MsgBox({msg}:{msg:string}){
   return <div role="status" style={{margin:"8px 0 10px",padding:"12px 14px",borderRadius:12,fontSize:15,fontWeight:600,lineHeight:1.35,background:warn?"#fffaeb":"#ecfdf3",border:`1px solid ${warn?"#fec84b":"#abefc6"}`,color:warn?"#93370d":"#067647"}}>{msg}</div>;
 }
 
-export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAddClient,incoming,onIncomingDone,openId:openReq,openTab,openFlash,openCal,onCalOpened,onOpened,apple=false}:{apple?:boolean;openCal?:boolean;onCalOpened?:()=>void;openTab?:"over"|"rec"|"pay"|"crew"|"photo"|null;openFlash?:string|null;user:User|null;calcs?:SavedCalc[];clients?:Client[];onAddClient?:(c:Client)=>void;incoming?:Statement|null;onIncomingDone?:()=>void;openId?:string|null;onOpened?:()=>void}){
+export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAddClient,incoming,onIncomingDone,openId:openReq,openTab,openFlash,openCal,onCalOpened,onOpened,apple=false,topExtra}:{apple?:boolean;topExtra?:React.ReactNode;openCal?:boolean;onCalOpened?:()=>void;openTab?:"over"|"rec"|"pay"|"crew"|"photo"|null;openFlash?:string|null;user:User|null;calcs?:SavedCalc[];clients?:Client[];onAddClient?:(c:Client)=>void;incoming?:Statement|null;onIncomingDone?:()=>void;openId?:string|null;onOpened?:()=>void}){
  const [list,setList]=useState<Statement[]>([]);
  const [openId,setOpenId]=useState<string|null>(null);
  const baseRef=useRef<Map<string,string>>(new Map());const savingRef=useRef(0);
@@ -126,7 +126,8 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
  const [statusFilter,setStatusFilter]=useState<"all"|"active"|"planned"|"done">("all");
  const [pq,setPq]=useState("");
  const [addOpen,setAddOpen]=useState(false);
- useEffect(()=>{if(apple)window.scrollTo(0,0)},[ptab,apple]);
+ // opening a project or one of its sections starts at the top; `.shell.app>main` is the scroll container (globals.css)
+ useEffect(()=>{if(!apple)return;try{document.querySelector(".shell.app>main")?.scrollTo(0,0);window.scrollTo(0,0)}catch{}},[ptab,openId,apple]);
  const schedJobs=useScheduleJobs(user);
  // «Заплановано»: старт у Графіку робіт ще попереду (Mubeena з понеділка) — окремий колір і вкладка
  const startOf=(s:Statement)=>upcomingStart(s,schedJobs,listRef.current);
@@ -926,6 +927,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
      const shown=[...clients].filter(s=>inTab(s,statusFilter)).filter(s=>!qq||[s.client,s.project,findClient(clientBook,s.client,s.clientId)?.address||""].some(x=>String(x||"").toLowerCase().includes(qq))).sort((a,b)=>ORDER[stOf(a)]-ORDER[stOf(b)]);
      return <>{batchView}<div className="qmh"><div className="qmh-page" {...dropProps(null)} style={dragOn?{outline:"2px dashed var(--accent)",borderRadius:18}:undefined}>
        <div className="qm2-top"><span/><div className="qm2-top-actions">
+         {topExtra}
          {list.length>0&&<button className="qm2-icon-btn" aria-label="Чек" disabled={busy} onClick={()=>setPicking(p=>!p)}><Camera size={24}/></button>}
          <button className="qm2-icon-btn" aria-label="Пакет чеків" disabled={busy||!!batch} onClick={()=>fileRef.current?.click()}><Files size={23}/></button>
          <button className="qm2-icon-btn" aria-label="Новий проєкт" onClick={create}><Plus size={26}/></button>
@@ -947,13 +949,13 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
            <button className="qm2-secondary" onClick={()=>quickReceipt(s.id)}><Camera size={16}/>Фото</button>
            <button className="qm2-secondary" onClick={()=>pasteReceipt(s.id)}><ClipboardPaste size={16}/>Скріншот</button></div>)}
        </div></>}
-       {toastEl}{msg&&<MsgBox msg={msg}/>}
+       <div className="qmh-legacy">{toastEl}{msg&&<MsgBox msg={msg}/>}</div>
        {mailReview.length>0&&<><div className="qm2-space"/><div className="qm2-card qm2-pad">
          <b>Чеки з пошти — куди? · {mailReview.length}</b>
          <div className="qm2-sub" style={{fontSize:14}}>Програма не впевнена. Синя кнопка — її підказка.</div>
          {mailReview.map(r=>{const p=r.payload||{};const targets=[...list.filter(s=>!s.own&&stOf(s)!=="done"),...list.filter(s=>s.own)];if(!targets.some(s=>s.own))targets.push(newOwnStatement());return <div key={r.id} style={{marginTop:12,paddingTop:12,borderTop:"1px solid var(--sep)"}}>
            <div style={{display:"flex",gap:10,alignItems:"flex-start"}}>
-             {p.photoPath&&<div style={{width:56,flex:"none"}}><ReceiptThumb r={{id:p.id,date:p.date,store:p.store,items:p.items,amount:p.amount,photoPath:p.photoPath}}/></div>}
+             {p.photoPath&&<div className="qmh-legacy" style={{width:56,flex:"none"}}><ReceiptThumb r={{id:p.id,date:p.date,store:p.store,items:p.items,amount:p.amount,photoPath:p.photoPath}}/></div>}
              <div style={{flex:1,minWidth:0}}><b>{p.store||r.store} · {money(Number(p.amount)||0)}</b><div className="qm2-row-sub" style={{whiteSpace:"normal"}}>{p.date} · {p.items}</div>{p.job&&<div className="qm2-row-sub" style={{whiteSpace:"normal",fontWeight:600}}>Job на чеку: {p.job}</div>}{r.reason&&<div className="qm2-row-sub" style={{whiteSpace:"normal"}}>{r.reason}</div>}</div>
            </div>
            <div style={{display:"flex",gap:6,flexWrap:"wrap",marginTop:8}}>
@@ -993,15 +995,15 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
          </button>})}
 
        <h2 className="qm2-h2">Інструменти</h2>
-       {list.some(x=>!x.own)&&<VoiceLog list={list} onApply={applyVoice}/>}
+       {list.some(x=>!x.own)&&<div className="qmh-legacy"><VoiceLog list={list} onApply={applyVoice}/></div>}
        <div className="qm2-list">
          <Row icon={<CalendarDays size={18}/>} iconBg="#007AFF" title="Графік робіт" sub="Хто, з якого дня і скільки днів · найближчий вільний день" onClick={()=>setJobsCal(true)}/>
          <Row icon={<Clock size={18}/>} iconBg="#34C759" title="Години по днях і тижнях" sub="Хто, де й скільки годин працював, підсумок тижня" onClick={()=>setHoursCal(true)}/>
          <Row icon={<BarChart3 size={18}/>} iconBg="#5856D6" title="Річний звіт" sub="Дохід по клієнтах і місяцях, мої витрати, CSV" onClick={()=>setReport(true)}/>
          <Row icon={<Wrench size={18}/>} iconBg="#FF9500" title="Мої витрати" sub={`Інструменти й матеріали для себе — ${new Date(ownMonth+"-15").toLocaleDateString("uk-UA",{month:"long"})}`} end={money(ownTotal(ownMonth))} onClick={openOwn}/>
        </div>
-       <StoreImport list={list} onAdd={importStore}/>
-       <MonthReceiptsButton list={list}/>
+       <div className="qmh-legacy"><StoreImport list={list} onAdd={importStore}/>
+       <MonthReceiptsButton list={list}/></div>
        <p className="qm2-sub" style={{fontSize:13,margin:"12px 4px 0"}}>Робота + чеки на матеріали − оплати клієнта = залишок. Пакет чеків: PDF з Нотаток, назва файлу = ім'я клієнта («Uzma.pdf») — сам знайду проєкт. {dragOn?"Відпусти — прочитаю всі чеки":"Можна перетягнути файли сюди."}</p>
      </div></div>{inputs}</>;
    }
@@ -1135,25 +1137,25 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
      const TITLES:Record<typeof ptab,string>={over:"",rec:"Матеріали й чеки",pay:"Оплати",crew:"Команда й години",photo:"Фото проєкту"};
      const share=async()=>{try{if(navigator.share){await navigator.share({title,text:`${title} — ${cur.client||""}`});return}}catch{return}try{await navigator.clipboard.writeText(`${title} — ${cur.client||""}`);setMsg("Скопійовано.")}catch{}};
      if(ptab!=="over")return <div className="qmh"><div className="qmh-page" style={{paddingBottom:0}}>
-       <BackBar label={title} onBack={()=>setPtab("over")}/>
+       <BackBar label={title} onBack={()=>setPtab("over")} right={topExtra}/>
        <h1 className="qm2-large" style={{fontSize:30}}>{TITLES[ptab]}</h1>
        <div className="qm2-sub">{cur.client||"Без імені"}{c?.address?` · ${c.address}`:""}</div>
        <div className="qm2-space"/>
      </div></div>;
      return <div className="qmh"><div className="qmh-page" style={{paddingBottom:0}}>
-       <BackBar label="Проєкти" onBack={()=>setOpenId(null)} right={<Badge tone={TONE[st]}>{m.label}</Badge>}/>
+       <BackBar label="Проєкти" onBack={()=>setOpenId(null)} right={<>{topExtra}<Badge tone={TONE[st]}>{m.label}</Badge></>}/>
        <h1 className="qm2-large" style={{fontSize:30}}>{title}</h1>
        <div className="qm2-sub">{cur.client||"Без імені"}{c?.address?` · ${c.address}`:""}</div>
        <div className="qm2-space"/>
        <section className="qm2-fin" aria-label="Мій заробіток на проєкті">
          <div className="qm2-fin-label">Мій заробіток на проєкті</div>
-         <div className="qm2-fin-big" style={p.low?{color:"#FF6961"}:undefined}>{money0(p.profit)}</div>
-         <div className="qm2-fin-label" style={{marginTop:2}}>{p.perHour!==null?`мої ${p.myHours} год → ${money0(p.perHour)}/год`:p.margin!==null?`${p.margin}% роботи`:"робота мінус помічники"}{t.included?" · матеріали входять у ціну":""}</div>
+         <div className="qm2-fin-big" style={p.low?{color:"#FF6961"}:undefined}>{money(p.profit)}</div>
+         <div className="qm2-fin-label" style={{marginTop:2}}>{p.perHour!==null?`мої ${p.myHours} год → ${money(p.perHour)}/год`:p.margin!==null?`${p.margin}% роботи`:"робота мінус помічники"}{t.included?" · матеріали входять у ціну":""}</div>
          <div className="qm2-fin-grid">
-           <div><span className="qm2-fin-label">Контракт</span><b>{money0(t.total)}</b></div>
-           <div><span className="qm2-fin-label">Витрати</span><b>{money0(t.receipts+p.cost)}</b></div>
-           <div><span className="qm2-fin-label">Отримано</span><b>{money0(t.paid)}</b></div>
-           <div><span className="qm2-fin-label">{t.balance>=0?"Залишок оплати":"Переплата"}</span><b style={t.balance>0.5?{color:"#FFB340"}:undefined}>{money0(Math.abs(t.balance))}</b></div>
+           <div><span className="qm2-fin-label">Контракт</span><b>{money(t.total)}</b></div>
+           <div><span className="qm2-fin-label">Витрати</span><b>{money(t.receipts+p.cost)}</b></div>
+           <div><span className="qm2-fin-label">Отримано</span><b>{money(t.paid)}</b></div>
+           <div><span className="qm2-fin-label">{t.balance>=0?"Залишок оплати":"Переплата"}</span><b style={t.balance>0.5?{color:"#FFB340"}:undefined}>{money(Math.abs(t.balance))}</b></div>
          </div>
        </section>
        <div className="qm2-actions4">

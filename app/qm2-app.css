@@ -34,21 +34,21 @@
   --r-sm: 12px;
   color-scheme: light;
 }
-.shell.app .qmh *, .shell.app .qmh *::before, .shell.app .qmh *::after { box-sizing: border-box; }
+.shell.app .qmh *:where(:not(.qmh-legacy, .qmh-legacy *)), .shell.app .qmh *:where(:not(.qmh-legacy, .qmh-legacy *))::before, .shell.app .qmh *:where(:not(.qmh-legacy, .qmh-legacy *))::after { box-sizing: border-box; }
 /* neutralise the current app's global element styles (app/globals.css) inside the preview; zero extra specificity
    via :where(), so every .qm2-* class rule below still wins */
-.shell.app .qmh :where(nav) { position: static; inset: auto; display: block; grid-template-columns: none; padding: 0; background: none; border: 0; }
-.shell.app .qmh :where(main) { padding: 0; }
-.shell.app .qmh :where(label) { font-size: inherit; font-weight: inherit; color: inherit; }
-.shell.app .qmh :where(input, textarea, select) { width: auto; border: 0; border-radius: 0; padding: 0; background: transparent; min-height: 0; }
-.shell.app .qmh :where(textarea) { min-height: 0; }
+.shell.app .qmh :where(nav):where(:not(.qmh-legacy, .qmh-legacy *)) { position: static; inset: auto; display: block; grid-template-columns: none; padding: 0; background: none; border: 0; }
+.shell.app .qmh :where(main):where(:not(.qmh-legacy, .qmh-legacy *)) { padding: 0; }
+.shell.app .qmh :where(label):where(:not(.qmh-legacy, .qmh-legacy *)) { font-size: inherit; font-weight: inherit; color: inherit; }
+.shell.app .qmh :where(input, textarea, select):where(:not(.qmh-legacy, .qmh-legacy *)) { width: auto; border: 0; border-radius: 0; padding: 0; background: transparent; min-height: 0; }
+.shell.app .qmh :where(textarea):where(:not(.qmh-legacy, .qmh-legacy *)) { min-height: 0; }
 
-.shell.app .qmh a { color: inherit; text-decoration: none; }
+.shell.app .qmh a:where(:not(.qmh-legacy, .qmh-legacy *)) { color: inherit; text-decoration: none; }
 /* :where() keeps this reset at the weight of one class, so a later single-class rule (.qm2-primary, .qm2-ghost, …)
    styles a <button> the same way it styles an <a>. As `.qm2 button` it outranked them and blanked their background. */
-.shell.app .qmh :where(button) { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
-.shell.app .qmh input, .shell.app .qmh textarea, .shell.app .qmh select { font: inherit; color: var(--text); }
-.shell.app .qmh :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
+.shell.app .qmh :where(button):where(:not(.qmh-legacy, .qmh-legacy *)) { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+.shell.app .qmh input:where(:not(.qmh-legacy, .qmh-legacy *)), .shell.app .qmh textarea:where(:not(.qmh-legacy, .qmh-legacy *)), .shell.app .qmh select:where(:not(.qmh-legacy, .qmh-legacy *)) { font: inherit; color: var(--text); }
+.shell.app .qmh :focus-visible:where(:not(.qmh-legacy, .qmh-legacy *)) { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
 
 .shell.app .qmh .qm2-scroll {
   flex: 1;
@@ -304,7 +304,7 @@
 }
 @media (max-width: 360px) { .shell.app .qmh .qm2-tabbar { padding-left: 2px; padding-right: 2px; } .shell.app .qmh .qm2-tab span { padding: 0; } }
 .shell.app .qmh .qm2-cap::first-letter { text-transform: uppercase; }
-.shell.app .qmh button.qm2-fin-link { width: 100%; background: rgba(255,255,255,0.10); padding: 0 14px; color: #fff; }
+.shell.app .qmh button.qm2-fin-link:where(:not(.qmh-legacy, .qmh-legacy *)) { width: 100%; background: rgba(255,255,255,0.10); padding: 0 14px; color: #fff; }
 .shell.app .qmh .qm2-tab span { padding: 0; }
 .shell.app .qmh .qm2-tab { letter-spacing: -0.01em; }
 .shell.app .qmh .qm2-tabbar { padding-left: max(4px, env(safe-area-inset-left)); padding-right: max(4px, env(safe-area-inset-right)); }
@@ -316,7 +316,7 @@
 /* Visible keyboard focus on form controls (their own outline is off because the row is the visual field). */
 .shell.app .qmh .qm2-field:focus-within, .shell.app .qmh .qm2-search:focus-within { box-shadow: inset 0 0 0 2px var(--accent-text); border-radius: 10px; }
 .shell.app .qmh .qm2-item input:focus-visible, .shell.app .qmh .qm2-numbox:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; border-radius: 8px; }
-.shell.app .qmh :focus-visible { outline-color: var(--accent-text); }
+.shell.app .qmh :focus-visible:where(:not(.qmh-legacy, .qmh-legacy *)) { outline-color: var(--accent-text); }
 .shell.app .qmh .qm2-switch:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 3px; }
 /* 44 x 44 touch areas for small controls: the visible size stays, the hit area grows. */
 .shell.app .qmh .qm2-switch::before { content: ""; position: absolute; inset: -7px 0; }
