@@ -1,0 +1,699 @@
+{
+ "clean": {
+  "rooms": 5000,
+  "compared": 5000,
+  "migration": {
+   "first": {
+    "ready": 4004,
+    "needs-decision": 996
+   },
+   "last": {
+    "ready": 5000
+   }
+  },
+  "records": {
+   "ceiling (gross)": {
+    "agree": 4794,
+    "missing-parameter": 206
+   },
+   "ceiling vs exposed ceiling": {
+    "agree": 3528,
+    "missing-parameter": 148,
+    "semantics": 1219,
+    "unsupported-geometry": 105
+   },
+   "floor (gross)": {
+    "agree": 5000
+   },
+   "floor vs exposed floor": {
+    "agree": 3451,
+    "semantics": 1500,
+    "unsupported-geometry": 49
+   },
+   "inner walls (partitions)": {
+    "agree": 3309,
+    "legacy-error": 114,
+    "missing-parameter": 475,
+    "mixed": 265,
+    "semantics": 788,
+    "unsupported-geometry": 49
+   },
+   "openings": {
+    "agree": 4045,
+    "missing-parameter": 955
+   },
+   "perimeter": {
+    "agree": 5000
+   },
+   "room walls gross": {
+    "agree": 4612,
+    "missing-parameter": 388
+   },
+   "roomAreas floor": {
+    "agree": 3,
+    "numeric": 4997
+   },
+   "roomAreas inner walls": {
+    "agree": 3657,
+    "numeric": 1343
+   },
+   "roomAreas openings": {
+    "agree": 1037,
+    "numeric": 3963
+   },
+   "roomAreas perimeter (ft)": {
+    "agree": 111,
+    "numeric": 4889
+   },
+   "roomAreas walls": {
+    "agree": 1,
+    "numeric": 4611
+   },
+   "roomAreas walls gross": {
+    "agree": 5,
+    "numeric": 4607
+   },
+   "volume (gross)": {
+    "agree": 4427,
+    "missing-parameter": 573
+   },
+   "volume vs net air": {
+    "agree": 2979,
+    "missing-parameter": 550,
+    "semantics": 1355,
+    "unsupported-geometry": 116
+   },
+   "walls A–D net of openings (each)": {
+    "agree": 13642,
+    "legacy-error": 4278,
+    "missing-parameter": 378,
+    "mixed": 150
+   },
+   "walls gross (old field)": {
+    "agree": 3267,
+    "missing-parameter": 388,
+    "semantics": 1345
+   },
+   "walls net (old field) vs exposed walls + partition finish": {
+    "agree": 2858,
+    "legacy-error": 394,
+    "missing-parameter": 1240,
+    "mixed": 262,
+    "semantics": 197,
+    "unsupported-geometry": 49
+   }
+  },
+  "components": {
+   "ceiling (gross)": {
+    "missing-parameter": 206
+   },
+   "ceiling vs exposed ceiling": {
+    "missing-parameter": 148,
+    "semantics": 1219,
+    "unsupported-geometry": 105
+   },
+   "floor vs exposed floor": {
+    "semantics": 1500,
+    "unsupported-geometry": 49
+   },
+   "inner walls (partitions)": {
+    "legacy-error": 478,
+    "missing-parameter": 475,
+    "semantics": 1681,
+    "unsupported-geometry": 49
+   },
+   "openings": {
+    "missing-parameter": 955
+   },
+   "room walls gross": {
+    "missing-parameter": 388
+   },
+   "roomAreas floor": {
+    "numeric": 4997
+   },
+   "roomAreas inner walls": {
+    "numeric": 1343
+   },
+   "roomAreas openings": {
+    "numeric": 3963
+   },
+   "roomAreas perimeter (ft)": {
+    "numeric": 4889
+   },
+   "roomAreas walls": {
+    "numeric": 4611
+   },
+   "roomAreas walls gross": {
+    "numeric": 4607
+   },
+   "volume (gross)": {
+    "missing-parameter": 573
+   },
+   "volume vs net air": {
+    "missing-parameter": 550,
+    "semantics": 1355,
+    "unsupported-geometry": 116
+   },
+   "walls A–D net of openings (each)": {
+    "legacy-error": 4428,
+    "missing-parameter": 528
+   },
+   "walls gross (old field)": {
+    "missing-parameter": 388,
+    "semantics": 1345
+   },
+   "walls net (old field) vs exposed walls + partition finish": {
+    "legacy-error": 832,
+    "missing-parameter": 1340,
+    "semantics": 430,
+    "unsupported-geometry": 49
+   }
+  },
+  "causes": {
+   "bench|semantics": 248,
+   "contact-opening|legacy-error": 247,
+   "display|numeric": 24410,
+   "end-contact-semantics|semantics": 1251,
+   "end-junction|legacy-error": 10,
+   "end-near|legacy-error": 746,
+   "exposed-floor|semantics": 2719,
+   "face-length|legacy-error": 68,
+   "glass-contact|legacy-error": 107,
+   "inner-in-gross|semantics": 1345,
+   "low-top|legacy-error": 44,
+   "net-air|semantics": 1355,
+   "no-height|missing-parameter": 2254,
+   "opening-carried|missing-parameter": 2348,
+   "reveals|semantics": 612,
+   "side-full|legacy-error": 1432,
+   "side-outline|legacy-error": 2996,
+   "strips|legacy-error": 88,
+   "unavailable|missing-parameter": 949,
+   "unavailable|unsupported-geometry": 368
+  },
+  "residualAssumed": 0
+ },
+ "stageB": {
+  "rooms": 5000,
+  "compared": 4451,
+  "migration": {
+   "first": {
+    "needs-decision": 3998,
+    "ready": 559,
+    "not migratable (no / repeated id)": 160,
+    "incomplete": 283
+   },
+   "last": {
+    "ready": 4451,
+    "incomplete": 389
+   }
+  },
+  "records": {
+   "ceiling (gross)": {
+    "agree": 3396,
+    "missing-parameter": 1055
+   },
+   "ceiling vs exposed ceiling": {
+    "agree": 2660,
+    "missing-parameter": 875,
+    "mixed": 126,
+    "semantics": 710,
+    "unsupported-geometry": 80
+   },
+   "floor (gross)": {
+    "agree": 3561,
+    "missing-parameter": 890
+   },
+   "floor vs exposed floor": {
+    "agree": 2783,
+    "missing-parameter": 737,
+    "mixed": 145,
+    "semantics": 753,
+    "unsupported-geometry": 33
+   },
+   "inner walls (partitions)": {
+    "agree": 3297,
+    "legacy-error": 227,
+    "missing-parameter": 734,
+    "mixed": 115,
+    "semantics": 41,
+    "unsupported-geometry": 37
+   },
+   "openings": {
+    "agree": 1287,
+    "legacy-error": 356,
+    "missing-parameter": 2189,
+    "mixed": 619
+   },
+   "perimeter": {
+    "agree": 4077,
+    "missing-parameter": 374
+   },
+   "room walls gross": {
+    "agree": 3551,
+    "legacy-error": 149,
+    "missing-parameter": 739,
+    "mixed": 12
+   },
+   "roomAreas floor": {
+    "agree": 181,
+    "numeric": 4270
+   },
+   "roomAreas inner walls": {
+    "agree": 3472,
+    "numeric": 830
+   },
+   "roomAreas openings": {
+    "agree": 1098,
+    "numeric": 3348
+   },
+   "roomAreas perimeter (ft)": {
+    "agree": 93,
+    "numeric": 4358
+   },
+   "roomAreas walls": {
+    "agree": 534,
+    "numeric": 3338
+   },
+   "roomAreas walls gross": {
+    "agree": 7,
+    "numeric": 3869
+   },
+   "volume (gross)": {
+    "agree": 3062,
+    "missing-parameter": 1389
+   },
+   "volume vs net air": {
+    "agree": 2352,
+    "missing-parameter": 1326,
+    "mixed": 112,
+    "semantics": 583,
+    "unsupported-geometry": 78
+   },
+   "walls A–D net of openings (each)": {
+    "agree": 7810,
+    "legacy-error": 6553,
+    "missing-parameter": 714,
+    "mixed": 1023
+   },
+   "walls gross (old field)": {
+    "agree": 2781,
+    "legacy-error": 149,
+    "missing-parameter": 677,
+    "mixed": 74,
+    "semantics": 770
+   },
+   "walls net (old field) vs exposed walls + partition finish": {
+    "agree": 878,
+    "legacy-error": 383,
+    "missing-parameter": 2302,
+    "mixed": 838,
+    "semantics": 12,
+    "unsupported-geometry": 38
+   }
+  },
+  "components": {
+   "ceiling (gross)": {
+    "missing-parameter": 1055
+   },
+   "ceiling vs exposed ceiling": {
+    "missing-parameter": 1001,
+    "semantics": 836,
+    "unsupported-geometry": 80
+   },
+   "floor (gross)": {
+    "missing-parameter": 890
+   },
+   "floor vs exposed floor": {
+    "missing-parameter": 882,
+    "semantics": 898,
+    "unsupported-geometry": 33
+   },
+   "inner walls (partitions)": {
+    "legacy-error": 574,
+    "missing-parameter": 782,
+    "semantics": 147,
+    "unsupported-geometry": 37
+   },
+   "openings": {
+    "legacy-error": 1053,
+    "missing-parameter": 2808
+   },
+   "perimeter": {
+    "missing-parameter": 374
+   },
+   "room walls gross": {
+    "legacy-error": 161,
+    "missing-parameter": 751
+   },
+   "roomAreas floor": {
+    "numeric": 4270
+   },
+   "roomAreas inner walls": {
+    "numeric": 830
+   },
+   "roomAreas openings": {
+    "numeric": 3348
+   },
+   "roomAreas perimeter (ft)": {
+    "numeric": 4358
+   },
+   "roomAreas walls": {
+    "numeric": 3338
+   },
+   "roomAreas walls gross": {
+    "numeric": 3869
+   },
+   "volume (gross)": {
+    "missing-parameter": 1389
+   },
+   "volume vs net air": {
+    "missing-parameter": 1438,
+    "semantics": 695,
+    "unsupported-geometry": 78
+   },
+   "walls A–D net of openings (each)": {
+    "legacy-error": 8633,
+    "missing-parameter": 1778
+   },
+   "walls gross (old field)": {
+    "legacy-error": 161,
+    "missing-parameter": 751,
+    "semantics": 832
+   },
+   "walls net (old field) vs exposed walls + partition finish": {
+    "legacy-error": 1818,
+    "missing-parameter": 3473,
+    "semantics": 116,
+    "unsupported-geometry": 38
+   }
+  },
+  "causes": {
+   "assumed|missing-parameter": 6407,
+   "bench|semantics": 48,
+   "contact-opening|legacy-error": 4,
+   "display|numeric": 20013,
+   "door-clipped|legacy-error": 142,
+   "end-contact-semantics|semantics": 27,
+   "end-contact-size|legacy-error": 1,
+   "end-door|legacy-error": 226,
+   "end-junction|legacy-error": 2,
+   "end-near|legacy-error": 190,
+   "end-unseen|legacy-error": 51,
+   "exposed-floor|semantics": 1734,
+   "face-length|legacy-error": 103,
+   "glass-contact|legacy-error": 15,
+   "inner-in-gross|semantics": 832,
+   "low-top|legacy-error": 28,
+   "net-air|semantics": 695,
+   "net-clamp|legacy-error": 908,
+   "no-height|missing-parameter": 2464,
+   "old-nan|legacy-error": 606,
+   "opening-carried|missing-parameter": 6843,
+   "opening-count|legacy-error": 2096,
+   "opening-no-wall|legacy-error": 2734,
+   "partition-clamp|legacy-error": 112,
+   "partition-missing|missing-parameter": 425,
+   "reveals|semantics": 188,
+   "side-full|legacy-error": 3033,
+   "side-outline|legacy-error": 2143,
+   "strips|legacy-error": 6,
+   "unavailable|missing-parameter": 1233,
+   "unavailable|unsupported-geometry": 266
+  },
+  "residualAssumed": 6407
+ },
+ "scenarios": {
+  "rooms": 11,
+  "compared": 11,
+  "migration": {
+   "first": {},
+   "last": {}
+  },
+  "records": {
+   "ceiling (gross)": {
+    "agree": 14
+   },
+   "ceiling vs exposed ceiling": {
+    "agree": 7,
+    "semantics": 7
+   },
+   "floor (gross)": {
+    "agree": 14
+   },
+   "floor vs exposed floor": {
+    "agree": 7,
+    "semantics": 7
+   },
+   "inner walls (partitions)": {
+    "agree": 7,
+    "mixed": 3,
+    "semantics": 4
+   },
+   "openings": {
+    "agree": 14
+   },
+   "perimeter": {
+    "agree": 14
+   },
+   "room walls gross": {
+    "agree": 14
+   },
+   "roomAreas floor": {
+    "agree": 12,
+    "numeric": 2
+   },
+   "roomAreas inner walls": {
+    "agree": 10,
+    "numeric": 4
+   },
+   "roomAreas openings": {
+    "agree": 11,
+    "numeric": 3
+   },
+   "roomAreas perimeter (ft)": {
+    "agree": 12,
+    "numeric": 2
+   },
+   "roomAreas walls": {
+    "agree": 5,
+    "numeric": 9
+   },
+   "roomAreas walls gross": {
+    "agree": 8,
+    "numeric": 6
+   },
+   "volume (gross)": {
+    "agree": 14
+   },
+   "volume vs net air": {
+    "agree": 6,
+    "semantics": 8
+   },
+   "walls A–D net of openings (each)": {
+    "agree": 47,
+    "legacy-error": 9
+   },
+   "walls gross (old field)": {
+    "agree": 8,
+    "semantics": 6
+   },
+   "walls net (old field) vs exposed walls + partition finish": {
+    "agree": 9,
+    "legacy-error": 4,
+    "semantics": 1
+   }
+  },
+  "components": {
+   "ceiling vs exposed ceiling": {
+    "semantics": 7
+   },
+   "floor vs exposed floor": {
+    "semantics": 7
+   },
+   "inner walls (partitions)": {
+    "legacy-error": 7,
+    "semantics": 13
+   },
+   "roomAreas floor": {
+    "numeric": 2
+   },
+   "roomAreas inner walls": {
+    "numeric": 4
+   },
+   "roomAreas openings": {
+    "numeric": 3
+   },
+   "roomAreas perimeter (ft)": {
+    "numeric": 2
+   },
+   "roomAreas walls": {
+    "numeric": 9
+   },
+   "roomAreas walls gross": {
+    "numeric": 6
+   },
+   "volume vs net air": {
+    "semantics": 8
+   },
+   "walls A–D net of openings (each)": {
+    "legacy-error": 9
+   },
+   "walls gross (old field)": {
+    "semantics": 6
+   },
+   "walls net (old field) vs exposed walls + partition finish": {
+    "legacy-error": 8,
+    "semantics": 1
+   }
+  },
+  "causes": {
+   "bench|semantics": 2,
+   "display|numeric": 26,
+   "end-contact-semantics|semantics": 12,
+   "end-junction|legacy-error": 6,
+   "exposed-floor|semantics": 14,
+   "face-length|legacy-error": 2,
+   "glass-contact|legacy-error": 1,
+   "inner-in-gross|semantics": 6,
+   "low-top|legacy-error": 2,
+   "net-air|semantics": 8,
+   "side-full|legacy-error": 1,
+   "side-outline|legacy-error": 8,
+   "strips|legacy-error": 4
+  },
+  "residualAssumed": 0
+ },
+ "texts": {
+  "F5 calculateBathroomAreas b1 ceiling (own formula, known numbers)": "agree",
+  "F5 calculateBathroomAreas b1 ceiling vs engine gross ceiling": "agree",
+  "F5 calculateBathroomAreas b1 floor total vs engine gross floor": "agree",
+  "F5 calculateBathroomAreas b1 floorOutside (own formula, known numbers)": "agree",
+  "F5 calculateBathroomAreas b1 floorTotal (own formula, known numbers)": "agree",
+  "F5 calculateBathroomAreas b1 paint area vs engine (exposed walls − F5 shower walls + ceiling)": "semantics",
+  "F5 calculateBathroomAreas b1 paintArea (own formula, known numbers)": "agree",
+  "F5 calculateBathroomAreas b1 pan (own formula, known numbers)": "agree",
+  "F5 calculateBathroomAreas b1 shower walls / pan / floor outside the pan": "no-counterpart",
+  "F5 calculateBathroomAreas b1 showerWalls (own formula, known numbers)": "agree",
+  "F5 calculateBathroomAreas b2 ceiling (own formula, known numbers)": "agree",
+  "F5 calculateBathroomAreas b2 ceiling vs engine gross ceiling": "agree",
+  "F5 calculateBathroomAreas b2 floor total vs engine gross floor": "agree",
+  "F5 calculateBathroomAreas b2 floorOutside (own formula, known numbers)": "agree",
+  "F5 calculateBathroomAreas b2 floorTotal (own formula, known numbers)": "agree",
+  "F5 calculateBathroomAreas b2 paint area vs engine (exposed walls − F5 shower walls + ceiling)": "semantics",
+  "F5 calculateBathroomAreas b2 paintArea (own formula, known numbers)": "agree",
+  "F5 calculateBathroomAreas b2 pan (own formula, known numbers)": "agree",
+  "F5 calculateBathroomAreas b2 shower walls / pan / floor outside the pan": "no-counterpart",
+  "F5 calculateBathroomAreas b2 showerWalls (own formula, known numbers)": "agree",
+  "F5 calculateBathroomAreas b3 ceiling (own formula, known numbers)": "agree",
+  "F5 calculateBathroomAreas b3 ceiling vs engine gross ceiling": "agree",
+  "F5 calculateBathroomAreas b3 floor total vs engine gross floor": "agree",
+  "F5 calculateBathroomAreas b3 floorOutside (own formula, known numbers)": "agree",
+  "F5 calculateBathroomAreas b3 floorTotal (own formula, known numbers)": "agree",
+  "F5 calculateBathroomAreas b3 paint area vs engine (exposed walls − F5 shower walls + ceiling)": "semantics",
+  "F5 calculateBathroomAreas b3 paintArea (own formula, known numbers)": "agree",
+  "F5 calculateBathroomAreas b3 pan (own formula, known numbers)": "agree",
+  "F5 calculateBathroomAreas b3 shower walls / pan / floor outside the pan": "no-counterpart",
+  "F5 calculateBathroomAreas b3 showerWalls (own formula, known numbers)": "agree",
+  "F5 calculateBathroomAreas b4 ceiling (own formula, known numbers)": "numeric",
+  "F5 calculateBathroomAreas b4 ceiling vs engine gross ceiling": "numeric",
+  "F5 calculateBathroomAreas b4 floor total vs engine gross floor": "numeric",
+  "F5 calculateBathroomAreas b4 floorOutside (own formula, known numbers)": "numeric",
+  "F5 calculateBathroomAreas b4 floorTotal (own formula, known numbers)": "numeric",
+  "F5 calculateBathroomAreas b4 paint area vs engine (exposed walls − F5 shower walls + ceiling)": "semantics+numeric",
+  "F5 calculateBathroomAreas b4 paintArea (own formula, known numbers)": "numeric",
+  "F5 calculateBathroomAreas b4 pan (own formula, known numbers)": "numeric",
+  "F5 calculateBathroomAreas b4 shower depth": "missing-parameter",
+  "F5 calculateBathroomAreas b4 shower walls / pan / floor outside the pan": "no-counterpart",
+  "F5 calculateBathroomAreas b4 showerWalls (own formula, known numbers)": "numeric",
+  "F5 calculateBathroomAreas b5 ceiling (own formula, known numbers)": "agree",
+  "F5 calculateBathroomAreas b5 ceiling vs engine gross ceiling": "agree",
+  "F5 calculateBathroomAreas b5 floor total vs engine gross floor": "agree",
+  "F5 calculateBathroomAreas b5 floorOutside (own formula, known numbers)": "agree",
+  "F5 calculateBathroomAreas b5 floorTotal (own formula, known numbers)": "agree",
+  "F5 calculateBathroomAreas b5 paint area vs engine (exposed walls − F5 shower walls + ceiling)": "semantics+legacy-error",
+  "F5 calculateBathroomAreas b5 paintArea (own formula, known numbers)": "legacy-error",
+  "F5 calculateBathroomAreas b5 pan (own formula, known numbers)": "agree",
+  "F5 calculateBathroomAreas b5 shower walls / pan / floor outside the pan": "no-counterpart",
+  "F5 calculateBathroomAreas b5 showerWalls (own formula, known numbers)": "legacy-error",
+  "F6 calculator t1 ceiling vs engine gross ceiling": "agree",
+  "F6 calculator t1 net walls (own formula, known numbers)": "agree",
+  "F6 calculator t1 net walls vs engine exposed walls": "agree",
+  "F6 calculator t2 ceiling vs engine gross ceiling": "agree",
+  "F6 calculator t2 net walls (own formula, known numbers)": "agree",
+  "F6 calculator t2 net walls vs engine exposed walls": "agree",
+  "F6 calculator t3 ceiling vs engine gross ceiling": "agree",
+  "F6 calculator t3 net walls (own formula, known numbers)": "agree",
+  "F6 calculator t3 net walls vs engine exposed walls": "agree",
+  "F6 calculator t4 ceiling vs engine gross ceiling": "agree",
+  "F6 calculator t4 net walls (own formula, known numbers)": "legacy-error",
+  "F6 calculator t4 net walls vs engine exposed walls": "legacy-error",
+  "F6 calculator t5 ceiling vs engine gross ceiling": "agree",
+  "F6 calculator t5 net walls (own formula, known numbers)": "legacy-error",
+  "F6 calculator t5 net walls vs engine exposed walls": "legacy-error",
+  "F6 calculator t6 ceiling vs engine gross ceiling": "agree",
+  "F6 calculator t6 net walls (own formula, known numbers)": "legacy-error",
+  "F6 calculator t6 net walls vs engine exposed walls": "legacy-error",
+  "F6 calculator t7 all": "missing-parameter",
+  "F6 calculator t8 ceiling vs engine gross ceiling": "agree",
+  "F6 calculator t8 net walls (own formula, known numbers)": "agree",
+  "F6 calculator t8 net walls vs engine exposed walls": "agree",
+  "F7 estimates t1 ceiling vs engine gross ceiling": "agree",
+  "F7 estimates t1 gross walls vs engine walls gross": "agree",
+  "F7 estimates t1 net walls (own formula, known numbers)": "agree",
+  "F7 estimates t1 net walls vs engine exposed walls": "agree",
+  "F7 estimates t2 ceiling vs engine gross ceiling": "agree",
+  "F7 estimates t2 gross walls vs engine walls gross": "agree",
+  "F7 estimates t2 net walls (own formula, known numbers)": "agree",
+  "F7 estimates t2 net walls vs engine exposed walls": "agree",
+  "F7 estimates t3 all": "legacy-error",
+  "F7 estimates t4 ceiling vs engine gross ceiling": "agree",
+  "F7 estimates t4 gross walls vs engine walls gross": "agree",
+  "F7 estimates t4 net walls (own formula, known numbers)": "legacy-error",
+  "F7 estimates t4 net walls vs engine exposed walls": "legacy-error",
+  "F7 estimates t5 ceiling vs engine gross ceiling": "agree",
+  "F7 estimates t5 gross walls vs engine walls gross": "agree",
+  "F7 estimates t5 net walls (own formula, known numbers)": "legacy-error",
+  "F7 estimates t5 net walls vs engine exposed walls": "legacy-error",
+  "F7 estimates t6 ceiling vs engine gross ceiling": "agree",
+  "F7 estimates t6 gross walls vs engine walls gross": "agree",
+  "F7 estimates t6 net walls (own formula, known numbers)": "legacy-error",
+  "F7 estimates t6 net walls vs engine exposed walls": "legacy-error",
+  "F7 estimates t7 all": "missing-parameter",
+  "F7 estimates t8 ceiling vs engine gross ceiling": "agree",
+  "F7 estimates t8 gross walls vs engine walls gross": "agree",
+  "F7 estimates t8 net walls (own formula, known numbers)": "agree",
+  "F7 estimates t8 net walls vs engine exposed walls": "agree"
+ },
+ "lang": {
+  "EN bath F5": "read",
+  "EN bath-shower F5": "read",
+  "EN room-ft F6": "read",
+  "EN room-ft F7": "read",
+  "EN room-in F6": "read",
+  "EN room-in F7": "read",
+  "ES bath F5": "nothing",
+  "ES bath-shower F5": "nothing",
+  "ES room-ft F6": "nothing",
+  "ES room-ft F7": "nothing",
+  "ES room-in F6": "nothing",
+  "ES room-in F7": "nothing",
+  "PL bath F5": "nothing",
+  "PL bath-shower F5": "nothing",
+  "PL room-ft F6": "nothing",
+  "PL room-ft F7": "nothing",
+  "PL room-in F6": "nothing",
+  "PL room-in F7": "nothing",
+  "UK bath F5": "read",
+  "UK bath-shower F5": "wrong",
+  "UK room-ft F6": "read",
+  "UK room-ft F7": "nothing",
+  "UK room-ft-стеля F6": "read",
+  "UK room-ft-стеля F7": "nothing",
+  "UK room-in F6": "read",
+  "UK room-in F7": "nothing"
+ },
+ "suspects": 0,
+ "unexplained": 0,
+ "unregistered": 0
+}

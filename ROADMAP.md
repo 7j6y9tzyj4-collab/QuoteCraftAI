@@ -206,14 +206,201 @@ App Store and TestFlight releases are a protected area: the owner approves each 
 A licensed market price source for the Regional Price Calculator, chosen by the owner
 (`docs/QM2-PRICE-SOURCES-UK.md`). Until then: company prices only.
 
-## One source of geometry (owner, 12 December 2026)
+## QuoteMaister Geometry Engine — the mandatory foundation of 2.0 (owner, 12 December 2026)
 
-The site survey, room plan, 3D view, LiDAR scan, material quantities and the estimate use **one** source of room
-geometry: the survey's rooms (`Survey` / `Room` in `lib/survey.ts` — sizes, outline, doors, windows, niches,
-partitions), with areas always from `roomAreas`. A size changed in one tool changes the dependent numbers in the
-others; nothing keeps its own copy. In the 2.0 preview this source is `lib/v2/surveyStore.ts` (one survey per visit;
-a geometry change clears the room's work plan); in the app it is the saved survey. Geometry never depends on the
-order or direction a room was drawn in (tests for rectangles and L-shapes from every corner, both directions).
+Every tool that reads or changes a room — site survey (C05), room plan (C06), 3D (C07), LiDAR / RoomPlan (C08),
+material calculator, tile layout and AI estimates — uses **one** geometry core, `lib/geometry/`. No tool keeps its own
+copy of sizes or its own area formula; a size changed in one tool changes the dependent numbers in all of them.
+Architecture approved by the owner on 12 December 2026 after the five Codex rounds on PR #28. Order of work:
+**PR A** (core and tests) → **PR B** (C05 and C06 moved onto the core) → final full check of PR #28 → only then C07.
+
+| Module | What it holds |
+|---|---|
+| `units.ts` | one internal unit: inches as unrounded numbers; the length grammar (fractions, ft / in, decimal comma); rounding for display only |
+| `shape.ts` | a room's shape (length × width or drawn outline), walls with stable IDs, polygon maths, outline validation |
+| `measure.ts` | the one set of area formulas: floor, ceiling, perimeter, gross and net walls, openings, partitions, volume, each wall A–D |
+| `fit.ts` | the one check that keeps partitions, doors, windows, niches and cut corners inside the shape, listing every adjustment |
+| `openings.ts` | one model for doors and windows: a wall by stable ID, an exact place from the wall's start, width, height, sill; straight and slanted walls; no overlap along the wall or in height; old openings read as the sketch draws them, doubtful ones marked for the owner |
+| `ops.ts` | the one way to change a room: validated, atomic, never mutating, confirmation before removing or resizing anything |
+| `model.ts` | stable, unique IDs for rooms, outline walls and every element (old projects get them once) |
+| `history.ts` | one Undo / Redo for all tools, as full snapshots of the survey |
+| `draft.ts` | typing a size is a draft; geometry changes only when the entry is committed |
+| `floor.ts` | rooms on the shared floor plan; moving one never moves another |
+
+Rules the core keeps (tested in `tests/unit/geometry_engine.test.mjs`):
+- **Accuracy.** Lengths are held exactly (sixteenths never drift; thirds are not cut to 4 decimals). Rounding is for
+  display only. Gross and net wall area, floor, ceiling, perimeter and volume are separate values; doors, windows,
+  niches, cut corners, partitions and drawn outlines are counted.
+- **Data protection.** Stable unique IDs; an invalid operation leaves the previous state untouched (the same object);
+  removing an element, or any adjustment that removes or resizes one, needs confirmation and shows a preview first;
+  Undo / Redo restore the full state including every dependent element; saved projects load and measure exactly as
+  before (`roomAreas` is the core's result rounded as it always was — compared on thousands of rooms).
+- **Atomic.** One operation, or several together (`applyAll`), either succeeds completely or nothing is kept.
+- **Pure.** No UI, AI, database, storage or network in `lib/geometry/`; the isolation test enforces it.
+- **Not blocked for later** (not built now): walls at any angle (the shape is a polygon, not a rectangle), 3D (height
+  and volume are in the core), LiDAR / RoomPlan (an outline with stable wall IDs is what a scan produces), fixtures and
+  furniture (`room.fixtures` keeps IDs and its wall), wall elevations and tile layout (each wall has an ID, side,
+  length and its openings), material calculator and AI estimates (exact areas per wall and per room).
+
+Compatibility with the current app — what is read the same way, the contradictions inside the current app that the
+core records instead of copying, and what is not covered yet — is in `docs/QM2-GEOMETRY-COMPAT.md`.
+
+**Two formula sets still differ — to unify later, not changed now (owner):** `lib/bathroomGeometry.ts`, used by the
+server estimate parser (`app/api/parse-calculator-estimate`), computes bathroom areas from free text with its own
+rules: a fixed 20 sq ft door, paint area that includes the ceiling, shower walls as (short side + 2 × depth) × height,
+sizes guessed as feet or inches from the words, and no partitions, niches or drawn outlines. The core subtracts each
+real door and window, keeps walls and ceiling apart and counts partitions and outlines. Unifying them changes estimate
+numbers, so it needs the owner's approval and a comparison on real past estimates first.
+
+## Geometry Engine v2 (`lib/geo`) — after the audit of PR #29 (owner, 12 December 2026)
+
+The audit of PR #29 (21 findings) led to a canonical model built in stages, each its own PR with a Codex review:
+
+| Stage | State | |
+|---|---|---|
+| A — canonical model | merged into `v2/geometry-engine` (PR #31) | stored walls with stable IDs, explicit opening kinds, one diff guard, confirmation bound to the preview (`docs/QM2-GEO-V2.md`) |
+| B — migration of old rooms | merged into `v2/geometry-engine` (PR #33, approved `ca80323`, merge `781e300`; 8 review rounds, final Codex review clean) | `lib/geo/migrate/`, original kept, questions instead of guesses (`docs/QM2-GEO-MIGRATION.md`) |
+| C — validated measurements | C1 merged (PR #37, merge `45174f4`); C2 merged (PR #40, approved `9e32332`, merge `a1c680f`; final Codex review clean); C3 split approved (C3a / C3b / C3c, issue #36); C3a merged (PR #42, approved `a0fc800`, merge `e63d8bc`); C3a.1 junction resolution merged (PR #44, approved `1649b1e`, merge `6ae35db`; Codex clean in round 3); C3a.2 L / X junctions merged (PR #46, approved `a8feec5`, merge `7ab2f71`; Codex clean in round 2); C3b plan approved (two PRs); C3b.1 vertical faces merged (PR #48, approved `d77c9fa`, merge `a912fc6`; Codex clean in round 2); C3b.2 merged (PR #50, approved `e186e4f`, merge `7cb0aa3`; Codex clean after round 3); C3c merged (PR #54, approved `2713b45`, merge `1bc9b2f`; Codex clean in round 1); C4 merged (PR #56, approved `9153a24`, merge `6a18625`; Codex clean in rounds 1 and 2; synthetic data only; `docs/QM2-GEO-C4-REPORT.md`) — **all 11 planned stages complete (A, B, C1, C2, C3a, C3a.1, C3a.2, C3b.1, C3b.2, C3c, C4); not production-ready** | loop, walls, openings and partition geometry with statuses (`docs/QM2-GEO-MEASURE.md`); `roomAreas` and estimate formulas unchanged until approved |
+| UI integration | not started — master integration plan for approval: `docs/QM2-GEO-INTEGRATION-PLAN.md`; G2 (runtime validation) closed first, plan `docs/QM2-GEO-G2-PLAN.md`; G3 audit in parallel | C05 / C06 move onto `lib/geo`; the PR #29 lazy migration is retired then |
+
+Control table of all findings: `docs/QM2-GEOMETRY-CONTROL.md`.
+
+**Residual risks kept on record (owner, 12 December 2026):**
+- **LiDAR / RoomPlan re-scans.** Wall matching uses a geometric tolerance; a noisy re-scan will give more "ambiguous"
+  matches. They are never resolved automatically (shown for confirmation); the tolerance must be tuned on real scans.
+- **Full-height partitions.** A partition without its own height follows the ceiling, so every ceiling change asks for
+  confirmation (safe by design; may feel noisy in the UI).
+- **Fixtures / plumbing (L-3).** Kept in the old fields, not fitted to walls; a migrated room with fixtures is marked
+  not complete.
+- **Door swing and corner conflicts (L-4).** Not checked yet.
+- **Tray ceilings (L-2).** Kept in the old fields; not in the model or the ceiling area yet.
+- **Niches / cuts that make an old rectangle cross itself.** Such rooms are not migrated until fixed in the current app.
+
+**Stage B residual risks (owner, 13 December 2026) — conditions before the migration runs on production data:**
+- **Dry run on an isolated copy of real data.** Only generated and demo rooms were used. Before production the
+  migration must run on an isolated copy of real surveys (owner's separate permission), with a report of outcomes per
+  room (ready / incomplete / damaged / questions) and no writes to the live data.
+- **Independent test of the size parser.** Sizes ("5' 7 1/2", "62,5") are parsed by the shared units grammar in both
+  the migration and the tests; an independent parser test with known answers is still to be written.
+- **Shared history of oracle and engine.** The inventory oracle and the engine were changed in the same rounds by the
+  same author; independent Codex reviews were the external check. A second independent reading of the oracle against
+  the old drawing code is recommended before production.
+- **Unusual numeric formats.** Values the old views read with ToNumber (`" 2"`, `"1e3"`, `"0x10"` → 16) are read the
+  same way; real data may hold formats nobody intended. The dry run must list every such value for review.
+
+**Stage C1 residual risks (owner, 13 December 2026) — conditions before measurements are used in production:**
+- **Confirmed edits.** A migration record has no mark of a confirmed edit, so any change of the canonical geometry
+  after migration measures as `provisional`. A confirmation field (set when the owner accepts an edit) is needed for
+  an edited room to become `exact` — a Migration Engine change, owner's approval first.
+- **Trusted records.** Coverage and provenance are checked for readability and consistency, but the record is not
+  signed: a record edited consistently on the client cannot be told from a genuine one. Before production a
+  server-side check of a trusted record is required, not only the client fingerprint.
+- **Independent oracle audit.** The C1 oracle was written in the same stage as the engine; an independent audit of it
+  is required before production.
+- **Per-wall provisional.** A part (niche / cut) not migrated makes every wall length provisional; later, only the walls
+  it touches should be.
+- **Room status.** The room's overall status is the worst of its quantities; it must not block independent `exact`
+  quantities (e.g. a tray ceiling makes the room `unavailable` while floor and perimeter are `exact`). Consumers read
+  each quantity's own status.
+- **Size parser (issue #38).** A fraction of a foot (`5 1/2'`) is not read; the 12 000" limit is applied by callers.
+
+**Stage C2 residual risks (owner, 13 December 2026); the C1 risks above remain in force:**
+- **Per-wall missing openings.** An opening Stage B could not place makes every wall's openings and net provisional,
+  because the wall it belonged to is not reliably known; later, only the walls it may belong to.
+- **Net of openings is not exposed area.** `netOfOpenings` excludes partition contacts, which come in C3; no consumer may
+  treat it as the final finish surface.
+- **Absent openings lists.** A migrated room whose old record stores no openings list is provisional; if real data
+  often lacks the field, many rooms will be provisional — to be seen in the dry run on a copy of real data.
+- **Cross-kind overlap.** Where openings of different kinds touch within Stage A's tolerance, the kinds' areas add up
+  to more than the union; the difference (`crossKind`) is shown and never shared out, so a material calculator must
+  handle it explicitly.
+
+**Stage C3a residual risks (owner, 13 December 2026, recorded at the approval of C3a); the C1 and C2 risks above remain in force:**
+- **T junctions drawn to the axis.** The old app snaps a partition's end to another partition's line; the two solids
+  then share volume and both partitions are `unavailable`. A joint rule (which partition owns the shared block) is
+  needed before C3b/C3c can measure them — owner's decision.
+- **Contacts over openings.** A partition contact that meets an opening on the same wall is flagged
+  (`overlapsOpening`), not resolved; C3c must decide how the exposed area treats it.
+- **Square-ended rectangle for unmeasurable partitions.** Walls it reaches become unavailable; this is deliberately
+  conservative and may mark a neighbouring wall unavailable when the true joint would not reach it.
+- **Shared history of oracle and engine.** The C3a oracle uses different derivations, but the same author; an
+  independent audit is required before production.
+
+**Stage C3a.1 residual risks (owner, 13 December 2026, recorded at the approval of C3a.1); the earlier risks remain:**
+- **L and X unavailable** until Stage C3a.2 (rules approved: mitre corner with the corner fill reported; X — taller,
+  then thicker, a tie unavailable; an explicit owner choice later needs a model change).
+- **Contacts with length that are not a flush butt** (faces side by side, an end against part of a face): the hidden
+  surface is not modelled; `hidden` is unavailable for both partitions (C3a numbers unchanged).
+- **Stepped ends** (a butting partition taller than, or starting below, a snapped main) stay unavailable.
+- **Doorways and niches at a joint:** a doorway at an oblique cut, a niche ending at a cut or at a flush butt, a main's
+  doorway / niche over a contact — unavailable; a doorway ending within 1e-6" of a cut is treated as ending at it.
+- **Multiple partitions in one block, one end meeting two partitions, overlapping strips on one face, contacts on a
+  cut-back face** stay unavailable with their reasons.
+- **Codex findings C3a.1-1 … C3a.1-4** (doorways at flush butts, strip bound statuses, strips on cut-back faces, a
+  doorway ending at a snapped-T cut) are fixed with regression tests; similar boundary cases may exist in shapes the
+  generator does not produce — the dry run on a copy of real data must list every unavailable reason by frequency.
+- **Shared author of oracle and engine** — the C3a.1 oracle walks along the main's face line and checks the
+  "trimmed = drawn − shared block" identity; an independent audit is still required before production.
+
+**Stage C3a.2 residual risks (owner, 13 December 2026, recorded at the approval of C3a.2); the earlier risks remain:**
+- **Stepped L** (different heights, e.g. a bench meeting a knee wall) and **side-by-side contacts** remain unavailable
+  (wanted before launch; no new stage opened).
+- **X ties** (equal height and thickness) wait for an explicit owner choice, which needs a model change.
+- **Thin against thick at an angle:** the mitre would leave drawn area with neither partition, so such L corners are
+  `junction-l-fill` — common when glass-thin and solid partitions meet obliquely (glass L is unavailable anyway).
+- **Certainty:** X and L never rest on an assumed room height or default thickness; C3a.1's T height condition still
+  does (its strip is provisional then) — to be made consistent.
+- **Spatial checks in tests only:** the engine checks each L corner locally; the full-room coverage / 3D union check
+  runs in the tests, not at runtime.
+- **Shared author of oracle and engine** — independent audit before production.
+
+**Geometry Engine — mandatory checks before production (owner, 13 December 2026):**
+1. **Unconfirmed height and ownership in T junctions.** C3a.1's T rule compares the branch's interval with the main's;
+   with a full-height partition and an assumed room height (default / tray) that comparison — and so who owns the
+   shared block — rests on an assumption. Before production: treat it like `junction-*-uncertain` (unavailable or
+   provably bounded), consistent with L and X.
+2. **Runtime spatial and no-double-counting checks.** The full-room coverage (each drawn footprint covered exactly once,
+   measured polygons disjoint, nothing outside the drawn footprints except L fills) and the 3D-union volume check run in
+   the tests only. Before production they must run with every measurement (and fail closed to `unavailable`).
+3. **Independent audit of the geometry core and the oracles.** The engine (Stages A–C) and its oracles share an author;
+   an independent audit of both — including the C3b.1 face oracle — is required before production.
+
+**Stage C3b.1 residual risks (owner, 13 December 2026, recorded at the approval of C3b.1); the earlier risks remain:**
+- **Face contacts unresolved:** a face along a room wall or touching another partition along its length is unavailable
+  on that face only (side-by-side contacts remain wanted before launch).
+- **Niche insides** need a stored depth (model change); until then they are unavailable.
+- **Faces only:** `partitionFaces` excludes caps, tops, bottoms, reveals and glass edges — never present it as the full
+  partition surface; the total arrives with C3b.2.
+- **Safety net, not a model:** a C3a side-by-side contact that no face locates keeps both faces unavailable; an opening
+  outside a measured stretch is reported, not resolved.
+- **Shared author of the face oracle and the engine** — the independent audit of every oracle (C3a, C3a.1, C3a.2,
+  C3b.1) and of the geometry core remains **mandatory before production**.
+
+**Stage C3b.2 residual risks (owner, 14 December 2026, recorded at the approval of C3b.2); the earlier risks remain:**
+- **Q1 conservative:** surfaces depending on a T whose comparison rests on an assumed room height are unavailable; the
+  T itself (C3a.1) is unchanged — pre-production check 1 remains open.
+- **Known subtotal:** `known` is explicitly incomplete (provisional, `known-incomplete`); a consumer must never use it
+  as a total, for purchasing or in a final estimate.
+- **Unresolved partners:** a partition with no measured outline makes every surface it hides or touches unavailable
+  (often large parts of a room until its junctions are resolved).
+- **Niche insides** remain unknown without a depth field; the totals of partitions with niches stay unavailable.
+- **Shared author of the 3D surface oracle and the engine** — part of the mandatory independent audit before production.
+- **CI web job close to its 20-minute limit:** the job was cancelled at its 20-minute limit twice — on `e186e4f`
+  (production build) and on the merge commit `7cb0aa3` (build without mobile / demo) — and passed on re-run in about
+  13–16 minutes (unit tests grow with each geometry stage). Tests are not
+  to be shortened and the CI configuration not changed without the owner's separate approval.
+
+**Mandatory before production (all three remain open):** (1) unconfirmed height in T ownership (C3b.2 Q1 marks the
+dependent surfaces unavailable, the T itself unchanged); (2) runtime spatial / double-count checks; (3) the independent
+audit — Geometry Core, Migration Engine and every measurement oracle (C1, C2, C3a, C3a.1, C3a.2, C3b.1, C3b.2, C3c),
+including the `Math.max(0, …)` of the C3b.2 helpers.
+
+**Branch protection is not yet technical:** the ruleset `.github/rulesets/v2-geometry-engine.json` is prepared but not
+active (owner, 14 December 2026); until the owner activates it and its five required checks, direct / force push and
+deletion bans and empty bypass list are verified, merging rests on the process only.
+
+No further geometry sub-stages are opened (owner, 13 December 2026); stepped L, side-by-side contacts and X ties stay
+unavailable until decided.
 
 ## S02 first-run set-up — production-ready conditions (owner, 12 December 2026)
 
@@ -309,9 +496,13 @@ The demo screen is **Demo Ready** only. Authorization is a protected area: every
    store-from-file-name rule (`components/StoreImport.tsx`) live in screen components; `lib/v2/receiptTools.ts`
    copies them and `tests/unit/v2_receipts.test.mjs` checks the originals still contain the same lines. Move them
    into `lib/` with item 2.
-5. **Room-plan helpers still inside components.** FloorDraft's geometry moved to `lib/floorGeo.ts` (C06). RoomDraw's
-   save step and RoomSketch's resize keeping openings in place are still inside their components; move them the same
-   way (unchanged, with tests) when the 2.0 plan takes over those parts.
+5. **Room-plan helpers still inside components.** FloorDraft's geometry moved to `lib/floorGeo.ts` (C06) and the area
+   formulas into the geometry core (`lib/geometry/measure.ts`, `roomAreas` now reads them). RoomDraw's save step and
+   RoomSketch's resize keeping openings in place are still inside their components; move them onto the core (with
+   tests) when the 2.0 plan takes over those parts. `lib/v2/roomPlan.ts` and `lib/v2/roomFit.ts` keep their own
+   copies of the shape helpers until PR B moves C05 / C06 onto the core and removes them.
+6. **Bathroom areas in the estimate parser.** `lib/bathroomGeometry.ts` keeps its own formulas (see "QuoteMaister
+   Geometry Engine" above). Unify with the core only with the owner's approval.
 4. **The labor price-list rescale lives in a screen component.** `components/Onboarding.tsx` scales every labor rate
    by "rate / 95" when it saves (once, only if no price list exists). Before S02 is connected, move it into the shared
    formulas module (item 1) with confirmation, preview and protection of hand-set prices (S02 conditions 4–6). Needs
@@ -324,3 +515,61 @@ The demo screen is **Demo Ready** only. Authorization is a protected area: every
 3. Final plans, prices and limits of the subscription (the three-plan table above is only a proposal).
 4. When the repository becomes private.
 5. Items of the AI, commercial and Super Admin plans agreed elsewhere and not yet written in this file.
+
+**Stage C3c residual risks (owner, 14 December 2026, recorded at the approval of C3c); the earlier risks remain:**
+- **Wall opening reveals** are not measured (Q4: no wall thickness in the model) — listed, never assumed.
+- **Niches:** occupied volume and net air of a room with a niche are unavailable; only `known` / `atMost` (upper bound).
+- **Unresolved partitions** make the floor, ceiling or wall they reach unavailable — large parts of complex rooms.
+- **`Math.max(0, …)` in the C3b.2 exposed-surface helpers** (`lib/geo/measure/surfaces.ts`) stays as approved and
+  unchanged — a documented risk for the independent audit (a negative result there would be hidden, not reported);
+  C3c itself never clamps.
+- **Shared author of the room oracle and the engine** — part of the mandatory independent audit.
+
+**CI: unit tests in their own job (owner, 14 December 2026):** cause of the `web` timeouts — `npm run test:unit` grew
+to 11–18 minutes (runner speed varies; the geometry suites C1–C3b.2 dominate) and, with typecheck, lint and three builds,
+passed the 20-minute limit of `web` three times. Fix: a parallel job `unit` (30 minutes, the same command, nothing
+skipped); `web` keeps 20 minutes for typecheck, lint and builds. Required checks: `unit`, `web`, `sql`, `mobile`,
+`secrets` — the repository has no branch protection yet; `.github/rulesets/v2-geometry-engine.json` is prepared for the
+owner to import (Settings → Rules → Rulesets → Import), with no bypass actors. Before production: confirm CI timing
+stays stable with C3c added.
+
+**Stage C4 — comparison with the formulas in use (owner, 14 December 2026; merged — PR #56, merge `6a18625`).** Synthetic data
+only (5 000 clean random rooms, every Stage B generator room that migrates, 11 scenarios, generated texts); report
+`docs/QM2-GEO-C4-REPORT.md`, regression counts `tests/unit/geo/c4Expected.json`. No `new-suspect`, no unexplained
+difference. Nothing under `lib/` or `app/` changed. Findings in the formulas in use (legacy-error, recorded, **not
+fixed** — each fix needs the owner's approval):
+- F1 takes a partition end within its thickness of the room's outline for an end on a wall (wall area and end lost);
+  it skips glass, so a glass edge on a wall stays in the paint area; it counts the hidden strips and ends at T / L / X
+  junctions; it counts a doorway that reaches a partition's end, or is wider than the partition, in full.
+- F1's per-wall table (A–D) uses the full length or width: wrong for a drawn outline and for walls with a niche or a
+  cut corner; an opening without a wall letter is put on wall A wherever the sketch draws it.
+- F1 lets an implausible count (2⁶⁰, negative, infinite) multiply an opening; a partition thickness stored as text
+  makes its wall totals NaN.
+- F6 / F7 read only the first group of doors and of windows, not a door written without a count, and read every number
+  as ft when a text mixes ft and inches; F5 reads a height in inches as ft in a mixed text, and assumes a 30" shower
+  depth.
+- **Defect D15 (separate): F7 (`app/api/parse-estimate/route.ts`, `calculateRoomAreas`) does not read the Ukrainian
+  height word «висота» / «стеля»** — both height patterns use `\w`, which does not match Cyrillic, so a Ukrainian room
+  text gets no verified areas at all; F6 (calculator) has a third pattern that reads it. Not fixed (owner's approval).
+- Polish and Spanish dimension texts are read by none of F5 / F6 / F7; F5 reads a shower size only after "shower".
+  Regression baseline for the future fix, all four languages (EN, UK, PL, ES): `tests/unit/geo/c4Lang.mjs` — today's
+  outcomes are stored; the target is "read" for every case. The full defect list D1–D18: report §1a.
+- F5 takes a fixed 20 sq ft for the door; `paint_room_floor_sqft` derives the walls from the floor with a fixed
+  384 / 144 ratio — semantics, to be replaced by drawn rooms on integration (recommendation only).
+Residual risks of C4: the migration answers questions with their first option (synthetic) — such differences are
+`missing-parameter`, not verdicts; causes that cannot arise on the migration path (overlapping openings) are in the
+registry but never compared; the C4 classification shares its author with the engine — part of the mandatory
+independent audit; missing quantities (linear runs, shower zone, niche insides, survey totals) are listed, not built.
+
+**Geometry Engine: all 11 planned stages complete (owner, 14 December 2026) — this is not production-ready.** The three
+production gates stay open (T height, runtime checks, independent audit); no screen, calculator or AI prompt uses the
+engine yet; it has run on synthetic data only; D1–D18 stay documented and unfixed. Next: the master integration plan
+(`docs/QM2-GEO-INTEGRATION-PLAN.md`), only a plan until approved — and not a permission to implement: every step needs its
+own approval. Order: G2 before any demo integration (plan `docs/QM2-GEO-G2-PLAN.md`), the G3 audit in parallel; G1
+and G3 before any real data.
+
+**Mandatory before a commercial launch (owner, 14 December 2026):** one multilingual dimension reader for EN, UK, PL
+and ES; F5 / F6 / F7 on it, so they cannot differ; correct reading of mixed ft and inches; regression tests of all 22
+language checks (`tests/unit/geo/c4Lang.mjs`) plus boundary cases. Changes formulas that set money quantities — owner's
+approval per PR.
+

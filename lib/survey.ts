@@ -1,5 +1,8 @@
+import type { GeoRecord } from "./geo/migrate/record";
+import {parseLength} from "./geometry/units";
+import {measureRoom} from "./geometry/measure";
 // Огляд об'єкта: кімнати з розмірами в дюймах (з дробами), фото, нотатки, AI-план робіт.
-export type Opening={id:string;name:string;w:string;h:string;count:number;/** стіна A/B/C/D на ескізі */wall?:string;/** двері: всередину/назовні */swing?:"in"|"out";/** петлі: ліворуч/праворуч (дивлячись з кімнати) */hinge?:"left"|"right";/** положення на стіні 0..1 */t?:number;/** вікно: низ над підлогою, дюйми (зі скану) */sill?:number};
+export type Opening={id:string;name:string;w:string;h:string;count:number;/** стіна A/B/C/D на ескізі */wall?:string;/** двері: всередину/назовні */swing?:"in"|"out";/** петлі: ліворуч/праворуч (дивлячись з кімнати) */hinge?:"left"|"right";/** положення на стіні 0..1 */t?:number;/** вікно: низ над підлогою, дюйми (зі скану) */sill?:number;/** геометричне ядро: стіна за її сталим ID і точне місце від початку стіни, дюйми (нова модель прорізів) */wallId?:string;at?:number;/** геометричне ядро: старий проріз, який треба перевірити власнику (причина) */review?:string};
 /** сантехніка й обладнання на плані */
 export type Fixture={id:string;type:string;wall:string;/** душ без власного скла (скло/двері намальовані окремо стінами) */noGlass?:boolean;/** 0..1 вздовж стіни */t:number;w:number;d:number;label?:string;fromPhoto?:boolean;/** зі LiDAR-скану (точне положення) */fromScan?:boolean;/** варіант 3D-моделі (див. FIXTURE_MODELS) */model?:string;/** висота предмета, дюйми (зі скану) */h?:number;/** низ над підлогою, дюйми (навісні: ТВ, шафки) */y?:number;/** відступ від стіни в кімнату, дюйми (окремостоячі: диван посеред кімнати, килим) */off?:number};
 export const FIXTURES:Record<string,{name:string;w:number;d:number}>={
@@ -17,29 +20,15 @@ export type InnerWall={id:string;x1:number;y1:number;x2:number;y2:number;th?:num
 export type TrayCeiling={cx:number;cy:number;tiers:{w:number;h:number;up:number}[];label?:string};
 /** восьмигранник: зрізи кутів як у правильного восьмигранника ширини min(w,h) */
 export function octagonPts(cx:number,cy:number,w:number,h:number):[number,number][]{const c=Math.min(w,h)/(2+Math.SQRT2);const x0=cx-w/2,x1=cx+w/2,y0=cy-h/2,y1=cy+h/2;return [[x0+c,y0],[x1-c,y0],[x1,y0+c],[x1,y1-c],[x1-c,y1],[x0+c,y1],[x0,y1-c],[x0,y0+c]]}
-export type Room={id:string;walls?:InnerWall[];ceiling?:TrayCeiling;name:string;length:string;width:string;height:string;/** ✏️ контур, намальований пальцем: вершини в дюймах (0,0 — верхній лівий кут), за годинниковою. Діє, поки довжина й ширина не змінені вручну. */outline?:{pts:[number,number][]};/** 📐 креслення: місце кімнати на спільному полотні поверху (дюйми) */floorPos?:{x:number;y:number};/** 📐 замки стін контуру: H — горизонтальна, V — вертикальна, "" — вільна */locks?:(""|"H"|"V")[];openings:Opening[];photos:SurveyPhoto[];notes:string;plan?:RoomPlan;parts?:Part[];fixtures?:Fixture[];/** плитка на підлозі з фото, дюйми */floorTile?:{w:number;h:number}|null;/** фотореалістичні рендери (AI) */renders?:SurveyPhoto[];/** побажання до рендеру: плитка, кольори, стиль */renderWish?:string;/** 🧱 плитка для 3D (фото + розмір): підлога, душ/ванна */tiles?:import("./tiles").RoomTiles;/** кольори з фото (hex): стіни, підлога, тумба */look?:{wall?:string;floor?:string;vanity?:string};/** 3D-скан (хмара точок LiDAR, файл .qcpc у сховищі) + перетворення ARKit → кімната */scanCloud?:{path:string;n:number;th:number;minX:number;minZ:number;floorY:number};/** 3D-фото: сітка LiDAR (.qcms) + ключові кадри з позою камери (ARKit) — текстурована кімната */scanMesh?:{path:string;frames:ScanFrame[];th:number;minX:number;minZ:number;floorY:number}};
+export type Room={id:string;walls?:InnerWall[];ceiling?:TrayCeiling;name:string;length:string;width:string;height:string;/** ✏️ контур, намальований пальцем: вершини в дюймах (0,0 — верхній лівий кут), за годинниковою. Діє, поки довжина й ширина не змінені вручну. */outline?:{pts:[number,number][];/** стабільні ID стін контуру (геометричне ядро), по одному на стіну */ids?:string[]};/** 📐 креслення: місце кімнати на спільному полотні поверху (дюйми) */floorPos?:{x:number;y:number};/** 📐 замки стін контуру: H — горизонтальна, V — вертикальна, "" — вільна */locks?:(""|"H"|"V")[];openings:Opening[];photos:SurveyPhoto[];notes:string;plan?:RoomPlan;parts?:Part[];fixtures?:Fixture[];/** плитка на підлозі з фото, дюйми */floorTile?:{w:number;h:number}|null;/** фотореалістичні рендери (AI) */renders?:SurveyPhoto[];/** побажання до рендеру: плитка, кольори, стиль */renderWish?:string;/** 🧱 плитка для 3D (фото + розмір): підлога, душ/ванна */tiles?:import("./tiles").RoomTiles;/** кольори з фото (hex): стіни, підлога, тумба */look?:{wall?:string;floor?:string;vanity?:string};/** 3D-скан (хмара точок LiDAR, файл .qcpc у сховищі) + перетворення ARKit → кімната */scanCloud?:{path:string;n:number;th:number;minX:number;minZ:number;floorY:number};/** 3D-фото: сітка LiDAR (.qcms) + ключові кадри з позою камери (ARKit) — текстурована кімната */scanMesh?:{path:string;frames:ScanFrame[];th:number;minX:number;minZ:number;floorY:number};/** геометричне ядро, етап B: канонічна геометрія поруч зі старими полями; оригінал не змінюється, без цього поля кімната — точно така, як була */geo?:GeoRecord};
 export type ScanFrame={path:string;T:number[];fx:number;fy:number;cx:number;cy:number;w:number;h:number};
 export type Survey={id:string;date:string;title:string;address?:string;rooms:Room[];notes:string;createdAt:string;updatedAt:string;estimateId?:string};
 
-// "70", "7 3/4", "7-3/4", "7 15/16", "70.5", "5' 3 1/2\"" → дюйми
+// "70", "7 3/4", "7-3/4", "7 15/16", "70.5", "5' 3 1/2\"" → дюйми. The grammar lives in the geometry engine
+// (lib/geometry/units.ts, exact); this is that value rounded to 1/10 000", exactly as before.
 export function parseInches(s:string):number|null{
-  let t=String(s??"").trim().toLowerCase().replace(/[”″"]/g,'"').replace(/[’′]/g,"'").replace(/,/g,".");
-  if(!t)return null;
-  let total=0,any=false;
-  const ft=t.match(/^(\d+(?:\.\d+)?)\s*(?:'|ft|фут\w*)\s*/);
-  if(ft){total+=Number(ft[1])*12;t=t.slice(ft[0].length);any=true}
-  t=t.replace(/(in|inch|inches|дюйм\w*|інч\w*|")\s*$/,"").trim();
-  if(t){
-    const m=t.match(/^(\d+)?(?:[\s-]+)?(?:(\d+)\s*\/\s*(\d+))?$/);
-    if(m&&(m[1]||m[2])){
-      if(m[1])total+=Number(m[1]);
-      if(m[2]&&m[3]&&Number(m[3])>0)total+=Number(m[2])/Number(m[3]);
-      any=true;
-    }else{
-      const d=Number(t);if(!Number.isFinite(d))return null;total+=d;any=true;
-    }
-  }
-  return any&&total>0?Math.round(total*10000)/10000:null;
+  const v=parseLength(s);
+  return v===null?null:Math.round(v*10000)/10000;
 }
 export const inchesToFt=(i:number)=>Math.round(i/12*100)/100;
 export function fmtInches(i:number|null):string{
@@ -51,62 +40,20 @@ export function fmtInches(i:number|null):string{
 }
 
 const r1=(n:number)=>Math.round(n*10)/10;
+// Площі кімнати для екранів і AI: формули — у геометричному ядрі (lib/geometry/measure.ts, точно, без округлення);
+// тут — той самий результат, округлений до 0.1 sq ft, як було завжди (parseInches — та сама точність, що й раніше).
 export function roomAreas(r:Room){
-  const L=parseInches(r.length),W=parseInches(r.width),H=parseInches(r.height);
-  const ok=(x:number|null):x is number=>x!==null&&x>0;
-  let floor=ok(L)&&ok(W)?L*W/144:null;
-  let perimIn=ok(L)&&ok(W)?2*(L+W):null;
-  // нестандартна форма: ніша/виступ додає площу і 2×глибину до периметра; вирізаний кут віднімає площу, периметр не міняє
-  for(const p of r.parts||[]){
-    const a=parseInches(p.length),d=parseInches(p.depth);
-    if(!ok(a)||!ok(d)||floor===null||perimIn===null)continue;
-    if(p.kind==="add"){floor+=a*d/144;perimIn+=2*d}else{floor=Math.max(0,floor-a*d/144)}
-  }
-  // ✏️ намальований контур точніший за «прямокутник ± ділянки» — беремо площу й периметр з нього (якщо довжину/ширину після малювання не міняли)
-  const o=r.outline?.pts;
-  if(o&&o.length>=4&&ok(L)&&ok(W)){
-    const xs=o.map(p=>p[0]),ys=o.map(p=>p[1]);
-    if(Math.abs(Math.max(...xs)-Math.min(...xs)-L)<0.2&&Math.abs(Math.max(...ys)-Math.min(...ys)-W)<0.2){
-      let ar=0,pe=0;for(let i=0;i<o.length;i++){const u=o[i],v=o[(i+1)%o.length];ar+=u[0]*v[1]-v[0]*u[1];pe+=Math.hypot(v[0]-u[0],v[1]-u[1])}
-      floor=Math.abs(ar)/2/144;perimIn=pe;
-    }
-  }
-  const perimeter=perimIn!==null?perimIn/12:null;
-  let openings=0;
-  for(const o of r.openings||[]){const w=parseInches(o.w),h=parseInches(o.h);if(ok(w)&&ok(h))openings+=w*h/144*(Number(o.count)||1)}
-  // 🧱 внутрішні стіни/перегородки: обидві сторони + вільний торець (кінець, що впирається в стіну кімнати, закриває смугу на ній) + верх низької стінки − двері в стіні
-  let inner=0;
-  if(ok(H)){
-    const xs=o&&o.length>=4?o.map(p=>p[0]):[0,L||0],ys=o&&o.length>=4?o.map(p=>p[1]):[0,W||0];
-    const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
-    for(const w of r.walls||[]){
-      if(w.glass||w.float)continue;
-      const len=Math.hypot(w.x2-w.x1,w.y2-w.y1);if(len<1)continue;
-      const th=w.th||4.5,hh=Math.min(H,w.h&&w.h>0?w.h:H);
-      let a=2*len*hh;
-      if(hh<H)a+=len*th;
-      for(const [px,py] of [[w.x1,w.y1],[w.x2,w.y2]]){
-        const touch=Math.abs(px-x0)<=th||Math.abs(px-x1)<=th||Math.abs(py-y0)<=th||Math.abs(py-y1)<=th;
-        a+=touch?-th*hh:th*hh;
-      }
-      if(w.door&&w.door.w>0&&w.door.h>0)a-=2*w.door.w*Math.min(w.door.h,hh);
-      inner+=Math.max(0,a)/144;
-    }
-  }
-  const wallsGross=perimIn!==null&&ok(H)?perimIn*H/144+inner:null;
-  const walls=wallsGross!==null?Math.max(0,wallsGross-openings):null;
-  // площа кожної стіни окремо (A/B/C/D) за вирахуванням її прорізів + що на ній стоїть — щоб AI правильно рахував «плитка на 2 стінах, шпалери на 2 інших»
+  const m=measureRoom(r,parseInches);
   const wallsByWall:Record<string,{lengthIn:number;grossSqft:number;openingsSqft:number;netSqft:number;openings:string[];fixtures:string[]}>={};
-  if(ok(L)&&ok(W)&&ok(H)){for(const k of ["A","B","C","D"]){const len=k==="A"||k==="C"?L:W;let op=0;const names:string[]=[];
-    for(const o of r.openings||[]){if((o.wall||"A")!==k)continue;const w=parseInches(o.w),h=parseInches(o.h);if(ok(w)&&ok(h)){op+=w*h/144*(Number(o.count)||1);names.push(`${o.name} ${o.w}×${o.h}`)}}
-    const fx=(r.fixtures||[]).filter(f=>f.wall===k&&!f.off).map(f=>f.label||f.type);
-    wallsByWall[k]={lengthIn:len,grossSqft:r1(len*H/144),openingsSqft:r1(op),netSqft:r1(Math.max(0,len*H/144-op)),openings:names,fixtures:fx}}}
+  for(const [k,w] of Object.entries(m.wallsByWall))wallsByWall[k]={lengthIn:w.lengthIn,grossSqft:r1(w.grossSqft),openingsSqft:r1(w.openingsSqft),netSqft:r1(w.netSqft),openings:w.openings,fixtures:w.fixtures};
+  const floor=m.floorSqft,walls=m.wallsNetSqft,wallsGross=m.wallsGrossSqft,perimIn=m.perimeterIn;
+  const perimeter=perimIn!==null?perimIn/12:null;
   return {
     wallsByWall,
     floorSqft:floor!==null?r1(floor):null,ceilingSqft:floor!==null?r1(floor):null,
     wallsSqft:walls!==null?r1(walls):null,wallsGrossSqft:wallsGross!==null?r1(wallsGross):null,
-    openingsSqft:r1(openings),innerWallsSqft:r1(inner),perimeterFt:perimeter!==null?r1(perimeter):null,
-    lengthFt:ok(L)?inchesToFt(L):null,widthFt:ok(W)?inchesToFt(W):null,heightFt:ok(H)?inchesToFt(H):null,
+    openingsSqft:r1(m.openingsSqft),innerWallsSqft:r1(m.innerWallsSqft),perimeterFt:perimeter!==null?r1(perimeter):null,
+    lengthFt:m.lengthIn!==null?inchesToFt(m.lengthIn):null,widthFt:m.widthIn!==null?inchesToFt(m.widthIn):null,heightFt:m.heightIn!==null?inchesToFt(m.heightIn):null,
   };
 }
 export const newRoom=(name=""):Room=>({id:crypto.randomUUID(),name,length:"",width:"",height:"96",openings:[],photos:[],notes:""});

@@ -1,4 +1,4 @@
-# CI: typecheck + lint + unit/regression tests + production build.
+# CI: typecheck + lint + production build (job `web`), unit/regression tests (job `unit`, in parallel).
 # Never deploys and needs no secrets (build uses placeholder env values).
 #
 # Runs once per change, not twice: a pull request is checked by the pull_request event (the merge result is what
@@ -15,6 +15,21 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
+  # Unit + regression tests run in their own job, in parallel with `web` (owner, 14 December 2026): the geometry suites
+  # grew to 17–18 minutes and pushed `web` past its 20-minute limit. Nothing is skipped or shortened — the same
+  # `npm run test:unit`, every random room, mutant and regression; a failing test fails this job.
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Unit + regression tests
+        run: npm run test:unit
   web:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -29,8 +44,6 @@ jobs:
         run: npm run typecheck
       - name: Lint
         run: npm run lint
-      - name: Unit + regression tests
-        run: npm run test:unit
       - name: Production build
         run: npm run build
         env:
