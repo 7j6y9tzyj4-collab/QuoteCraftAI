@@ -219,3 +219,10 @@ main.shared { padding-top: calc(env(safe-area-inset-top) + 20px); }
 /* one weight scale: headings 700, titles and buttons 600, body 400 (old screens used 750–900 in places) */
 .shell.app.apple main b, .shell.app.apple main strong { font-weight: 600; }
 .shell.app.apple .itemtop input { font-weight: 600; }
+
+/* helper cabinet, per-job cards below the demo home: demo type scale and fields */
+main.shared .qmroot h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+main.shared .qmroot h3 { font-size: 20px; font-weight: 700; letter-spacing: -0.015em; margin-bottom: 10px; }
+main.shared .qmroot b, main.shared .qmroot strong { font-weight: 600; }
+main.shared .qmroot > :not(.qmh) input:where(:not([type=checkbox], [type=radio], [type=file])), main.shared .qmroot > :not(.qmh) textarea { border: none !important; background: #F2F2F7; border-radius: 12px !important; min-height: 44px; font-size: 17px !important; }
+main.shared .qmroot summary { min-height: 32px; }

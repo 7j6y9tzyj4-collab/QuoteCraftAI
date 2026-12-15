@@ -128,7 +128,7 @@ function Project({token,p,lang,worker,shift}:{token:string;p:WorkerProject;lang:
       </div>
       <input type="number" inputMode="decimal" step="0.5" min="0.5" max="16" placeholder={L.other} value={hours} onChange={e=>setHours(e.target.value?Number(e.target.value):"")} style={{width:"100%",padding:10,borderRadius:10,border:"1px solid #D1D1D6",fontSize:16,marginTop:8}}/>
       <input placeholder={L.note} value={note} onChange={e=>setNote(e.target.value)} style={{width:"100%",padding:10,borderRadius:10,border:"1px solid #D1D1D6",fontSize:16,marginTop:8}}/>
-      <button disabled={!hours||busy==="h"} onClick={addHours} style={{...big,width:"100%",marginTop:8,background:"#248A3D",color:"#fff",opacity:!hours?.5:1}}>{busy==="h"?L.saving:L.save(String(hours||""))}</button>
+      <button disabled={!hours||busy==="h"} onClick={addHours} style={{...big,width:"100%",marginTop:8,background:"#0071E3",color:"#fff",opacity:!hours?.5:1}}>{busy==="h"?L.saving:L.save(String(hours||""))}</button>
       {p.days.length>0&&<div style={{marginTop:12}}>
         {p.days.slice(0,5).map((d,i)=><div key={i} style={{display:"flex",justifyContent:"space-between",padding:"6px 0",borderTop:"1px solid rgba(60,60,67,0.14)",fontSize:14}}>
           <span>{fmt(d.date)}{d.note?<small style={{color:"#636366"}}> · {d.note}</small>:null}</span><b>{d.hours} {L.h}{d.pending?" ⏳":""}</b></div>)}
@@ -155,14 +155,14 @@ function Project({token,p,lang,worker,shift}:{token:string;p:WorkerProject;lang:
         <small style={{display:"block",color:"#636366",marginTop:6}}>{draft.date}{draft.items?` · ${String(draft.items).slice(0,140)}`:""}</small>
         <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:6,marginTop:8}}>
           {(["mine","biz"] as const).map(k=>{const on=k==="biz"?draft.paidBy==="biz":draft.paidBy!=="biz"&&!!draft.paidBy;
-            return <button key={k} onClick={()=>setDraft({...draft,paidBy:k==="biz"?"biz":worker})} style={{padding:"10px 6px",borderRadius:10,border:on?"2px solid #1D1D1F":"1px solid #D1D1D6",background:on?"#1D1D1F":"#fff",color:on?"#fff":"#1D1D1F",fontWeight:700,fontSize:14}}>
+            return <button key={k} onClick={()=>setDraft({...draft,paidBy:k==="biz"?"biz":worker})} style={{minHeight:44,padding:"0 8px",borderRadius:12,border:"none",background:on?"#0071E3":"#F2F2F7",color:on?"#fff":"#1D1D1F",fontWeight:600,fontSize:15}}>
               {k==="mine"?(lang==="en"?"💳 My own card":"💳 Моя картка"):(lang==="en"?"💼 Business card":"💼 Бізнес-картка")}</button>})}
         </div>
         <small style={{display:"block",color:"#636366",marginTop:4}}>{draft.card?`${lang==="en"?"Card on receipt":"Картка на чеку"}: ****${draft.card}`:(lang==="en"?"Card not read — choose who paid.":"Картку не прочитало — вибери, хто платив.")}</small>
         {!draft.amount&&<small style={{display:"block",color:"#C5221F",marginTop:4}}>{lang==="en"?"Total not read — type it in.":"Суму не прочитало — впиши вручну."}</small>}
         <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginTop:10}}>
           <button disabled={busy==="rc"} onClick={cancelReceipt} style={{...big,background:"#F2F2F7",color:"#1D1D1F"}}>{lang==="en"?"✕ Cancel":"✕ Скасувати"}</button>
-          <button disabled={busy==="rc"||!draft.paidBy} onClick={confirmReceipt} style={{...big,background:dup?"#FF9500":"#248A3D",color:"#fff"}}>{busy==="rc"?"…":dup?(lang==="en"?"Add anyway":"Все одно додати"):(lang==="en"?"✓ Add":"✓ Додати")}</button>
+          <button disabled={busy==="rc"||!draft.paidBy} onClick={confirmReceipt} style={{...big,background:dup?"#FF9500":"#0071E3",color:"#fff"}}>{busy==="rc"?"…":dup?(lang==="en"?"Add anyway":"Все одно додати"):(lang==="en"?"✓ Add":"✓ Додати")}</button>
         </div>
       </div>}
     </div>
@@ -190,7 +190,7 @@ function MyReceipts({token,v,lang}:{token:string;v:WorkerView;lang:Lang}){
   async function photo(r:typeof all[number]){setBusy(r.id+"p");setErr("");
     try{const d=await post({token,sid:r.sid,action:"receipt_photo",id:r.id});if(d.url)setUrls(u=>({...u,[r.id]:d.url}))}catch(e){setErr(e instanceof Error?e.message:String(e))}finally{setBusy("")}}
   const tag=(r:typeof all[number])=>r.payer==="mine"?{t:en?"💳 my card":"💳 моя картка",c:"#0071E3",b:"rgba(0,122,255,0.10)"}:r.payer==="biz"?{t:en?"💼 business card":"💼 бізнес-картка",c:"#636366",b:"#F2F2F7"}:{t:en?"⚠ who paid?":"⚠ хто платив?",c:"#C5221F",b:"rgba(255,59,48,0.12)"};
-  const btn=(on:boolean):React.CSSProperties=>({padding:"11px 6px",borderRadius:10,border:on?"2px solid #1D1D1F":"1px solid #D1D1D6",background:on?"#1D1D1F":"#fff",color:on?"#fff":"#1D1D1F",fontWeight:700,fontSize:14});
+  const btn=(on:boolean):React.CSSProperties=>({minHeight:44,padding:"0 8px",borderRadius:12,border:"none",background:on?"#0071E3":"#F2F2F7",color:on?"#fff":"#1D1D1F",fontWeight:600,fontSize:15});
   return <>
     <div className="qm2-space"/>
     <div className="qm2-list"><button className="qm2-row" onClick={()=>setOpen(o=>!o)} aria-expanded={open}>
@@ -214,13 +214,12 @@ function MyReceipts({token,v,lang}:{token:string;v:WorkerView;lang:Lang}){
           {r.items&&<div style={{fontSize:13,color:"#636366",marginTop:4}}>{r.items}</div>}
           {r.pending&&<div style={{fontSize:13,color:"#9A5700",marginTop:4}}>{en?"Not reviewed by the owner yet":"Власник ще не переглянув"}</div>}
           {r.photo&&(urls[r.id]?<a href={urls[r.id]} target="_blank" rel="noreferrer"><img src={urls[r.id]} alt="" style={{display:"block",width:"100%",maxHeight:360,objectFit:"contain",borderRadius:10,marginTop:8,background:"#F2F2F7"}}/></a>
-            :<button disabled={busy===r.id+"p"} onClick={()=>photo(r)} style={{marginTop:8,border:"none",borderRadius:10,background:"rgba(47,109,246,.1)",color:"#0071E3",fontWeight:600,fontSize:14,padding:"8px 12px"}}>{busy===r.id+"p"?"…":(en?"🖼 Show receipt photo":"🖼 Показати фото чека")}</button>)}
+            :<button disabled={busy===r.id+"p"} onClick={()=>photo(r)} style={{marginTop:8,border:"none",borderRadius:12,minHeight:44,background:"rgba(0,122,255,0.10)",color:"#0066CC",fontWeight:600,fontSize:15,padding:"0 14px"}}>{busy===r.id+"p"?"…":(en?"🖼 Show receipt photo":"🖼 Показати фото чека")}</button>)}
           <div style={{fontSize:13,color:"#636366",marginTop:10}}>{en?"Who paid for it?":"Хто за нього платив?"}</div>
           <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:6,marginTop:4}}>
             <button disabled={!!busy} onClick={()=>setPayer(r,"mine")} style={btn(r.payer==="mine")}>{busy===r.id+"mine"?"…":(en?"💳 My own card":"💳 Моя картка")}</button>
             <button disabled={!!busy} onClick={()=>setPayer(r,"biz")} style={btn(r.payer==="biz")}>{busy===r.id+"biz"?"…":(en?"💼 Business card":"💼 Бізнес-картка")}</button>
           </div>
-          <small style={{display:"block",color:"#8e8e93",marginTop:6}}>{en?"My card — the amount is added to what you are owed. Business card — nothing is owed back.":"Моя картка — суму додадуть до того, що тобі винні. Бізнес-картка — повертати нічого не треба."}</small>
         </div>}
       </div>})}
     </div>}
@@ -406,18 +405,18 @@ function ShiftClock({token,sid,shift,en,address}:{token:string;sid:string;shift:
   const mins=here?Math.max(0,Math.round((now-new Date(shift!.start).getTime())/60000)):0;
   const dur=`${Math.floor(mins/60)} ${en?"h":"год"} ${mins%60} ${en?"min":"хв"}`;
   const startT=here?new Date(shift!.start).toLocaleTimeString(en?"en-US":"uk-UA",{hour:"numeric",minute:"2-digit"}):"";
-  const btn={display:"block",width:"100%",padding:16,borderRadius:14,border:"none",fontWeight:600,fontSize:18,color:"#fff",cursor:"pointer"} as const;
+  const btn={display:"block",width:"100%",minHeight:50,padding:"0 16px",borderRadius:14,border:"none",fontWeight:600,fontSize:17,color:"#fff",cursor:"pointer"} as const;
   return <div id="w-clock" style={card}>
     <h3 style={{marginTop:0}}>{en?"📍 Time clock":"📍 Робочий час"}</h3>
     {other?<p style={{margin:0,color:"#9A5700"}}>{en?"Your shift is running on another job. Finish it there first.":"Зміна йде на іншому об'єкті — спершу закінчи її там."}</p>
     :here?<>
-      <p style={{margin:"0 0 10px",fontSize:16}}>🟢 {en?"Working since":"Працюєш з"} <b>{startT}</b> · <b>{dur}</b>{shift!.dist!=null&&shift!.dist>250?<span style={{color:"#9A5700"}}> · {en?"far from the job address":"далеко від адреси об'єкта"}</span>:null}</p>
+      <p style={{margin:"0 0 10px",fontSize:16}}>{en?"Working since":"Працюєш з"} <b>{startT}</b> · <b>{dur}</b>{shift!.dist!=null&&shift!.dist>250?<span style={{color:"#9A5700"}}> · {en?"far from the job address":"далеко від адреси об'єкта"}</span>:null}</p>
       <label style={{display:"flex",gap:8,alignItems:"center",fontSize:15,marginBottom:8}}><input type="checkbox" checked={lunch} onChange={e=>setLunch(e.target.checked)} style={{width:20,height:20}}/>{en?"Subtract 30 min lunch":"Мінус 30 хв обід"}</label>
       {need&&<input type="number" inputMode="decimal" step="0.25" min="0.25" max="16" value={manual} onChange={e=>setManual(e.target.value)} placeholder={en?"hours actually worked":"скільки годин реально працював"} style={{width:"100%",padding:10,borderRadius:10,border:"1px solid #D1D1D6",fontSize:16,marginBottom:8}}/>}
       <button disabled={busy||(need&&!manual)} onClick={()=>go("clock_out")} style={{...btn,background:"#D70015"}}>{busy?"…":en?"⏹ Finished work":"⏹ Закінчив роботу"}</button>
     </>:<>
       <p style={{margin:"0 0 10px",fontSize:14,color:"#636366"}}>{en?"Tap when you start and when you finish — hours are counted automatically. Location must be on; it is saved only at these two moments.":"Натисни, коли почав і коли закінчив, і години порахуються самі. Потрібен доступ до місця — воно записується лише в ці два моменти."}{address?"":(en?" (No job address yet — location will be saved without checking.)":" (Адреси об'єкта нема — місце запишеться без перевірки.)")}</p>
-      <button disabled={busy} onClick={()=>go("clock_in")} style={{...btn,background:"#248A3D"}}>{busy?"…":en?"▶ Started work":"▶ Почав роботу"}</button>
+      <button disabled={busy} onClick={()=>go("clock_in")} style={{...btn,background:"#0071E3"}}>{busy?"…":en?"▶ Started work":"▶ Почав роботу"}</button>
       {denied&&<div style={{marginTop:10,padding:12,borderRadius:12,background:"rgba(255,149,0,0.14)",border:"1px solid rgba(255,149,0,0.28)",fontSize:14,lineHeight:1.5}}>
         <b>{en?"📍 Location is turned off for this page":"📍 Доступ до місця вимкнено"}</b>
         <ol style={{margin:"6px 0 0",paddingLeft:18}}>{(en?["Open Settings → Privacy & Security → Location Services — turn it On.","Scroll down to Safari Websites → choose “While Using the App”.","Come back here and tap “▶ Started work” again."]
@@ -436,19 +435,17 @@ function GapCards({token,gaps,en}:{token:string;gaps:NonNullable<WorkerView["gap
   const tm=(iso:string)=>new Date(iso).toLocaleTimeString(en?"en-US":"uk-UA",{hour:"numeric",minute:"2-digit"});
   const left=gaps.filter(g=>!done.includes(g.id));if(!left.length)return null;
   async function ans(id:string,count:boolean){setBusy(id);setErr("");try{await post({token,action:"gap_answer",id,count});setDone(d=>[...d,id])}catch(e){setErr(e instanceof Error?e.message:String(e))}finally{setBusy("")}}
-  // demo card: orange icon marks what needs an answer; one primary and one secondary button
-  return <>{left.map(g=><div key={g.id}><div className="qm2-space"/><div className="qm2-card qm2-pad">
-    <div style={{display:"flex",gap:12,alignItems:"flex-start"}}>
-      <span className="qm2-row-ico" style={{background:"#FF9500"}}><TimerOff size={18}/></span>
-      <span style={{flex:1,minWidth:0}}>
-        <span style={{display:"block",fontWeight:600}}>{en?`Off site ${tm(g.from)}–${tm(g.to)} · ${g.min} min`:`Не на об'єкті ${tm(g.from)}–${tm(g.to)} · ${g.min} хв`}</span>
-        <span className="qm2-row-sub" style={{display:"block",whiteSpace:"normal"}}>{g.client?`${g.client} · `:""}{en?"Count this time in your workday?":"Рахувати цей час у робочий день?"}</span>
+  // one compact demo list for all breaks that need an answer: a row per break, the question asked once in the caption
+  return <>
+    <div className="qm2-caption" style={{display:"flex",alignItems:"center",gap:6}}><TimerOff size={14}/>{en?`Off site by GPS · count as work time?`:`Не на об'єкті за GPS · рахувати в робочий час?`}</div>
+    <div className="qm2-list">{left.map(g=><div key={g.id} className="qm2-row noicon" style={{flexWrap:"wrap",rowGap:8}}>
+      <span className="qm2-row-main" style={{flex:"1 1 120px"}}><span className="qm2-row-title" style={{display:"block",fontVariantNumeric:"tabular-nums"}}>{tm(g.from)}–{tm(g.to)}</span>
+        <span className="qm2-row-sub" style={{display:"block"}}>{g.min} {en?"min":"хв"}{g.client?` · ${g.client}`:""}</span></span>
+      <span style={{display:"flex",gap:6,flex:"none"}}>
+        <button className="qm2-secondary" style={{minHeight:36,padding:"0 12px",fontSize:14}} disabled={busy===g.id} onClick={()=>ans(g.id,true)}>{en?"Work":"По роботі"}</button>
+        <button className="qm2-secondary" style={{minHeight:36,padding:"0 12px",fontSize:14,background:"var(--card-2)",color:"var(--text)"}} disabled={busy===g.id} onClick={()=>ans(g.id,false)}>{en?"Personal":"Особисте"}</button>
       </span>
-    </div>
-    <div style={{display:"flex",gap:8,marginTop:12}}>
-      <button className="qm2-primary" style={{flex:1,minHeight:44,fontSize:15}} disabled={busy===g.id} onClick={()=>ans(g.id,true)}>{en?"Yes, for work":"Так, по роботі"}</button>
-      <button className="qm2-secondary" style={{flex:1}} disabled={busy===g.id} onClick={()=>ans(g.id,false)}>{en?"No, lunch / personal":"Ні, обід / особисте"}</button>
-    </div>
+    </div>)}</div>
     {err&&<p className="qm2-err">{err}</p>}
-  </div></div>)}</>;
+  </>;
 }
