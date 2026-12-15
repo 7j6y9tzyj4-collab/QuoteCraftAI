@@ -2,7 +2,7 @@
 import {qmConfirm} from "@/components/qm2/dialog";
 import {useEffect,useRef,useState,type DragEvent} from "react";
 import {createPortal} from "react-dom";
-import {Camera,Files,Plus,Search,MapPin,ClipboardPaste,CalendarDays,Clock,BarChart3,Wrench,Phone,MessageCircle,Navigation,Share,DollarSign,Package,HardHat,Image as ImageIcon,ListTodo,Receipt as ReceiptIcon,Trash2,ChevronRight,FilePlus2,TrendingUp,CheckSquare,Info,KeyRound,Store,Star,Settings,Wallet,FileText,FileDown,Send,Link2,Globe} from "lucide-react";
+import {Camera,Files,Plus,Search,MapPin,ClipboardPaste,CalendarDays,Clock,BarChart3,Wrench,Phone,MessageCircle,Navigation,Share,DollarSign,Package,HardHat,Image as ImageIcon,ListTodo,Receipt as ReceiptIcon,Trash2,ChevronRight,ClipboardCheck,FilePlus2,TrendingUp,CheckSquare,Info,KeyRound,Store,Star,Settings,Wallet,FileText,FileDown,Send,Link2,Globe} from "lucide-react";
 import {Badge,Segmented,Row,BackBar} from "@/components/qm2/ui";
 import {nativeDocScan} from "@/lib/nativeApp";
 import {isMatFeeLine,matFeePctOfLine} from "@/lib/matFee";
@@ -90,7 +90,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
  const [openId,setOpenId]=useState<string|null>(null);
  const baseRef=useRef<Map<string,string>>(new Map());const savingRef=useRef(0);
  // ▸/▾ згортання довгих блоків у проєкті (запам'ятовується)
- const [ptab,setPtab]=useState<"over"|"rec"|"pay"|"crew"|"photo"|"work"|"co"|"hours"|"dec"|"info"|"access"|"stores"|"docs"|"profit"|"review"|"settings">("over");
+ const [ptab,setPtab]=useState<"over"|"rec"|"pay"|"crew"|"photo"|"work"|"co"|"hours"|"dec"|"info"|"access"|"stores"|"docs"|"profit"|"review"|"settings"|"punch">("over");
  const [openWork,setOpenWork]=useState<string|null>(null);
  const [storeF,setStoreF]=useState<string>(""); // фільтр чеків за магазином
  useEffect(()=>{setStoreF("")},[openId]);
@@ -1211,7 +1211,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
      const fresh=(k:string)=>freshRows([cur]).some(f=>f.tab===k);
      const nu=(k:string)=>fresh(k)?<Badge tone="orange">НОВЕ</Badge>:undefined;
      const due=dueNowOf(cur,t);
-     const TITLES:Record<typeof ptab,string>={over:"",rec:"Матеріали й чеки",pay:"Оплати",crew:"Команда й години",photo:"Фото проєкту",work:"Перелік робіт",co:"Доплати",hours:"Бюджет годин",dec:"Рішення клієнта",info:"Деталі проєкту",access:"Доступ до об’єкта",stores:"Найближчі магазини",docs:"Рахунок і PDF",profit:"Прибуток детально",review:"Відгук клієнта",settings:"Налаштування проєкту"};
+     const TITLES:Record<typeof ptab,string>={over:"",rec:"Матеріали й чеки",pay:"Оплати",crew:"Команда й години",photo:"Фото проєкту",work:"Перелік робіт",co:"Доплати",hours:"Бюджет годин",dec:"Рішення клієнта",info:"Деталі проєкту",access:"Доступ до об’єкта",stores:"Найближчі магазини",docs:"Рахунок і PDF",profit:"Прибуток детально",review:"Відгук клієнта",settings:"Налаштування проєкту",punch:"Доробки та здача"};
      const nCo=(cur.changes||[]).length,nDec=(cur.decisions||[]).length,hb=cur.own?null:hoursBudget(cur);
      const share=async()=>{try{if(navigator.share){await navigator.share({title,text:`${title} — ${cur.client||""}`});return}}catch{return}try{await navigator.clipboard.writeText(`${title} — ${cur.client||""}`);setMsg("Скопійовано.")}catch{}};
      if(ptab!=="over")return <div className="qmh"><div className="qmh-page" style={{paddingBottom:0}}>
@@ -1264,6 +1264,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
          {hb&&<Row onClick={()=>setPtab("hours")} icon={<Clock size={18}/>} iconBg="#FF9500" title="Бюджет годин" sub={`${hb.used} з ${hb.plan} год`} end={hb.level==="ok"?`${hb.pct}%`:<Badge tone={hb.level==="over"?"red":"orange"}>{hb.pct}%</Badge>}/>}
          {!cur.own&&<Row onClick={()=>setPtab("dec")} icon={<CheckSquare size={18}/>} iconBg="#5856D6" title="Рішення клієнта" end={nDec||undefined}/>}
          <Row onClick={()=>setPtab("photo")} icon={<ImageIcon size={18}/>} iconBg="#32ADE6" title="Фото проєкту" end={nu("photo")??((cur.photos||[]).length||undefined)}/>
+         <Row onClick={()=>setPtab("punch")} icon={<ClipboardCheck size={18}/>} iconBg="#34C759" title="Доробки та здача" sub="Список доробок і підпис клієнта"/>
        </div>
        <div className="qm2-caption">Інформація</div>
        <div className="qm2-list">
@@ -1471,9 +1472,10 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
    {!apple&&show("pay")&&!cur.own&&t.balance>0.005&&<DueNowPanel st={cur} t={t} onPatch={update}/>}
    {!apple&&show("pay")&&scheduleEl}
 
-   {show("crew")&&<div id="crew-panel"><CrewPanel st={cur} all={list} onPatch={update} forceOpen={apple}/></div>}
-   {show("crew")&&<WorkerLinks user={user} st={cur}/>}
-   {show("crew")&&<section className="panel"><ShopList key={"p"+cur.id} kind="punch" call={shopCall}/><SignoffBox user={user} st={cur} phone={findClient(clientBook,cur.client,cur.clientId)?.phone}/></section>}
+   {show("crew")&&<div id="crew-panel"><CrewPanel st={cur} all={list} onPatch={update} forceOpen={apple} apple={apple}/></div>}
+   {show("crew")&&(apple?<div className="qmh"><div className="qm2-caption">Доступ працівників</div></div>:null)}
+   {show("crew")&&<div className="qmSub qmLinks"><WorkerLinks user={user} st={cur}/></div>}
+   {(apple?ptab==="punch":true)&&<section className="panel"><ShopList key={"p"+cur.id} kind="punch" call={shopCall}/><SignoffBox user={user} st={cur} phone={findClient(clientBook,cur.client,cur.clientId)?.phone}/></section>}
    {sub("review")&&<div className="qmSub"><ReviewAsk st={cur} phone={findClient(clientBook,cur.client,cur.clientId)?.phone} done={stOf(cur)==="done"} onPatch={update}/></div>}
    {show("photo")&&<StatementPhotos st={cur} onPatch={update} forceOpen={apple}/>}
 

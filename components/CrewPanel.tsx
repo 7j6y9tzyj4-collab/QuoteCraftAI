@@ -4,15 +4,19 @@ import {crewSummary,isFresh} from "@/lib/statement";
 import FoldTitle from "@/components/FoldTitle";
 import {useFold} from "@/lib/useFold";
 import DateInput from "@/components/DateInput";
+import {useState} from "react";
+import {Clock,Banknote,CirclePlus,UserPlus,ChevronRight} from "lucide-react";
+import {Row,Badge,Avatar,Segmented} from "@/components/qm2/ui";
 
 const money=(n:number)=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(n||0);
 const today=()=>new Date().toLocaleDateString("en-US",{month:"2-digit",day:"2-digit",year:"numeric"});
 const uid=()=>crypto.randomUUID();
 
 // Команда проєкту: я і помічники, години по днях, нараховано / виплачено / винен.
-export default function CrewPanel({st,all,onPatch,forceOpen=false}:{st:Statement;all:Statement[];onPatch:(p:Partial<Statement>)=>void;forceOpen?:boolean}){
+export default function CrewPanel({st,all,onPatch,forceOpen=false,apple=false}:{st:Statement;all:Statement[];onPatch:(p:Partial<Statement>)=>void;forceOpen?:boolean;apple?:boolean}){
   const crew=st.crew||[];const log=st.workLog||[];const pay=st.payouts||[];
   const [open,toggle]=useFold("crew",false);
+  const [openId,setOpenId]=useState("");const [who,setWho]=useState<string>("all");
   const sm=crewSummary(st);
   // ставка: беремо з інших проєктів, де вже є людина з таким ім'ям
   const knownRate=(name:string)=>{
@@ -35,6 +39,104 @@ export default function CrewPanel({st,all,onPatch,forceOpen=false}:{st:Statement
 
   const totalH=Math.round(sm.rows.reduce((a,r)=>a+r.hours,0)*10)/10;const owedAll=sm.rows.filter(r=>!r.self).reduce((a,r)=>a+r.owed,0);
   const fresh=log.some(isFresh);
+  // ---- Apple theme: same data and handlers, QuoteMaister 2.0 layout (money card, quick actions, compact lists, tap to edit) ----
+  if(apple){
+    const key=(d:string)=>{const m=String(d||"").match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);return m?`${m[3]}-${m[1].padStart(2,"0")}-${m[2].padStart(2,"0")}`:String(d||"")};
+    const hoursLog=log.filter(w=>w.amount===undefined&&(who==="all"||w.workerId===who));
+    const extras=log.filter(w=>w.amount!==undefined);
+    const days=Array.from(new Set(hoursLog.map(w=>w.date))).sort((a,b)=>key(b).localeCompare(key(a)));
+    const add=(e:WorkEntry)=>{onPatch({workLog:[...log,e]});setOpenId(e.id)};
+    const addHours=()=>{if(!crew.length)return;add({id:uid(),date:today(),workerId:(who!=="all"&&crew.some(c=>c.id===who)?who:crew[0].id),hours:0})};
+    const addExtra=()=>{if(!crew.length)return;add({id:uid(),date:today(),workerId:(crew.find(c=>!c.self)||crew[0]).id,hours:0,amount:0})};
+    const addPayout=()=>{if(!crew.length)return;const id=uid();onPatch({payouts:[...pay,{id,date:today(),workerId:(crew.find(c=>!c.self)||crew[0]).id,amount:0,method:"Zelle"}]});setOpenId(id)};
+    const chev=(on:boolean)=><ChevronRight size={18} className="qm2-chev" style={on?{transform:"rotate(90deg)"}:undefined}/>;
+    const whoSel=(v:string,on:(id:string)=>void)=><select value={v} onChange={e=>on(e.target.value)}>{crew.map(c=><option key={c.id} value={c.id}>{c.name||"Без імені"}</option>)}</select>;
+    const entry=(w:WorkEntry)=>{const on=openId===w.id;const isX=w.amount!==undefined;return <div key={w.id} data-rid={w.id} className="qmPay">
+      <button className="qm2-row noicon" onClick={()=>setOpenId(on?"":w.id)} aria-expanded={on}>
+        <span className="qm2-row-main"><span className="qm2-row-title" style={{display:"block"}}>{names(w.workerId)}{isX?<span className="qm2-row-sub"> · {w.date}</span>:null}</span>
+          <span className="qm2-row-sub" style={{display:"block",whiteSpace:"normal"}}>{w.note?w.note+" · ":""}{w.by?`записав ${w.by}`:"записав ти"}</span></span>
+        {isFresh(w)&&<Badge tone="orange">НОВЕ</Badge>}
+        <span className="qm2-row-end">{isX?money(Number(w.amount)||0):`${Number(w.hours)||0} год`}</span>{chev(on)}
+      </button>
+      {on&&<div className="qmPayForm qmh-legacy">
+        <DateInput value={w.date} onChange={v=>setLog(w.id,{date:v})}/>
+        {whoSel(w.workerId,id=>setLog(w.id,{workerId:id}))}
+        {isX?<input type="number" inputMode="decimal" min="0" step="5" value={w.amount||""} placeholder="$" onChange={e=>setLog(w.id,{amount:Math.max(0,Number(e.target.value)||0)})}/>
+          :<input type="number" inputMode="decimal" min="0" step="0.5" value={w.hours||""} placeholder="год" onChange={e=>setLog(w.id,{hours:Math.max(0,Number(e.target.value)||0)})}/>}
+        <button className="remove" aria-label="Видалити запис" onClick={()=>onPatch({workLog:log.filter(x=>x.id!==w.id)})}>×</button>
+        <input style={{gridColumn:"1 / -1"}} placeholder={isX?"За що доплата (трак, бензин…)":"Що робили (необов'язково)"} value={w.note||""} onChange={e=>setLog(w.id,{note:e.target.value})}/>
+      </div>}
+    </div>};
+    return <div className="qmh">
+      <section className="qm2-fin" aria-label="Команда: гроші">
+        <div className="qm2-fin-label">Винен помічникам</div>
+        <div className="qm2-fin-big" style={sm.helperOwed>0.5?{color:"#FFB340"}:undefined}>{money(sm.helperOwed)}</div>
+        <div className="qm2-fin-grid" style={{gridTemplateColumns:"repeat(3,minmax(0,1fr))"}}>
+          <div><span className="qm2-fin-label">Години</span><b>{sm.hours}</b></div>
+          <div><span className="qm2-fin-label">Зароблено</span><b>{money(sm.cost)}</b></div>
+          <div><span className="qm2-fin-label">Виплачено</span><b>{money(sm.paid)}</b></div>
+        </div>
+      </section>
+      {crew.length>0&&<div className="qm2-actions4" style={{gridTemplateColumns:"repeat(3,1fr)"}}>
+        <button onClick={addHours}><Clock size={20}/><span>Години</span></button>
+        <button onClick={addPayout}><Banknote size={20}/><span>Виплата</span></button>
+        <button onClick={addExtra}><CirclePlus size={20}/><span>Доплата</span></button>
+      </div>}
+
+      <div className="qm2-caption">Працівники</div>
+      <div className="qm2-list">
+        {sm.rows.map(r=>{const c=crew.find(x=>x.id===r.id)!;const on=openId===r.id;return <div key={r.id} className="qmPay">
+          <button className="qm2-row" onClick={()=>setOpenId(on?"":r.id)} aria-expanded={on}>
+            <Avatar name={r.name||"?"}/>
+            <span className="qm2-row-main"><span className="qm2-row-title" style={{display:"block"}}>{r.name||"Без імені"}{r.self?" (я)":""}</span>
+              <span className="qm2-row-sub" style={{display:"block"}}>{r.rate>0?`$${r.rate}/год · `:""}{r.hours} год</span></span>
+            {!r.self&&<span className="qm2-row-end" style={{color:r.owed>0.005?"var(--red-text)":r.owed<-0.005?"#C93400":undefined}}>{Math.abs(r.owed)>0.005?money(r.owed):"сплачено"}</span>}{chev(on)}
+          </button>
+          {on&&<div className="qmPayForm qmh-legacy">
+            <input placeholder={c.self?"Я":"Ім'я помічника"} value={c.name} onChange={e=>setCrew(c.id,{name:e.target.value})}/>
+            <input type="number" inputMode="decimal" min="0" step="0.5" placeholder="$/год" value={c.rate||""} onChange={e=>setCrew(c.id,{rate:Math.max(0,Number(e.target.value)||0)})}/>
+            {!r.self&&<small style={{gridColumn:"1 / -1",color:"#636366",fontSize:14,lineHeight:1.4}}>За роботу {money(r.accrued)}{r.reimb>0?` + за чеки з його картки ${money(r.reimb)}`:""}{r.paid>0?` − виплачено ${money(r.paid)}`:""} = {r.owed<-0.005?"переплачено":"винен"} {money(Math.abs(r.owed))}</small>}
+            {usedIds.has(c.id)?<small style={{gridColumn:"1 / -1",color:"#8E8E93",fontSize:13}}>Є записи годин або виплат — спершу видали їх, тоді можна прибрати людину.</small>
+              :<button className="remove" style={{gridColumn:"1 / -1",justifySelf:"end"}} aria-label="Прибрати з команди" onClick={()=>delCrew(c.id)}>×</button>}
+          </div>}
+        </div>})}
+        {crew.length===0&&<Row icon={<UserPlus size={18}/>} iconBg="#007AFF" title="Додати себе" onClick={()=>addPerson("Я",true)} chevron={false}/>}
+        <Row icon={<UserPlus size={18}/>} iconBg="#34C759" title="Додати людину" onClick={()=>{const id=uid();onPatch({crew:[...crew,{id,name:"",rate:0}]});setOpenId(id)}} chevron={false}/>
+        {suggest.map(n=><Row key={n} icon={<UserPlus size={18}/>} iconBg="#8E8E93" title={`Додати: ${n}`} sub={knownRate(n)?`$${knownRate(n)}/год, як на інших проєктах`:undefined} onClick={()=>addPerson(n)} chevron={false}/>)}
+      </div>
+
+      {crew.length>0&&<>
+        <div className="qm2-caption">Години</div>
+        {crew.length>1&&<><Segmented label="Працівник" wrap value={who} onChange={setWho} options={[{value:"all",label:"Усі"},...crew.map(c=>({value:c.id,label:c.name||"Без імені"}))]}/><div className="qm2-space"/></>}
+        {days.length===0&&<div className="qm2-list"><div className="qm2-row noicon"><span className="qm2-row-sub">Годин ще не записано.</span></div></div>}
+        {days.map(d=>{const rows=hoursLog.filter(w=>w.date===d);return <div key={d}>
+          <div className="qmDay"><span>{d}</span><span>{Math.round(rows.reduce((a,w)=>a+(Number(w.hours)||0),0)*10)/10} год</span></div>
+          <div className="qm2-list">{rows.map(entry)}</div>
+        </div>})}
+
+        {extras.length>0&&<><div className="qm2-caption">Доплати помічникам</div><div className="qm2-list">{extras.map(entry)}</div></>}
+
+        <div className="qm2-caption">Виплати</div>
+        <div className="qm2-list">
+          {pay.length===0&&<div className="qm2-row noicon"><span className="qm2-row-sub">Виплат ще не було.</span></div>}
+          {pay.map(x=>{const on=openId===x.id;return <div key={x.id} className="qmPay">
+            <button className="qm2-row noicon" onClick={()=>setOpenId(on?"":x.id)} aria-expanded={on}>
+              <span className="qm2-row-main"><span className="qm2-row-title" style={{display:"block"}}>{names(x.workerId)}</span>
+                <span className="qm2-row-sub" style={{display:"block"}}>{x.date} · {x.method||<span style={{color:"#C93400"}}>як виплатив?</span>}</span></span>
+              <span className="qm2-row-end">{money(Number(x.amount)||0)}</span>{chev(on)}
+            </button>
+            {on&&<div className="qmPayForm qmh-legacy">
+              <DateInput value={x.date} onChange={v=>setPay(x.id,{date:v})}/>
+              {whoSel(x.workerId,id=>setPay(x.id,{workerId:id}))}
+              <input type="number" inputMode="decimal" min="0" step="0.01" value={x.amount||""} placeholder="$" onChange={e=>setPay(x.id,{amount:Math.max(0,Number(e.target.value)||0)})}/>
+              <button className="remove" aria-label="Видалити виплату" onClick={()=>onPatch({payouts:pay.filter(y=>y.id!==x.id)})}>×</button>
+              <select style={{gridColumn:"1 / -1"}} value={x.method||""} onChange={e=>setPay(x.id,{method:e.target.value||undefined})}><option value="">Як виплатив?</option>{PAYOUT_METHODS.map(m=><option key={m} value={m}>{m}</option>)}</select>
+            </div>}
+          </div>})}
+        </div>
+      </>}
+    </div>;
+  }
   return <section className="panel">
     <div className="head"><FoldTitle open={open||fresh||forceOpen} onToggle={toggle} title="👷 Команда й години" summary={`${totalH} год${owedAll>0.5?` · винен помічникам $${Math.round(owedAll)}`:""}`}/></div>
     {(open||fresh||forceOpen)&&<>
