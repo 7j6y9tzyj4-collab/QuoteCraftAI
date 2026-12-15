@@ -238,3 +238,10 @@ main.shared .qmroot summary { min-height: 32px; }
 .shell.app.apple .qmRecForm > div > div:first-child { display: none; }
 .shell.app.apple .qmRecForm select { min-height: 44px; font-size: 15px !important; padding: 0 10px !important; }
 .shell.app.apple .qmRecForm.own > div { grid-template-columns: minmax(0, 1fr) 44px !important; }
+
+/* ---- Payments section (Apple theme): history rows open an edit strip; old panels open under the grouped list ---- */
+.shell.app.apple .qmPay + .qmPay { border-top: 1px solid var(--sep); }
+.shell.app.apple .qmPayForm { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; padding: 2px 16px 14px; }
+.shell.app.apple .qmPayForm .remove { justify-self: end; }
+.shell.app.apple .qmPaySec { margin-top: 12px; }
+.shell.app.apple .qmPaySec .panel, .shell.app.apple .qmPaySec .total { margin-bottom: 0; }

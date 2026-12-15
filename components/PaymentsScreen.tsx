@@ -2,7 +2,7 @@
 import {qmConfirm} from "@/components/qm2/dialog";
 import {useEffect,useRef,useState,type DragEvent} from "react";
 import {createPortal} from "react-dom";
-import {Camera,Files,Plus,Search,MapPin,ClipboardPaste,CalendarDays,Clock,BarChart3,Wrench,Phone,MessageCircle,Navigation,Share,DollarSign,Package,HardHat,Image as ImageIcon,ListTodo,Receipt as ReceiptIcon,Trash2,ChevronRight} from "lucide-react";
+import {Camera,Files,Plus,Search,MapPin,ClipboardPaste,CalendarDays,Clock,BarChart3,Wrench,Phone,MessageCircle,Navigation,Share,DollarSign,Package,HardHat,Image as ImageIcon,ListTodo,Receipt as ReceiptIcon,Trash2,ChevronRight,Wallet,FileText,FileDown,Send,Link2,Globe} from "lucide-react";
 import {Badge,Segmented,Row,BackBar} from "@/components/qm2/ui";
 import {nativeDocScan} from "@/lib/nativeApp";
 import {isMatFeeLine,matFeePctOfLine} from "@/lib/matFee";
@@ -128,6 +128,8 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
  const [pq,setPq]=useState("");
  const [addOpen,setAddOpen]=useState(false);
  const [openRec,setOpenRec]=useState<string|null>(null);
+ const [openPay,setOpenPay]=useState<string|null>(null);
+ const [paySec,setPaySec]=useState<""|"due"|"sched"|"calc"|"docs">("");
  // opening a project or one of its sections starts at the top; `.shell.app>main` is the scroll container (globals.css)
  useEffect(()=>{if(!apple)return;try{document.querySelector(".shell.app>main")?.scrollTo(0,0);window.scrollTo(0,0)}catch{}},[ptab,openId,apple]);
  const schedJobs=useScheduleJobs(user);
@@ -1154,6 +1156,38 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
  const show=(k:typeof ptab)=>!apple||ptab===k;
  const shopCall=async(x:any)=>{const r=await fetch("/api/shop",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...x,sid:cur.id})});const j=await r.json();if(!r.ok)throw new Error(j.error);return j};
 
+ // totals and document actions as elements: the classic themes show them under the project, the Apple theme in «Payments»
+ const shareInvoice=async()=>{if(!user)return;
+     try{const link=await invoiceLink(user,cur);
+       const nav=navigator as Navigator&{share?:(d:ShareData)=>Promise<void>};
+       if(nav.share&&/iPhone|iPad|Android/i.test(navigator.userAgent)){try{await nav.share({text:link});setMsg("Посилання на рахунок: "+link);return}catch{}}
+       try{await navigator.clipboard.writeText(link);setMsg("Посилання на рахунок скопійовано: "+link)}catch{setMsg("Посилання на рахунок: "+link)}
+     }catch(e){setMsg("Не вдалося: "+(e instanceof Error?e.message:String(e)))}};
+ const sharePortal=async()=>{if(!user)return;
+     try{const link=await clientPortalLink(user,cur.client,cur.clientId);
+       const nav=navigator as Navigator&{share?:(d:ShareData)=>Promise<void>};
+       if(nav.share&&/iPhone|iPad|Android/i.test(navigator.userAgent)){try{await nav.share({text:link});setMsg("Кабінет клієнта: "+link);return}catch{}}
+       try{await navigator.clipboard.writeText(link);setMsg(`Кабінет клієнта «${cur.client}» (усі його проєкти й залишки) скопійовано: `+link)}catch{setMsg("Кабінет клієнта: "+link)}
+     }catch(e){setMsg("Не вдалося: "+(e instanceof Error?e.message:String(e)))}};
+ const scheduleEl=<PaymentSchedule st={cur} contractTotal={plan?Math.round((plan.total+(cur.changes||[]).filter(c=>c.status==="accepted").reduce((a,c)=>a+c.lines.reduce((b,l)=>b+(Number(l.amount)||0),0),0))*100)/100:t.total} depositPct={linked?.depositPct} onPatch={update}/>;
+ const totalEl=
+   <section className="total">
+     <div><span>Робота</span><span>{money(t.labor)}</span></div>
+     {t.included?<div><span>Матеріали входять у ціну <small className="muted">(чеки {money(t.receipts)} — твої витрати)</small></span><span>—</span></div>
+       :t.fixed?<><div><span>Матеріали (за естімейтом)</span><span>{money(t.matPlan)}</span></div>{t.matOver>0&&<div><span>+ Матеріали понад естімейт</span><span>{money(t.matOver)}</span></div>}</>
+       :<div><span>Матеріали за чеками</span><span>{money(t.materials)}</span></div>}
+     {t.matFee>0&&<div><span>Закупівля й доставка матеріалів ({t.matFeePct}%)</span><span>{money(t.matFee)}</span></div>}
+     <div><span>Разом</span><b>{money(t.total)}</b></div>
+     <div><span>Отримано</span><span>−{money(t.paid)}</span></div>
+     <div className="grand"><span>{t.balance>=0?"Залишок до оплати":"Переплата"}</span><b>{money(Math.abs(t.balance))}</b></div>
+   </section>;
+ const docsEl=<>
+   {cur.receipts.some(r=>r.photoPath||r.photoData)&&<label className="noPrint" style={{display:"flex",gap:8,alignItems:"center",margin:"0 4px 10px"}}><input type="checkbox" style={{width:"auto"}} checked={withPhotos} onChange={e=>setWithPhotos(e.target.checked)}/>Додати фото чеків у PDF</label>}
+   <div className="actions noPrint"><button className="primary" disabled={busy} onClick={()=>pdf(false)}>Завантажити PDF</button><button className="secondary" disabled={busy} onClick={()=>pdf(true)}>Надіслати PDF</button></div>
+   {user&&<div className="actions noPrint" style={{marginTop:8}}><button className="secondary" disabled={busy} onClick={shareInvoice}>🔗 Рахунок клієнту (посилання, завжди свіжі цифри)</button></div>}
+   {user&&!cur.own&&cur.client&&<div className="actions noPrint" style={{marginTop:8}}><button className="secondary" disabled={busy} onClick={sharePortal}>👤 Кабінет клієнта — усі проєкти {cur.client} одним посиланням</button></div>}
+   {cur.receipts.some(r=>r.photoPath||r.photoData)&&<div className="actions noPrint" style={{marginTop:8}}><button className="secondary" disabled={busy} onClick={receiptsPdf}>📥 Скачати всі чеки проєкту (PDF)</button></div>}
+ </>;
  return <>
    {!apple&&<div className="screenbar noPrint"><button onClick={()=>setOpenId(null)}>← {apple?"Проєкти":"Список"}</button><b>{apple?"":"Розрахунок"}</b><button onClick={remove} style={{color:"#b42318"}}>Видалити</button></div>}
    {apple&&(()=>{const p=profitOf(cur);const st=stOf(cur);const m=STATUS_META[st];
@@ -1200,6 +1234,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
              <Row onClick={()=>setPtab("pay")} icon={<DollarSign size={18}/>} iconBg="#34C759" title="Оплати" sub={due.now>0.5?`Пора взяти ${money(due.now)}`:undefined} end={nu("pay")??cur.payments.length}/>
              <Row onClick={()=>setPtab("rec")} icon={<Package size={18}/>} iconBg="#FF9500" title="Матеріали й чеки" sub={`${cur.receipts.length} чек.`} end={nu("rec")??money(t.receipts)}/>
              <Row onClick={()=>setPtab("crew")} icon={<HardHat size={18}/>} iconBg="#5856D6" title="Команда й години" sub={p.cost>0?`помічники ${money(p.cost)}`:undefined} end={nu("crew")}/>
+             <Row onClick={()=>{setPaySec("docs");setPtab("pay")}} icon={<FileText size={18}/>} iconBg="#007AFF" title="Рахунок клієнту та PDF"/>
            </div>
          </div>
          <div>
@@ -1312,7 +1347,65 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
      </>}
    </section>}
 
-   {show("pay")&&<section className="panel">
+   {apple&&ptab==="pay"&&(()=>{const pct=t.total>0?Math.max(0,Math.min(100,Math.round(t.paid/t.total*100))):0;const due=dueNowOf(cur,t);const hasPhotos=cur.receipts.some(r=>r.photoPath||r.photoData);
+     const sec=(k:typeof paySec)=>setPaySec(paySec===k?"":k);const turn=(k:typeof paySec)=>paySec===k?{transform:"rotate(90deg)"}:undefined;
+     const addPay=()=>{const id=uid();setPay(true);update({payments:[...cur.payments,{id,date:today(),amount:0,method:"Zelle"}]});setOpenPay(id)};
+     // Same building blocks as the home screen: money card, primary button, grouped lists. Amounts keep their cents.
+     return <div className="qmh">
+       <section className="qm2-fin" aria-label="Оплата проєкту">
+         <div className="qm2-fin-label">{t.balance>=0?"Залишок до оплати":"Переплата"}</div>
+         <div className="qm2-fin-big" style={t.balance>0.5?{color:"#FFB340"}:undefined}>{money(Math.abs(t.balance))}</div>
+         <div className="qm2-fin-grid">
+           <div><span className="qm2-fin-label">Загальна сума</span><b>{money(t.total)}</b></div>
+           <div><span className="qm2-fin-label">Отримано</span><b>{money(t.paid)}</b></div>
+         </div>
+         <div style={{marginTop:14}}>
+           <div className="qm2-fin-label" style={{display:"flex",justifyContent:"space-between"}}><span>Оплачено</span><span className="qm2-num">{pct}%</span></div>
+           <div className="qm2-progress" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} style={{background:"rgba(255,255,255,0.16)"}}><i style={{width:`${pct}%`,background:"#34C759"}}/></div>
+         </div>
+       </section>
+       <div className="qm2-space"/>
+       <button className="qm2-primary" onClick={addPay}><Plus size={22} strokeWidth={2.4}/>Додати оплату</button>
+
+       <div className="qm2-caption">Отримані платежі</div>
+       <div className="qm2-list">
+         {cur.payments.length===0&&<div className="qm2-row noicon"><span className="qm2-row-sub">Оплат ще не було.</span></div>}
+         {cur.payments.map((p:Payment)=>{const on=openPay===p.id;return <div key={p.id} className="qmPay">
+           <button className="qm2-row" onClick={()=>setOpenPay(on?null:p.id)} aria-expanded={on}>
+             <span className="qm2-row-ico" style={{background:"#34C759"}}><DollarSign size={18}/></span>
+             <span className="qm2-row-main"><span className="qm2-row-title qm2-num" style={{display:"block"}}>{money(Number(p.amount)||0)}</span><span className="qm2-row-sub" style={{display:"block"}}>{p.date}{p.method?` · ${p.method}`:""}</span></span>
+             <ChevronRight size={18} className="qm2-chev" style={on?{transform:"rotate(90deg)"}:undefined}/>
+           </button>
+           {on&&<div className="qmPayForm qmh-legacy">
+             <DateInput value={p.date} onChange={v=>setLine<Payment>("payments",p.id,{date:v})}/>
+             <select value={p.method} onChange={e=>setLine<Payment>("payments",p.id,{method:e.target.value})}>{METHODS.map(m=><option key={m}>{m}</option>)}</select>
+             <input type="number" inputMode={Number(p.amount)<0?undefined:"decimal"} step="0.01" value={p.amount} onChange={e=>setLine<Payment>("payments",p.id,{amount:Number(e.target.value)||0})}/>
+             <button className="remove" aria-label="Видалити оплату" onClick={()=>delLine("payments",p.id)}>×</button>
+           </div>}
+         </div>})}
+       </div>
+
+       <div className="qm2-caption">Рахунок і розрахунок</div>
+       <div className="qm2-list">
+         {!cur.own&&t.balance>0.005&&<button className="qm2-row" onClick={()=>sec("due")} aria-expanded={paySec==="due"}><span className="qm2-row-ico" style={{background:"#FF9500"}}><Wallet size={18}/></span><span className="qm2-row-main"><span className="qm2-row-title" style={{display:"block"}}>До оплати зараз</span><span className="qm2-row-sub" style={{display:"block"}}>{due.partial?"частина, решта після завершення":"весь залишок"}</span></span><span className="qm2-row-end">{money(due.now)}</span><ChevronRight size={18} className="qm2-chev" style={turn("due")}/></button>}
+         <button className="qm2-row" onClick={()=>sec("sched")} aria-expanded={paySec==="sched"}><span className="qm2-row-ico" style={{background:"#FF3B30"}}><CalendarDays size={18}/></span><span className="qm2-row-main"><span className="qm2-row-title" style={{display:"block"}}>Графік оплат</span><span className="qm2-row-sub" style={{display:"block"}}>{(cur.schedule||[]).length?`етапів: ${(cur.schedule||[]).length}`:"не задано"}</span></span><ChevronRight size={18} className="qm2-chev" style={turn("sched")}/></button>
+         <button className="qm2-row" onClick={()=>sec("calc")} aria-expanded={paySec==="calc"}><span className="qm2-row-ico" style={{background:"#5856D6"}}><ListTodo size={18}/></span><span className="qm2-row-main"><span className="qm2-row-title" style={{display:"block"}}>Детальний розрахунок</span><span className="qm2-row-sub" style={{display:"block"}}>робота, матеріали, отримано</span></span><ChevronRight size={18} className="qm2-chev" style={turn("calc")}/></button>
+         <button className="qm2-row" onClick={()=>sec("docs")} aria-expanded={paySec==="docs"}><span className="qm2-row-ico" style={{background:"#007AFF"}}><FileText size={18}/></span><span className="qm2-row-main"><span className="qm2-row-title" style={{display:"block"}}>Рахунок клієнту та PDF</span></span><ChevronRight size={18} className="qm2-chev" style={turn("docs")}/></button>
+       </div>
+       {paySec==="due"&&!cur.own&&t.balance>0.005&&<div className="qmh-legacy qmPaySec"><DueNowPanel st={cur} t={t} onPatch={update}/></div>}
+       {paySec==="sched"&&<div className="qmh-legacy qmPaySec">{scheduleEl}</div>}
+       {paySec==="calc"&&<div className="qmh-legacy qmPaySec">{totalEl}</div>}
+       {paySec==="docs"&&<><div className="qm2-space"/>
+         {hasPhotos&&<label className="qm2-row noicon" style={{background:"var(--card)",borderRadius:18,marginBottom:10,boxShadow:"var(--shadow)"}}><span className="qm2-row-main"><span className="qm2-row-title" style={{display:"block"}}>Додати фото чеків у PDF</span></span><input type="checkbox" className="qm2-switch" checked={withPhotos} onChange={e=>setWithPhotos(e.target.checked)}/></label>}
+         <div className="qm2-list">
+           <Row icon={<FileDown size={18}/>} iconBg="#FF3B30" title="Завантажити PDF" onClick={busy?undefined:()=>pdf(false)}/>
+           <Row icon={<Send size={18}/>} iconBg="#34C759" title="Надіслати PDF" onClick={busy?undefined:()=>pdf(true)}/>
+           {user&&<Row icon={<Link2 size={18}/>} iconBg="#007AFF" title="Рахунок клієнту" sub="Посилання, завжди свіжі цифри" onClick={busy?undefined:shareInvoice}/>}
+           {user&&!cur.own&&cur.client&&<Row icon={<Globe size={18}/>} iconBg="#5856D6" title="Кабінет клієнта" sub={`Усі проєкти ${cur.client} одним посиланням`} onClick={busy?undefined:sharePortal}/>}
+           {hasPhotos&&<Row icon={<ReceiptIcon size={18}/>} iconBg="#FF9500" title="Усі чеки проєкту (PDF)" onClick={busy?undefined:receiptsPdf}/>}
+         </div></>}
+     </div>})()}
+   {!apple&&show("pay")&&<section className="panel">
      <div className="head"><FoldTitle open={fPay||apple} onToggle={tPay} title="Оплати клієнта" summary={`${cur.payments.length} опл. · ${money(t.paid)}`}/><button className="add" onClick={()=>{setPay(true);update({payments:[...cur.payments,{id:uid(),date:today(),amount:0,method:"Zelle"}]})}}>＋ Оплата</button></div>
      {(fPay||apple)&&<>
      {cur.payments.map((p:Payment)=><div key={p.id} style={{display:"grid",gridTemplateColumns:"130px 1fr 110px 42px",gap:8,marginTop:8}}>
@@ -1324,8 +1417,8 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
      </>}
    </section>}
 
-   {show("pay")&&!cur.own&&t.balance>0.005&&<DueNowPanel st={cur} t={t} onPatch={update}/>}
-   {show("pay")&&<PaymentSchedule st={cur} contractTotal={plan?Math.round((plan.total+(cur.changes||[]).filter(c=>c.status==="accepted").reduce((a,c)=>a+c.lines.reduce((b,l)=>b+(Number(l.amount)||0),0),0))*100)/100:t.total} depositPct={linked?.depositPct} onPatch={update}/>}
+   {!apple&&show("pay")&&!cur.own&&t.balance>0.005&&<DueNowPanel st={cur} t={t} onPatch={update}/>}
+   {!apple&&show("pay")&&scheduleEl}
 
    {show("crew")&&<div id="crew-panel"><CrewPanel st={cur} all={list} onPatch={update} forceOpen={apple}/></div>}
    {show("crew")&&<WorkerLinks user={user} st={cur}/>}
@@ -1336,33 +1429,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
    {show("over")&&<section className="panel"><label>Примітка в PDF<textarea rows={3} value={cur.notes} onChange={e=>update({notes:e.target.value})}/></label></section>}
 
    {toastEl}{msg&&<MsgBox msg={msg}/>}
-   {(!apple||ptab==="over"||ptab==="pay")&&<>
-   <section className="total">
-     <div><span>Робота</span><span>{money(t.labor)}</span></div>
-     {t.included?<div><span>Матеріали входять у ціну <small className="muted">(чеки {money(t.receipts)} — твої витрати)</small></span><span>—</span></div>
-       :t.fixed?<><div><span>Матеріали (за естімейтом)</span><span>{money(t.matPlan)}</span></div>{t.matOver>0&&<div><span>+ Матеріали понад естімейт</span><span>{money(t.matOver)}</span></div>}</>
-       :<div><span>Матеріали за чеками</span><span>{money(t.materials)}</span></div>}
-     {t.matFee>0&&<div><span>Закупівля й доставка матеріалів ({t.matFeePct}%)</span><span>{money(t.matFee)}</span></div>}
-     <div><span>Разом</span><b>{money(t.total)}</b></div>
-     <div><span>Отримано</span><span>−{money(t.paid)}</span></div>
-     <div className="grand"><span>{t.balance>=0?"Залишок до оплати":"Переплата"}</span><b>{money(Math.abs(t.balance))}</b></div>
-   </section>
-   {cur.receipts.some(r=>r.photoPath||r.photoData)&&<label className="noPrint" style={{display:"flex",gap:8,alignItems:"center",margin:"0 4px 10px"}}><input type="checkbox" style={{width:"auto"}} checked={withPhotos} onChange={e=>setWithPhotos(e.target.checked)}/>Додати фото чеків у PDF</label>}
-   <div className="actions noPrint"><button className="primary" disabled={busy} onClick={()=>pdf(false)}>Завантажити PDF</button><button className="secondary" disabled={busy} onClick={()=>pdf(true)}>Надіслати PDF</button></div>
-   {user&&<div className="actions noPrint" style={{marginTop:8}}><button className="secondary" disabled={busy} onClick={async()=>{
-     try{const link=await invoiceLink(user,cur);
-       const nav=navigator as Navigator&{share?:(d:ShareData)=>Promise<void>};
-       if(nav.share&&/iPhone|iPad|Android/i.test(navigator.userAgent)){try{await nav.share({text:link});setMsg("Посилання на рахунок: "+link);return}catch{}}
-       try{await navigator.clipboard.writeText(link);setMsg("Посилання на рахунок скопійовано: "+link)}catch{setMsg("Посилання на рахунок: "+link)}
-     }catch(e){setMsg("Не вдалося: "+(e instanceof Error?e.message:String(e)))}}}>🔗 Рахунок клієнту (посилання, завжди свіжі цифри)</button></div>}
-   {user&&!cur.own&&cur.client&&<div className="actions noPrint" style={{marginTop:8}}><button className="secondary" disabled={busy} onClick={async()=>{
-     try{const link=await clientPortalLink(user,cur.client,cur.clientId);
-       const nav=navigator as Navigator&{share?:(d:ShareData)=>Promise<void>};
-       if(nav.share&&/iPhone|iPad|Android/i.test(navigator.userAgent)){try{await nav.share({text:link});setMsg("Кабінет клієнта: "+link);return}catch{}}
-       try{await navigator.clipboard.writeText(link);setMsg(`Кабінет клієнта «${cur.client}» (усі його проєкти й залишки) скопійовано: `+link)}catch{setMsg("Кабінет клієнта: "+link)}
-     }catch(e){setMsg("Не вдалося: "+(e instanceof Error?e.message:String(e)))}}}>👤 Кабінет клієнта — усі проєкти {cur.client} одним посиланням</button></div>}
-   {cur.receipts.some(r=>r.photoPath||r.photoData)&&<div className="actions noPrint" style={{marginTop:8}}><button className="secondary" disabled={busy} onClick={receiptsPdf}>📥 Скачати всі чеки проєкту (PDF)</button></div>}
-   </>}
+   {!apple&&<>{totalEl}{docsEl}</>}
    {apple&&ptab==="over"&&<div className="qmh" style={{marginTop:14}}><div className="qm2-list"><Row onClick={remove} icon={<Trash2 size={18}/>} iconBg="#FF3B30" title={<span style={{color:"var(--red-text)"}}>Видалити проєкт</span>} chevron={false}/></div></div>}
    {inputs}
  </>;
