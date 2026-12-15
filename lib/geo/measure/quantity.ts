@@ -22,7 +22,8 @@ export type MeasureCode =
   | "junction-l-uncertain" | "junction-l-corner" | "junction-x-height" | "junction-x-end" | "junction-x-angle" | "junction-x-glass"
   | "junction-x-door" | "junction-x-length" | "junction-x-zones" | "junction-x-uncertain"
   | "partition-wall-face" | "face-contact-unmodelled" | "face-opening-outside" | "niche-depth-unknown" | "planned-c3b2"
-  | "junction-t-uncertain" | "contact-horizontal-unresolved" | "known-incomplete" | "junction-partner-unresolved" | "upper-bound" | "planned-c2" | "planned-c3" | "planned-c3b" | "planned-c3c";
+  | "junction-t-uncertain" | "contact-horizontal-unresolved" | "known-incomplete" | "junction-partner-unresolved" | "upper-bound" | "planned-c2" | "planned-c3" | "planned-c3b" | "planned-c3c"
+  | "runtime-check" | "runtime-error";                // G2: a runtime invariant failed / the measurement threw (a possible engine defect)
 export type MeasureReason = { code: MeasureCode; text: string };
 export type Quantity = { value: number | null; unit: Unit; status: Status; reasons: MeasureReason[]; sources: SourceRef[] };
 

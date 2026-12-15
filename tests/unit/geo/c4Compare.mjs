@@ -42,6 +42,8 @@ const MISSING = new Set(["no-room", "no-record", "record-damaged", "record-edite
   "tray-wall-height", "opening-missing", "opening-partial", "sill-from-default-height", "partition-partial", "partition-feature", "glass-thickness-default", "partition-missing",
   "niche-depth-unknown", "known-incomplete", "upper-bound"]);
 export function classOfCodes(codes) {
+  // G2: a failed runtime check or an exception is not unsupported geometry — it may be an engine defect: a failure
+  if (codes.some(c => c === "runtime-check" || c === "runtime-error")) return { cls: null, bad: codes.filter(c => c.startsWith("runtime-")) };
   const bad = codes.filter(c => !UNSUPPORTED.has(c) && !MISSING.has(c) && !c.startsWith("junction-"));
   if (bad.length) return { cls: null, bad };                          // planned-* or a code without a class: a failure
   return { cls: codes.some(c => UNSUPPORTED.has(c) || c.startsWith("junction-")) ? "unsupported-geometry" : "missing-parameter", bad: [] };

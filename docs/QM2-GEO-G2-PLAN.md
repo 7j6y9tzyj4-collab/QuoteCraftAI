@@ -38,9 +38,9 @@ time, on every measurement**, so that a wrong number is never shown: when a chec
 ## Changes (all in `lib/geo/measure`, the engine)
 
 - `runtime.ts` (new): the checks V1–V8, the independent rectangle-union sweep, the dependency table, the failure rules.
-- `quantity.ts`: two codes, `runtime-check` and `runtime-error` (class `unsupported-geometry` in the C4 registry).
+- `quantity.ts`: two codes, `runtime-check` and `runtime-error` — in C4 a failure (a possible engine defect), never `unsupported-geometry` (owner, G2 req. 6).
 - `index.ts`: `measureRoom` runs the checks last and wraps the measurement in the room-boundary guard.
-- No change to the formulas already proven by C1–C3c; G2 adds checks only. C4's registry gets the two codes.
+- No change to the formulas already proven by C1–C3c; G2 adds checks only.
 
 ## Tests
 

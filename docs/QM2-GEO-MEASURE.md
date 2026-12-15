@@ -338,6 +338,36 @@ quantity once planned is measured. Built only on C1–C3b.2 results; their formu
   hand goldens, boundaries, ≥ 5000 seeded random rooms with wall openings, migrated rooms, order / ID independence,
   JSON round trip, frozen input, mutants.
 
+## 2h. G2-1 — runtime validation: V1, V2, V3, V8 and the crash guard (owner, 14 December 2026; plan `docs/QM2-GEO-G2-PLAN.md`)
+
+Every `measureRoom` result passes `lib/geo/measure/runtime.ts` before it is returned; the checks read the finished
+measurement only and share no helper with the measuring code.
+
+- **V1** every quantity is a finite number or `null`. **V2** `unavailable` ⇔ no value (never 0); `exact` has no reasons;
+  `provisional` / `unavailable` always have one; a total never carries `known-incomplete` / `upper-bound`; a total with
+  unknown parts is `unavailable`; a known subtotal with unknown parts is never `exact`; `atMost` says it is an upper bound
+  and never stands beside an available net air.
+- **V3** no length, area or volume below zero. Within the absolute tolerance of its unit (1e-9 in, 1e-6 sq in, 1e-3 cu in;
+  never a relative tolerance near zero) a value is rounding: shown as 0, the raw value kept in `checks.rounded`, its
+  status never raised. Beyond it: a failure. V3 also checks the intermediate numbers the C3b.2 `Math.max(0, …)` clamps
+  would hide — a face's gross − union, an end's gross − (hidden + door cut), a top's or bottom's gross − removed. The
+  formulas themselves are unchanged (owner: no change without approval; the clamps stay on the G3 audit list).
+- **V8** a declared dependency table (`dependencies()`), covering every quantity with `LEAVES` (a test fails on any
+  quantity that is neither): a dependent is never better than any input — not `exact` on a `provisional` input, never a
+  number on an `unavailable` one.
+- **Failure:** the failing quantity and every direct or transitive dependent become `unavailable` with `runtime-check`
+  and the invariant named; independent quantities stay. A failure in the base geometry (height, perimeter, floor, a wall
+  length) makes the whole room unavailable. An exception is caught at the room boundary: every quantity `unavailable`
+  with `runtime-error`; `measureRoom` never throws; other rooms are unaffected. `checks` = { passed, failed, rounded,
+  scope }.
+- **C4:** `runtime-check` / `runtime-error` are failures (a possible engine defect), never `unsupported-geometry`; a
+  quantity correctly `unavailable` by an approved rule is not a runtime failure.
+- **Tests** (`tests/unit/geo_g2_runtime.test.mjs`): 0 false alarms on 7 663 generated and scenario rooms; fault injection
+  for each invariant, single and combined; transitive propagation; scope; crash safety; JSON round trip; frozen inputs;
+  15 validator mutants, each caught. Timing of the validation alone is reported (the budget is G2-3's acceptance).
+  V4 / V5 (double count, unions) are G2-2; V6 / V7 (spatial, volumes) and the performance budget G2-3. **G2 is not
+  closed** until all three and the owner's acceptance.
+
 ## 3. Units and display
 
 Inches inside, never rounded. Factors are exact definitions: 1 ft = 12 in, 1 sq ft = 144 sq in, 1 cu ft = 1 728 cu in,
