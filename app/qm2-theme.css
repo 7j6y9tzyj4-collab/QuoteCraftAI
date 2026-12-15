@@ -334,3 +334,7 @@ main.shared .invCard > .invBody > :first-child { border-top: 0; }
 .shell.app.apple .qmFoldRow { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 6px 0; margin: 0; background: none; border: 0; border-top: 1px solid rgba(60, 60, 67, 0.14); border-radius: 0; text-align: left; font: inherit; color: inherit; }
 .shell.app.apple .qmFoldRow[aria-expanded="true"] .qmItemChev { transform: rotate(90deg); }
 @media (pointer: coarse) { .shell.app.apple [data-paste-zone] { display: none; } } /* ⌘V paste zone is for the Mac; on a phone the Screenshot button does the same */
+
+/* ---- "More" sub-pages (Apple theme): back bar sits on the page, the form in one card ---- */
+.shell.app.apple .qmMore > :first-child, .shell.app.apple .qmMore > div > :first-child { margin-top: 0 !important; }
+.shell.app.apple .qmMore h2 { font-size: 20px; }

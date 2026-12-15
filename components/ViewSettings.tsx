@@ -20,11 +20,13 @@ export default function ViewSettings({ui,onSave,isAdmin}:{ui:UiPrefs;onSave:(u:U
 
     <h2 style={{marginTop:20}}>🎨 Стиль</h2>
     <div style={{display:"flex",gap:6}}>
-      <button onClick={()=>{if(ui.theme!=="classic"){onSave({...ui,theme:"classic"});setTimeout(()=>location.reload(),300)}}} style={pill(ui.theme!=="business")}>Класичний<small style={{display:"block",fontWeight:500,opacity:.8}}>яскравий, з емодзі</small></button>
+      <button onClick={()=>{if(ui.theme!=="classic"){onSave({...ui,theme:"classic"});setTimeout(()=>location.reload(),300)}}} style={pill(ui.theme!=="business"&&ui.theme!=="apple")}>Класичний<small style={{display:"block",fontWeight:500,opacity:.8}}>яскравий, з емодзі</small></button>
       <button onClick={()=>{onSave({...ui,theme:"business"});if(ui.theme==="apple")setTimeout(()=>location.reload(),300)}} style={pill(ui.theme==="business")}>Бізнес<small style={{display:"block",fontWeight:500,opacity:.8}}>строгий, як Jobber</small></button>
       <button onClick={()=>onSave({...ui,theme:"apple"})} style={pill(ui.theme==="apple")}>Apple<small style={{display:"block",fontWeight:500,opacity:.8}}>простий, як iPhone</small></button>
     </div>
 
+    {/* presets, home blocks and bottom-menu order only drive the classic / business layouts; the Apple layout is fixed */}
+    {ui.theme!=="apple"&&<>
     <h2 style={{marginTop:20}}>🎨 Вигляд програми</h2>
     <p className="muted" style={{fontSize:14}}>Режим швидко ставить готовий набір. Далі можна підправити все вручну нижче.</p>
     <div style={{display:"flex",gap:6}}>{modes.map(m=><button key={m.k} onClick={()=>onSave({...PRESETS[m.k],text:ui.text,lang:ui.lang,onboarded:ui.onboarded,theme:ui.theme})} style={pill(ui.mode===m.k)}>{m.t}<small style={{display:"block",fontWeight:500,opacity:.8}}>{m.d}</small></button>)}</div>
@@ -43,6 +45,7 @@ export default function ViewSettings({ui,onSave,isAdmin}:{ui:UiPrefs;onSave:(u:U
           {on&&<><button className="secondary" onClick={()=>move(k,-1)} style={{padding:"4px 10px"}}>↑</button><button className="secondary" onClick={()=>move(k,1)} style={{padding:"4px 10px"}}>↓</button></>}
         </div>})}
     </div>
+    </>}
 
     <h3 style={{marginTop:16}}>Розмір тексту</h3>
     <div style={{display:"flex",gap:6}}>
