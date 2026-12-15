@@ -8,7 +8,7 @@ export type InvoiceData={logo?:string;company:string;contact:string;client:strin
   /** change orders, надіслані клієнту, але ще не погоджені — в суму не входять */pending?:{no:number;title:string;total:number;lines:{description:string;amount:number}[]}[];receipts:{date:string;store:string;items:string;amount:number;photo?:string}[];
   payments:{date:string;amount:number;method:string}[];totals:{labor:number;materials:number;total:number;paid:number;balance:number;matFee?:number;matFeePct?:number;fixed?:boolean;included?:boolean;matPlan?:number;matOver?:number};zelle:string;notes:string;
   /** «Сплатити зараз»: now — скільки просимо зараз; partial — частина залишку */due?:{now:number;partial:boolean};
-  /** онлайн-оплата Stripe увімкнена — токен цього рахунку */payToken?:string;paid?:boolean};
+  /** онлайн-оплата Stripe увімкнена — токен цього рахунку */payToken?:string;paid?:boolean;/** the owner switched card payment off for this project: no card button and no card note */noCard?:boolean};
 
 // Рахунок для клієнта: робота + матеріали за чеками − оплати = залишок. Цифри завжди свіжі з Оплат.
 /** рядок без ціни: «no charge» → Included, інакше «—» (ціна буде пізніше) */
@@ -56,7 +56,7 @@ export default function InvoiceView({d}:{d:InvoiceData}){
     {pay>0.005&&d.payToken&&<PayButton token={d.payToken} now={pay} full={Math.max(0,t.balance)}/>}
     {pay>0.005&&d.zelle&&<div style={{marginTop:16,padding:16,borderRadius:14,border:"1px solid #d0d5dd"}}>
       <p style={{margin:0,fontSize:15}}>{d.payToken?"Or send ":"Please send "}<b>{money(pay)}</b> via <b>Zelle</b> to <b style={{userSelect:"all"}}>{d.zelle}</b>.</p>
-      <p style={{margin:"6px 0 0",fontSize:13,color:"#667085"}}>Check or cash is also accepted. {d.payToken?"":CARD_NOTE} Thank you!</p></div>}
+      <p style={{margin:"6px 0 0",fontSize:13,color:"#667085"}}>Check or cash is also accepted. {d.payToken||d.noCard?"":CARD_NOTE} Thank you!</p></div>}
     {t.balance<=0.005&&<div style={{marginTop:16,padding:16,borderRadius:14,background:"#ecfdf3",color:"#067647"}}>✓ Paid in full. Thank you!</div>}
     {d.notes&&<p style={{whiteSpace:"pre-wrap",fontSize:13,color:"#667085",marginTop:16}}>{d.notes}</p>}
   </>;

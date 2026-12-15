@@ -75,7 +75,7 @@ export default async function SharedQuotePage({params,searchParams}:{params:Prom
       pending:(st.changes||[]).filter(c=>c.status==="sent"||c.status==="viewed").map(c=>({no:c.no,title:c.title,total:c.lines.reduce((a,x)=>a+(Number(x.amount)||0),0),lines:c.lines.filter(x=>Number(x.amount)).map(x=>({description:x.description,amount:Number(x.amount)||0}))})),
       receipts:[...st.receipts].filter(r=>Number(r.amount)&&r.kind!=="deposit").map(r=>({date:r.date,store:r.store,items:r.items,amount:Number(r.amount)||0,photo:r.photoPath?signed.get(r.photoPath):undefined})),
       payments:st.payments.map(p=>({date:p.date,amount:Number(p.amount)||0,method:p.method})),totals:t,zelle:settings?.zelle||"",notes:st.notes||"",logo,
-      due:dueNowOf(st,t),payToken:stripeOn()&&!st.noCard?token:undefined,paid:sp?.paid==="1"};
+      due:dueNowOf(st,t),payToken:stripeOn()&&!st.noCard?token:undefined,noCard:!!st.noCard,paid:sp?.paid==="1"};
     return <main className="shared"><ViewPing token={token}/><div className="sharedCard"><InvoiceView d={d}/></div></main>;
   }
   if((data.data as any)?.kind==="client"){
@@ -89,7 +89,7 @@ export default async function SharedQuotePage({params,searchParams}:{params:Prom
     const waiting=((open||[]) as any[]).filter(r=>{const k=r.data?.kind;return k!=="invoice"&&k!=="client"&&k!=="bundle"&&k!=="room3d"&&belongs(r.data||{},who,c.client||"")});
     const bal=list.reduce((a,x)=>a+Math.max(0,x.t.balance),0);const now=list.reduce((a,x)=>a+x.due.now,0);
     // card payment is offered only when the owner has not switched it off for any of the open projects
-    const card=stripeOn()&&!list.some(x=>x.s.noCard&&x.t.balance>0.005);
+    const noCard=list.some(x=>x.s.noCard&&x.t.balance>0.005);const card=stripeOn()&&!noCard;
     const active=list.filter(x=>x.t.balance>0.005);const done=list.filter(x=>x.t.balance<=0.005);
     const row=(x:typeof list[number],i:number,tok:string)=><a key={i} href={`/q/${tok}`} style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,padding:16,borderRadius:14,border:"1px solid #d0d5dd",textDecoration:"none",color:"#101828"}}>
       <span><b style={{display:"block",fontSize:17}}>{x.s.project||"Project"}</b>
@@ -120,7 +120,7 @@ export default async function SharedQuotePage({params,searchParams}:{params:Prom
           {now>0.005&&card&&<PayButton token={token} now={now} full={bal}/>}
           {now>0.005&&zelle&&<div style={{marginTop:16,padding:16,borderRadius:14,border:"1px solid #d0d5dd"}}>
             <p style={{margin:0,fontSize:15}}>{card?"Or send ":"Please send "}<b>{money(now)}</b> via <b>Zelle</b> to <b style={{userSelect:"all"}}>{zelle}</b>.</p>
-            <p style={{margin:"6px 0 0",fontSize:13,color:"#667085"}}>Check or cash is also accepted. {card?"":CARD_NOTE} Thank you!</p></div>}
+            <p style={{margin:"6px 0 0",fontSize:13,color:"#667085"}}>Check or cash is also accepted. {card||noCard?"":CARD_NOTE} Thank you!</p></div>}
           {done.length>0&&<><h3 style={{marginTop:24}}>Paid in full</h3><div style={{display:"grid",gap:10}}>{done.map((x,i)=>row(x,i,toks[list.indexOf(x)]))}</div></>}
           {!list.length&&<p>No invoices yet.</p>}
         </div>
