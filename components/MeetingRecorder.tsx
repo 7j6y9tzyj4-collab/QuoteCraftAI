@@ -1,4 +1,5 @@
 "use client";
+import {qmConfirm} from "@/components/qm2/dialog";
 import {useEffect,useRef,useState} from "react";
 import {smsHref,type Client} from "@/lib/clients";
 import {fmtDur,linesToPrompt,dialogue,type Meeting,type ScopeLine,type MeetingEvent} from "@/lib/meeting";
@@ -194,7 +195,7 @@ export default function MeetingRecorder({client,onSave,onEstimate}:{client:Clien
       <div style={{fontSize:13,color:"#b42318",fontWeight:700}}>● ЙДЕ ЗАПИС</div>
       <div style={{fontSize:40,fontWeight:800,letterSpacing:"-.02em",fontVariantNumeric:"tabular-nums"}}>{fmtDur(sec)}</div>
       <small className="muted">{done>0?`розпізнано фрагментів: ${done}`:"не блокуй екран і не згортай програму"}</small>
-      <div className="actions" style={{marginTop:10}}><button className="primary" onClick={()=>void stop()}>■ Стоп — зробити підсумок</button><button className="secondary" onClick={()=>{if(confirm("Скасувати запис? Нічого не збережеться."))cancel()}}>Скасувати</button></div>
+      <div className="actions" style={{marginTop:10}}><button className="primary" onClick={()=>void stop()}>■ Стоп — зробити підсумок</button><button className="secondary" onClick={async ()=>{if(await qmConfirm("Скасувати запис? Нічого не збережеться."))cancel()}}>Скасувати</button></div>
     </div>}
 
     {phase==="work"&&<div style={{marginTop:8,padding:14,borderRadius:12,background:"#eff8ff",border:"1px solid #b2ddff",fontWeight:600}}>{status||"Обробляю…"} Не закривай програму.</div>}
@@ -242,7 +243,7 @@ export default function MeetingRecorder({client,onSave,onEstimate}:{client:Clien
         <div className="actions" style={{marginTop:10,flexWrap:"wrap"}}>
           {(m.estimatePrompt||m.scope.length>0)&&<button className="primary" disabled={(m.lines||[]).length>0&&!m.lines!.some(l=>l.on)} onClick={()=>onEstimate({...m,estimatePrompt:linesToPrompt(m)})}>{(m.lines||[]).length?`＋ Естімейт з ${m.lines!.filter(l=>l.on).length} позначених рядків`:"＋ Естімейт з цієї розмови"}</button>}
           <button className="secondary" disabled={!!status} onClick={()=>void redo(m)}>↻ Підсумок ще раз</button>
-          <button className="secondary" style={{color:"#b42318"}} onClick={()=>{if(confirm("Видалити цю зустріч разом з текстом розмови?"))onSave({...client,meetings:list.filter(x=>x.id!==m.id),updatedAt:new Date().toISOString()})}}>Видалити</button>
+          <button className="secondary" style={{color:"#b42318"}} onClick={async ()=>{if(await qmConfirm("Видалити цю зустріч разом з текстом розмови?"))onSave({...client,meetings:list.filter(x=>x.id!==m.id),updatedAt:new Date().toISOString()})}}>Видалити</button>
         </div>
         <details style={{marginTop:10}}><summary style={{fontSize:13,color:"#667085"}}>Текст розмови ({Math.round(m.transcript.length/1000)} тис. знаків)</summary>
           {(()=>{const dl=dialogue(m.transcript);const labels=Array.from(new Set(dl.map(x=>x.label).filter(Boolean)));

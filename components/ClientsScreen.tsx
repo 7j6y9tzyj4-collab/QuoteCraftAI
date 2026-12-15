@@ -1,4 +1,5 @@
 "use client";
+import {qmConfirm} from "@/components/qm2/dialog";
 import MeetingRecorder from "@/components/MeetingRecorder";
 import {useMemo,useState} from "react";
 import {Phone,MessageCircle,Mail,Navigation,Plus,Search,UserPlus,Trash2} from "lucide-react";
@@ -52,7 +53,7 @@ export default function ClientsScreen({apple=false,topExtra,clients,calcs,statem
     return <>
       {apple?<div className="qmh"><div className="qmh-page" style={{paddingBottom:0}}>
         {/* Layout: approved demo client profile (redesign-v2, components/v2/owner/ClientProfile.tsx) */}
-        <BackBar label="Клієнти" onBack={()=>{setOpenId(null);setDraft(null)}} right={<>{topExtra}<button className="qm2-icon-btn" aria-label="Видалити клієнта" style={{color:"var(--red-text)"}} onClick={()=>{if(confirm(`Видалити клієнта «${cur.name}» зі списку? Естімейти й Оплати залишаться.`)){onDelete(cur.id);setOpenId(null)}}}><Trash2 size={20}/></button></>}/>
+        <BackBar label="Клієнти" onBack={()=>{setOpenId(null);setDraft(null)}} right={<>{topExtra}<button className="qm2-icon-btn" aria-label="Видалити клієнта" style={{color:"var(--red-text)"}} onClick={async ()=>{if(await qmConfirm(`Видалити клієнта «${cur.name}» зі списку? Естімейти й Оплати залишаться.`)){onDelete(cur.id);setOpenId(null)}}}><Trash2 size={20}/></button></>}/>
         <div style={{textAlign:"center",marginTop:4}}>
           <Avatar name={cur.name||"?"} lg/>
           <h1 className="qm2-large" style={{fontSize:28,marginTop:10}}>{cur.name}</h1>
@@ -73,7 +74,7 @@ export default function ClientsScreen({apple=false,topExtra,clients,calcs,statem
         <button className="qm2-primary" onClick={()=>onNewEstimate(cur)}><Plus size={22} strokeWidth={2.4}/>Новий естімейт</button>
         <div className="qm2-caption">Контакти</div>
       </div></div>
-      :<div className="screenbar noPrint"><button onClick={()=>{setOpenId(null);setDraft(null)}}>← Клієнти</button><b>{cur.name}</b><button onClick={()=>{if(confirm(`Видалити клієнта «${cur.name}» зі списку? Естімейти й Оплати залишаться.`)){onDelete(cur.id);setOpenId(null)}}} style={{color:"#b42318"}}>Видалити</button></div>}
+      :<div className="screenbar noPrint"><button onClick={()=>{setOpenId(null);setDraft(null)}}>← Клієнти</button><b>{cur.name}</b><button onClick={async ()=>{if(await qmConfirm(`Видалити клієнта «${cur.name}» зі списку? Естімейти й Оплати залишаться.`)){onDelete(cur.id);setOpenId(null)}}} style={{color:"#b42318"}}>Видалити</button></div>}
       <section className="panel grid">
         <label>Ім'я<input value={e.name} onChange={x=>set({name:x.target.value})}/></label>
         <label>Телефон<input type="tel" value={e.phone||""} onChange={x=>set({phone:x.target.value})}/></label>
@@ -95,7 +96,7 @@ export default function ClientsScreen({apple=false,topExtra,clients,calcs,statem
           <div style={{flex:1,minWidth:0}}><button className="estimate" style={{width:"100%"}} onClick={()=>{setRoomId(null);setSurveyId(s.id)}}><span><b>{s.title||"Огляд"}</b><small>{s.date} · кімнат {s.rooms.length} · фото {s.rooms.reduce((a,r)=>a+r.photos.length,0)}{s.rooms.some(r=>r.plan)?" · є план":""}</small></span><span style={{alignSelf:"center"}}>›</span></button>
             {s.rooms.length>1&&<div style={{display:"flex",gap:6,flexWrap:"wrap",marginTop:6}}>{s.rooms.map((r,i)=><button key={r.id} type="button" onClick={()=>{setRoomId(r.id);setSurveyId(s.id)}} style={{padding:"7px 11px",borderRadius:999,fontWeight:700,fontSize:13,border:"1px solid #d0d5dd",background:"#fff",color:"#175cd3"}}>{r.name||`Кімната ${i+1}`}</button>)}</div>}
           </div>
-          <button type="button" title="Видалити огляд" onClick={()=>{const photos=s.rooms.reduce((a,r)=>a+r.photos.length,0);if(!confirm(`Видалити «${s.title||"Огляд"}» (${s.date}, кімнат ${s.rooms.length}, фото ${photos})? Це назавжди.`))return;onSave({...cur,surveys:(cur.surveys||[]).filter(x=>x.id!==s.id),updatedAt:new Date().toISOString()})}} style={{marginTop:9,width:44,borderRadius:14,background:"#fff0ee",color:"#b42318",fontSize:18}}>🗑</button>
+          <button type="button" title="Видалити огляд" onClick={async()=>{const photos=s.rooms.reduce((a,r)=>a+r.photos.length,0);if(!await qmConfirm(`Видалити «${s.title||"Огляд"}» (${s.date}, кімнат ${s.rooms.length}, фото ${photos})? Це назавжди.`))return;onSave({...cur,surveys:(cur.surveys||[]).filter(x=>x.id!==s.id),updatedAt:new Date().toISOString()})}} style={{marginTop:9,width:44,borderRadius:14,background:"#fff0ee",color:"#b42318",fontSize:18}}>🗑</button>
         </div>)}
       </section>
       <section className="total">

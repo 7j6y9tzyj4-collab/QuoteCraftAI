@@ -141,3 +141,19 @@ body:has(.shell.app.apple) .qcToast { background: rgba(28, 28, 30, 0.92) !import
   font-size: 15px !important; font-weight: 500 !important; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18) !important;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif; left: 16px !important; right: 16px !important; }
 body:has(.shell.app.apple) .qcToast.warn { box-shadow: inset 4px 0 0 #FF9500, 0 8px 24px rgba(0, 0, 0, 0.18) !important; }
+
+/* ---- in-app confirm / alert (components/qm2/dialog.tsx): iOS alert in the demo palette ---- */
+.qmDlgBack { position: fixed; inset: 0; z-index: 2000; background: rgba(0, 0, 0, 0.32); display: flex; align-items: center; justify-content: center; padding: 24px;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif; -webkit-font-smoothing: antialiased; animation: qmDlgIn 0.16s ease-out; }
+.qmDlg { width: 100%; max-width: 320px; background: #FFFFFF; color: #1D1D1F; border-radius: 18px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.25); overflow: hidden; }
+.qmDlg p { margin: 0; padding: 22px 18px 18px; font-size: 16px; line-height: 1.38; text-align: center; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 60vh; overflow-y: auto; }
+.qmDlgBtns { display: flex; border-top: 1px solid rgba(60, 60, 67, 0.14); }
+.qmDlgBtns button { flex: 1; min-height: 50px; border: 0; background: none; font: inherit; font-size: 17px; color: #0066CC; cursor: pointer; padding: 0 8px; }
+.qmDlgBtns button + button { border-left: 1px solid rgba(60, 60, 67, 0.14); }
+.qmDlgBtns button.ok, .qmDlgBtns button.danger { font-weight: 600; }
+.qmDlgBtns button.danger { color: #C5221F; }
+.qmDlgBtns button:active { background: #F2F2F7; }
+.qmDlgBtns button:focus-visible { outline: 2px solid #0066CC; outline-offset: -3px; border-radius: 10px; }
+@keyframes qmDlgIn { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .qmDlgBack { animation: none; } }
+@media print { .qmDlgBack { display: none; } }

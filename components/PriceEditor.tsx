@@ -1,4 +1,5 @@
 "use client";
+import {qmConfirm} from "@/components/qm2/dialog";
 import {useEffect,useMemo,useRef,useState} from "react";
 import type {PriceRule} from "@/lib/types";
 import {chicagoPrices,applyChicagoPrices} from "@/lib/chicagoPrices";
@@ -76,7 +77,7 @@ export default function PriceEditor({prices,onSave}:Props){
     <small className="muted">Округлення: від $20 — до долара, $5–20 — до 50¢. Старі ціни запам'ятаю — можна буде відкотити.</small>
     <div className="actions" style={{marginTop:8}}><button className="primary" onClick={applyRaise}>Застосувати</button><button className="secondary" onClick={()=>setPreview(null)}>Скасувати</button></div>
    </div>}
-   {snap&&!preview&&<button className="secondary full" style={{marginTop:8}} disabled={saving} onClick={()=>{if(confirm(`Повернути ціни, які були до підвищення на ${snap.pct}% (${new Date(snap.date).toLocaleDateString("uk-UA")})? Потім натисни «Зберегти ціни».`)){replace(snap.prices);setStatus("Повернуто ціни до підвищення. Натисни «Зберегти ціни».")}}}>↩ Відкотити підвищення на {snap.pct}% від {new Date(snap.date).toLocaleDateString("uk-UA")}</button>}
+   {snap&&!preview&&<button className="secondary full" style={{marginTop:8}} disabled={saving} onClick={async ()=>{if(await qmConfirm(`Повернути ціни, які були до підвищення на ${snap.pct}% (${new Date(snap.date).toLocaleDateString("uk-UA")})? Потім натисни «Зберегти ціни».`)){replace(snap.prices);setStatus("Повернуто ціни до підвищення. Натисни «Зберегти ціни».")}}}>↩ Відкотити підвищення на {snap.pct}% від {new Date(snap.date).toLocaleDateString("uk-UA")}</button>}
   </details>
   {dupes.length>0&&<details style={{margin:"10px 0"}}>
    <summary><b>🔎 Схожі роботи з різною ціною ({dupes.length})</b></summary>

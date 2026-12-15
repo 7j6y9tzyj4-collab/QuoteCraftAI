@@ -1,4 +1,5 @@
 "use client";
+import {qmConfirm} from "@/components/qm2/dialog";
 import {useEffect,useRef,useState} from "react";
 import type {User} from "@supabase/supabase-js";
 import {supabase} from "@/lib/supabase";
@@ -158,12 +159,12 @@ export default function ChangeOrders({st,user,onPatch,setMsg}:{st:Statement;user
     }catch(e){setSignErr(e instanceof Error?e.message:String(e))}
     finally{setSignBusy(false)}
   }
-  function manual(co:ChangeOrder){
-    if(!confirm(`Клієнт погодив доплату #${co.no} (${money(changeTotal(co))}) усно? Сума додасться в «Роботу».`))return;
+  async function manual(co:ChangeOrder){
+    if(!await qmConfirm(`Клієнт погодив доплату #${co.no} (${money(changeTotal(co))}) усно? Сума додасться в «Роботу».`))return;
     onPatch(acceptInto(st,co.id,{status:"accepted",manual:true,acceptedAt:new Date().toISOString()}));
   }
-  function remove(co:ChangeOrder){
-    if(!confirm(`Видалити доплату #${co.no}?`))return;
+  async function remove(co:ChangeOrder){
+    if(!await qmConfirm(`Видалити доплату #${co.no}?`))return;
     save(list.filter(c=>c.id!==co.id));
     if(co.token&&user)supabase.from("shared_quotes").delete().eq("token",co.token).then(()=>{});
   }

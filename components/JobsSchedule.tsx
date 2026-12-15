@@ -1,4 +1,5 @@
 "use client";
+import {qmConfirm} from "@/components/qm2/dialog";
 import {useEffect,useMemo,useRef,useState} from "react";
 import type {User} from "@supabase/supabase-js";
 import {supabase} from "@/lib/supabase";
@@ -99,7 +100,7 @@ export default function JobsSchedule({user,list,onClose}:{user:User|null;list:St
       {edit.start&&<small className="muted">До {fmt(jobDays(edit)[jobDays(edit).length-1])} включно (неділі не рахуються)</small>}
       <div className="actions">
         <button className="primary" disabled={!edit.client.trim()||!edit.start} onClick={()=>{const j={...edit,client:edit.client.trim(),time:(edit.time||"").trim()||undefined,depAmount:edit.depAmount||undefined,depDue:edit.depAmount?edit.depDue||undefined:undefined,depGot:edit.depAmount?!!edit.depGot:undefined,worker:isMe(edit.worker)?undefined:edit.worker!.trim(),sid:list.find(s=>s.client.trim().toLowerCase()===edit.client.trim().toLowerCase())?.id};void save(jobs.some(x=>x.id===j.id)?jobs.map(x=>x.id===j.id?j:x):[...jobs,j]);setEdit(null)}}>Зберегти</button>
-        {jobs.some(x=>x.id===edit.id)&&<button className="secondary" style={{color:"#b42318"}} onClick={()=>{if(confirm("Видалити цю роботу з графіка?")){void save(jobs.filter(x=>x.id!==edit.id));setEdit(null)}}}>Видалити</button>}
+        {jobs.some(x=>x.id===edit.id)&&<button className="secondary" style={{color:"#b42318"}} onClick={async ()=>{if(await qmConfirm("Видалити цю роботу з графіка?")){void save(jobs.filter(x=>x.id!==edit.id));setEdit(null)}}}>Видалити</button>}
         <button className="secondary" onClick={()=>setEdit(null)}>Скасувати</button>
       </div>
     </div>}

@@ -1,4 +1,5 @@
 "use client";
+import {qmAlert} from "@/components/qm2/dialog";
 import {useRef,useState,useEffect} from "react";
 import dynamic from "next/dynamic";
 import {createPortal} from "react-dom";
@@ -68,7 +69,7 @@ export default function RoomSketch({room,onRoom,onOpening,onPart,onFixture,onRen
   const exportRef=useRef<ExportFn|null>(null);
   const [exp,setExp]=useState(false);
   async function download(fmt:ExportFmt){
-    const fn=exportRef.current;if(!fn){alert("3D ще не готове — спробуй за секунду.");return}
+    const fn=exportRef.current;if(!fn){void qmAlert("3D ще не готове — спробуй за секунду.");return}
     try{const blob=await fn(fmt);const name=`${(room.name||"room").replace(/[^\w\u0400-\u04ff -]+/g,"").trim()||"room"}.${fmt}`;
       const file=new File([blob],name,{type:blob.type});
       // iPhone: USDZ → одразу AR Quick Look (посилання rel="ar" з картинкою всередині); інше — через share sheet («Зберегти у Файли»)
@@ -76,7 +77,7 @@ export default function RoomSketch({room,onRoom,onOpening,onPart,onFixture,onRen
       if(ios&&fmt==="usdz"){const url=URL.createObjectURL(blob);const a=document.createElement("a");a.rel="ar";a.href=url;const img=document.createElement("img");img.alt="";img.style.display="none";a.appendChild(img);document.body.appendChild(a);a.click();setTimeout(()=>{a.remove();URL.revokeObjectURL(url)},60000);return}
       if(ios&&navigator.canShare?.({files:[file]})){await navigator.share({files:[file],title:name});return}
       const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000)}
-    catch(e){alert("Експорт не вийшов: "+(e instanceof Error?e.message:String(e)))}
+    catch(e){void qmAlert("Експорт не вийшов: "+(e instanceof Error?e.message:String(e)))}
   }
   // Усі хуки — до раннього return (інакше React #310, коли розміри з'являються після першого рендера)
   const [view,setView]=useState<"2d"|"3d">("2d");
@@ -226,7 +227,7 @@ export default function RoomSketch({room,onRoom,onOpening,onPart,onFixture,onRen
         <b style={{minWidth:90}}>{name}</b>
         {t?.img&&<img src={t.img} alt="" style={{width:34,height:34,objectFit:"cover",borderRadius:6,border:"1px solid #d0d5dd"}}/>}
         <label style={{padding:"6px 10px",borderRadius:10,fontWeight:800,background:"#eef2f7",color:"#344054",cursor:"pointer",fontSize:14}}>📷 {t?.img?"Інше фото":"Фото плитки"}
-          <input type="file" accept="image/*" style={{display:"none"}} onChange={async e=>{const f=e.target.files?.[0];e.target.value="";if(!f)return;try{const img=await compressTileImage(f);set(k,{...cur,img})}catch{alert("Не вдалося прочитати фото")}}}/></label>
+          <input type="file" accept="image/*" style={{display:"none"}} onChange={async e=>{const f=e.target.files?.[0];e.target.value="";if(!f)return;try{const img=await compressTileImage(f);set(k,{...cur,img})}catch{void qmAlert("Не вдалося прочитати фото")}}}/></label>
         <span>розмір</span><NumIn w={46} v={cur.w} on={n=>set(k,{...cur,w:n})}/><span>×</span><NumIn w={46} v={cur.h} on={n=>set(k,{...cur,h:n})}/>
         <span>шов</span><input type="color" value={cur.grout||"#d8d4cc"} onChange={e=>set(k,{...cur,grout:e.target.value})} style={{width:36,height:30,padding:0,border:"1px solid #d0d5dd",borderRadius:6}}/>
         {!t?.img&&<><span>колір</span><input type="color" value={cur.color||"#ece8e1"} onChange={e=>set(k,{...cur,color:e.target.value})} style={{width:36,height:30,padding:0,border:"1px solid #d0d5dd",borderRadius:6}}/></>}
@@ -400,11 +401,11 @@ export default function RoomSketch({room,onRoom,onOpening,onPart,onFixture,onRen
       {room.scanCloud&&(view==="2d"||!scanView||edit)&&<button type="button" onClick={()=>setGhost(g=>!g)} title="Показати скан під моделями" style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:ghost?"#6941c6":"#eef2f7",color:ghost?"#fff":"#344054"}}>👻 Скан</button>}
       {view==="3d"&&(room.scanCloud||room.scanMesh)&&<button type="button" onClick={()=>setScanView(v=>!v)} title="Справжній 3D-скан або моделі" style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:scanView?"#0e9384":"#eef2f7",color:scanView?"#fff":"#344054"}}>{scanView?(room.scanMesh?"📷 3D-фото":"🧊 Скан"):"🪑 Моделі"}</button>}
       {onFixture&&<button type="button" onClick={()=>{setEdit(e=>!e);clearSel()}} style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:edit?"#2f6df6":"#eef2f7",color:edit?"#fff":"#344054"}}>{edit?"✓ Готово":"✏️ Редагувати"}</button>}
-      {view==="3d"&&onRender&&<button type="button" disabled={!!rendering} onClick={()=>{const c=captureRef.current?.();if(c)shrinkShot(c.url).then(u=>onRender(u,c.view,c.h/c.w));else alert("3D ще не готове — спробуй за секунду.")}} style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:"#7a5af8",color:"#fff",opacity:rendering?.6:1}}>{rendering?"⏳ Рендер…":"📸 Фото-рендер"}</button>}
+      {view==="3d"&&onRender&&<button type="button" disabled={!!rendering} onClick={()=>{const c=captureRef.current?.();if(c)shrinkShot(c.url).then(u=>onRender(u,c.view,c.h/c.w));else void qmAlert("3D ще не готове — спробуй за секунду.")}} style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:"#7a5af8",color:"#fff",opacity:rendering?.6:1}}>{rendering?"⏳ Рендер…":"📸 Фото-рендер"}</button>}
       {view==="3d"&&<button type="button" onClick={()=>setPt(v=>!v)} title="Фото-реальний 3D (світло, відблиски, тіні)" style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:pt?"#f59e0b":"#fef3c7",color:pt?"#fff":"#92400e"}}>{pt?"✨ Звичайний":"✨ Фото-реальний"}</button>}
       {view==="3d"&&onRoom&&<button type="button" onClick={()=>setTilesOpen(v=>!v)} style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:tilesOpen?"#344054":"#eef2f7",color:tilesOpen?"#fff":"#344054"}}>🧱 Плитка</button>}
       {view==="3d"&&<button type="button" onClick={()=>setExp(e=>!e)} title="Експорт 3D" style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:exp?"#344054":"#eef2f7",color:exp?"#fff":"#344054"}}>⬇ 3D</button>}
-      {view==="2d"&&<button type="button" onClick={()=>{clearSel();setTimeout(()=>sharePlan().catch(e=>alert("Не вийшло: "+(e instanceof Error?e.message:String(e)))),50)}} title="Скинути план картинкою" style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:"#eef2f7",color:"#344054"}}>📤 План</button>}
+      {view==="2d"&&<button type="button" onClick={()=>{clearSel();setTimeout(()=>sharePlan().catch(e=>void qmAlert("Не вийшло: "+(e instanceof Error?e.message:String(e)))),50)}} title="Скинути план картинкою" style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:"#eef2f7",color:"#344054"}}>📤 План</button>}
       {(full||edit)&&pvBtns}
       <button type="button" onClick={()=>setFull(f=>!f)} title="На весь екран" style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:full?"#344054":"#eef2f7",color:full?"#fff":"#344054"}}>{full?"✕":"⛶"}</button></div>
     {exportRow}{tilesPanel}
@@ -479,7 +480,7 @@ export default function RoomSketch({room,onRoom,onOpening,onPart,onFixture,onRen
         {room.scanCloud&&(view==="2d"||!scanView||edit)&&<button type="button" onClick={()=>setGhost(g=>!g)} title="Показати скан під моделями" style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:ghost?"#6941c6":"#eef2f7",color:ghost?"#fff":"#344054"}}>👻 Скан</button>}
       {view==="3d"&&(room.scanCloud||room.scanMesh)&&<button type="button" onClick={()=>setScanView(v=>!v)} title="Справжній 3D-скан або моделі" style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:scanView?"#0e9384":"#eef2f7",color:scanView?"#fff":"#344054"}}>{scanView?(room.scanMesh?"📷 3D-фото":"🧊 Скан"):"🪑 Моделі"}</button>}
       {onFixture&&<button type="button" onClick={()=>{setEdit(e=>!e);clearSel()}} style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:edit?"#2f6df6":"#eef2f7",color:edit?"#fff":"#344054"}}>{edit?"✓ Готово":"✏️ Редагувати"}</button>}
-      {view==="3d"&&onRender&&<button type="button" disabled={!!rendering} onClick={()=>{const c=captureRef.current?.();if(c)shrinkShot(c.url).then(u=>onRender(u,c.view,c.h/c.w));else alert("3D ще не готове — спробуй за секунду.")}} style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:"#7a5af8",color:"#fff",opacity:rendering?.6:1}}>{rendering?"⏳ Рендер…":"📸 Фото-рендер"}</button>}
+      {view==="3d"&&onRender&&<button type="button" disabled={!!rendering} onClick={()=>{const c=captureRef.current?.();if(c)shrinkShot(c.url).then(u=>onRender(u,c.view,c.h/c.w));else void qmAlert("3D ще не готове — спробуй за секунду.")}} style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:"#7a5af8",color:"#fff",opacity:rendering?.6:1}}>{rendering?"⏳ Рендер…":"📸 Фото-рендер"}</button>}
       {view==="3d"&&<button type="button" onClick={()=>setPt(v=>!v)} title="Фото-реальний 3D (світло, відблиски, тіні)" style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:pt?"#f59e0b":"#fef3c7",color:pt?"#fff":"#92400e"}}>{pt?"✨ Звичайний":"✨ Фото-реальний"}</button>}
       {view==="3d"&&onRoom&&<button type="button" onClick={()=>setTilesOpen(v=>!v)} style={{padding:"5px 10px",borderRadius:10,fontWeight:800,background:tilesOpen?"#344054":"#eef2f7",color:tilesOpen?"#fff":"#344054"}}>🧱 Плитка</button>}
         {pvBtns}

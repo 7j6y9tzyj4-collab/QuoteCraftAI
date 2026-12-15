@@ -1,4 +1,5 @@
 "use client";
+import {qmConfirm} from "@/components/qm2/dialog";
 import {useEffect,useRef,useState,type DragEvent} from "react";
 import {createPortal} from "react-dom";
 import {Camera,Files,Plus,Search,MapPin,ClipboardPaste,CalendarDays,Clock,BarChart3,Wrench,Phone,MessageCircle,Navigation,Share,DollarSign,Package,HardHat,Image as ImageIcon,ListTodo,Receipt as ReceiptIcon,Trash2} from "lucide-react";
@@ -142,6 +143,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
  const [saving,setSaving]=useState(false);
  const [dragOn,setDragOn]=useState(false);
  const listRef=useRef<Statement[]>([]);
+ const incomingBusy=useRef(false);
  listRef.current=list;
  const [report,setReport]=useState(false);
  const [hoursCal,setHoursCal]=useState(false);
@@ -445,16 +447,19 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
  const cur=list.find(s=>s.id===openId)||null;
  // естімейт з калькулятора → розрахунок (новий або оновлюємо роботу в існуючому)
  useEffect(()=>{
-   if(!incoming||!ready)return;
-   const same=list.find(s=>!s.own&&(incoming.quoteToken&&s.quoteToken===incoming.quoteToken)||
+   if(!incoming||!ready||incomingBusy.current)return;
+   incomingBusy.current=true;   // the question below is asynchronous: never handle the same estimate twice
+   void (async()=>{try{
+   const same=listRef.current.find(s=>!s.own&&(incoming.quoteToken&&s.quoteToken===incoming.quoteToken)||
      (incoming.client.trim()&&s.client.trim().toLowerCase()===incoming.client.trim().toLowerCase()&&s.project.trim().toLowerCase()===incoming.project.trim().toLowerCase()));
-   if(same&&confirm(`Розрахунок «${same.client||"без імені"}» вже є. Замінити в ньому роботу на цей естімейт? Чеки й оплати залишаться.`)){
-     persist(list.map(s=>s.id===same.id?{...s,labor:[...incoming.labor,...s.labor.filter(l=>(s.changes||[]).some(c=>c.laborLineId===l.id))],quoteToken:incoming.quoteToken||s.quoteToken,calcId:incoming.calcId||s.calcId,matFee:incoming.matFee??s.matFee,updatedAt:new Date().toISOString()}:s));
+   if(same&&await qmConfirm(`Розрахунок «${same.client||"без імені"}» вже є. Замінити в ньому роботу на цей естімейт? Чеки й оплати залишаться.`)){
+     persist(listRef.current.map(s=>s.id===same.id?{...s,labor:[...incoming.labor,...s.labor.filter(l=>(s.changes||[]).some(c=>c.laborLineId===l.id))],quoteToken:incoming.quoteToken||s.quoteToken,calcId:incoming.calcId||s.calcId,matFee:incoming.matFee??s.matFee,updatedAt:new Date().toISOString()}:s));
      setOpenId(same.id);setMsg("Роботу оновлено з естімейту.");
    }else{
-     persist([incoming,...list]);setOpenId(incoming.id);setMsg("Створено з естімейту. Додавай чеки й оплати.");
+     persist([incoming,...listRef.current]);setOpenId(incoming.id);setMsg("Створено з естімейту. Додавай чеки й оплати.");
    }
    onIncomingDone?.();
+   }finally{incomingBusy.current=false}})();
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[incoming,ready]);
  // 🔒 рядок «Change order #N» у «Роботі» завжди = сумі погодженого change order (щоб не розходилось)
@@ -483,10 +488,11 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
    const ps=paths.filter(Boolean) as string[];
    if(ps.length&&user)supabase.storage.from(BUCKET).remove(ps).then(()=>{});
  }
- function remove(){
-   if(!cur||!confirm(`Видалити розрахунок «${cur.client||"без імені"}»?`))return;
+ async function remove(){
+   if(!cur||!await qmConfirm(`Видалити розрахунок «${cur.client||"без імені"}»?`))return;
    removeFiles(cur.receipts.map(r=>r.photoPath));
-   persist(list.filter(s=>s.id!==cur.id));setOpenId(null);
+   // the list may have been synced while the question was open — delete from the current one
+   persist(listRef.current.filter(s=>s.id!==cur.id));setOpenId(null);
  }
 
  // рядки
@@ -509,10 +515,12 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
    update({receipts:[...cur.receipts,{id:uid(),date:today(),store:r.store,items:`Return: ${r.items||""}`.trim(),amount:-a,kind:"return",of:r.id,paidBy:r.paidBy,card:r.card} as Receipt].sort(byDate)});
    setMsg(`↩ Додано повернення −${money(a)}. Якщо гроші пішли на іншу картку — зміни «Оплата».`);
  }
- const delLine=(key:"labor"|"receipts"|"payments",id:string)=>{
+ const delLine=async(key:"labor"|"receipts"|"payments",id:string)=>{
    if(!cur)return;
-   if(key==="receipts"){const r=cur.receipts.find(x=>x.id===id);if(r?.photoPath&&!confirm("Видалити чек разом з фото?"))return;removeFiles([r?.photoPath])}
-   update({[key]:(cur[key] as any[]).filter(x=>x.id!==id)} as any);
+   if(key==="receipts"){const r=cur.receipts.find(x=>x.id===id);if(r?.photoPath&&!await qmConfirm("Видалити чек разом з фото?"))return;removeFiles([r?.photoPath])}
+   // read the lines again: the project may have been synced while the question was open
+   const now=listRef.current.find(s=>s.id===cur.id)||cur;
+   update({[key]:(now[key] as any[]).filter(x=>x.id!==id)} as any);
  };
 
  async function addReceiptPhotos(files:FileList|File[]|null,targetId?:string|null,screenshot=false){
@@ -572,7 +580,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
        }
        // 0) такий самий чек уже є в ІНШОМУ проєкті (будь-якого клієнта) → питаємо, щоб не задвоїти витрати
        const other=listRef.current.filter(x=>x.id!==target.id).map(x=>({x,r:findDuplicate(info,x.receipts||[])})).find(o=>o.r);
-       if(other&&!confirm(`Цей чек уже є в іншому проєкті:\n${other.r!.date} · ${other.r!.store||"чек"} · ${money(Number(other.r!.amount)||0)}\nу «${other.x.client||"Без імені"}${other.x.project?` — ${other.x.project}`:""}».\n\nДодати його ще й сюди? (Скасувати — не додавати)`)){
+       if(other&&!await qmConfirm(`Цей чек уже є в іншому проєкті:\n${other.r!.date} · ${other.r!.store||"чек"} · ${money(Number(other.r!.amount)||0)}\nу «${other.x.client||"Без імені"}${other.x.project?` — ${other.x.project}`:""}».\n\nДодати його ще й сюди? (Скасувати — не додавати)`)){
          skipped.push(`${other.r!.date} · ${other.r!.store||"чек"} · ${money(Number(other.r!.amount)||0)} — уже в «${other.x.client||"Без імені"}»`);continue}
        // 1) такий чек з фото вже є → не додаємо
        const dup=findDuplicate(info,receipts);
@@ -834,7 +842,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
  const toastWarn=/⚠|Увага|вже є|уже є|Пропущено|Не вдалося|помилк/i.test(toast);
  const toastEl=toast&&typeof document!=="undefined"?createPortal(<div role="status" className={"noPrint qcToast"+(toast.startsWith("⏳")?" busy":toastWarn?" warn":"")} onClick={()=>setToast("")} style={{position:"fixed",left:10,right:10,top:"calc(env(safe-area-inset-top) + 10px)",zIndex:900,padding:"14px 16px",borderRadius:16,fontSize:16,fontWeight:700,lineHeight:1.35,boxShadow:"0 10px 30px rgba(16,24,40,.25)",background:toast.startsWith("⏳")?"#eff8ff":toastWarn?"#fffaeb":"#ecfdf3",border:`2px solid ${toast.startsWith("⏳")?"#84caff":toastWarn?"#fdb022":"#32d583"}`,color:toast.startsWith("⏳")?"#175cd3":toastWarn?"#93370d":"#067647"}}>{toast}{!toast.startsWith("⏳")&&<small style={{display:"block",fontWeight:500,opacity:.7,marginTop:4}}>Натисни, щоб сховати</small>}</div>,document.body):null;
  const batchView=batch&&<ReceiptBatch drafts={batch} list={list} askTarget={batchAsk} saving={saving}
-   onPatch={patchDraft} onTarget={batchTarget} projectsFor={projectsFor} onJoin={joinDraft} onCancel={()=>{if(saving)return;if(confirm("Скасувати пакет? Нічого не буде додано.")){setB(()=>null);setMsg("")}}} onSave={saveBatch}/>;
+   onPatch={patchDraft} onTarget={batchTarget} projectsFor={projectsFor} onJoin={joinDraft} onCancel={async ()=>{if(saving)return;if(await qmConfirm("Скасувати пакет? Нічого не буде додано.")){setB(()=>null);setMsg("")}}} onSave={saveBatch}/>;
 
  // фото чеків для PDF (з акаунта або локальна копія)
  async function loadPhotos(s:Statement):Promise<ReceiptPhoto[]>{
@@ -1231,7 +1239,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
    {show("rec")&&!cur.own&&cur.matMode!=="included"&&<section className="panel" style={{padding:"10px 14px"}}>
      <label style={{margin:0,display:"flex",alignItems:"center",gap:10,flexWrap:"wrap"}}>
        <span style={{flex:1,minWidth:180}}>🛒 Закупівля й доставка матеріалів<small className="muted" style={{display:"block"}}>{t.matFeePct>0?<>Клієнт платить {t.matFeePct}% від матеріалів — зараз {money(t.matFee)}. Рахується саме від чеків.</>:"Не береться в цьому проєкті."}</small></span>
-       <select value={String(Number(cur.matFee)||0)} onChange={e=>{const v=Number(e.target.value)||0;if(v>0&&!(Number(cur.matFee)>0)&&!confirm(`Додати клієнту ${v}% від матеріалів за закупівлю й доставку?\n\nКлієнт побачить цей рядок у рахунку. Вмикай, якщо це було в естімейті або ви про це домовились.`))return;update({matFee:v||undefined})}} style={{width:110}}>
+       <select value={String(Number(cur.matFee)||0)} onChange={async e=>{const v=Number(e.target.value)||0;if(v>0&&!(Number(cur.matFee)>0)&&!await qmConfirm(`Додати клієнту ${v}% від матеріалів за закупівлю й доставку?\n\nКлієнт побачить цей рядок у рахунку. Вмикай, якщо це було в естімейті або ви про це домовились.`))return;update({matFee:v||undefined})}} style={{width:110}}>
          {[0,10,15,20].concat([0,10,15,20].includes(Number(cur.matFee)||0)?[]:[Number(cur.matFee)]).map(v=><option key={v} value={v}>{v?`${v}%`:"немає"}</option>)}
        </select>
      </label>
