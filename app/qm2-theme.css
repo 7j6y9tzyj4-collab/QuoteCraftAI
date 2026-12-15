@@ -133,3 +133,11 @@
 .shell.app.apple .screenbar > button:first-child::before { content: "‹"; font-size: 30px; line-height: 1; font-weight: 300; margin-right: 4px; position: relative; top: -2px; }
 .shell.app.apple .screenbar > button:first-child::after { content: "Назад"; font-size: 17px; }
 .shell.app.apple .screenbar > b { position: absolute; left: 50%; transform: translateX(-50%); max-width: 55%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+
+/* ---- messages and toasts (inline colours overridden): demo tints; toast = demo dark pill ---- */
+.shell.app.apple .qcMsg { background: var(--tint-green) !important; border: none !important; color: var(--text) !important; border-radius: 12px !important; font-size: 14px !important; font-weight: 400 !important; }
+.shell.app.apple .qcMsg.warn { background: var(--tint-orange) !important; }
+body:has(.shell.app.apple) .qcToast { background: rgba(28, 28, 30, 0.92) !important; color: #fff !important; border: none !important; border-radius: 18px !important;
+  font-size: 15px !important; font-weight: 500 !important; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18) !important;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif; left: 16px !important; right: 16px !important; }
+body:has(.shell.app.apple) .qcToast.warn { box-shadow: inset 4px 0 0 #FF9500, 0 8px 24px rgba(0, 0, 0, 0.18) !important; }

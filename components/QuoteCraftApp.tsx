@@ -43,7 +43,7 @@ import TiersPanel,{TierToggles} from "@/components/TiersPanel";
 import {tierSummary,type Tiers} from "@/lib/tiers";
 import UpdateButton from "@/components/UpdateButton";
 import HelpPanel from "@/components/HelpPanel";
-import {Plus,Search,Copy,Trash2,Archive,Calculator,Inbox,Brain,Languages,Building2,Wallet,SunMoon,Bell,CreditCard,Sparkles,DatabaseBackup,ShieldCheck} from "lucide-react";
+import {Plus,Search,Copy,Trash2,Archive,Link2,Send,FileDown,ShoppingCart,Printer,Calculator,Inbox,Brain,Languages,Building2,Wallet,SunMoon,Bell,CreditCard,Sparkles,DatabaseBackup,ShieldCheck} from "lucide-react";
 import {Row,BackBar,Badge} from "@/components/qm2/ui";
 import PriceHistory from "@/components/PriceHistory";
 import {validPrice,bounds,categoryOf} from "@/lib/priceCatalog";
@@ -2056,9 +2056,9 @@ export default function QuoteCraftApp(){
     <button className="primary apGo" onClick={()=>generateCalc()} disabled={calcListening||calcThinking||calcTranscribing||!calcPrompt.trim()}>{calcThinking?"AI рахує…":"Створити естімейт"}</button>
     <button className="apLink" onClick={addCalcItem}>Скласти вручну, без AI</button>
    </div>}
-   {screen==="calc"&&calcItems.length>0&&!calcSavedId&&!calcThinking&&<div className="noPrint" style={{position:"fixed",left:12,right:12,bottom:"calc(env(safe-area-inset-bottom) + 88px)",zIndex:60,maxWidth:560,margin:"0 auto",display:"flex",gap:10,alignItems:"center",padding:"10px 12px",borderRadius:16,background:"#101828",color:"#fff",boxShadow:"0 8px 24px rgba(16,24,40,.25)"}}>
-     <span style={{flex:1,fontSize:14,lineHeight:1.3}}>Естімейт ще не збережено</span>
-     <button onClick={()=>saveCalc()} style={{background:"#12b76a",color:"#fff",fontWeight:800,borderRadius:12,padding:"10px 14px"}}>💾 Зберегти</button>
+   {screen==="calc"&&calcItems.length>0&&!calcSavedId&&!calcThinking&&<div className="noPrint" style={{position:"fixed",left:12,right:12,bottom:"calc(env(safe-area-inset-bottom) + 88px)",zIndex:60,maxWidth:560,margin:"0 auto",display:"flex",gap:10,alignItems:"center",padding:"10px 12px",borderRadius:apple?999:16,background:apple?"rgba(28,28,30,0.92)":"#101828",color:"#fff",boxShadow:"0 8px 24px rgba(16,24,40,.25)"}}>
+     <span style={{flex:1,fontSize:apple?15:14,lineHeight:1.3,paddingLeft:apple?8:0}}>Естімейт ще не збережено</span>
+     <button onClick={()=>saveCalc()} style={apple?{background:"#0071E3",color:"#fff",fontWeight:600,borderRadius:999,padding:"0 16px",minHeight:36,fontSize:15}:{background:"#12b76a",color:"#fff",fontWeight:800,borderRadius:12,padding:"10px 14px"}}>💾 Зберегти</button>
    </div>}
    {screen==="calc"&&!(apple&&calcItems.length===0)&&<>
     <div className="screenbar noPrint"><button onClick={()=>setScreen("home")}>← Back</button><b>Calculator{calcSavedId&&<small className="muted" style={{fontWeight:400,marginLeft:6}}>✓ збережено</small>}</b><button onClick={clearCalc}>{calcSavedId?"Новий":"Clear"}</button></div>
@@ -2154,10 +2154,31 @@ export default function QuoteCraftApp(){
     {calcMinShort>0&&<div className="noPrint" style={{margin:"0 0 10px",padding:12,borderRadius:12,background:"#fffaeb",fontSize:14}}>📏 Сума {money(calcGrandTotal)} менша за твій мінімум {money(ownerPrefs.min_job_price)}. <button className="secondary" style={{marginTop:8}} onClick={addMinJobLine}>＋ Доплата за малу роботу {money(calcMinShort)}</button></div>}
     {calcTime&&calcItems.length>0&&<div className="noPrint" style={{margin:"0 0 10px",padding:12,borderRadius:12,background:calcTime.low?"#fff4ed":"#f0fdf4",fontSize:14}}>⏱ Робота {money(Math.max(0,calcTotalsValue.labor-calcDiscount))} — при твоїх середніх {money(calcTime.avg)}/год ({calcTime.count} завершених робіт) це ≈ <b>{calcTime.hours} год</b> (~{calcTime.days} дн. по 9 год). Якщо по факту піде більше — ціна замала.{calcTime.low&&<><br/>⚠️ Схожа робота «{calcTime.low.name}» вийшла лише <b>{money(calcTime.low.rate)}/год</b> ({calcTime.low.hours} год за {money(calcTime.low.labor)}). Якщо ця така ж — перевір, чи вистачає ціни.</>}</div>}
     {calcSanity.map((n,i)=><div key={i} className="noPrint" style={{margin:"0 0 10px",padding:12,borderRadius:12,background:n.level==="warn"?"#fff4ed":"#eff6ff",fontSize:14}}>{n.level==="warn"?"⚠️":"ℹ️"} {n.text}</div>)}
+    {apple?<div className="qmh noPrint" style={{marginBottom:12}}>
+      {/* one grouped list of document actions (demo rows) instead of four rows of mixed buttons; the unsaved-estimate bar above already offers «Save» */}
+      {calcSavedId&&<button className="qm2-primary" onClick={()=>saveCalc()}>Зберегти зміни</button>}
+      <div className="qm2-caption">Надіслати клієнту</div>
+      <div className="qm2-list">
+        <Row icon={<Link2 size={18}/>} iconBg="#007AFF" title={calcShareToken?"Оновити посилання клієнту":"Посилання клієнту"} sub="Сторінка естімейту, де клієнт може прийняти" onClick={calcPdfBusy?undefined:shareCalcLink}/>
+        <Row icon={<Send size={18}/>} iconBg="#34C759" title="Надіслати PDF" onClick={calcPdfBusy?undefined:shareCalcPdf}/>
+      </div>
+      <div className="qm2-caption">Документи</div>
+      <div className="qm2-list">
+        <Row icon={<FileDown size={18}/>} iconBg="#FF3B30" title={calcPdfBusy?"Готую PDF…":"Завантажити PDF"} onClick={calcPdfBusy?undefined:downloadCalcPdf}/>
+        <Row icon={<ShoppingCart size={18}/>} iconBg="#FF9500" title="Список закупівлі" onClick={calcPdfBusy?undefined:downloadShoppingPdf}/>
+        <Row icon={<Printer size={18}/>} iconBg="#8E8E93" title="Друк" onClick={printCalcEstimate}/>
+        <Row icon={<Copy size={18}/>} iconBg="#8E8E93" title="Скопіювати як текст" onClick={copyCalcAsText}/>
+      </div>
+      <div className="qm2-caption">Проєкт</div>
+      <div className="qm2-list">
+        <Row icon={<Wallet size={18}/>} iconBg="#34C759" title="Перенести в проєкти" sub="Створити проєкт з цього естімейту" onClick={sendCalcToPayments}/>
+      </div>
+    </div>:<>
     <div className="actions noPrint" style={{marginBottom:8}}><button className="primary" onClick={()=>saveCalc()}>💾 {calcSavedId?"Зберегти зміни":"Зберегти естімейт"}</button></div>
     <div className="actions noPrint"><button onClick={downloadCalcPdf} disabled={calcPdfBusy}>{calcPdfBusy?"Готую PDF…":"Завантажити PDF"}</button><button className="secondary" onClick={shareCalcPdf} disabled={calcPdfBusy}>Надіслати PDF</button><button className="secondary" onClick={downloadShoppingPdf} disabled={calcPdfBusy}>Список закупівлі</button></div>
     <div className="actions noPrint" style={{marginTop:8}}><button className="secondary" onClick={printCalcEstimate}>Друк</button><button className="secondary" onClick={copyCalcAsText}>Copy as text</button></div>
     <div className="actions noPrint" style={{marginTop:8}}><button className="secondary" onClick={shareCalcLink} disabled={calcPdfBusy}>🔗 {calcShareToken?"Оновити посилання клієнту":"Посилання клієнту"}</button><button className="secondary" onClick={sendCalcToPayments}>💵 В Оплати</button></div>
+    </>}
     {shareMsg&&<section className="panel noPrint" style={{borderColor:"#abefc6",background:"#f6fef9"}}>
       <b>💬 Повідомлення клієнту</b>
       <small className="muted" style={{display:"block",margin:"2px 0 8px"}}>Перевір і за потреби виправ текст. Посилання — в кінці.</small>
@@ -2174,7 +2195,7 @@ export default function QuoteCraftApp(){
     </section>}
     {calcShareToken&&<QuoteVersions token={calcShareToken} tick={calcMessage}/>}
     {calcShareToken&&calcQuote&&<p className="muted noPrint" style={{marginTop:6}}>Посилання: {calcQuote.status==="accepted"?<b style={{color:"#067647"}}>✓ Прийнято{typeof calcQuote.chosenTier==="number"&&calcTiers?` варіант «${calcTiers.names[calcQuote.chosenTier]}»`:""}{calcQuote.accepted_name?` — ${calcQuote.accepted_name}`:""}{calcQuote.accepted_at?`, ${new Date(calcQuote.accepted_at).toLocaleDateString("uk-UA")}`:""}{calcQuote.chosenOptions?.length?` · додав опції: ${calcQuote.chosenOptions.map(i=>calcItems.filter(x=>x.optional)[i]?.name).filter(Boolean).join(", ")}`:""}</b>:calcQuote.status==="viewed"?<><b>👁 Клієнт переглянув{calcQuote.viewed_at?` ${new Date(calcQuote.viewed_at).toLocaleDateString("uk-UA")}`:""}</b> <button type="button" className="secondary" style={{padding:"2px 8px",fontSize:12}} onClick={async()=>{const {error}=await supabase.from("shared_quotes").update({status:"sent",viewed_at:null}).eq("token",calcShareToken);if(!error)setCalcQuote(q=>q?{...q,status:"sent",viewed_at:null}:q)}}>це був я</button></>:"надіслано, ще не відкривали"} · <a href={`/q/${calcShareToken}`} target="_blank" rel="noreferrer">відкрити</a></p>}
-    <p className="muted noPrint" style={{marginTop:8}}>Ставки праці й матеріалів — у вкладці <b>Prices</b>; калькулятор і кошториси рахують за однією таблицею.</p>
+    {!apple&&<p className="muted noPrint" style={{marginTop:8}}>Ставки праці й матеріалів — у вкладці <b>Prices</b>; калькулятор і кошториси рахують за однією таблицею.</p>}
    </>}
 
    {screen==="pay"&&<PaymentsScreen apple={apple} topExtra={apple?topExtra:undefined} user={user} calcs={calcSaved} clients={clients} onAddClient={saveClient} incoming={payIncoming} onIncomingDone={()=>setPayIncoming(null)} openCal={payOpenCal} onCalOpened={()=>setPayOpenCal(false)} openTab={payOpenTab} openFlash={payOpenFlash} openId={payOpenId} onOpened={()=>setPayOpenId(null)}/>}

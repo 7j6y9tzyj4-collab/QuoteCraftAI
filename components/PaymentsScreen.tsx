@@ -80,7 +80,7 @@ function ReceiptThumb({r}:{r:Receipt}){
 // повідомлення після дії: дублікат / увага — жовтим і помітно, решта — зеленим
 function MsgBox({msg}:{msg:string}){
   const warn=/⚠|Увага|вже є|Пропущено|Не вдалося|помилк/i.test(msg);
-  return <div role="status" style={{margin:"8px 0 10px",padding:"12px 14px",borderRadius:12,fontSize:15,fontWeight:600,lineHeight:1.35,background:warn?"#fffaeb":"#ecfdf3",border:`1px solid ${warn?"#fec84b":"#abefc6"}`,color:warn?"#93370d":"#067647"}}>{msg}</div>;
+  return <div role="status" className={"qcMsg"+(warn?" warn":"")} style={{margin:"8px 0 10px",padding:"12px 14px",borderRadius:12,fontSize:15,fontWeight:600,lineHeight:1.35,background:warn?"#fffaeb":"#ecfdf3",border:`1px solid ${warn?"#fec84b":"#abefc6"}`,color:warn?"#93370d":"#067647"}}>{msg}</div>;
 }
 
 export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAddClient,incoming,onIncomingDone,openId:openReq,openTab,openFlash,openCal,onCalOpened,onOpened,apple=false,topExtra}:{apple?:boolean;topExtra?:React.ReactNode;openCal?:boolean;onCalOpened?:()=>void;openTab?:"over"|"rec"|"pay"|"crew"|"photo"|null;openFlash?:string|null;user:User|null;calcs?:SavedCalc[];clients?:Client[];onAddClient?:(c:Client)=>void;incoming?:Statement|null;onIncomingDone?:()=>void;openId?:string|null;onOpened?:()=>void}){
@@ -832,7 +832,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
  });
 
  const toastWarn=/⚠|Увага|вже є|уже є|Пропущено|Не вдалося|помилк/i.test(toast);
- const toastEl=toast&&typeof document!=="undefined"?createPortal(<div role="status" className="noPrint" onClick={()=>setToast("")} style={{position:"fixed",left:10,right:10,top:"calc(env(safe-area-inset-top) + 10px)",zIndex:900,padding:"14px 16px",borderRadius:16,fontSize:16,fontWeight:700,lineHeight:1.35,boxShadow:"0 10px 30px rgba(16,24,40,.25)",background:toast.startsWith("⏳")?"#eff8ff":toastWarn?"#fffaeb":"#ecfdf3",border:`2px solid ${toast.startsWith("⏳")?"#84caff":toastWarn?"#fdb022":"#32d583"}`,color:toast.startsWith("⏳")?"#175cd3":toastWarn?"#93370d":"#067647"}}>{toast}{!toast.startsWith("⏳")&&<small style={{display:"block",fontWeight:500,opacity:.7,marginTop:4}}>Натисни, щоб сховати</small>}</div>,document.body):null;
+ const toastEl=toast&&typeof document!=="undefined"?createPortal(<div role="status" className={"noPrint qcToast"+(toast.startsWith("⏳")?" busy":toastWarn?" warn":"")} onClick={()=>setToast("")} style={{position:"fixed",left:10,right:10,top:"calc(env(safe-area-inset-top) + 10px)",zIndex:900,padding:"14px 16px",borderRadius:16,fontSize:16,fontWeight:700,lineHeight:1.35,boxShadow:"0 10px 30px rgba(16,24,40,.25)",background:toast.startsWith("⏳")?"#eff8ff":toastWarn?"#fffaeb":"#ecfdf3",border:`2px solid ${toast.startsWith("⏳")?"#84caff":toastWarn?"#fdb022":"#32d583"}`,color:toast.startsWith("⏳")?"#175cd3":toastWarn?"#93370d":"#067647"}}>{toast}{!toast.startsWith("⏳")&&<small style={{display:"block",fontWeight:500,opacity:.7,marginTop:4}}>Натисни, щоб сховати</small>}</div>,document.body):null;
  const batchView=batch&&<ReceiptBatch drafts={batch} list={list} askTarget={batchAsk} saving={saving}
    onPatch={patchDraft} onTarget={batchTarget} projectsFor={projectsFor} onJoin={joinDraft} onCancel={()=>{if(saving)return;if(confirm("Скасувати пакет? Нічого не буде додано.")){setB(()=>null);setMsg("")}}} onSave={saveBatch}/>;
 

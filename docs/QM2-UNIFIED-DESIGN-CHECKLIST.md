@@ -10,7 +10,8 @@ Legend: [x] done · [~] unified by the global layer, own markup still old · [ ]
 - [x] Global layer for every old screen (`app/qm2-theme.css`): type, cards, buttons, fields, messages, badges, tab bar
 - [x] Demo top bar instead of the old header; «?» help and «New version» kept in it
 - [x] Nested screens (schedule, hours, report, own expenses, survey, calculator): one iOS-style bar — «‹ Назад», centred title
-- [ ] Sheet / confirm / toast components (system `confirm()` dialogs still used)
+- [x] Messages and toasts in the demo style
+- [ ] Confirmations: 38 system `confirm()` and 10 `alert()` dialogs remain (replacing them changes control flow — needs the owner's go-ahead)
 
 ## 2. Home
 - [x] Finance card, quick actions, today, needs attention, helper entries, notifications bell
@@ -32,6 +33,7 @@ Legend: [x] done · [~] unified by the global layer, own markup still old · [ ]
 
 ## 5. Estimates and calculator
 - [x] Estimates list, search, archive
+- [x] Calculator actions grouped into demo lists (Send to client / Documents / Project); duplicated «Save» removed while the unsaved bar is shown
 - [~] New estimate (voice / text / photos), calculator, AI edit box, tiers, versions, materials, deposit, send to client, old AI estimate editor
 
 ## 6. Clients
