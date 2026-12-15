@@ -145,6 +145,8 @@ type AIItem={
 
 export default function QuoteCraftApp(){
  const [screen,setScreen]=useState<"home"|"new"|"saved"|"prices"|"calc"|"pay"|"clients">("home");
+ // a new tab opens at its top, as on iOS (otherwise the previous screen's scroll hides the top bar)
+ useEffect(()=>{try{window.scrollTo(0,0)}catch{}},[screen]);
  const [all,setAll]=useState<Estimate[]>([]);
  const [prices,setPrices]=useState<PriceRule[]>(defaults);
  const [cur,setCur]=useState<Estimate>(fresh());
