@@ -1,6 +1,8 @@
 "use client";
 import MeetingRecorder from "@/components/MeetingRecorder";
 import {useMemo,useState} from "react";
+import {Phone,MessageCircle,Mail,Navigation,Plus,Search,UserPlus,Trash2} from "lucide-react";
+import {Avatar,BackBar,Row} from "@/components/qm2/ui";
 import type {SavedCalc} from "@/lib/calcTypes";
 import type {Statement} from "@/lib/statement";
 import {statementTotals} from "@/lib/statement";
@@ -11,10 +13,12 @@ import type {User} from "@supabase/supabase-js";
 import type {CalcTask} from "@/lib/calcTypes";
 
 const money=(n:number)=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(n||0);
+const money0=(n:number)=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:0}).format(Math.round(n||0));
 const d=(iso:string)=>iso?new Date(iso).toLocaleDateString("uk-UA"):"";
 
 // Клієнти: список, картка з телефоном/адресою, уся історія (естімейти, розрахунки, оплачено, винен).
-export default function ClientsScreen({clients,calcs,statements,onSave,onDelete,onOpenCalc,onOpenStatement,onNewEstimate,user,tasks,onSurveyToEstimate,onShareBundle,onMeetingToEstimate}:{
+export default function ClientsScreen({apple=false,topExtra,clients,calcs,statements,onSave,onDelete,onOpenCalc,onOpenStatement,onNewEstimate,user,tasks,onSurveyToEstimate,onShareBundle,onMeetingToEstimate}:{
+  apple?:boolean;topExtra?:React.ReactNode;
   onMeetingToEstimate?:(c:Client,m:import("@/lib/meeting").Meeting)=>void;
   onShareBundle?:(c:Client,ests:SavedCalc[])=>Promise<string>;
   clients:Client[];calcs:SavedCalc[];statements:Statement[];user:User|null;tasks:CalcTask[];onSurveyToEstimate:(c:Client,s:Survey)=>void;
@@ -46,7 +50,30 @@ export default function ClientsScreen({clients,calcs,statements,onSave,onDelete,
     const dirty=draft&&draft.id===cur.id&&JSON.stringify(draft)!==JSON.stringify(cur);
     const set=(p:Partial<Client>)=>setDraft({...e,...p});
     return <>
-      <div className="screenbar noPrint"><button onClick={()=>{setOpenId(null);setDraft(null)}}>← Клієнти</button><b>{cur.name}</b><button onClick={()=>{if(confirm(`Видалити клієнта «${cur.name}» зі списку? Естімейти й Оплати залишаться.`)){onDelete(cur.id);setOpenId(null)}}} style={{color:"#b42318"}}>Видалити</button></div>
+      {apple?<div className="qmh"><div className="qmh-page" style={{paddingBottom:0}}>
+        {/* Layout: approved demo client profile (redesign-v2, components/v2/owner/ClientProfile.tsx) */}
+        <BackBar label="Клієнти" onBack={()=>{setOpenId(null);setDraft(null)}} right={<>{topExtra}<button className="qm2-icon-btn" aria-label="Видалити клієнта" style={{color:"var(--red-text)"}} onClick={()=>{if(confirm(`Видалити клієнта «${cur.name}» зі списку? Естімейти й Оплати залишаться.`)){onDelete(cur.id);setOpenId(null)}}}><Trash2 size={20}/></button></>}/>
+        <div style={{textAlign:"center",marginTop:4}}>
+          <Avatar name={cur.name||"?"} lg/>
+          <h1 className="qm2-large" style={{fontSize:28,marginTop:10}}>{cur.name}</h1>
+          {cur.address&&<div className="qm2-sub">{cur.address}</div>}
+        </div>
+        <div className="qm2-actions4">
+          {cur.phone?<a href={telHref(cur.phone)}><Phone size={20}/><span>Дзвінок</span></a>:<button disabled style={{opacity:.45}}><Phone size={20}/><span>Дзвінок</span></button>}
+          {cur.phone?<a href={smsHref(cur.phone)}><MessageCircle size={20}/><span>SMS</span></a>:<button disabled style={{opacity:.45}}><MessageCircle size={20}/><span>SMS</span></button>}
+          {cur.email?<a href={`mailto:${cur.email}`}><Mail size={20}/><span>Email</span></a>:<button disabled style={{opacity:.45}}><Mail size={20}/><span>Email</span></button>}
+          {cur.address?<a href={mapHref(cur.address)} target="_blank" rel="noreferrer"><Navigation size={20}/><span>Маршрут</span></a>:<button disabled style={{opacity:.45}}><Navigation size={20}/><span>Маршрут</span></button>}
+        </div>
+        <div className="qm2-stats">
+          <div className="qm2-stat"><b style={{fontSize:18}}>{money0(h.quoted)}</b><span>Оцінено</span></div>
+          <div className="qm2-stat"><b style={{fontSize:18}}>{money0(h.paid)}</b><span>Отримано</span></div>
+          <div className="qm2-stat"><b style={{fontSize:18,color:h.balance>0.01?"var(--red-text)":undefined}}>{money0(Math.abs(h.balance))}</b><span>{h.balance>=0?"Винен":"Переплата"}</span></div>
+        </div>
+        <div className="qm2-space"/>
+        <button className="qm2-primary" onClick={()=>onNewEstimate(cur)}><Plus size={22} strokeWidth={2.4}/>Новий естімейт</button>
+        <div className="qm2-caption">Контакти</div>
+      </div></div>
+      :<div className="screenbar noPrint"><button onClick={()=>{setOpenId(null);setDraft(null)}}>← Клієнти</button><b>{cur.name}</b><button onClick={()=>{if(confirm(`Видалити клієнта «${cur.name}» зі списку? Естімейти й Оплати залишаться.`)){onDelete(cur.id);setOpenId(null)}}} style={{color:"#b42318"}}>Видалити</button></div>}
       <section className="panel grid">
         <label>Ім'я<input value={e.name} onChange={x=>set({name:x.target.value})}/></label>
         <label>Телефон<input type="tel" value={e.phone||""} onChange={x=>set({phone:x.target.value})}/></label>
@@ -55,12 +82,12 @@ export default function ClientsScreen({clients,calcs,statements,onSave,onDelete,
         <label className="wide">Примітки<textarea rows={2} value={e.notes||""} onChange={x=>set({notes:x.target.value})}/></label>
         {dirty&&<div className="actions wide"><button className="primary" onClick={()=>{onSave({...e,name:e.name.trim(),updatedAt:new Date().toISOString()});setDraft(null)}}>Зберегти</button><button className="secondary" onClick={()=>setDraft(null)}>Скасувати</button></div>}
       </section>
-      <div className="actions noPrint" style={{flexWrap:"wrap"}}>
+      {!apple&&<div className="actions noPrint" style={{flexWrap:"wrap"}}>
         {cur.phone&&<a className="secondary" style={{textAlign:"center",textDecoration:"none",padding:12,borderRadius:13,fontWeight:800,flex:1}} href={telHref(cur.phone)}>📞 Подзвонити</a>}
         {cur.phone&&<a className="secondary" style={{textAlign:"center",textDecoration:"none",padding:12,borderRadius:13,fontWeight:800,flex:1}} href={smsHref(cur.phone)}>💬 SMS</a>}
         {cur.address&&<a className="secondary" style={{textAlign:"center",textDecoration:"none",padding:12,borderRadius:13,fontWeight:800,flex:1}} href={mapHref(cur.address)} target="_blank" rel="noreferrer">📍 Карта</a>}
         <button className="primary" style={{flex:1}} onClick={()=>onNewEstimate(cur)}>＋ Новий естімейт</button>
-      </div>
+      </div>}
       <MeetingRecorder key={"m"+cur.id} client={cur} onSave={onSave} onEstimate={m=>onMeetingToEstimate?.(cur,m)}/>
       <section className="panel"><div className="head"><h2>📋 Огляди об'єкта</h2><button className="add" onClick={()=>{const s=newSurvey(cur.address);onSave({...cur,surveys:[s,...(cur.surveys||[])],updatedAt:new Date().toISOString()});setSurveyId(s.id)}}>＋ Огляд</button></div>
         {!(cur.surveys||[]).length&&<p className="muted" style={{fontSize:14}}>Приїхав на об'єкт → «＋ Огляд»: кімнати, розміри в дюймах, фото, що треба зробити → AI складе план → одним натиском в естімейт.</p>}
@@ -72,11 +99,11 @@ export default function ClientsScreen({clients,calcs,statements,onSave,onDelete,
         </div>)}
       </section>
       <section className="total">
-        <div><span>Оцінено (естімейти)</span><span>{money(h.quoted)}</span></div>
-        <div><span>Отримано</span><span>{money(h.paid)}</span></div>
+        {!apple&&<div><span>Оцінено (естімейти)</span><span>{money(h.quoted)}</span></div>}
+        {!apple&&<div><span>Отримано</span><span>{money(h.paid)}</span></div>}
         <div><span>Матеріали за чеками</span><span>{money(h.materials)}</span></div>
         <div><span>Заробіток (отримано − чеки)</span><b>{money(h.earned)}</b></div>
-        <div className="grand"><span>{h.balance>=0?"Винен зараз":"Переплата"}</span><b style={{color:h.balance>0.01?"#fda29b":undefined}}>{money(Math.abs(h.balance))}</b></div>
+        {!apple&&<div className="grand"><span>{h.balance>=0?"Винен зараз":"Переплата"}</span><b style={{color:h.balance>0.01?"#fda29b":undefined}}>{money(Math.abs(h.balance))}</b></div>}
       </section>
       <section className="panel"><div className="head"><h2>Розрахунки (Оплати)</h2></div>
         {!h.sts.length&&<p className="empty">Ще немає.</p>}
@@ -94,6 +121,25 @@ export default function ClientsScreen({clients,calcs,statements,onSave,onDelete,
     </>;
   }
 
+  if(apple){const add=()=>{const c=newClient("Новий клієнт");onSave(c);setOpenId(c.id);setDraft(c)};
+    // Layout: approved demo Clients screen (redesign-v2, app/v2/(owner)/clients/page.tsx)
+    return <div className="qmh"><div className="qmh-page">
+      <div className="qm2-top"><span/><div className="qm2-top-actions">{topExtra}<button className="qm2-icon-btn" aria-label="Новий клієнт" onClick={add}><UserPlus size={24}/></button></div></div>
+      <h1 className="qm2-large">Клієнти</h1>
+      <div className="qm2-toolbar"><label className="qm2-search"><Search size={18}/><input placeholder="Пошук клієнтів" value={q} onChange={e=>setQ(e.target.value)} aria-label="Пошук клієнтів"/></label></div>
+      <div className="qm2-stats two" style={{marginBottom:14}}>
+        <div className="qm2-stat"><b>{clients.length}</b><span>Усього клієнтів</span></div>
+        <div className="qm2-stat"><b>{rows.filter(r=>r.h.balance>0.01).length}</b><span>Винні зараз</span></div>
+      </div>
+      {missing.length>0&&<div className="qm2-card qm2-pad" style={{marginBottom:12}}>
+        <div className="qm2-sub" style={{fontSize:14}}>В естімейтах і проєктах є імена, яких ще немає в списку: <b>{missing.join(", ")}</b></div>
+        <button className="qm2-secondary" style={{marginTop:10}} onClick={()=>{for(const n of missing)onSave(newClient(n))}}>Додати всіх ({missing.length})</button>
+      </div>}
+      {!clients.length&&!missing.length?<div className="qm2-empty">Ще немає клієнтів. Додай першого або впиши ім'я в естімейті.</div>
+      :<div className="qm2-list">{shown.map(({c,h})=><Row key={c.id} onClick={()=>setOpenId(c.id)} icon={<Avatar name={c.name||"?"}/>} iconBg="transparent" title={c.name}
+        sub={[c.phone,c.address].filter(Boolean).join(" · ")||"без контактів"}
+        end={h.balance>0.01?<span className="qm2-num" style={{color:"var(--red-text)",fontWeight:600}}>{money0(h.balance)}</span>:h.paid>0?<span className="qm2-num">{money0(h.paid)}</span>:undefined}/>)}</div>}
+    </div></div>}
   return <>
     <section className="panel">
       <div className="head"><h1>Клієнти</h1><button className="add" onClick={()=>{const c=newClient("Новий клієнт");onSave(c);setOpenId(c.id);setDraft(c)}}>＋ Клієнт</button></div>

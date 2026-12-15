@@ -1,0 +1,59 @@
+# QuoteMaister 2.0 — unified design checklist (PR #60)
+
+Source of the design: `redesign-v2` @ `d7073af` (demo https://quotemaister-demo.vercel.app/v2/). Base: the working app.
+Rules: presentation only — no change to business logic, formulas, data, API/SQL, auth, GPS, receipt scanning, Stripe.
+Legend: [x] done · [~] unified by the global layer, own markup still old · [ ] not started.
+
+## 1. Shared design system
+- [x] Demo stylesheet generated 1:1 (`app/qm2-app.css`, `scripts/gen-qm2-app-css.mjs`)
+- [x] Shared components `components/qm2/ui.tsx`: Row, Badge, Segmented, BackBar, Avatar
+- [x] Global layer for every old screen (`app/qm2-theme.css`): type, cards, buttons, fields, messages, badges, tab bar
+- [x] Demo top bar instead of the old header; «?» help and «New version» kept in it
+- [ ] Sheet / confirm / toast components (system `confirm()` dialogs still used)
+
+## 2. Home
+- [x] Finance card, quick actions, today, needs attention, helper entries, notifications bell
+- [~] Finance detail panels, «On site» card, «Where did I buy this»
+
+## 3. Projects
+- [x] List, search, status filter, counters
+- [x] Project page: money card, contact actions, Money / Work rows, add payment or expense
+- [~] Own expenses, tools block (voice log, store import, month receipts)
+
+## 4. Project sections
+- [~] Materials & receipts (add, edit, scan, batch, compare with estimate, shopping list)
+- [~] Client payments, «collect now», payment schedule
+- [~] Crew & hours, helper links, punch list, sign-off (GPS: look only)
+- [~] Photos
+- [~] Details: client, work lines, change orders, client decisions, hours budget, profit, review request, PDF / invoice actions
+- [ ] Remove duplicated actions inside sections (route / call links, repeated totals)
+
+## 5. Estimates and calculator
+- [x] Estimates list, search, archive
+- [~] New estimate (voice / text / photos), calculator, AI edit box, tiers, versions, materials, deposit, send to client, old AI estimate editor
+
+## 6. Clients
+- [x] List, search, counters
+- [x] Client profile header: avatar, contact actions, totals, new estimate
+- [~] Contact form, meetings recorder, site surveys (room draw, 3D), statements and estimates lists
+
+## 7. Schedule and team
+- [~] Jobs schedule, hours calendar, crew owed, payouts, helper links
+
+## 8. Finances
+- [~] Month earnings, year report, payments due, awaiting replies, exports
+
+## 9. «More»
+- [x] Menu structure (demo grouped lists), helper cabinet previews
+- [~] Prices, price history, company profile, payment terms, look & language, notifications, subscription, mail receipts, what the app learned, AI usage, backup, password & sign-out
+- [~] Translator page (`/translate`)
+
+## 10. Other interfaces
+- [ ] Helper cabinet (`/w/...`), client pages (`/q/...`, `/c/...`, invoice, sign-off)
+- [~] Sign-in / sign-up (look only), onboarding
+- [ ] Pop-ups, confirmations, error and loading states, empty lists — one pass
+
+## 11. Final check
+- [ ] Every screen and nested window walked at iPhone width
+- [ ] No old look left, no needless duplicates, every function reachable
+- [ ] Data and money figures unchanged; unit tests and build green

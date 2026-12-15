@@ -1,0 +1,124 @@
+/* QuoteMaister 2.0 — one design for the whole app (Apple theme).
+   The legacy app classes are restyled with the approved demo's tokens and measurements (app/v2/v2.css on redesign-v2),
+   so every screen, nested page, form, sheet and message looks like one application. Loaded after globals.css.
+   Only presentation: no element is hidden or added here. */
+
+.shell.app.apple {
+  /* demo tokens (light) */
+  --accent: #007AFF; --accent-press: #0062CC; --accent-text: #0066CC; --accent-fill: #0071E3;
+  --qbg: #F5F5F7; --card: #FFFFFF; --card-2: #F2F2F7;
+  --text: #1D1D1F; --text-2: #636366; --text-3: #6B6B70; --icon-3: #8E8E93;
+  --green-text: #1B7A34; --orange-text: #9A5700; --red-text: #C5221F;
+  --sep: rgba(60, 60, 67, 0.14); --green: #34C759; --orange: #FF9500; --red: #FF3B30;
+  --tint-blue: rgba(0, 122, 255, 0.10); --tint-green: rgba(52, 199, 89, 0.14); --tint-orange: rgba(255, 149, 0, 0.14); --tint-red: rgba(255, 59, 48, 0.12);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 16px rgba(0, 0, 0, 0.04); --r: 18px;
+  /* the app's own variables, pointed at the same values */
+  --bg: #F5F5F7; --ink: #1D1D1F; --muted: #636366; --line: rgba(60, 60, 67, 0.14); --blue: #007AFF; --brand: #007AFF; --danger: #C5221F;
+  background: var(--qbg); color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", system-ui, sans-serif;
+  font-size: 17px; line-height: 1.35; letter-spacing: normal; -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent;
+}
+
+/* ---- type ---- */
+.shell.app.apple main h1 { font-size: 34px; font-weight: 700; letter-spacing: -0.025em; line-height: 1.1; margin: 4px 0 8px; }
+.shell.app.apple main h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; margin: 0 0 10px; }
+.shell.app.apple main h3 { font-size: 17px; font-weight: 600; margin: 0 0 6px; }
+.shell.app.apple main small, .shell.app.apple .muted, .shell.app.apple .estimate small, .shell.app.apple .saved small { color: var(--text-2); }
+.shell.app.apple main small { font-size: 13px; }
+.shell.app.apple .muted { font-size: 15px; }
+.shell.app.apple main p { line-height: 1.4; }
+.shell.app.apple .eyebrow { font-size: 13px; font-weight: 400; letter-spacing: 0.02em; text-transform: uppercase; color: var(--text-2); }
+
+/* ---- cards (panel, assistant, metrics, estimate rows, totals) ---- */
+.shell.app.apple .panel, .shell.app.apple .assistant, .shell.app.apple .metrics article {
+  background: var(--card); border: none; border-radius: var(--r); box-shadow: var(--shadow); padding: 16px; margin-bottom: 12px;
+}
+.shell.app.apple .panel .panel { box-shadow: none; padding: 0; }
+.shell.app.apple .head { min-height: 44px; margin-bottom: 4px; }
+.shell.app.apple .head h1, .shell.app.apple .head h2 { font-size: 20px; letter-spacing: -0.015em; }
+.shell.app.apple .head button:not(.add):not(.primary):not(.secondary) { color: var(--accent-text); font-weight: 600; font-size: 15px; min-height: 44px; }
+.shell.app.apple .estimate {
+  background: var(--card); border: none; border-radius: var(--r); box-shadow: var(--shadow); padding: 14px 16px; margin-top: 10px; min-height: 52px; gap: 12px; color: var(--text);
+}
+.shell.app.apple .estimate b { font-size: 17px; font-weight: 600; }
+.shell.app.apple .estimate small { font-size: 14px; }
+.shell.app.apple .estimate:active { transform: scale(0.99); }
+.shell.app.apple .total { background: var(--card); color: var(--text); border-radius: var(--r); box-shadow: var(--shadow); padding: 6px 16px; margin-bottom: 12px; }
+.shell.app.apple .total div { margin: 0; padding: 12px 0; font-size: 17px; font-variant-numeric: tabular-nums; }
+.shell.app.apple .total div + div { border-top: 1px solid var(--sep); }
+.shell.app.apple .total .grand { border-top: 1px solid var(--sep); padding-top: 12px; font-size: 20px; font-weight: 700; }
+.shell.app.apple .metrics b { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.shell.app.apple .metrics span { font-size: 13px; color: var(--text-2); }
+.shell.app.apple .hero { background: var(--card); color: var(--text); border-radius: var(--r); box-shadow: var(--shadow); padding: 20px 16px; }
+.shell.app.apple .hero h1 { font-size: 30px; }
+.shell.app.apple .hero p { color: var(--text-2); }
+.shell.app.apple .linetotal { background: var(--card-2); border: none; border-radius: 12px; }
+.shell.app.apple .item { border-bottom: 1px solid var(--sep); }
+.shell.app.apple .empty { color: var(--text-2); font-size: 15px; padding: 28px 16px; }
+.shell.app.apple details.panel > summary { font-size: 17px; font-weight: 600; min-height: 44px; display: flex; align-items: center; cursor: pointer; list-style: none; }
+.shell.app.apple details.panel > summary::-webkit-details-marker { display: none; }
+.shell.app.apple details.panel > summary::after { content: "›"; margin-left: auto; color: var(--icon-3); font-size: 22px; transition: transform 0.2s; }
+.shell.app.apple details.panel[open] > summary::after { transform: rotate(90deg); }
+
+/* ---- buttons ---- */
+.shell.app.apple .primary {
+  background: var(--accent-fill); color: #fff; border: none; border-radius: 14px; min-height: 50px; padding: 0 16px;
+  font-size: 17px; font-weight: 600; box-shadow: none; transition: transform 0.12s ease, background 0.12s ease;
+}
+.shell.app.apple .primary:active { transform: scale(0.985); background: var(--accent-press); }
+.shell.app.apple .primary.huge { min-height: 54px; border-radius: 16px; width: 100%; }
+.shell.app.apple .secondary {
+  background: var(--tint-blue); color: var(--accent-text); border: none; border-radius: 12px; min-height: 44px; padding: 0 14px;
+  font-size: 15px; font-weight: 600; box-shadow: none;
+}
+.shell.app.apple .add { background: var(--tint-blue) !important; color: var(--accent-text) !important; border-radius: 12px; min-height: 44px; padding: 0 14px; font-size: 15px; font-weight: 600; }
+.shell.app.apple .remove { background: var(--tint-red); color: var(--red-text); border-radius: 12px; min-height: 44px; width: 44px; font-size: 20px; }
+.shell.app.apple .delete { background: var(--tint-red); color: var(--red-text); border-radius: 12px; min-height: 44px; padding: 0 14px; font-weight: 600; }
+.shell.app.apple .dup { background: var(--card-2); color: var(--text); border-radius: 12px; min-height: 44px; padding: 0 12px; font-weight: 600; }
+.shell.app.apple .actions { gap: 10px; flex-wrap: wrap; }
+.shell.app.apple .actions button { padding: 0 14px; min-height: 50px; }
+.shell.app.apple button:disabled { opacity: 0.45; }
+
+/* ---- back bar (old screens' "← List") as the demo BackBar ---- */
+.shell.app.apple .screenbar { min-height: 52px; margin: 0 0 4px; }
+.shell.app.apple .screenbar button { background: none; border: none; color: var(--accent-text); font-size: 17px; font-weight: 400; min-height: 44px; padding: 0 4px; }
+.shell.app.apple .screenbar b { font-size: 17px; font-weight: 600; }
+
+/* ---- form fields: demo grouped-list fields ---- */
+.shell.app.apple :where(label) { font-size: 13px; font-weight: 400; color: var(--text-2); }
+.shell.app.apple input:where(:not([type=checkbox], [type=radio], [type=range], [type=file])), .shell.app.apple textarea, .shell.app.apple select {
+  background: var(--card-2); border: none; border-radius: 12px; min-height: 44px; padding: 10px 12px; font-size: 17px; color: var(--text); font-family: inherit;
+}
+.shell.app.apple textarea { line-height: 1.4; }
+.shell.app.apple :where(input, textarea, select):focus { outline: 2px solid var(--accent-text); outline-offset: 0; background: var(--card); }
+.shell.app.apple input::placeholder, .shell.app.apple textarea::placeholder { color: var(--icon-3); }
+.shell.app.apple input[type=checkbox], .shell.app.apple input[type=radio] { accent-color: var(--accent); width: 20px; height: 20px; }
+
+/* ---- messages, notes, warnings ---- */
+.shell.app.apple .statusMessage, .shell.app.apple .recHint, .shell.app.apple .itemNote {
+  background: var(--tint-blue); color: var(--text); border: none; border-radius: 12px; padding: 10px 12px; font-size: 14px;
+}
+.shell.app.apple .recHint { background: var(--tint-green); }
+.shell.app.apple .itemWarning, .shell.app.apple .voiceError { background: var(--tint-orange); color: var(--text); border: none; border-radius: 12px; padding: 10px 12px; font-size: 14px; }
+.shell.app.apple .example { background: var(--card-2); color: var(--text-2); border-radius: 12px; font-size: 14px; }
+
+/* ---- badges ---- */
+.shell.app.apple .badge { font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; padding: 3px 8px; border-radius: 999px; }
+.shell.app.apple .badge-draft { background: var(--card-2); color: var(--text-2); }
+.shell.app.apple .badge-sent { background: var(--tint-blue); color: var(--accent-text); }
+.shell.app.apple .badge-viewed { background: var(--tint-orange); color: var(--orange-text); }
+.shell.app.apple .badge-accepted { background: var(--tint-green); color: var(--green-text); }
+
+/* ---- header (screens that still show it) and bottom tab bar: demo bars ---- */
+.shell.app.apple > header { background: rgba(245, 245, 247, 0.82); border-bottom: none; color: var(--text); }
+.shell.app.apple > header strong { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
+.shell.app.apple > nav { background: rgba(255, 255, 255, 0.82); border-top: 1px solid var(--sep); }
+.shell.app.apple > nav button { color: var(--text-3); min-height: 50px; }
+.shell.app.apple > nav button svg { width: 24px; height: 24px; }
+.shell.app.apple > nav span { font-size: 11px; font-weight: 500; letter-spacing: -0.01em; }
+.shell.app.apple > nav .active { color: var(--accent-text); }
+
+/* ---- saved list, leads ---- */
+.shell.app.apple .saved { border-bottom: 1px solid var(--sep); }
+.shell.app.apple .saved > button:first-child { background: none; }
+.shell.app.apple .leadLinks a { background: var(--tint-blue); color: var(--accent-text); border-radius: 999px; min-height: 44px; display: inline-flex; align-items: center; }

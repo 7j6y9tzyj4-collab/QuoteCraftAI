@@ -1,6 +1,7 @@
 import "./globals.css";
 import "./qm2-app.css";
 import "./home-v2.css";
+import "./qm2-theme.css";
 import KeyboardGuard from "@/components/KeyboardGuard";
 import PhotoLightbox from "@/components/PhotoLightbox";
 export const metadata = { title: "QuoteMaister", description: "Estimate faster. Win more jobs.", manifest: "/manifest.webmanifest", appleWebApp: { capable: true, title: "QuoteMaister", statusBarStyle: "black" as const }, icons: { icon: "/icon-192.png", apple: "/apple-touch-icon.png" } };

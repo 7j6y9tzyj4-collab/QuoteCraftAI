@@ -33,3 +33,11 @@ export function BackBar({label,onBack,right}:{label:string;onBack:()=>void;right
     <div className="qm2-top-actions">{right}</div>
   </div>;
 }
+
+/** Demo Avatar (components/v2/ui.tsx + lib/v2/format.ts initials), verbatim. */
+export function Avatar({name,lg}:{name:string;lg?:boolean}){
+  const hues=[211,262,152,28,340,190];
+  const h=hues[[...name].reduce((a,c)=>a+c.charCodeAt(0),0)%hues.length];
+  const ini=name.split(/[\s&]+/).filter(Boolean).slice(0,2).map(w=>w[0]!.toUpperCase()).join("");
+  return <span className={"qm2-avatar"+(lg?" lg":"")} style={{background:`linear-gradient(160deg, hsl(${h} 70% 62%), hsl(${h} 60% 48%))`}} aria-hidden>{ini}</span>;
+}
