@@ -2,7 +2,7 @@
 import {qmConfirm} from "@/components/qm2/dialog";
 import {useEffect,useRef,useState,type DragEvent} from "react";
 import {createPortal} from "react-dom";
-import {Camera,Files,Plus,Search,MapPin,ClipboardPaste,CalendarDays,Clock,BarChart3,Wrench,Phone,MessageCircle,Navigation,Share,DollarSign,Package,HardHat,Image as ImageIcon,ListTodo,Receipt as ReceiptIcon,Trash2,ChevronRight,ClipboardCheck,FilePlus2,TrendingUp,CheckSquare,Info,KeyRound,Store,Star,Settings,Wallet,FileText,FileDown,Send,Link2,Globe} from "lucide-react";
+import {Camera,Files,Plus,Search,MapPin,ClipboardPaste,CalendarDays,Clock,BarChart3,Wrench,Phone,MessageCircle,Navigation,Share,DollarSign,Package,HardHat,Image as ImageIcon,ListTodo,Receipt as ReceiptIcon,Trash2,ChevronRight,ShoppingCart,Scale,Truck,ClipboardCheck,FilePlus2,TrendingUp,CheckSquare,Info,KeyRound,Store,Star,Settings,Wallet,FileText,FileDown,Send,Link2,Globe} from "lucide-react";
 import {Badge,Segmented,Row,BackBar} from "@/components/qm2/ui";
 import {nativeDocScan} from "@/lib/nativeApp";
 import {isMatFeeLine,matFeePctOfLine} from "@/lib/matFee";
@@ -131,6 +131,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
  const [addOpen,setAddOpen]=useState(false);
  const [openRec,setOpenRec]=useState<string|null>(null);
  const [openPay,setOpenPay]=useState<string|null>(null);
+ const [recSec,setRecSec]=useState<""|"shop"|"cmp"|"est"|"fee">("");
  const [paySec,setPaySec]=useState<""|"due"|"sched"|"calc"|"docs">("");
  // opening a project or one of its sections starts at the top; `.shell.app>main` is the scroll container (globals.css)
  useEffect(()=>{if(!apple)return;try{document.querySelector(".shell.app>main")?.scrollTo(0,0);window.scrollTo(0,0)}catch{}},[ptab,openId,apple]);
@@ -1173,6 +1174,22 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
        if(nav.share&&/iPhone|iPad|Android/i.test(navigator.userAgent)){try{await nav.share({text:link});setMsg("Кабінет клієнта: "+link);return}catch{}}
        try{await navigator.clipboard.writeText(link);setMsg(`Кабінет клієнта «${cur.client}» (усі його проєкти й залишки) скопійовано: `+link)}catch{setMsg("Кабінет клієнта: "+link)}
      }catch(e){setMsg("Не вдалося: "+(e instanceof Error?e.message:String(e)))}};
+ const shopEl=<section className="panel"><ShopList key={cur.id} call={shopCall}/></section>;
+ const estLinkEl=<section className="panel" style={{padding:"10px 14px"}}><label style={{margin:0}}><small className="muted">Естімейт цього проєкту (для порівняння матеріалів і графіка оплат)</small>
+     <select value={linked?.id||(cur.calcId==="none"?"none":"")} onChange={e=>update({calcId:e.target.value||undefined})}>
+       <option value="">{linked?"":"— вибери естімейт —"}</option>
+       {calcs.map(c=><option key={c.id} value={c.id}>{c.client||"Без імені"}{c.project?` — ${c.project}`:""} · {money(c.total)} · {new Date(c.updatedAt).toLocaleDateString("uk-UA")}</option>)}
+       <option value="none">Без естімейту</option>
+     </select></label></section>;
+ const feeEl=<section className="panel" style={{padding:"10px 14px"}}>
+     <label style={{margin:0,display:"flex",alignItems:"center",gap:10,flexWrap:"wrap"}}>
+       <span style={{flex:1,minWidth:180}}>🛒 Закупівля й доставка матеріалів<small className="muted" style={{display:"block"}}>{t.matFeePct>0?<>Клієнт платить {t.matFeePct}% від матеріалів — зараз {money(t.matFee)}. Рахується саме від чеків.</>:"Не береться в цьому проєкті."}</small></span>
+       <select value={String(Number(cur.matFee)||0)} onChange={async e=>{const v=Number(e.target.value)||0;if(v>0&&!(Number(cur.matFee)>0)&&!await qmConfirm(`Додати клієнту ${v}% від матеріалів за закупівлю й доставку?\n\nКлієнт побачить цей рядок у рахунку. Вмикай, якщо це було в естімейті або ви про це домовились.`))return;update({matFee:v||undefined})}} style={{width:110}}>
+         {[0,10,15,20].concat([0,10,15,20].includes(Number(cur.matFee)||0)?[]:[Number(cur.matFee)]).map(v=><option key={v} value={v}>{v?`${v}%`:"немає"}</option>)}
+       </select>
+     </label>
+   </section>;
+ const cmpEl=<MaterialsCompare st={cur} calc={linked} planMat={plan?plan.materials:null} onPatch={update}/>;
  const hasPh=cur.receipts.some(r=>r.photoPath||r.photoData);
  const docsAppleEl=<>
          {hasPh&&<label className="qm2-row noicon" style={{background:"var(--card)",borderRadius:18,marginBottom:10,boxShadow:"var(--shadow)"}}><span className="qm2-row-main"><span className="qm2-row-title" style={{display:"block"}}>Додати фото чеків у PDF</span></span><input type="checkbox" className="qm2-switch" checked={withPhotos} onChange={e=>setWithPhotos(e.target.checked)}/></label>}
@@ -1327,7 +1344,6 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
     </select></label>
    </section>}
 
-   {show("rec")&&!cur.own&&<section className="panel"><ShopList key={cur.id} call={shopCall}/></section>}
    {sub("hours")&&!cur.own&&<div className="qmSub"><HoursBudget st={cur} onPatch={update}/></div>}
    {sub("profit")&&<ProfitCard st={cur}/>}
 
@@ -1346,21 +1362,18 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
    {sub("co")&&<div className="qmSub"><ChangeOrders key={cur.id} apple={apple} st={cur} user={user} onPatch={update} setMsg={setMsg}/></div>}
    {sub("dec")&&!cur.own&&<div className="qmSub"><ClientDecisions key={"d"+cur.id} st={cur} onPatch={update}/></div>}
 
-   {show("rec")&&!cur.own&&<section className="panel" style={{padding:"10px 14px"}}><label style={{margin:0}}><small className="muted">Естімейт цього проєкту (для порівняння матеріалів і графіка оплат)</small>
-     <select value={linked?.id||(cur.calcId==="none"?"none":"")} onChange={e=>update({calcId:e.target.value||undefined})}>
-       <option value="">{linked?"":"— вибери естімейт —"}</option>
-       {calcs.map(c=><option key={c.id} value={c.id}>{c.client||"Без імені"}{c.project?` — ${c.project}`:""} · {money(c.total)} · {new Date(c.updatedAt).toLocaleDateString("uk-UA")}</option>)}
-       <option value="none">Без естімейту</option>
-     </select></label></section>}
-   {show("rec")&&!cur.own&&cur.matMode!=="included"&&<section className="panel" style={{padding:"10px 14px"}}>
-     <label style={{margin:0,display:"flex",alignItems:"center",gap:10,flexWrap:"wrap"}}>
-       <span style={{flex:1,minWidth:180}}>🛒 Закупівля й доставка матеріалів<small className="muted" style={{display:"block"}}>{t.matFeePct>0?<>Клієнт платить {t.matFeePct}% від матеріалів — зараз {money(t.matFee)}. Рахується саме від чеків.</>:"Не береться в цьому проєкті."}</small></span>
-       <select value={String(Number(cur.matFee)||0)} onChange={async e=>{const v=Number(e.target.value)||0;if(v>0&&!(Number(cur.matFee)>0)&&!await qmConfirm(`Додати клієнту ${v}% від матеріалів за закупівлю й доставку?\n\nКлієнт побачить цей рядок у рахунку. Вмикай, якщо це було в естімейті або ви про це домовились.`))return;update({matFee:v||undefined})}} style={{width:110}}>
-         {[0,10,15,20].concat([0,10,15,20].includes(Number(cur.matFee)||0)?[]:[Number(cur.matFee)]).map(v=><option key={v} value={v}>{v?`${v}%`:"немає"}</option>)}
-       </select>
-     </label>
-   </section>}
-   {show("rec")&&<MaterialsCompare st={cur} calc={linked} planMat={plan?plan.materials:null} onPatch={update}/>}
+   {!apple&&!cur.own&&shopEl}
+   {!apple&&!cur.own&&estLinkEl}
+   {!apple&&!cur.own&&cur.matMode!=="included"&&feeEl}
+   {!apple&&cmpEl}
+   {apple&&ptab==="rec"&&<div className="qmh"><section className="qm2-fin" aria-label="Матеріали">
+     <div className="qm2-fin-label">Матеріали за чеками</div>
+     <div className="qm2-fin-big">{money(t.receipts)}</div>
+     <div className="qm2-fin-grid">
+       <div><span className="qm2-fin-label">Чеків</span><b>{cur.receipts.length}</b></div>
+       {t.matFeePct>0?<div><span className="qm2-fin-label">Закупівля {t.matFeePct}%</span><b>{money(t.matFee)}</b></div>:t.included?<div><span className="qm2-fin-label">Для клієнта</span><b>входять у ціну</b></div>:null}
+     </div>
+   </section><div className="qm2-space"/></div>}
    {show("rec")&&batchView}
    {show("rec")&&<section className="panel" {...dropProps(cur.id)} style={dragOn?{outline:"2px dashed #2563eb",background:"#eff6ff"}:undefined}>
      <div className="head"><FoldTitle open={fRec||apple} onToggle={tRec} title="Чеки на матеріали" summary={`${cur.receipts.length} чек. · ${money(t.receipts)}${pendingDeposits(cur).length?` · ⏳ депозит ${money(pendingDeposits(cur).reduce((a,r)=>a+(Number(r.amount)||0),0))}`:""}`}/><button className="add" onClick={()=>{setRec(true);update({receipts:[...cur.receipts,{id:uid(),date:today(),store:"",items:"",amount:0}]})}}>＋ Вручну</button></div>
@@ -1407,6 +1420,19 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
      </>}
    </section>}
 
+   {apple&&ptab==="rec"&&<><div className="qmh">
+     <div className="qm2-caption">Ще по матеріалах</div>
+     <div className="qm2-list">
+       {!cur.own&&<Row onClick={()=>setRecSec(recSec==="shop"?"":"shop")} icon={<ShoppingCart size={18}/>} iconBg="#34C759" title="Список покупок"/>}
+       <Row onClick={()=>setRecSec(recSec==="cmp"?"":"cmp")} icon={<Scale size={18}/>} iconBg="#5856D6" title="Порівняння з естімейтом"/>
+       {!cur.own&&<Row onClick={()=>setRecSec(recSec==="est"?"":"est")} icon={<FileText size={18}/>} iconBg="#007AFF" title="Естімейт проєкту" sub={linked?(linked.project||linked.client||"вибрано"):"не вибрано"}/>}
+       {!cur.own&&cur.matMode!=="included"&&<Row onClick={()=>setRecSec(recSec==="fee"?"":"fee")} icon={<Truck size={18}/>} iconBg="#FF9500" title="Закупівля й доставка" end={t.matFeePct>0?`${t.matFeePct}%`:"немає"}/>}
+     </div><div className="qm2-space"/></div>
+     {recSec==="shop"&&!cur.own&&shopEl}
+     {recSec==="cmp"&&cmpEl}
+     {recSec==="est"&&!cur.own&&estLinkEl}
+     {recSec==="fee"&&!cur.own&&cur.matMode!=="included"&&feeEl}
+   </>}
    {apple&&ptab==="pay"&&(()=>{const pct=t.total>0?Math.max(0,Math.min(100,Math.round(t.paid/t.total*100))):0;const due=dueNowOf(cur,t);const hasPhotos=cur.receipts.some(r=>r.photoPath||r.photoData);
      const sec=(k:typeof paySec)=>setPaySec(paySec===k?"":k);const turn=(k:typeof paySec)=>paySec===k?{transform:"rotate(90deg)"}:undefined;
      const addPay=()=>{const id=uid();setPay(true);update({payments:[...cur.payments,{id,date:today(),amount:0,method:"Zelle"}]});setOpenPay(id)};
