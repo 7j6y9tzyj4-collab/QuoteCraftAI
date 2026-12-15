@@ -9,6 +9,7 @@ Legend: [x] done · [~] unified by the global layer, own markup still old · [ ]
 - [x] Shared components `components/qm2/ui.tsx`: Row, Badge, Segmented, BackBar, Avatar
 - [x] Global layer for every old screen (`app/qm2-theme.css`): type, cards, buttons, fields, messages, badges, tab bar
 - [x] Demo top bar instead of the old header; «?» help and «New version» kept in it
+- [x] Nested screens (schedule, hours, report, own expenses, survey, calculator): one iOS-style bar — «‹ Назад», centred title
 - [ ] Sheet / confirm / toast components (system `confirm()` dialogs still used)
 
 ## 2. Home
@@ -26,7 +27,8 @@ Legend: [x] done · [~] unified by the global layer, own markup still old · [ ]
 - [~] Crew & hours, helper links, punch list, sign-off (GPS: look only)
 - [~] Photos
 - [~] Details: client, work lines, change orders, client decisions, hours budget, profit, review request, PDF / invoice actions
-- [ ] Remove duplicated actions inside sections (route / call links, repeated totals)
+- [x] Duplicates removed: address / phone links under the client field (the page has Call / Directions), totals and PDF actions repeated under every section (now on the overview and Payments only)
+- [x] Helpers table fits the phone width (name on its own line)
 
 ## 5. Estimates and calculator
 - [x] Estimates list, search, archive

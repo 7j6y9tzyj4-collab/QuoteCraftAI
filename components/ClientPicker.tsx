@@ -4,7 +4,7 @@ import {resolvePick,newClient,telHref,mapHref,type Client} from "@/lib/clients";
 
 // Поле «Client» з підказками зі списку клієнтів. Нове ім'я → «＋ Зберегти клієнта» (телефон, адреса).
 // onChange віддає ім'я І незмінний id вибраного клієнта. Два клієнти з однаковим ім'ям → id не вгадуємо, показуємо, кого саме вибрати.
-export default function ClientPicker({value,valueId,onChange,clients,onAdd,label="Client"}:{value:string;valueId?:string;onChange:(v:string,id?:string)=>void;clients:Client[];onAdd:(c:Client)=>void;label?:string}){
+export default function ClientPicker({value,valueId,onChange,clients,onAdd,label="Client",hideLinks=false}:{/** the screen already has Call / Directions buttons: show only the edit control */hideLinks?:boolean;value:string;valueId?:string;onChange:(v:string,id?:string)=>void;clients:Client[];onAdd:(c:Client)=>void;label?:string}){
   const [adding,setAdding]=useState(false);
   const [editing,setEditing]=useState(false);
   const [phone,setPhone]=useState("");
@@ -17,8 +17,8 @@ export default function ClientPicker({value,valueId,onChange,clients,onAdd,label
     <input value={value} list={listId} autoComplete="off" onChange={e=>{const v=e.target.value;onChange(v,resolvePick(clients,v).client?.id)}} placeholder="почни писати ім'я"/>
     <datalist id={listId}>{clients.map(c=><option key={c.id} value={c.name}>{[c.phone,c.address].filter(Boolean).join(" · ")}</option>)}</datalist>
     {found&&!editing&&<div style={{display:"flex",flexWrap:"wrap",gap:6,marginTop:6,fontWeight:600}}>
-      {found.address&&<a href={mapHref(found.address)} target="_blank" rel="noreferrer" style={{padding:"6px 10px",borderRadius:10,background:"#eef4ff",color:"#175cd3",textDecoration:"none",fontSize:14}}>📍 {found.address}</a>}
-      {found.phone&&<a href={telHref(found.phone)} style={{padding:"6px 10px",borderRadius:10,background:"#ecfdf3",color:"#067647",textDecoration:"none",fontSize:14}}>📞 {found.phone}</a>}
+      {!hideLinks&&found.address&&<a href={mapHref(found.address)} target="_blank" rel="noreferrer" style={{padding:"6px 10px",borderRadius:10,background:"#eef4ff",color:"#175cd3",textDecoration:"none",fontSize:14}}>📍 {found.address}</a>}
+      {!hideLinks&&found.phone&&<a href={telHref(found.phone)} style={{padding:"6px 10px",borderRadius:10,background:"#ecfdf3",color:"#067647",textDecoration:"none",fontSize:14}}>📞 {found.phone}</a>}
       <button type="button" onClick={()=>{setPhone(found.phone||"");setAddress(found.address||"");setEditing(true)}} style={{padding:"6px 10px",borderRadius:10,background:found.address&&found.phone?"#f2f4f7":"#fffaeb",color:found.address&&found.phone?"#475467":"#b54708",fontSize:13,fontWeight:700}}>{found.address&&found.phone?"✎":!found.address?"＋ Адреса":"＋ Телефон"}</button>
     </div>}
     {found&&editing&&<div style={{display:"grid",gap:6,marginTop:6,padding:8,background:"#f8fafc",borderRadius:10}}>

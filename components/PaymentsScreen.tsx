@@ -1192,10 +1192,10 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
        <div className="qm2-caption" id="qmh-details">Деталі</div>
      </div></div>})()}
    {show("over")&&<section className="panel grid">
-     <ClientPicker value={cur.client} valueId={cur.clientId} onChange={(v,id)=>update({client:v,clientId:id})} clients={clientBook} onAdd={c=>{onAddClient?.(c);if(c.name.trim().toLowerCase()===cur.client.trim().toLowerCase())update({clientId:c.id})}}/>
+     <ClientPicker label={apple?"Клієнт":"Client"} hideLinks={apple} value={cur.client} valueId={cur.clientId} onChange={(v,id)=>update({client:v,clientId:id})} clients={clientBook} onAdd={c=>{onAddClient?.(c);if(c.name.trim().toLowerCase()===cur.client.trim().toLowerCase())update({clientId:c.id})}}/>
      {!cur.own&&<label className="noPrint" style={{display:"block",margin:"8px 0"}}><small className="muted">🔑 Як зайти на об’єкт (код гаража, де ключ) — бачиш ти й помічник, клієнт не бачить</small><input value={cur.access||""} onChange={e=>update({access:e.target.value.slice(0,300)||undefined})} placeholder="Напр.: гараж — код 1234" autoComplete="off"/></label>}
      {!cur.own&&<StoreLinks address={findClient(clientBook,cur.client,cur.clientId)?.address}/>}
-     <label>Project<input value={cur.project} onChange={e=>update({project:e.target.value})}/></label>
+     <label>{apple?"Проєкт":"Project"}<input value={cur.project} onChange={e=>update({project:e.target.value})}/></label>
     <label>Статус проєкту<select value={cur.status||"auto"} onChange={e=>update({status:e.target.value==="auto"?undefined:e.target.value as StatusKey})}>
       <option value="auto">Авто — зараз: {STATUS_META[statementStatus({...cur,status:undefined},startOf(cur))].label}</option>
       {(Object.keys(STATUS_META) as StatusKey[]).map(k=><option key={k} value={k}>{STATUS_META[k].label}</option>)}
@@ -1307,6 +1307,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
    {show("over")&&<section className="panel"><label>Примітка в PDF<textarea rows={3} value={cur.notes} onChange={e=>update({notes:e.target.value})}/></label></section>}
 
    {toastEl}{msg&&<MsgBox msg={msg}/>}
+   {(!apple||ptab==="over"||ptab==="pay")&&<>
    <section className="total">
      <div><span>Робота</span><span>{money(t.labor)}</span></div>
      {t.included?<div><span>Матеріали входять у ціну <small className="muted">(чеки {money(t.receipts)} — твої витрати)</small></span><span>—</span></div>
@@ -1332,6 +1333,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
        try{await navigator.clipboard.writeText(link);setMsg(`Кабінет клієнта «${cur.client}» (усі його проєкти й залишки) скопійовано: `+link)}catch{setMsg("Кабінет клієнта: "+link)}
      }catch(e){setMsg("Не вдалося: "+(e instanceof Error?e.message:String(e)))}}}>👤 Кабінет клієнта — усі проєкти {cur.client} одним посиланням</button></div>}
    {cur.receipts.some(r=>r.photoPath||r.photoData)&&<div className="actions noPrint" style={{marginTop:8}}><button className="secondary" disabled={busy} onClick={receiptsPdf}>📥 Скачати всі чеки проєкту (PDF)</button></div>}
+   </>}
    {apple&&ptab==="over"&&<div className="qmh" style={{marginTop:14}}><div className="qm2-list"><Row onClick={remove} icon={<Trash2 size={18}/>} iconBg="#FF3B30" title={<span style={{color:"var(--red-text)"}}>Видалити проєкт</span>} chevron={false}/></div></div>}
    {inputs}
  </>;

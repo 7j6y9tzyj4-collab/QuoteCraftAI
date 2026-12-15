@@ -122,3 +122,14 @@
 .shell.app.apple .saved { border-bottom: 1px solid var(--sep); }
 .shell.app.apple .saved > button:first-child { background: none; }
 .shell.app.apple .leadLinks a { background: var(--tint-blue); color: var(--accent-text); border-radius: 999px; min-height: 44px; display: inline-flex; align-items: center; }
+
+/* ---- leftovers of the old look set inline in components ---- */
+.shell.app.apple .panel { border-left: none !important; outline-offset: 2px; }
+.shell.app.apple .total b, .shell.app.apple .total span { font-variant-numeric: tabular-nums; }
+
+/* ---- nested screens' bar as an iOS navigation bar: chevron + «Назад» on the left, title in the middle ---- */
+.shell.app.apple .screenbar { position: relative; justify-content: space-between; }
+.shell.app.apple .screenbar > button:first-child { font-size: 0; display: inline-flex; align-items: center; margin-left: -6px; }
+.shell.app.apple .screenbar > button:first-child::before { content: "‹"; font-size: 30px; line-height: 1; font-weight: 300; margin-right: 4px; position: relative; top: -2px; }
+.shell.app.apple .screenbar > button:first-child::after { content: "Назад"; font-size: 17px; }
+.shell.app.apple .screenbar > b { position: absolute; left: 50%; transform: translateX(-50%); max-width: 55%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }

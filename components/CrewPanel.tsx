@@ -78,17 +78,17 @@ export default function CrewPanel({st,all,onPatch,forceOpen=false}:{st:Statement
       </div>)}
 
       <div style={{marginTop:16,background:"#f8fafc",border:"1px solid #e4e7ec",borderRadius:14,padding:"10px 12px"}}>
-        <div style={{display:"grid",gridTemplateColumns:"1fr 54px 76px 76px 76px",gap:6,fontSize:11,color:"#667085",paddingBottom:4}}>
-          <span/><span style={{textAlign:"right"}}>год</span><span style={{textAlign:"right"}}>зароб.</span><span style={{textAlign:"right"}}>виплач.</span><span style={{textAlign:"right"}}>винен</span></div>
-        {sm.rows.map(r=><div key={r.id} style={{display:"grid",gridTemplateColumns:"1fr 54px 76px 76px 76px",gap:6,fontSize:14,padding:"5px 0",borderTop:"1px solid #eaecf0"}}>
-          <b style={{overflow:"hidden",textOverflow:"ellipsis"}}>{r.name||"Без імені"}{r.self?" (я)":""}</b>
+        <div style={{display:"grid",gridTemplateColumns:"54px repeat(3,minmax(0,1fr))",gap:6,fontSize:11,color:"#667085",paddingBottom:4}}>
+          <span style={{textAlign:"right"}}>год</span><span style={{textAlign:"right"}}>зароб.</span><span style={{textAlign:"right"}}>виплач.</span><span style={{textAlign:"right"}}>винен</span></div>
+        {sm.rows.map(r=><div key={r.id} style={{display:"grid",gridTemplateColumns:"54px repeat(3,minmax(0,1fr))",gap:6,fontSize:14,padding:"5px 0",borderTop:"1px solid #eaecf0"}}>
+          <b style={{gridColumn:"1/-1",overflow:"hidden",textOverflow:"ellipsis"}}>{r.name||"Без імені"}{r.self?" (я)":""}</b>
           <span style={{textAlign:"right"}}>{r.hours}</span>
           <span style={{textAlign:"right"}}>{r.rate>0?money(r.accrued):"—"}{r.reimb>0&&<small style={{display:"block",color:"#7a5af8"}}>+ чеки {money(r.reimb)}</small>}</span>
           <span style={{textAlign:"right"}}>{r.self?"—":money(r.paid)}</span>
           <b style={{textAlign:"right",color:r.owed>0.005?"#b42318":r.owed<-0.005?"#b54708":"#067647"}}>{r.self?"—":money(r.owed)}</b>
         </div>)}
-        <div style={{display:"grid",gridTemplateColumns:"1fr 54px 76px 76px 76px",gap:6,fontSize:14,padding:"7px 0 0",borderTop:"2px solid #d0d5dd",marginTop:4,fontWeight:800}}>
-          <span>Разом</span><span style={{textAlign:"right"}}>{sm.hours}</span><span style={{textAlign:"right"}}>{money(sm.cost)}</span><span style={{textAlign:"right"}}>{money(sm.paid)}</span><span style={{textAlign:"right"}}>{money(sm.helperOwed)}</span></div>
+        <div style={{display:"grid",gridTemplateColumns:"54px repeat(3,minmax(0,1fr))",gap:6,fontSize:14,padding:"7px 0 0",borderTop:"2px solid #d0d5dd",marginTop:4,fontWeight:800}}>
+          <span style={{gridColumn:"1/-1"}}>Разом</span><span style={{textAlign:"right"}}>{sm.hours}</span><span style={{textAlign:"right"}}>{money(sm.cost)}</span><span style={{textAlign:"right"}}>{money(sm.paid)}</span><span style={{textAlign:"right"}}>{money(sm.helperOwed)}</span></div>
         <small className="muted" style={{display:"block",marginTop:4}}>«Разом» по грошах — тільки помічники (без тебе).</small>
         {sm.rows.filter(r=>!r.self&&(r.reimb>0||Math.abs(r.owed)>0.5)).map(r=><div key={"o"+r.id} style={{marginTop:8,padding:"8px 10px",borderRadius:10,background:"#f4f3ff",fontSize:14}}>
           <b>{r.name}:</b> за роботу {money(r.accrued)}{r.reimb>0?<> + 💳 за чеки з його картки {money(r.reimb)}</>:null}{r.paid>0?<> − виплачено {money(r.paid)}</>:null} = <b style={{color:r.owed>0.5?"#b42318":"#067647"}}>винен {money(r.owed)}</b>
