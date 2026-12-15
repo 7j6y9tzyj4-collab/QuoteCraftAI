@@ -304,3 +304,15 @@ main.shared .invNotes { margin: 16px 4px 0; white-space: pre-wrap; font-size: 13
 .shell.app.apple .qmDay span:last-child { font-weight: 400; color: #636366; }
 .shell.app.apple .qmLinks > .panel > small.muted:first-of-type { display: none; }
 .shell.app.apple .qmLinks > .panel > .head { display: none; }
+
+/* ---- Other client pages (estimate, change order, bundle, client portal) reuse the invoice layout ---- */
+main.shared a.invLink { text-decoration: none; color: inherit; }
+main.shared a.invLink:active { background: #F2F2F7; }
+main.shared .invNum small { display: block; font-size: 13px; color: #636366; }
+main.shared .invHeadRow { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+main.shared .invLineNote { margin: 4px 0 0; color: #636366; font-size: 14px; line-height: 1.35; white-space: pre-wrap; }
+main.shared .invRecTop b + small { margin-top: 1px; }
+main.shared .invAccept { margin-top: 12px; }
+main.shared .invAccept:empty { display: none; }
+main.shared .invPage > .invCard + .invCard { margin-top: 12px; }
+main.shared .invCard > .invBody > :first-child { border-top: 0; }
