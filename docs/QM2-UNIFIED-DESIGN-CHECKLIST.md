@@ -25,7 +25,8 @@ Legend: [x] done · [~] unified by the global layer, own markup still old · [ ]
 - [~] Own expenses, tools block (voice log, store import, month receipts)
 
 ## 4. Project sections
-- [~] Materials & receipts (add, edit, scan, batch, compare with estimate, shopping list)
+- [x] Receipts as a compact list (photo, store, amount, date, items, payment); a tap opens the same editing form — project receipts and own expenses
+- [~] Materials: add / scan / batch buttons, compare with estimate, shopping list
 - [~] Client payments, «collect now», payment schedule
 - [~] Crew & hours, helper links, punch list, sign-off (GPS: look only)
 - [~] Photos

@@ -226,3 +226,15 @@ main.shared .qmroot h3 { font-size: 20px; font-weight: 700; letter-spacing: -0.0
 main.shared .qmroot b, main.shared .qmroot strong { font-weight: 600; }
 main.shared .qmroot > :not(.qmh) input:where(:not([type=checkbox], [type=radio], [type=file])), main.shared .qmroot > :not(.qmh) textarea { border: none !important; background: #F2F2F7; border-radius: 12px !important; min-height: 44px; font-size: 17px !important; }
 main.shared .qmroot summary { min-height: 32px; }
+
+/* ---- receipts as a compact list (PaymentsScreen recWrap): row + details that open under it ---- */
+.shell.app.apple .qmRec { border-top: 1px solid var(--sep); }
+.shell.app.apple .qmRec:first-of-type { border-top: none; }
+.shell.app.apple .qmRecThumb { width: 44px; height: 44px; flex: none; border-radius: 10px; overflow: hidden; display: flex; align-items: center; justify-content: center; background: var(--card-2); }
+.shell.app.apple .qmRecThumb img, .shell.app.apple .qmRecThumb button { width: 44px !important; height: 44px !important; object-fit: cover; border-radius: 10px; padding: 0; }
+.shell.app.apple .qmRecForm { padding: 4px 0 14px; }
+/* the old editing grid inside the details: the photo cell is already in the row above */
+.shell.app.apple .qmRecForm > div { margin-top: 0 !important; padding: 0 !important; border: none !important; background: none !important; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px !important; }
+.shell.app.apple .qmRecForm > div > div:first-child { display: none; }
+.shell.app.apple .qmRecForm select { min-height: 44px; font-size: 15px !important; padding: 0 10px !important; }
+.shell.app.apple .qmRecForm.own > div { grid-template-columns: minmax(0, 1fr) 44px !important; }

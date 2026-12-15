@@ -2,7 +2,7 @@
 import {qmConfirm} from "@/components/qm2/dialog";
 import {useEffect,useRef,useState,type DragEvent} from "react";
 import {createPortal} from "react-dom";
-import {Camera,Files,Plus,Search,MapPin,ClipboardPaste,CalendarDays,Clock,BarChart3,Wrench,Phone,MessageCircle,Navigation,Share,DollarSign,Package,HardHat,Image as ImageIcon,ListTodo,Receipt as ReceiptIcon,Trash2} from "lucide-react";
+import {Camera,Files,Plus,Search,MapPin,ClipboardPaste,CalendarDays,Clock,BarChart3,Wrench,Phone,MessageCircle,Navigation,Share,DollarSign,Package,HardHat,Image as ImageIcon,ListTodo,Receipt as ReceiptIcon,Trash2,ChevronRight} from "lucide-react";
 import {Badge,Segmented,Row,BackBar} from "@/components/qm2/ui";
 import {nativeDocScan} from "@/lib/nativeApp";
 import {isMatFeeLine,matFeePctOfLine} from "@/lib/matFee";
@@ -127,6 +127,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
  const [statusFilter,setStatusFilter]=useState<"all"|"active"|"planned"|"done">("all");
  const [pq,setPq]=useState("");
  const [addOpen,setAddOpen]=useState(false);
+ const [openRec,setOpenRec]=useState<string|null>(null);
  // opening a project or one of its sections starts at the top; `.shell.app>main` is the scroll container (globals.css)
  useEffect(()=>{if(!apple)return;try{document.querySelector(".shell.app>main")?.scrollTo(0,0);window.scrollTo(0,0)}catch{}},[ptab,openId,apple]);
  const schedJobs=useScheduleJobs(user);
@@ -892,6 +893,26 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
    <input ref={camRef} type="file" accept="image/*" capture="environment" style={{display:"none"}} onChange={e=>addReceiptPhotos(e.target.files,targetRef.current)}/>
  </>;
 
+ // 🧾 Apple theme: a receipt is one compact row (photo, store, amount, date, what was bought, how it was paid);
+ //    a tap opens the same editing form as before underneath it. Other themes keep the form always open.
+ const payLabel=(r:Receipt):{text:string;warn?:boolean}=>{const v=r.paidBy===undefined?(r.card&&!cardList().includes(r.card)?"":"biz"):r.paidBy;
+   return v===""?{text:"Хто платив?",warn:true}:v==="biz"?{text:"Бізнес-картка"}:v==="other"?{text:"Готівка / інше"}:{text:`${v} — своя картка`}};
+ const recWrap=(r:Receipt,pay:{text:string;warn?:boolean;own?:boolean},form:React.ReactElement)=>{
+   if(!apple)return form;
+   const on=openRec===r.id||flash===r.id;const a=Number(r.amount)||0;
+   return <div key={r.id} className={"qmh qmRec"+(on?" open":"")}>
+     <div className="qm2-row" style={{padding:"10px 0",minHeight:60}}>
+       <span className="qmRecThumb qmh-legacy">{(r.photoPath||r.photoData)?<ReceiptThumb r={r}/>:<span className="qm2-row-ico" style={{background:"#8E8E93",width:44,height:44,borderRadius:10}}><ReceiptIcon size={20}/></span>}</span>
+       <button onClick={()=>setOpenRec(on?null:r.id)} aria-expanded={on} style={{display:"flex",flex:1,minWidth:0,alignItems:"center",gap:10,textAlign:"left"}}>
+         <span className="qm2-row-main"><span className="qm2-row-title" style={{display:"block"}}>{r.store||"Чек"}{isFresh(r)&&<> <Badge tone="orange">НОВЕ</Badge></>}{r.kind==="return"&&<> <Badge tone="gray">повернення</Badge></>}{r.kind==="deposit"&&<> <Badge tone="gray">депозит</Badge></>}</span>
+           <span className="qm2-row-sub" style={{display:"block"}}>{r.items||"без опису"}</span>
+           <span className="qm2-row-sub" style={{display:"block"}}>{r.date}{r.date?" · ":""}<span style={{color:pay.warn?"var(--red-text)":undefined}}>{pay.text}</span></span></span>
+         <span className="qm2-num" style={{flex:"none",fontWeight:600,color:a<0?"var(--green-text)":undefined}}>{money(a)}</span>
+         <ChevronRight size={18} className="qm2-chev" style={{transform:on?"rotate(90deg)":undefined}}/>
+       </button>
+     </div>
+     {on&&<div className={"qmRecForm qmh-legacy"+(pay.own?" own":"")}>{form}</div>}
+   </div>};
  const clients=list.filter(s=>!s.own);
  const ownSt=list.find(s=>s.id===OWN_ID);
  const inMonth=(r:Receipt,m:string)=>normDate(r.date).slice(0,7)===m;
@@ -1094,7 +1115,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
          <button className="secondary" onClick={()=>{const [y,m]=ownMonth.split("-");const now=new Date();const d=now.toLocaleDateString("sv-SE").startsWith(ownMonth)?today():`${m}/01/${y}`;update({receipts:[...cur.receipts,{id:uid(),date:d,store:"",items:"",amount:0}]})}}>＋ Вручну</button>
        </div>
        {rs.length===0&&<p className="empty">За {monthName} ще нічого.</p>}
-       {rs.sort((a,b)=>normDate(a.date).localeCompare(normDate(b.date))).map((r:Receipt)=><div key={r.id} style={{display:"grid",gridTemplateColumns:"56px 1fr 42px",gap:8,marginTop:10,alignItems:"start",paddingBottom:10,borderBottom:"1px solid #f2f4f7"}}>
+       {rs.sort((a,b)=>normDate(a.date).localeCompare(normDate(b.date))).map((r:Receipt)=>recWrap(r,{text:catOf(r),own:true},<div key={r.id} style={{display:"grid",gridTemplateColumns:"56px 1fr 42px",gap:8,marginTop:10,alignItems:"start",paddingBottom:10,borderBottom:"1px solid #f2f4f7"}}>
          <div>{(r.photoPath||r.photoData)?<ReceiptThumb r={r}/>:<span className="muted" style={{fontSize:11}}>без фото</span>}</div>
          <div style={{display:"grid",gap:6,minWidth:0}}>
            <div style={{display:"grid",gridTemplateColumns:"minmax(0,130px) minmax(0,1fr) minmax(0,100px)",gap:6}}>
@@ -1104,7 +1125,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
            </div>
            <div style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) 130px",gap:6}}>
              <input placeholder="Що купив" value={r.items} onChange={e=>setLine<Receipt>("receipts",r.id,{items:e.target.value})}/>
-             {r.by&&<small style={{color:"#7a5af8",fontWeight:700}}>👷 додав {r.by}</small>}
+             {r.by&&<small style={{color:apple?"#636366":"#7a5af8",fontWeight:apple?400:700}}>👷 додав {r.by}</small>}
              <select value={catOf(r)} onChange={e=>setLine<Receipt>("receipts",r.id,{category:e.target.value})}>{OWN_CATS.map(c=><option key={c}>{c}</option>)}</select>
              {(r.src==="mail"||r.why)&&<small style={{color:"#175cd3",fontWeight:700}}>{r.src==="mail"?"📧 з пошти":""}{r.src==="mail"&&r.why?" · ":""}{r.why||""}</small>}
              <select value="" onChange={e=>{if(e.target.value)moveReceipt(r.id,cur.id,e.target.value)}} style={{padding:"6px 8px",fontSize:13,color:"#475467"}}><option value="">↪ Це для клієнта…</option>{list.filter(s=>!s.own).map(s=><option key={s.id} value={s.id}>{s.client}{s.project?` — ${s.project}`:""}</option>)}</select>
@@ -1113,7 +1134,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
            {!normDate(r.date)&&<small style={{color:"#b42318"}}>Виправ дату (MM/DD/YYYY), інакше чек не потрапить у місяць.</small>}
          </div>
          <button className="remove" onClick={()=>delLine("receipts",r.id)}>×</button>
-       </div>)}
+       </div>))}
      </section>
      {toastEl}{msg&&<MsgBox msg={msg}/>}
      <section className="total">
@@ -1265,7 +1286,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
        if(by.size<2)return null;const chips=[...by.entries()].sort((a,b)=>b[1].sum-a[1].sum);
        const chip=(k:string,label:string)=><button key={k||"all"} type="button" onClick={()=>setStoreF(storeF===k?"":k)} style={{padding:"6px 11px",borderRadius:999,fontSize:13,fontWeight:700,border:"1px solid "+(storeF===k?"#175cd3":"#d0d5dd"),background:storeF===k?"#eff8ff":"#fff",color:storeF===k?"#175cd3":"#344054",whiteSpace:"nowrap"}}>{label}</button>;
        return <div style={{display:"flex",gap:6,flexWrap:"wrap",marginTop:10}}>{chip("",`Усі · ${money(t.receipts)}`)}{chips.map(([k,v])=>chip(k,`${k} · ${money(v.sum)} (${v.n})`))}</div>})()}
-     {cur.receipts.filter(r=>!storeF||storeChain(r.store)===storeF).map((r:Receipt)=><div key={r.id} data-rid={r.id} style={{display:"grid",gridTemplateColumns:"52px minmax(124px,1fr) 84px 36px",gap:8,marginTop:10,paddingTop:10,borderTop:"1px solid #f2f4f7",alignItems:"start",...(isFresh(r)?{background:"#fffaeb",borderRadius:10,padding:6}:{})}}>
+     {cur.receipts.filter(r=>!storeF||storeChain(r.store)===storeF).map((r:Receipt)=>recWrap(r,payLabel(r),<div key={r.id} data-rid={r.id} style={{display:"grid",gridTemplateColumns:"52px minmax(124px,1fr) 84px 36px",gap:8,marginTop:10,paddingTop:10,borderTop:"1px solid #f2f4f7",alignItems:"start",...(isFresh(r)?{background:"#fffaeb",borderRadius:10,padding:6}:{})}}>
        <div>{(r.photoPath||r.photoData)?<ReceiptThumb r={r}/>:<span className="muted" style={{fontSize:11}}>без фото</span>}</div>
        <DateInput value={r.date} onChange={v=>setLine<Receipt>("receipts",r.id,{date:v})}/>
        <input type="number" inputMode={Number(r.amount)<0?undefined:"decimal"} step="0.01" value={r.amount} onChange={e=>setLine<Receipt>("receipts",r.id,{amount:Number(e.target.value)||0})}/>
@@ -1274,7 +1295,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
          <input placeholder="Магазин" value={r.store} onChange={e=>setLine<Receipt>("receipts",r.id,{store:e.target.value})}/>
          <input placeholder="Що купив" value={r.items} onChange={e=>setLine<Receipt>("receipts",r.id,{items:e.target.value})}/>
          <ReceiptKind r={r} all={cur.receipts} onPatch={p=>setLine<Receipt>("receipts",r.id,p)} onReturn={()=>addReturn(r)}/>
-         {r.by?<small style={{color:"#7a5af8",fontWeight:700}}>👷 додав {r.by}{isFresh(r)&&<b style={{marginLeft:6,background:"#fdb022",color:"#fff",borderRadius:6,padding:"0 5px",fontSize:10}}>НОВЕ</b>}</small>:r.src!=="mail"&&<small style={{color:"#98a2b3"}}>✍️ додав ти</small>}
+         {r.by?<small style={{color:apple?"#636366":"#7a5af8",fontWeight:apple?400:700}}>👷 додав {r.by}{isFresh(r)&&<b style={{marginLeft:6,background:"#fdb022",color:"#fff",borderRadius:6,padding:"0 5px",fontSize:10}}>НОВЕ</b>}</small>:r.src!=="mail"&&<small style={{color:"#98a2b3"}}>✍️ додав ти</small>}
          {!cur.own&&(()=>{const helpers=(cur.crew||[]).filter(c=>!c.self&&c.name);const names=[...new Set([...helpers.map(c=>c.name),...(r.by?[r.by]:[]),...(r.paidBy&&r.paidBy!=="biz"&&r.paidBy!=="other"?[r.paidBy]:[])])];
            const v=r.paidBy===undefined?(r.card&&!cardList().includes(r.card)?"":"biz"):r.paidBy;
            return <label style={{display:"flex",alignItems:"center",gap:6,fontSize:13,color:v===""?"#b42318":"#475467"}}>{v===""?"⚠ Хто платив?":"Оплата:"}
@@ -1287,7 +1308,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
          {(r.src==="mail"||r.why)&&<small style={{color:"#175cd3",fontWeight:700}}>{r.src==="mail"?"📧 з пошти":""}{r.src==="mail"&&r.why?" · ":""}{r.why||""}</small>}
          <select value="" onChange={e=>{if(e.target.value)moveReceipt(r.id,cur.id,e.target.value)}} style={{padding:"6px 8px",fontSize:13,color:"#475467"}}><option value="">↪ Перенести в інший проєкт…</option>{list.filter(s=>s.id!==cur.id).map(s=><option key={s.id} value={s.id}>{s.own?"🧰 Мої витрати":`${s.client}${s.project?` — ${s.project}`:""}`}</option>)}{!list.some(s=>s.own)&&<option value={OWN_ID}>🧰 Мої витрати</option>}</select>
        </div>
-     </div>)}
+     </div>))}
      </>}
    </section>}
 
