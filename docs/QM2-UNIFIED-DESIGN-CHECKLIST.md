@@ -33,6 +33,7 @@ Legend: [x] done · [~] unified by the global layer, own markup still old · [ ]
 - [~] Details: client, work lines, change orders, client decisions, hours budget, profit, review request, PDF / invoice actions
 - [x] Duplicates removed: address / phone links under the client field (the page has Call / Directions), totals and PDF actions repeated under every section (now on the overview and Payments only)
 - [x] Payments section: money card (balance, total, received, paid %), "Add payment", compact payment history (tap opens the edit strip), then Due now / Payment schedule / Detailed totals / Invoice and PDF as rows that open on tap. Totals and PDF actions now live only here; the overview has a row that leads to them.
+- [x] Project page reorganised: money card + quick actions, then menu groups Finance / Work / Information / Documents / Settings. Every former overview block (work lines, change orders, hours budget, client decisions, details, site access, nearby stores, invoice and PDF, profit details, review, status, delete) is its own page with the shared back bar. Work lines are a compact list (tap to edit); change orders are compact cards (tap opens the full editor). Not yet checked with real change-order data.
 - [x] Helpers table fits the phone width (name on its own line)
 
 ## 5. Estimates and calculator

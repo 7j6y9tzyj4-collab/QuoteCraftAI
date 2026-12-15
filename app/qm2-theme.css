@@ -245,3 +245,14 @@ main.shared .qmroot summary { min-height: 32px; }
 .shell.app.apple .qmPayForm .remove { justify-self: end; }
 .shell.app.apple .qmPaySec { margin-top: 12px; }
 .shell.app.apple .qmPaySec .panel, .shell.app.apple .qmPaySec .total { margin-bottom: 0; }
+
+/* ---- Project sub-pages (Apple theme): the page title is in the header, so panels drop their own heading and colour strips ---- */
+.shell.app.apple .qmSub > .panel > .head > h2 { display: none; }
+.shell.app.apple .qmSub > .panel { border-left: 0 !important; }
+.shell.app.apple .qmCoHead { display: flex; align-items: center; gap: 10px; width: 100%; padding: 0; margin: 0; background: none; border: 0; text-align: left; font: inherit; color: inherit; min-height: 44px; }
+.shell.app.apple .qmCoMain { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.shell.app.apple .qmCoMain b { font-weight: 600; font-size: 17px; }
+.shell.app.apple .qmCoMain small { font-size: 14px; }
+.shell.app.apple .qmCoSum { font-variant-numeric: tabular-nums; font-size: 17px; white-space: nowrap; }
+.shell.app.apple .qmCoChev { color: #C7C7CC; font-size: 22px; line-height: 1; transition: transform .15s; }
+.shell.app.apple .qmCoChev[data-on] { transform: rotate(90deg); }
