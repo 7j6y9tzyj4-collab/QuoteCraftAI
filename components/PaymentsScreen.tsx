@@ -1169,6 +1169,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
      <div><span>Отримано</span><span>−{money(t.paid)}</span></div>
      <div className="grand"><span>{t.balance>=0?"Залишок до оплати":"Переплата"}</span><b>{money(Math.abs(t.balance))}</b></div>
    </section>
+   {!cur.own&&<label className="noPrint" style={{display:"flex",gap:8,alignItems:"center",margin:"0 4px 10px"}}><input type="checkbox" style={{width:"auto"}} checked={!!cur.noCard} onChange={e=>update({noCard:e.target.checked||undefined})}/>Без оплати карткою в рахунку клієнта (чек, Zelle, готівка)</label>}
    {cur.receipts.some(r=>r.photoPath||r.photoData)&&<label className="noPrint" style={{display:"flex",gap:8,alignItems:"center",margin:"0 4px 10px"}}><input type="checkbox" style={{width:"auto"}} checked={withPhotos} onChange={e=>setWithPhotos(e.target.checked)}/>Додати фото чеків у PDF</label>}
    <div className="actions noPrint"><button className="primary" disabled={busy} onClick={()=>pdf(false)}>Завантажити PDF</button><button className="secondary" disabled={busy} onClick={()=>pdf(true)}>Надіслати PDF</button></div>
    {user&&<div className="actions noPrint" style={{marginTop:8}}><button className="secondary" disabled={busy} onClick={async()=>{
