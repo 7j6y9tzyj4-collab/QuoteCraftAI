@@ -11,6 +11,7 @@ import {scheduleStatus} from "@/components/PaymentSchedule";
 import {ownerFirst,companyName,cardList} from "@/lib/company";
 import {findClient,type Client} from "@/lib/clients";
 import CrewOwed,{crewOwedAll} from "@/components/CrewOwed";
+import {Bell,CircleUserRound,Plus,Receipt,Clock,DollarSign,CalendarPlus,Navigation,Phone,MessageCircle,ChevronRight,UserRoundCheck,FileClock,BellRing,AlertTriangle,Wallet,HardHat,TrendingUp,FilePen} from "lucide-react";
 
 // 🍏 Home (Apple style v2): finance card, one primary button, 4 quick tiles, today, needs attention, projects.
 const money=(n:number)=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:0}).format(n||0);
@@ -18,7 +19,8 @@ type Job={client?:string;title?:string;start?:string;days?:number;sid?:string;ad
 type PTab="over"|"rec"|"pay"|"crew"|"photo";
 const Chevron=()=><svg width="8" height="14" viewBox="0 0 8 14" fill="none" aria-hidden><path d="M1 1l6 6-6 6" stroke="#c7c7cc" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>;
 
-export default function AppleHome({user,statements,clients=[],draftLabel,inbox,onNew,onContinue,onOpenProject,onGo,awaitingSlot,dueSlot,onStatements}:{
+export default function AppleHome({user,statements,clients=[],draftLabel,inbox,onNew,onContinue,onOpenProject,onGo,onMore,onSiteSlot,awaitingSlot,dueSlot,onStatements}:{
+  onMore?:()=>void;/** «На об'єкті» (OnSiteCard) — під фінансовою карткою, як у демо */onSiteSlot?:React.ReactNode;
   awaitingSlot?:React.ReactNode;/** «Пора нагадати» з кнопками SMS (PaymentsDue) — всередині плитки «Клієнти винні» */dueSlot?:React.ReactNode;onStatements?:(next:Statement[])=>void;
   user:User|null;statements:Statement[];clients?:Client[];draftLabel:string;inbox:{total:number;text:string;detail?:{text:string;sid:string;id:string;tab:"crew"|"rec"|"photo"}[]};
   onNew:()=>void;onContinue:()=>void;onOpenProject:(id:string,tab?:PTab,flash?:string)=>void;onGo:(s:"pay"|"saved"|"clients"|"cal")=>void}){
@@ -83,7 +85,6 @@ export default function AppleHome({user,statements,clients=[],draftLabel,inbox,o
   const [quick,setQuick]=useState<""|PTab>("");const [moreP,setMoreP]=useState(false);
   const earn=useMemo(()=>{const d=new Date();return workEarnings(statements,`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`)},[statements]);
   const t=todayISO();const week=new Date(Date.now()+7*864e5).toLocaleDateString("sv-SE",{timeZone:"America/Chicago"});
-  const soon=(jobs||[]).filter(j=>j.start&&j.start>t&&j.start<=week).sort((a,b)=>String(a.start).localeCompare(String(b.start))).slice(0,4);
   const addDays=(iso:string,n:number)=>{const d=new Date(iso+"T12:00:00");d.setDate(d.getDate()+n);return d.toLocaleDateString("sv-SE")};
   // кінець роботи за робочими днями (неділя — вихідний, субота — якщо позначено)
   const endOf=(j:Job)=>{let d=new Date(String(j.start)+"T12:00:00");let left=Math.max(1,Math.ceil(Number(j.days)||1));for(let g=0;g<400;g++){const wd=d.getDay();if(wd!==0&&(wd!==6||j.sat)){left--;if(left<=0)break}d.setDate(d.getDate()+1)}return d.toLocaleDateString("sv-SE")};
@@ -100,25 +101,43 @@ export default function AppleHome({user,statements,clients=[],draftLabel,inbox,o
   const name=ownerFirst();
   const month=now.toLocaleDateString("uk-UA",{month:"long"});
   const dayLabel=(iso:string)=>iso===t?"Сьогодні":new Date(iso+"T12:00:00").toLocaleDateString("uk-UA",{weekday:"short",day:"numeric",month:"short"});
-  const attention=inbox.total+v.warns.length+deposits.length;
-  return <div className="apHome hm2">
-    <div className="apHello"><small>{date}</small><h1>{hello}{name?`, ${name}`:""}</h1></div>
-
-    {/* 💵 Фінанси одним блоком: головні цифри, решта — під «Більше» */}
-    <div className="hm2Fin">
-      <button className="hm2FinMain" onClick={()=>setOpen(open==="recv"?"":"recv")}>
-        <small>Заплатили за {month}</small><b>{money(v.received)}</b><em>{v.recvList.length} оплат(и)</em>
-      </button>
-      <div className="hm2FinGrid">
-        <button onClick={()=>setOpen(open==="owed"?"":"owed")}><small>Клієнти винні</small><b>{money(v.owed)}</b></button>
-        <button onClick={()=>setOpen(open==="owed"?"":"owed")}><small>Пора нагадати</small><b className={v.dueSum>0.5?"hm2Due":""}>{money(v.dueSum)}</b></button>
-        <button onClick={()=>setOpen(open==="help"?"":"help")}><small>Винен помічникам</small><b className={v.helpOwed>0.5?"hm2Due":""}>{money(v.helpOwed)}</b></button>
-        <button onClick={()=>setOpen(open==="earn"?"":"earn")}><small>Мій заробіток</small><b style={{color:earn.net<0?"#ff6961":undefined}}>{money(earn.net)}</b></button>
+  const attention=(inbox.detail?.length||(inbox.total>0?1:0))+v.dueNow.length+deposits.length+v.warns.length+(awaiting.n>0?1:0);
+  const [finOpen,setFinOpen]=useState(false);
+  const toggle=(k:typeof open)=>setOpen(open===k?"":k);
+  const scrollTo=(id:string)=>document.getElementById(id)?.scrollIntoView({behavior:"smooth",block:"start"});
+  const brand=companyName()!=="Your Company"?companyName():"QuoteMaister";
+  // Layout, classes and icons are the approved demo home (redesign-v2, app/v2/(owner)/page.tsx) 1:1; data and actions are the app's own.
+  return <div className="qmh"><div className="qmh-page">
+    <div className="qm2-top">
+      <div className="qm2-brand">{brand}</div>
+      <div className="qm2-top-actions">
+        <button className="qm2-icon-btn" aria-label="Сповіщення" onClick={()=>scrollTo("qmh-attention")}><Bell size={22}/>{attention>0&&<span className="qm2-dot"/>}</button>
+        {onMore&&<button className="qm2-icon-btn" aria-label="Профіль" onClick={onMore}><CircleUserRound size={24}/></button>}
       </div>
-      <button className="hm2FinLink" onClick={()=>awaitingSlot?setOpen(open==="await"?"":"await"):onGo("saved")}>
-        <span>Чекають відповіді: <b>{awaiting.n}</b>{awaiting.n>0?` · ${awaiting.viewed} відкрили`:""}</span><span aria-hidden>›</span>
-      </button>
     </div>
+    <div className="qm2-sub qm2-cap">{date}</div>
+    <h1 className="qm2-large">{hello}{name?`, ${name}`:""}</h1>
+
+    <div className="qm2-space"/>
+    <section className="qm2-fin" id="qmh-fin" aria-label={`Отримано за ${month}`}>
+      <div className="qm2-fin-label">Отримано за {month}</div>
+      <div className="qm2-fin-big">{money(v.received)}</div>
+      <div className="qm2-fin-grid">
+        <div><span className="qm2-fin-label">Клієнти винні</span><b>{money(v.owed)}</b></div>
+        <div><span className="qm2-fin-label">До сплати зараз</span><b style={{color:"#FFB340"}}>{money(v.dueSum)}</b></div>
+      </div>
+      <button className="qm2-fin-link" onClick={()=>setFinOpen(!finOpen)} aria-expanded={finOpen}>Фінанси <ChevronRight size={18} style={{transform:finOpen?"rotate(90deg)":undefined}}/></button>
+    </section>
+    {finOpen&&<>
+      <div className="qm2-space"/>
+      <div className="qm2-list">
+        <Row icon={<DollarSign size={18}/>} iconBg="#34C759" title={`Оплати за ${month}`} sub={`${v.recvList.length} оплат(и) · робота + матеріали`} end={money(v.received)} onClick={()=>toggle("recv")}/>
+        <Row icon={<Wallet size={18}/>} iconBg="#FF9500" title="Клієнти винні" sub={`${v.owedList.length} проєкт(ів)${v.dueNow.length?` · пора нагадати: ${v.dueNow.length}`:""}`} end={money(v.owed)} onClick={()=>toggle("owed")}/>
+        <Row icon={<HardHat size={18}/>} iconBg="#5856D6" title="Винен помічникам" sub={v.helpers.length?v.helpers.map(r=>`${r.name}: ${money(r.owed)}`).join(" · "):"нічого не винен"} end={money(v.helpOwed)} onClick={()=>toggle("help")}/>
+        <Row icon={<TrendingUp size={18}/>} iconBg="#007AFF" title={`Мій заробіток за ${month}`} sub={earn.myHours>0?`${earn.myHours} год · ${money(earn.perHour)}/год`:"робота, без матеріалів"} end={money(earn.net)} onClick={()=>toggle("earn")}/>
+        <Row icon={<FileClock size={18}/>} iconBg="#FF9500" title="Чекають відповіді" sub={awaiting.n>0?`${awaiting.viewed} відкрили`:"немає"} end={String(awaiting.n)} onClick={()=>awaitingSlot?toggle("await"):onGo("saved")}/>
+      </div>
+    </>}
     {open==="await"&&<div style={{marginTop:10}}>{awaitingSlot}</div>}
     {open==="help"&&(v.helpers.length?<CrewOwed list={statements} onPay={onStatements?payHelper:undefined}/>:<div className="apCard apEmpty" style={{marginTop:10}}>Помічникам нічого не винен.</div>)}
     {open==="earn"&&<MonthEarnings list={statements}/>}
@@ -135,81 +154,70 @@ export default function AppleHome({user,statements,clients=[],draftLabel,inbox,o
       {v.recvList.map(p=><button key={p.id} className="apRow" onClick={()=>onOpenProject(p.sid)}><span style={{flex:1,minWidth:0}}><b>{p.client}</b><small>{p.project}</small><small style={{display:"block"}}>{p.date}{p.method?` · ${p.method}`:""}</small></span><span className="apAmt"><b className="apGood">{money(p.amount)}</b></span><Chevron/></button>)}
     </div>}
 
-    <button className="hm2Primary" onClick={onNew}>
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden><path d="M12 5v14M5 12h14"/></svg>
-      Новий естімейт
-    </button>
-    {draftLabel&&<button className="apRow apCard" onClick={onContinue} style={{marginTop:10}}><span><b>Продовжити чернетку</b><small>{draftLabel}</small></span><Chevron/></button>}
+    {onSiteSlot}
 
-    <div className="hm2Quick">
-      {([["rec","📷","Чек"],["crew","⏱","Години"],["pay","💵","Оплата"]] as [PTab,string,string][]).map(([k,ic,l])=><button key={k} className={quick===k?"on":""} onClick={()=>{setMoreP(false);if(k!=="rec"&&v.active.length===1&&!v.rest.length){onOpenProject(v.active[0].s.id,k);return}setQuick(quick===k?"":k)}}><span>{ic}</span>{l}</button>)}
-      <button onClick={()=>onGo("clients")}><span>🎙</span>Зустріч</button>
+    <div className="qm2-space"/>
+    <button className="qm2-primary" onClick={onNew}><Plus size={22} strokeWidth={2.4}/>Новий естімейт</button>
+    {draftLabel&&<><div className="qm2-space"/><div className="qm2-list"><Row icon={<FilePen size={18}/>} title="Продовжити чернетку" sub={draftLabel} onClick={onContinue}/></div></>}
+    <div className="qm2-quick">
+      {([["rec",Receipt,"Чек"],["crew",Clock,"Години"],["pay",DollarSign,"Оплата"]] as [PTab,typeof Receipt,string][]).map(([k,I,l])=><button key={k} className={quick===k?"on":""} onClick={()=>{setMoreP(false);if(k!=="rec"&&v.active.length===1&&!v.rest.length){onOpenProject(v.active[0].s.id,k);return}setQuick(quick===k?"":k)}}><I size={22}/><span>{l}</span></button>)}
+      <button onClick={()=>onGo("clients")}><CalendarPlus size={22}/><span>Зустріч</span></button>
     </div>
-    {quick&&<div className="apCard" style={{marginTop:10}}>
-      <div className="apRow" style={{display:"block"}}><small>{quick==="rec"?"До якого проєкту чек?":quick==="crew"?"На якому проєкті години?":"Від кого оплата?"}</small></div>
-      {v.active.length===0&&<div className="apRow"><small>Немає активних проєктів.</small></div>}
-      {v.active.map(({s})=><button key={s.id} className="apRow" onClick={()=>onOpenProject(s.id,quick as PTab)}><span style={{flex:1,minWidth:0}}><b>{s.client||"Без імені"}</b><small>{s.project||""}</small></span><Chevron/></button>)}
-      {quick==="rec"&&<button className="apRow" onClick={()=>onOpenProject(OWN_ID,"rec")}><span style={{flex:1,minWidth:0}}><b>🧰 Мої витрати</b><small>Інструменти, бензин, матеріали для себе — не для клієнта</small></span><Chevron/></button>}
-      {v.rest.length>0&&!moreP&&<button className="apRow" onClick={()=>setMoreP(true)}><span style={{flex:1,minWidth:0,color:"#2f6df6"}}><b style={{color:"#2f6df6"}}>Інший проєкт…</b><small>заплановані й завершені · {v.rest.length}</small></span></button>}
-      {moreP&&v.rest.map(({s})=><button key={s.id} className="apRow" onClick={()=>onOpenProject(s.id,quick as PTab)}><span style={{flex:1,minWidth:0}}><b>{s.client||"Без імені"}</b><small>{s.project||""}</small></span><Chevron/></button>)}
-    </div>}
-    <FindPurchase onOpenProject={sid=>onOpenProject(sid,"rec")}/>
+    {quick&&<><div className="qm2-space"/><div className="qm2-list">
+      <div className="qm2-row noicon"><span className="qm2-row-sub">{quick==="rec"?"До якого проєкту чек?":quick==="crew"?"На якому проєкті години?":"Від кого оплата?"}</span></div>
+      {v.active.length===0&&<div className="qm2-row noicon"><span className="qm2-row-sub">Немає активних проєктів.</span></div>}
+      {v.active.map(({s})=><Row key={s.id} title={s.client||"Без імені"} sub={s.project||""} onClick={()=>onOpenProject(s.id,quick as PTab)}/>)}
+      {quick==="rec"&&<Row title="Мої витрати" sub="Інструменти, бензин, матеріали для себе — не для клієнта" onClick={()=>onOpenProject(OWN_ID,"rec")}/>}
+      {v.rest.length>0&&!moreP&&<Row title={<span style={{color:"var(--accent-text)"}}>Інший проєкт…</span>} sub={`заплановані й завершені · ${v.rest.length}`} onClick={()=>setMoreP(true)} chevron={false}/>}
+      {moreP&&v.rest.map(({s})=><Row key={s.id} title={s.client||"Без імені"} sub={s.project||""} onClick={()=>onOpenProject(s.id,quick as PTab)}/>)}
+    </div></>}
 
-    <section className="apGroup">
-      <div className="apGroupHead"><h2>Сьогодні</h2><button onClick={()=>onGo("cal")}>Графік</button></div>
-      {todayJobs.length===0?<button className="apRow apCard" onClick={()=>onGo("cal")}><span style={{flex:1,minWidth:0}}><b>Сьогодні робіт у графіку немає</b><small>{free?`Найближчий вільний день: ${dayLabel(free)}`:"Календар на місяць: зайняті й вільні дні"}</small></span><Chevron/></button>
-      :todayJobs.map((j,i)=>{const c=findClient(clients,String(j.client||""),(j as any).clientId);const addr=j.address||c?.address||"";const st=stFor(j);
-        return <div key={i} className="apCard hm2Job">
-          <button className="hm2JobHead" onClick={()=>st&&onOpenProject(st.id)} disabled={!st}>
-            <span style={{flex:1,minWidth:0}}><b>{j.client||"Робота"}{j.time?<span className="apTag" style={{marginLeft:8}}>{j.time}</span>:null}</b>
-              {j.title&&<small>{j.title}</small>}
-              {j.auto&&<small style={{color:"#34a853"}}>в роботі · години записані за останні дні</small>}
-              {addr&&<small>📍 {addr}</small>}</span>
-            {st&&<Chevron/>}
+    <h2 className="qm2-h2">Сьогодні <button onClick={()=>onGo("cal")}>Графік</button></h2>
+    <div className="qm2-list">
+      {todayJobs.length===0&&<Row title="Сьогодні робіт у графіку немає" sub={free?`Найближчий вільний день: ${dayLabel(free)}`:"Календар: зайняті й вільні дні"} onClick={()=>onGo("cal")} wrap/>}
+      {todayJobs.map((j,i)=>{const c=findClient(clients,String(j.client||""),(j as any).clientId);const addr=j.address||c?.address||"";const st=stFor(j);
+        return <div className="qm2-job" key={i}>
+          <button className="qm2-job-head" onClick={()=>st&&onOpenProject(st.id)} disabled={!st}>
+            <span className="qm2-time">{j.time||""}</span>
+            <span style={{flex:1,minWidth:0}}>
+              <span style={{display:"block",fontWeight:600}}>{j.title||j.client||"Робота"}</span>
+              <span className="qm2-row-sub" style={{display:"block"}}>{[j.title?j.client:"",addr].filter(Boolean).join(" · ")}</span>
+              {j.auto&&<span className="qm2-row-sub" style={{display:"block"}}>в роботі · години записані за останні дні</span>}
+            </span>
+            {st&&<ChevronRight size={18} className="qm2-chev"/>}
           </button>
-          <div className="hm2Acts">
-            {addr&&<a href={`https://maps.apple.com/?daddr=${encodeURIComponent(addr)}`} target="_blank" rel="noreferrer">🧭 Маршрут</a>}
-            {c?.phone&&<a href={`tel:${c.phone}`}>📞 Дзвінок</a>}
-            {c?.phone&&<a href={`sms:${c.phone}`}>💬 SMS</a>}
-            {st&&<button onClick={()=>onOpenProject(st.id,"crew")}>⏱ Години</button>}
-            {st&&<button onClick={()=>onOpenProject(st.id,"rec")}>📷 Чек</button>}
+          <div className="qm2-job-actions">
+            {addr&&<a href={`https://maps.apple.com/?daddr=${encodeURIComponent(addr)}`} target="_blank" rel="noreferrer"><Navigation size={15}/>Маршрут</a>}
+            {c?.phone&&<a href={`tel:${c.phone}`}><Phone size={15}/>Дзвінок</a>}
+            {c?.phone&&<a href={`sms:${c.phone}`}><MessageCircle size={15}/>SMS</a>}
+            {st&&<button onClick={()=>onOpenProject(st.id,"crew")}><Clock size={15}/>Години</button>}
+            {st&&<button onClick={()=>onOpenProject(st.id,"rec")}><Receipt size={15}/>Чек</button>}
           </div>
         </div>})}
-    </section>
+    </div>
 
-    {(attention>0)&&<section className="apGroup">
-      <h2>Потребує уваги</h2>
-      {inbox.total>0&&<div className="apCard apNotice" style={{marginTop:0}}>
-        <div className="apRow" style={{display:"block"}}><b>👷 Нове від помічника · {inbox.total}</b><small style={{display:"block"}}>Натисни рядок — відкриється потрібний проєкт, запис буде підсвічений.</small></div>
-        {inbox.detail?.length?inbox.detail.map((d,i)=>{const st=statements.find(x=>x.id===d.sid);const where=st?(st.own?"Мої витрати":`${st.client||"Без імені"}${st.project?` — ${st.project}`:""}`):"проєкт";
-          return <button key={i} className="apRow" onClick={()=>onOpenProject(d.sid,d.tab,d.id)}><span style={{flex:1,minWidth:0}}><b data-notr>{d.text}</b><small style={{color:"#175cd3",fontWeight:700}}>→ <span data-notr>{where}</span></small></span><Chevron/></button>})
-          :<button className="apRow" onClick={()=>onGo("pay")}><span><small>{inbox.text}</small></span><Chevron/></button>}
-      </div>}
-      {deposits.length>0&&<div className="apCard" style={{marginTop:10}}>
-        <div className="apRow" style={{display:"block"}}><b>Чекаємо завдаток</b></div>
-        {deposits.map((j,i)=>{const late=!!j.depDue&&j.depDue<t;return <button key={i} className="apRow" onClick={()=>onGo("cal")}><span style={{flex:1,minWidth:0}}><b>{j.client}</b><small>{j.title||""}</small><small style={{display:"block",color:late?"#b42318":undefined}}>{j.depDue?(late?`⚠ строк минув ${dayLabel(j.depDue)}`:`до ${dayLabel(j.depDue)}`):"без дати"} · початок {dayLabel(String(j.start))}</small></span><span className="apAmt"><b className={late?"apWarn":""}>{money(j.depAmount||0)}</b></span><Chevron/></button>})}
-      </div>}
-      {v.warns.length>0&&<div className="apCard apNotice">{v.warns.map(w=><button key={w.id} className="apRow" onClick={()=>onOpenProject(w.sid,w.tab)}><span style={{flex:1,minWidth:0}}><b>⚠ {w.text}</b><small>{w.sub}</small></span><Chevron/></button>)}</div>}
-    </section>}
+    <h2 className="qm2-h2" id="qmh-attention">Потребує уваги</h2>
+    <div className="qm2-list">
+      {attention===0&&<div className="qm2-row noicon"><span className="qm2-row-sub">Усе гаразд — нічого не чекає.</span></div>}
+      {inbox.detail?.length?inbox.detail.map((d,i)=>{const st=statements.find(x=>x.id===d.sid);const where=st?(st.own?"Мої витрати":`${st.client||"Без імені"}${st.project?` — ${st.project}`:""}`):"проєкт";
+        return <Row key={"i"+i} icon={<UserRoundCheck size={18}/>} iconBg="#34C759" title={d.text} sub={where} onClick={()=>onOpenProject(d.sid,d.tab,d.id)} wrap/>})
+        :inbox.total>0?<Row icon={<UserRoundCheck size={18}/>} iconBg="#34C759" title={`Нове від помічника · ${inbox.total}`} sub={inbox.text} onClick={()=>onGo("pay")}/>:null}
+      {v.dueNow.map(x=><Row key={x.id} icon={<BellRing size={18}/>} iconBg="#FF3B30" title={`${x.client} — пора нагадати`} sub={x.what} end={money(x.amount)} onClick={()=>onOpenProject(x.sid,"pay")}/>)}
+      {deposits.map((j,i)=>{const late=!!j.depDue&&j.depDue<t;return <Row key={"d"+i} icon={<DollarSign size={18}/>} iconBg={late?"#FF3B30":"#FF9500"} title={`Завдаток — ${j.client||""}`} sub={`${j.depDue?(late?`строк минув ${dayLabel(j.depDue)}`:`до ${dayLabel(j.depDue)}`):"без дати"} · початок ${dayLabel(String(j.start))}`} end={money(j.depAmount||0)} onClick={()=>onGo("cal")}/>})}
+      {awaiting.n>0&&<Row icon={<FileClock size={18}/>} iconBg="#FF9500" title={`Естімейти чекають відповіді · ${awaiting.n}`} sub={`${awaiting.viewed} відкрили`} onClick={()=>awaitingSlot?(setFinOpen(true),toggle("await"),scrollTo("qmh-fin")):onGo("saved")}/>}
+      {v.warns.map(w=><Row key={w.id} icon={<AlertTriangle size={18}/>} iconBg="#FF9500" title={w.text} sub={w.sub} onClick={()=>onOpenProject(w.sid,w.tab)} wrap/>)}
+    </div>
     <div style={{marginTop:10}}><HelperFresh list={statements} onOpen={(sid,tab,id)=>onOpenProject(sid,tab,id)}/></div>
+    <div style={{marginTop:10}}><FindPurchase onOpenProject={sid=>onOpenProject(sid,"rec")}/></div>
+  </div></div>;
+}
 
-    {soon.length>0&&<section className="apGroup">
-      <h2>Найближчі роботи</h2>
-      <div className="apCard">{soon.map((j,i)=><div key={i} className="apRow"><span><b>{j.client||"Робота"}</b><small>{j.title||""}</small></span><span className="apTag">{dayLabel(String(j.start))}{j.time?` · ${j.time}`:""}</span></div>)}</div>
-    </section>}
-
-    <section className="apGroup">
-      <div className="apGroupHead"><h2>Активні проєкти</h2>{v.active.length>0&&<button onClick={()=>onGo("pay")}>Усі</button>}</div>
-      {v.active.length===0?<div className="apCard apEmpty">Немає активних проєктів. Коли клієнт прийме естімейт — проєкт з'явиться тут.</div>
-      :<div className="apCard">{v.active.slice(0,4).map(({s,t})=>{const pct=t.total>0?Math.min(100,Math.round(t.paid/t.total*100)):0;
-        return <button key={s.id} className="apRow" onClick={()=>onOpenProject(s.id)}>
-          <span style={{flex:1,minWidth:0}}><b>{s.client||"Без імені"}</b><small>{s.project||companyName()}</small>
-            <i className="apBar"><i style={{width:pct+"%"}}/></i></span>
-          <span className="apAmt">{t.balance>0.5?<><b className="apWarn">{money(t.balance)}</b><small>залишок</small></>:t.total<=0.5?<><b style={{color:"#8e8e93"}}>Сума не внесена</b></>:<><b className="apGood">✓ Оплачено</b><small>{money(t.total)}</small></>}</span>
-          <Chevron/>
-        </button>})}
-        {v.active.length>4&&<button className="apRow" onClick={()=>onGo("pay")}><span><b style={{color:"#007aff"}}>Ще {v.active.length-4}…</b></span><Chevron/></button>}
-      </div>}
-    </section>
-  </div>;
+/** List row from the demo design system (components/v2/ui.tsx → Row), as a button. */
+function Row({onClick,icon,iconBg,title,sub,end,chevron=true,wrap}:{onClick?:()=>void;icon?:React.ReactNode;iconBg?:string;title:React.ReactNode;sub?:React.ReactNode;end?:React.ReactNode;chevron?:boolean;wrap?:boolean}){
+  return <button className={"qm2-row"+(icon?"":" noicon")} onClick={onClick}>
+    {icon&&<span className="qm2-row-ico" style={iconBg?{background:iconBg}:undefined}>{icon}</span>}
+    <span className={"qm2-row-main"+(wrap?" wrap":"")}><span className="qm2-row-title" style={{display:"block"}}>{title}</span>{sub&&<span className="qm2-row-sub" style={{display:"block"}}>{sub}</span>}</span>
+    {end!==undefined&&end!==null&&<span className="qm2-row-end">{end}</span>}
+    {chevron&&onClick&&<ChevronRight size={18} className="qm2-chev"/>}
+  </button>;
 }

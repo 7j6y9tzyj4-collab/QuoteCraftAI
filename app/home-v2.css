@@ -1,0 +1,80 @@
+/* Home screen: the approved QuoteMaister 2.0 demo design (redesign-v2, app/v2/v2.css), rules copied 1:1 and
+   scoped under .qmh so nothing else in the current app changes. Light theme only, like the current app. */
+.qmh {
+  --accent: #007AFF; --accent-press: #0062CC; --bg: #F5F5F7; --card: #FFFFFF; --card-2: #F2F2F7;
+  --fin: #111827; --fin-text: #F9FAFB; --fin-sub: rgba(249, 250, 251, 0.62);
+  --text: #1D1D1F; --text-2: #636366; --text-3: #6B6B70; --icon-3: #8E8E93;
+  --accent-text: #0066CC; --accent-fill: #0071E3; --green-text: #1B7A34; --orange-text: #9A5700; --red-text: #C5221F;
+  --sep: rgba(60, 60, 67, 0.14); --green: #34C759; --orange: #FF9500; --red: #FF3B30;
+  --tint-blue: rgba(0, 122, 255, 0.10); --tint-green: rgba(52, 199, 89, 0.14); --tint-orange: rgba(255, 149, 0, 0.14); --tint-red: rgba(255, 59, 48, 0.12);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 16px rgba(0, 0, 0, 0.04); --r: 18px; --r-sm: 12px;
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", system-ui, sans-serif;
+  font-size: 17px; line-height: 1.35; -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent;
+}
+.shell.app.apple:has(.qmh) { background: #F5F5F7; }
+.qmh *, .qmh *::before, .qmh *::after { box-sizing: border-box; }
+.qmh a { color: inherit; text-decoration: none; }
+.qmh :where(button) { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; box-shadow: none; min-height: 0; width: auto; text-align: inherit; }
+.qmh :where(h1, h2) { color: inherit; }
+.qmh :focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; border-radius: 8px; }
+.qmh-page { padding: 8px 0 24px; animation: qm2-in 0.22s ease-out; }
+@keyframes qm2-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .qmh-page { animation: none !important; } }
+
+.qmh .qm2-top { display: flex; align-items: center; justify-content: space-between; min-height: 52px; gap: 8px; }
+.qmh .qm2-brand { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; display: flex; align-items: center; gap: 10px; }
+.qmh .qm2-top-actions { display: flex; gap: 4px; align-items: center; }
+.qmh .qm2-icon-btn { width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; color: var(--accent-text); position: relative; }
+.qmh .qm2-icon-btn:active { background: var(--tint-blue); }
+.qmh .qm2-dot { position: absolute; top: 10px; right: 10px; width: 8px; height: 8px; border-radius: 99px; background: var(--red); border: 2px solid var(--bg); }
+
+.qmh .qm2-large { font-size: 34px; font-weight: 700; letter-spacing: -0.025em; margin: 4px 0 2px; line-height: 1.1; overflow-wrap: anywhere; }
+.qmh .qm2-sub { color: var(--text-2); font-size: 15px; }
+.qmh .qm2-cap::first-letter { text-transform: uppercase; }
+.qmh .qm2-h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; margin: 28px 0 10px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.qmh .qm2-h2 a, .qmh .qm2-h2 button { font-size: 15px; font-weight: 500; color: var(--accent-text); min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: flex-end; }
+.qmh .qm2-caption { font-size: 13px; color: var(--text-2); text-transform: uppercase; letter-spacing: 0.02em; margin: 24px 4px 8px; }
+.qmh .qm2-space { height: 12px; }
+
+.qmh .qm2-fin { background: var(--fin); color: var(--fin-text); border-radius: 20px; padding: 20px; border: 1px solid transparent; }
+.qmh .qm2-fin-label { color: var(--fin-sub); font-size: 13px; }
+.qmh .qm2-fin-big { font-size: 34px; font-weight: 700; letter-spacing: -0.02em; margin-top: 2px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.qmh .qm2-fin-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 16px; padding-top: 16px; border-top: 1px solid rgba(255,255,255,0.12); }
+.qmh .qm2-fin-grid > div { min-width: 0; }
+.qmh .qm2-fin-grid b { display: block; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 2px; overflow-wrap: anywhere; }
+.qmh .qm2-fin-link { display: flex; align-items: center; justify-content: space-between; margin-top: 16px; min-height: 44px; color: #fff; font-weight: 600; font-size: 15px;
+  background: rgba(255,255,255,0.10); border-radius: 12px; padding: 0 14px; width: 100%; }
+
+.qmh .qm2-primary { width: 100%; min-height: 54px; border-radius: 16px; background: var(--accent-fill); color: #fff !important; font-weight: 600; font-size: 17px;
+  display: flex; align-items: center; justify-content: center; gap: 8px; transition: transform 0.12s ease, background 0.12s ease; text-align: center; padding-left: 12px; padding-right: 12px; }
+.qmh .qm2-primary:active { transform: scale(0.985); background: var(--accent-press); }
+
+.qmh .qm2-quick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 12px; }
+.qmh .qm2-quick button { background: var(--card); border-radius: 16px; box-shadow: var(--shadow); min-height: 76px; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 6px; font-size: 13px; font-weight: 500; color: var(--text); min-width: 0; padding: 8px 4px; text-align: center; }
+.qmh .qm2-quick button.on { box-shadow: inset 0 0 0 2px var(--accent-text); }
+.qmh .qm2-quick svg { color: var(--accent-text); }
+.qmh .qm2-quick span { display: block; max-width: 100%; line-height: 1.15; overflow-wrap: anywhere; hyphens: auto; }
+
+.qmh .qm2-list { background: var(--card); border-radius: var(--r); box-shadow: var(--shadow); overflow: hidden; }
+.qmh .qm2-row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 10px 16px; position: relative; width: 100%; text-align: left; }
+.qmh .qm2-row + .qm2-row::before { content: ""; position: absolute; top: 0; left: 56px; right: 0; border-top: 1px solid var(--sep); }
+.qmh .qm2-row.noicon + .qm2-row.noicon::before { left: 16px; }
+.qmh .qm2-row:active { background: var(--card-2); }
+.qmh .qm2-row-ico { width: 30px; height: 30px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; flex: none; color: #fff; background: var(--accent); }
+.qmh .qm2-row-main { flex: 1; min-width: 0; }
+.qmh .qm2-row-title { font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qmh .qm2-row-sub { font-size: 14px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qmh .qm2-row-main.wrap .qm2-row-title, .qmh .qm2-row-main.wrap .qm2-row-sub { white-space: normal; }
+.qmh .qm2-row-end { color: var(--text-2); font-size: 15px; display: flex; align-items: center; gap: 4px; flex: none; font-variant-numeric: tabular-nums; }
+.qmh .qm2-chev { color: var(--icon-3); flex: none; }
+
+.qmh .qm2-job { padding: 14px 16px; }
+.qmh .qm2-job + .qm2-job { border-top: 1px solid var(--sep); }
+.qmh .qm2-job-head { display: flex; gap: 12px; align-items: flex-start; min-height: 44px; width: 100%; text-align: left; }
+.qmh .qm2-time { font-size: 15px; font-weight: 600; color: var(--accent-text); min-width: 64px; font-variant-numeric: tabular-nums; padding-top: 1px; }
+.qmh .qm2-job-actions { display: flex; gap: 8px; margin-top: 10px; padding-left: 76px; flex-wrap: wrap; }
+.qmh .qm2-job-actions a, .qmh .qm2-job-actions button { min-height: 44px; padding: 0 12px; border-radius: 999px; background: var(--tint-blue); color: var(--accent-text); font-size: 14px; font-weight: 600;
+  display: inline-flex; align-items: center; gap: 6px; position: relative; }
+@media (max-width: 360px) { .qmh .qm2-large { font-size: 30px; } }
