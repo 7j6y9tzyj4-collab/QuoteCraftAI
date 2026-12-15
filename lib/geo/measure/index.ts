@@ -13,6 +13,7 @@ import { resolveJunctions, type Cap, type Resolution, type Resolved } from "./ju
 import { partitionFaces, type Neighbour } from "./faces";
 import { coverOf, faceStretches, stretchSide, volumeOf, wallCover, type Solid } from "./room";
 import { inSlab, surfaceNumbers, type Stacked, type SurfaceNumbers, type Unmeasured } from "./surfaces";
+import { crashed, validate, type RuntimeChecks } from "./runtime";
 import type { OpeningKind, RoomGeo } from "../types";
 import type { SourceRef } from "../migrate/sources";
 
@@ -107,6 +108,7 @@ export type RoomMeasurement = {
     occupied: { finish: VolumeTotal; glass: VolumeTotal };
     netAir: { total: Quantity; atMost: Quantity | null };   // atMost: an upper bound while some occupied volume is unknown — never the volume
   };
+  checks: RuntimeChecks;                              // G2: the runtime checks of this measurement (passed, failed, rounded, scope)
 };
 export type CoverMeasurement = { gross: Quantity; covered: Quantity; coveredFinish: Quantity; coveredGlass: Quantity; exposed: Quantity; by: string[] };
 export type VolumeTotal = { total: Quantity; known: Quantity; unknown: { part: string; reasons: MeasureReason[] }[] };
@@ -115,7 +117,25 @@ const NEAR_GAP = 1;                        // inches: separated partitions close
 const NEG_TOL = 1e-6;                      // sq in: a net area below 0 by no more than this is float rounding → 0
 const corr = (q: (k: keyof Omit<Corrections, never>) => Quantity): Corrections => ({ nominal: q("nominal"), inWall: q("inWall"), union: q("union"), protrusion: q("protrusion"), overlap: q("overlap") });
 
+/** The room's measurements. G2: every result passes the runtime checks (lib/geo/measure/runtime.ts) and the room
+ *  boundary catches any exception — `measureRoom` never throws; a failure is a reasoned `unavailable`, never a wrong
+ *  number. */
 export function measureRoom(input: MeasureInput): RoomMeasurement {
+  try { return validate(measureUnchecked(input)); }
+  catch (e) { return crashed(noneMeasurement({ status: "unavailable", reasons: [] }), e); }
+}
+function noneMeasurement(base: Dep): Omit<RoomMeasurement, "checks"> {
+  const none = (unit: Quantity["unit"] = "sqin") => quantity(0, unit, [base]);
+  const kinds = () => Object.fromEntries(KINDS.map(k => [k, { nominal: none(), union: none() }])) as ByKind;
+  return {
+    status: "unavailable", reasons: base.reasons, height: none("in"), perimeter: none("in"), walls: [], grossFloor: none(), grossCeiling: none(), grossVolume: none("cuin"),
+    openings: [], totals: { wallsGross: none(), openings: corr(() => none()), byKind: kinds(), crossKind: none(), wallsNetOfOpenings: none() }, partitions: [], partitionsMissing: { status: "unavailable", reasons: base.reasons }, cornerFills: [], partitionFaces: { scope: "faces", finish: { gross: none(), union: none(), net: none() }, glass: { gross: none(), union: none(), net: none() } },
+    partitionSurfaces: { finish: { total: none(), known: none(), unknown: [] }, glass: { total: none(), known: none(), unknown: [] } },
+    exposed: { floor: noneCover(none), ceiling: noneCover(none), walls: [], wallsTotal: none() },
+    volume: { gross: none("cuin"), occupied: { finish: { total: none("cuin"), known: none("cuin"), unknown: [] }, glass: { total: none("cuin"), known: none("cuin"), unknown: [] } }, netAir: { total: none("cuin"), atMost: null } },
+  };
+}
+function measureUnchecked(input: MeasureInput): Omit<RoomMeasurement, "checks"> {
   const g = gate(input);
   if (!g.geo) {
     const none = (unit: Quantity["unit"] = "sqin") => quantity(0, unit, [g.base]);
