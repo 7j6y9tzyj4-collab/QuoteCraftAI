@@ -260,8 +260,8 @@ The audit of PR #29 (21 findings) led to a canonical model built in stages, each
 |---|---|---|
 | A — canonical model | merged into `v2/geometry-engine` (PR #31) | stored walls with stable IDs, explicit opening kinds, one diff guard, confirmation bound to the preview (`docs/QM2-GEO-V2.md`) |
 | B — migration of old rooms | merged into `v2/geometry-engine` (PR #33, approved `ca80323`, merge `781e300`; 8 review rounds, final Codex review clean) | `lib/geo/migrate/`, original kept, questions instead of guesses (`docs/QM2-GEO-MIGRATION.md`) |
-| C — validated measurements | C1 merged (PR #37, merge `45174f4`); C2 merged (PR #40, approved `9e32332`, merge `a1c680f`; final Codex review clean); C3 split approved (C3a / C3b / C3c, issue #36); C3a merged (PR #42, approved `a0fc800`, merge `e63d8bc`); C3a.1 junction resolution merged (PR #44, approved `1649b1e`, merge `6ae35db`; Codex clean in round 3); C3a.2 L / X junctions merged (PR #46, approved `a8feec5`, merge `7ab2f71`; Codex clean in round 2); C3b plan approved (two PRs); C3b.1 vertical faces merged (PR #48, approved `d77c9fa`, merge `a912fc6`; Codex clean in round 2); C3b.2 merged (PR #50, approved `e186e4f`, merge `7cb0aa3`; Codex clean after round 3); C3c merged (PR #54, approved `2713b45`, merge `1bc9b2f`; Codex clean in round 1); C4 comparison with the formulas in use — plan and decisions Q1–Q4 approved (issue #36), PR open, not merged (synthetic data only; `docs/QM2-GEO-C4-REPORT.md`) | loop, walls, openings and partition geometry with statuses (`docs/QM2-GEO-MEASURE.md`); `roomAreas` and estimate formulas unchanged until approved |
-| UI integration | not started (needs approval) | C05 / C06 move onto `lib/geo`; the PR #29 lazy migration is retired then |
+| C — validated measurements | C1 merged (PR #37, merge `45174f4`); C2 merged (PR #40, approved `9e32332`, merge `a1c680f`; final Codex review clean); C3 split approved (C3a / C3b / C3c, issue #36); C3a merged (PR #42, approved `a0fc800`, merge `e63d8bc`); C3a.1 junction resolution merged (PR #44, approved `1649b1e`, merge `6ae35db`; Codex clean in round 3); C3a.2 L / X junctions merged (PR #46, approved `a8feec5`, merge `7ab2f71`; Codex clean in round 2); C3b plan approved (two PRs); C3b.1 vertical faces merged (PR #48, approved `d77c9fa`, merge `a912fc6`; Codex clean in round 2); C3b.2 merged (PR #50, approved `e186e4f`, merge `7cb0aa3`; Codex clean after round 3); C3c merged (PR #54, approved `2713b45`, merge `1bc9b2f`; Codex clean in round 1); C4 merged (PR #56, approved `9153a24`, merge `6a18625`; Codex clean in rounds 1 and 2; synthetic data only; `docs/QM2-GEO-C4-REPORT.md`) — **all 11 planned stages complete (A, B, C1, C2, C3a, C3a.1, C3a.2, C3b.1, C3b.2, C3c, C4); not production-ready** | loop, walls, openings and partition geometry with statuses (`docs/QM2-GEO-MEASURE.md`); `roomAreas` and estimate formulas unchanged until approved |
+| UI integration | not started — master integration plan for approval: `docs/QM2-GEO-INTEGRATION-PLAN.md`; G2 (runtime validation) closed first, plan `docs/QM2-GEO-G2-PLAN.md`; G3 audit in parallel | C05 / C06 move onto `lib/geo`; the PR #29 lazy migration is retired then |
 
 Control table of all findings: `docs/QM2-GEOMETRY-CONTROL.md`.
 
@@ -533,7 +533,7 @@ skipped); `web` keeps 20 minutes for typecheck, lint and builds. Required checks
 owner to import (Settings → Rules → Rulesets → Import), with no bypass actors. Before production: confirm CI timing
 stays stable with C3c added.
 
-**Stage C4 — comparison with the formulas in use (owner, 14 December 2026; PR open, not merged).** Synthetic data
+**Stage C4 — comparison with the formulas in use (owner, 14 December 2026; merged — PR #56, merge `6a18625`).** Synthetic data
 only (5 000 clean random rooms, every Stage B generator room that migrates, 11 scenarios, generated texts); report
 `docs/QM2-GEO-C4-REPORT.md`, regression counts `tests/unit/geo/c4Expected.json`. No `new-suspect`, no unexplained
 difference. Nothing under `lib/` or `app/` changed. Findings in the formulas in use (legacy-error, recorded, **not
@@ -560,4 +560,16 @@ Residual risks of C4: the migration answers questions with their first option (s
 `missing-parameter`, not verdicts; causes that cannot arise on the migration path (overlapping openings) are in the
 registry but never compared; the C4 classification shares its author with the engine — part of the mandatory
 independent audit; missing quantities (linear runs, shower zone, niche insides, survey totals) are listed, not built.
+
+**Geometry Engine: all 11 planned stages complete (owner, 14 December 2026) — this is not production-ready.** The three
+production gates stay open (T height, runtime checks, independent audit); no screen, calculator or AI prompt uses the
+engine yet; it has run on synthetic data only; D1–D18 stay documented and unfixed. Next: the master integration plan
+(`docs/QM2-GEO-INTEGRATION-PLAN.md`), only a plan until approved — and not a permission to implement: every step needs its
+own approval. Order: G2 before any demo integration (plan `docs/QM2-GEO-G2-PLAN.md`), the G3 audit in parallel; G1
+and G3 before any real data.
+
+**Mandatory before a commercial launch (owner, 14 December 2026):** one multilingual dimension reader for EN, UK, PL
+and ES; F5 / F6 / F7 on it, so they cannot differ; correct reading of mixed ft and inches; regression tests of all 22
+language checks (`tests/unit/geo/c4Lang.mjs`) plus boundary cases. Changes formulas that set money quantities — owner's
+approval per PR.
 
