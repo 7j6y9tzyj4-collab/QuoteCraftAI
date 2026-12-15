@@ -316,3 +316,14 @@ main.shared .invAccept { margin-top: 12px; }
 main.shared .invAccept:empty { display: none; }
 main.shared .invPage > .invCard + .invCard { margin-top: 12px; }
 main.shared .invCard > .invBody > :first-child { border-top: 0; }
+
+/* ---- Calculator line items (Apple theme): compact row, the full editor opens on tap; print is unchanged ---- */
+.shell.app.apple .qmItemHead { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 0; margin: 0; background: none; border: 0; text-align: left; font: inherit; color: inherit; }
+.shell.app.apple .qmItemMain { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.shell.app.apple .qmItemMain b { font-size: 17px; font-weight: 600; line-height: 1.25; }
+.shell.app.apple .qmItemMain small { font-size: 14px; color: #636366; }
+.shell.app.apple .qmItemSum { font-size: 17px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.shell.app.apple .qmItemChev { color: #C7C7CC; font-size: 22px; line-height: 1; transition: transform .15s; }
+.shell.app.apple .qmItemHead[aria-expanded="true"] .qmItemChev { transform: rotate(90deg); }
+.shell.app.apple .qmItemHead[aria-expanded="true"] { margin-bottom: 10px; }
+@media screen { .shell.app.apple article.item[data-collapsed] > :not(.qmItemHead) { display: none; } }

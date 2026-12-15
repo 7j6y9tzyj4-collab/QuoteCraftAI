@@ -209,6 +209,9 @@ export default function QuoteCraftApp(){
  const [prefsOpen,setPrefsOpen]=useState(false);
  const [moreSec,setMoreSec]=useState("");
  const [estQ,setEstQ]=useState("");const [estArch,setEstArch]=useState(false); // 🍏 «Ще»: який розділ відкрито ("" — меню)
+ const [openItem,setOpenItem]=useState<string|null>(null);const itemsN=useRef(0);
+ // a single item added by hand opens for editing; a whole AI-built list stays compact
+ useEffect(()=>{if(calcItems.length===itemsN.current+1)setOpenItem(calcItems[calcItems.length-1].id);itemsN.current=calcItems.length},[calcItems]);
  const [shareMsg,setShareMsg]=useState<{link:string;text:string;busy:boolean}|null>(null); // 💬 повідомлення клієнту до посилання
  const {ui,save:saveUi}=useUiPrefs(user);
  useEffect(()=>{ // токен до всіх запитів /api/* — для обліку AI і лімітів
@@ -2091,7 +2094,14 @@ export default function QuoteCraftApp(){
     <section className="panel"><div className="head"><h2>Line items</h2><button className="add noPrint" onClick={addCalcItem}>＋ Add item</button></div>
       {calcItems.length===0?<p className="empty">AI-позиції з'являться тут.</p>:calcItems.map(li=>{
         const c=computeCalcLine(li,calcLocationMultiplier,calcIncludeFinish);
-        return <article className="item" key={li.id}>
+        const shut=apple&&openItem!==li.id;
+        return <article className="item" key={li.id} data-collapsed={shut||undefined}>
+         {/* Apple theme: a compact row (name, quantity, total); a tap opens the full editor below. Print always shows the full item. */}
+         {apple&&<button type="button" className="qmItemHead noPrint" aria-expanded={!shut} onClick={()=>setOpenItem(shut?li.id:null)}>
+          <span className="qmItemMain"><b>{li.name||calcTasks.find(t=>t.id===li.taskId)?.name||"Нова позиція"}</b>
+           <small>{li.quantity} {unitLabel(li.unit)}{li.optional?" · опційно, не в сумі":""}{li.laborOwn?" · своя ставка":""}{typeof li.confidence==="number"&&li.confidence<.7?<span style={{color:"#C93400"}}> · перевір позицію</span>:null}</small></span>
+          <span className="qmItemSum">{money(c.lineTotal)}</span><span className="qmItemChev">›</span>
+         </button>}
          <div className="itemtop">
           <select value={li.taskId} onChange={e=>updateCalcItem(li.id,{taskId:e.target.value})}>
            {!li.taskId&&<option value="">— Select task —</option>}
