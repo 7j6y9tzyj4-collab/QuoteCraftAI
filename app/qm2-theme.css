@@ -143,7 +143,7 @@ body:has(.shell.app.apple) .qcToast { background: rgba(28, 28, 30, 0.92) !import
 body:has(.shell.app.apple) .qcToast.warn { box-shadow: inset 4px 0 0 #FF9500, 0 8px 24px rgba(0, 0, 0, 0.18) !important; }
 
 /* ---- in-app confirm / alert (components/qm2/dialog.tsx): iOS alert in the demo palette ---- */
-.qmDlgBack { position: fixed; inset: 0; z-index: 2000; background: rgba(0, 0, 0, 0.32); display: flex; align-items: center; justify-content: center; padding: 24px;
+.qmDlgBack { position: fixed; inset: 0; z-index: 2147483600; /* above the fullscreen room sketch (2147483000) */ background: rgba(0, 0, 0, 0.32); display: flex; align-items: center; justify-content: center; padding: 24px;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif; -webkit-font-smoothing: antialiased; animation: qmDlgIn 0.16s ease-out; }
 .qmDlg { width: 100%; max-width: 320px; background: #FFFFFF; color: #1D1D1F; border-radius: 18px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.25); overflow: hidden; }
 .qmDlg p { margin: 0; padding: 22px 18px 18px; font-size: 16px; line-height: 1.38; text-align: center; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 60vh; overflow-y: auto; }

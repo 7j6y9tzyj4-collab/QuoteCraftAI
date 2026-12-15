@@ -161,11 +161,12 @@ export default function ChangeOrders({st,user,onPatch,setMsg}:{st:Statement;user
   }
   async function manual(co:ChangeOrder){
     if(!await qmConfirm(`Клієнт погодив доплату #${co.no} (${money(changeTotal(co))}) усно? Сума додасться в «Роботу».`))return;
-    onPatch(acceptInto(st,co.id,{status:"accepted",manual:true,acceptedAt:new Date().toISOString()}));
+    // the statement may have changed while the question was open — accept into the current one
+    onPatch(acceptInto(stRef.current,co.id,{status:"accepted",manual:true,acceptedAt:new Date().toISOString()}));
   }
   async function remove(co:ChangeOrder){
     if(!await qmConfirm(`Видалити доплату #${co.no}?`))return;
-    save(list.filter(c=>c.id!==co.id));
+    save((stRef.current.changes||[]).filter(c=>c.id!==co.id));
     if(co.token&&user)supabase.from("shared_quotes").delete().eq("token",co.token).then(()=>{});
   }
 

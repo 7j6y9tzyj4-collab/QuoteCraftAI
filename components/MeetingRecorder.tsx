@@ -25,6 +25,7 @@ function fromAi(d:any):Partial<Meeting>{
 const fmtDate=(s:string)=>new Date(s).toLocaleDateString("uk-UA",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
 
 export default function MeetingRecorder({client,onSave,onEstimate}:{client:Client;onSave:(c:Client)=>void;onEstimate:(m:Meeting)=>void}){
+  const clientNow=useRef(client);clientNow.current=client; // after an in-app question, save over the current client
   const list=client.meetings||[];
   const [phase,setPhase]=useState<"idle"|"consent"|"rec"|"work">("idle");
   const [sec,setSec]=useState(0);
@@ -243,7 +244,7 @@ export default function MeetingRecorder({client,onSave,onEstimate}:{client:Clien
         <div className="actions" style={{marginTop:10,flexWrap:"wrap"}}>
           {(m.estimatePrompt||m.scope.length>0)&&<button className="primary" disabled={(m.lines||[]).length>0&&!m.lines!.some(l=>l.on)} onClick={()=>onEstimate({...m,estimatePrompt:linesToPrompt(m)})}>{(m.lines||[]).length?`＋ Естімейт з ${m.lines!.filter(l=>l.on).length} позначених рядків`:"＋ Естімейт з цієї розмови"}</button>}
           <button className="secondary" disabled={!!status} onClick={()=>void redo(m)}>↻ Підсумок ще раз</button>
-          <button className="secondary" style={{color:"#b42318"}} onClick={async ()=>{if(await qmConfirm("Видалити цю зустріч разом з текстом розмови?"))onSave({...client,meetings:list.filter(x=>x.id!==m.id),updatedAt:new Date().toISOString()})}}>Видалити</button>
+          <button className="secondary" style={{color:"#b42318"}} onClick={async ()=>{if(await qmConfirm("Видалити цю зустріч разом з текстом розмови?"))onSave({...clientNow.current,meetings:(clientNow.current.meetings||[]).filter(x=>x.id!==m.id),updatedAt:new Date().toISOString()})}}>Видалити</button>
         </div>
         <details style={{marginTop:10}}><summary style={{fontSize:13,color:"#667085"}}>Текст розмови ({Math.round(m.transcript.length/1000)} тис. знаків)</summary>
           {(()=>{const dl=dialogue(m.transcript);const labels=Array.from(new Set(dl.map(x=>x.label).filter(Boolean)));

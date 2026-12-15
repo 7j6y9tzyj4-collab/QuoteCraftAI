@@ -2039,7 +2039,7 @@ export default function QuoteCraftApp(){
    </>}
 
    {screen==="calc"&&apple&&calcItems.length===0&&<div className="apCompose noPrint">
-    <div className="screenbar"><button onClick={()=>setScreen("home")}>← Головна</button><b/><span/></div>
+    <div className="screenbar"><button onClick={()=>setScreen("home")}>← Головна</button><b/><span className="qmh">{topExtra}</span></div>
     <h1>Новий естімейт</h1>
     <p className="apSub">Розкажи, що треба зробити. AI розкладе роботу на рядки з цінами з твого прайсу.</p>
     <div className="apCard apFields"><ClientPicker value={calcClient} valueId={calcClientId} onChange={pickCalcClient} clients={clients} onAdd={c=>{saveClient(c);if(c.name.trim().toLowerCase()===calcClient.trim().toLowerCase())setCalcClientId(c.id)}}/><label>Проєкт<input value={calcProject} placeholder="напр. Hall bathroom" onChange={e=>setCalcProject(e.target.value)}/></label></div>
@@ -2064,6 +2064,7 @@ export default function QuoteCraftApp(){
      <button onClick={()=>saveCalc()} style={apple?{background:"#0071E3",color:"#fff",fontWeight:600,borderRadius:999,padding:"0 16px",minHeight:36,fontSize:15}:{background:"#12b76a",color:"#fff",fontWeight:800,borderRadius:12,padding:"10px 14px"}}>💾 Зберегти</button>
    </div>}
    {screen==="calc"&&!(apple&&calcItems.length===0)&&<>
+    {apple&&<div className="qmh noPrint" style={{display:"flex",justifyContent:"flex-end",marginBottom:-8}}>{topExtra}</div>}
     <div className="screenbar noPrint"><button onClick={()=>setScreen("home")}>← Back</button><b>Calculator{calcSavedId&&<small className="muted" style={{fontWeight:400,marginLeft:6}}>✓ збережено</small>}</b><button onClick={clearCalc}>{calcSavedId?"Новий":"Clear"}</button></div>
     <section className="assistant noPrint">
       <div className="assisttitle"><span>🧮</span><div><b>Опиши роботу простою мовою</b><small>Українська, English або змішано — порахує labor, materials і supplies</small></div></div>

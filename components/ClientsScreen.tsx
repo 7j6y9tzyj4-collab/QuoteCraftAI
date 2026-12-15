@@ -1,7 +1,7 @@
 "use client";
 import {qmConfirm} from "@/components/qm2/dialog";
 import MeetingRecorder from "@/components/MeetingRecorder";
-import {useMemo,useState} from "react";
+import {useMemo,useRef,useState} from "react";
 import {Phone,MessageCircle,Mail,Navigation,Plus,Search,UserPlus,Trash2} from "lucide-react";
 import {Avatar,BackBar,Row} from "@/components/qm2/ui";
 import type {SavedCalc} from "@/lib/calcTypes";
@@ -38,6 +38,7 @@ export default function ClientsScreen({apple=false,topExtra,clients,calcs,statem
     const mx=(...xs:string[])=>xs.reduce((m,x)=>x>m?x:m,"");const la=mx(a.h.sts[0]?.updatedAt||"",a.h.ests[0]?.updatedAt||"",a.c.updatedAt),lb=mx(b.h.sts[0]?.updatedAt||"",b.h.ests[0]?.updatedAt||"",b.c.updatedAt);return lb.localeCompare(la)}),[clients,calcs,statements]);
   const shown=rows.filter(r=>!q.trim()||[r.c.name,r.c.phone,r.c.address].join(" ").toLowerCase().includes(q.trim().toLowerCase()));
   const cur=clients.find(c=>c.id===openId)||null;
+  const clientsNow=useRef(clients);clientsNow.current=clients; // after an in-app question, save over the current client
 
   if(cur&&surveyId){
     const sv=(cur.surveys||[]).find(s=>s.id===surveyId);
@@ -96,7 +97,7 @@ export default function ClientsScreen({apple=false,topExtra,clients,calcs,statem
           <div style={{flex:1,minWidth:0}}><button className="estimate" style={{width:"100%"}} onClick={()=>{setRoomId(null);setSurveyId(s.id)}}><span><b>{s.title||"Огляд"}</b><small>{s.date} · кімнат {s.rooms.length} · фото {s.rooms.reduce((a,r)=>a+r.photos.length,0)}{s.rooms.some(r=>r.plan)?" · є план":""}</small></span><span style={{alignSelf:"center"}}>›</span></button>
             {s.rooms.length>1&&<div style={{display:"flex",gap:6,flexWrap:"wrap",marginTop:6}}>{s.rooms.map((r,i)=><button key={r.id} type="button" onClick={()=>{setRoomId(r.id);setSurveyId(s.id)}} style={{padding:"7px 11px",borderRadius:999,fontWeight:700,fontSize:13,border:"1px solid #d0d5dd",background:"#fff",color:"#175cd3"}}>{r.name||`Кімната ${i+1}`}</button>)}</div>}
           </div>
-          <button type="button" title="Видалити огляд" onClick={async()=>{const photos=s.rooms.reduce((a,r)=>a+r.photos.length,0);if(!await qmConfirm(`Видалити «${s.title||"Огляд"}» (${s.date}, кімнат ${s.rooms.length}, фото ${photos})? Це назавжди.`))return;onSave({...cur,surveys:(cur.surveys||[]).filter(x=>x.id!==s.id),updatedAt:new Date().toISOString()})}} style={{marginTop:9,width:44,borderRadius:14,background:"#fff0ee",color:"#b42318",fontSize:18}}>🗑</button>
+          <button type="button" title="Видалити огляд" onClick={async()=>{const photos=s.rooms.reduce((a,r)=>a+r.photos.length,0);if(!await qmConfirm(`Видалити «${s.title||"Огляд"}» (${s.date}, кімнат ${s.rooms.length}, фото ${photos})? Це назавжди.`))return;const now=clientsNow.current.find(c=>c.id===cur.id)||cur;onSave({...now,surveys:(now.surveys||[]).filter(x=>x.id!==s.id),updatedAt:new Date().toISOString()})}} style={{marginTop:9,width:44,borderRadius:14,background:"#fff0ee",color:"#b42318",fontSize:18}}>🗑</button>
         </div>)}
       </section>
       <section className="total">
