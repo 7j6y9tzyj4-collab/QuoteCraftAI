@@ -48,7 +48,7 @@ export default function StoreImport({list,onAdd}:{list:Statement[];onAdd:(items:
     {msg&&<small style={{display:"block",marginTop:6,color:msg.startsWith("✓")?"#067647":"#b54708",fontWeight:700}}>{msg}</small>}
     {res?.problem&&res.headers.length>0&&<small className="muted" style={{display:"block",marginTop:4}}>Колонки у файлі: {res.headers.filter(Boolean).join(" · ")}</small>}
     {res&&!res.problem&&<>
-      {!res.hasTax&&<label style={{display:"flex",alignItems:"center",gap:6,marginTop:8,fontSize:13}}>У файлі сума без податку. Податок, %:<input type="number" step="0.01" value={taxPct} onChange={e=>retax(Number(e.target.value)||0)} style={{width:80,padding:6}}/></label>}
+      {!res.hasTax&&<label style={{display:"flex",alignItems:"center",gap:6,marginTop:8,fontSize:13}}>У файлі сума без податку. Податок, %:<input type="number" inputMode="decimal" step="0.01" value={taxPct} onChange={e=>retax(Number(e.target.value)||0)} style={{width:80,padding:6}}/></label>}
       <small className="muted" style={{display:"block",marginTop:6}}>Знайдено {placed.length} чек. · вже є в програмі: {placed.filter(p=>p.dup).length} · нових: {placed.length-placed.filter(p=>p.dup).length}</small>
       <div style={{display:"grid",gap:6,marginTop:8,maxHeight:420,overflow:"auto"}}>
         {placed.map(p=><div key={p.row.key} style={{background:"#fff",borderRadius:10,padding:"6px 8px",fontSize:13,opacity:p.dup&&pick[p.row.key]==="skip"?0.6:1}}>

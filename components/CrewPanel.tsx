@@ -47,7 +47,7 @@ export default function CrewPanel({st,all,onPatch,forceOpen=false}:{st:Statement
 
     {crew.map(c=><div key={c.id} style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) 100px 42px",gap:8,marginTop:8}}>
       <input placeholder={c.self?"Я":"Ім'я помічника"} value={c.name} onChange={e=>setCrew(c.id,{name:e.target.value})}/>
-      <input type="number" min="0" step="0.5" placeholder="$/год" value={c.rate||""} onChange={e=>setCrew(c.id,{rate:Math.max(0,Number(e.target.value)||0)})} title={c.self?"Моя ставка (необов'язково). Не вважається витратою":"Ставка помічника, $/год"}/>
+      <input type="number" inputMode="decimal" min="0" step="0.5" placeholder="$/год" value={c.rate||""} onChange={e=>setCrew(c.id,{rate:Math.max(0,Number(e.target.value)||0)})} title={c.self?"Моя ставка (необов'язково). Не вважається витратою":"Ставка помічника, $/год"}/>
       <button className="remove" disabled={usedIds.has(c.id)} title={usedIds.has(c.id)?"Є записи — спершу видали їх":"Видалити"} onClick={()=>delCrew(c.id)} style={usedIds.has(c.id)?{opacity:0.4}:undefined}>×</button>
     </div>)}
 
@@ -60,8 +60,8 @@ export default function CrewPanel({st,all,onPatch,forceOpen=false}:{st:Statement
         <DateInput value={w.date} onChange={v=>setLog(w.id,{date:v})}/>
         <select value={w.workerId} onChange={e=>setLog(w.id,{workerId:e.target.value})}>{crew.map(c=><option key={c.id} value={c.id}>{c.name||"Без імені"}</option>)}</select>
         {w.amount!==undefined
-          ?<input type="number" min="0" step="5" value={w.amount||""} placeholder="$" title="Фіксована доплата в доларах (не години)" style={{background:"#f0f9ff"}} onChange={e=>setLog(w.id,{amount:Math.max(0,Number(e.target.value)||0)})}/>
-          :<input type="number" min="0" step="0.5" value={w.hours||""} placeholder="год" onChange={e=>setLog(w.id,{hours:Math.max(0,Number(e.target.value)||0)})}/>}
+          ?<input type="number" inputMode="decimal" min="0" step="5" value={w.amount||""} placeholder="$" title="Фіксована доплата в доларах (не години)" style={{background:"#f0f9ff"}} onChange={e=>setLog(w.id,{amount:Math.max(0,Number(e.target.value)||0)})}/>
+          :<input type="number" inputMode="decimal" min="0" step="0.5" value={w.hours||""} placeholder="год" onChange={e=>setLog(w.id,{hours:Math.max(0,Number(e.target.value)||0)})}/>}
         <button className="remove" onClick={()=>onPatch({workLog:log.filter(x=>x.id!==w.id)})}>×</button>
         <input style={{gridColumn:"1/4"}} placeholder={w.amount!==undefined?"За що доплата (трак, бензин…)":"Що робили (необов'язково)"} value={w.note||""} onChange={e=>setLog(w.id,{note:e.target.value})}/>
         <small style={{gridColumn:"1/5",marginTop:-2,color:w.by?"#7a5af8":"#98a2b3",fontWeight:w.by?700:400}}>{w.by?<>👷 записав {w.by}{isFresh(w)&&<b style={{marginLeft:6,background:"#fdb022",color:"#fff",borderRadius:6,padding:"0 5px",fontSize:10}}>НОВЕ</b>}</>:"✍️ записав ти"}</small>
@@ -72,7 +72,7 @@ export default function CrewPanel({st,all,onPatch,forceOpen=false}:{st:Statement
       {pay.map(x=><div key={x.id} style={{display:"grid",gridTemplateColumns:"minmax(0,125px) minmax(0,1fr) 84px 42px",gap:6,marginTop:8}}>
         <DateInput value={x.date} onChange={v=>setPay(x.id,{date:v})}/>
         <select value={x.workerId} onChange={e=>setPay(x.id,{workerId:e.target.value})}>{crew.map(c=><option key={c.id} value={c.id}>{c.name||"Без імені"}</option>)}</select>
-        <input type="number" min="0" step="0.01" value={x.amount||""} placeholder="$" onChange={e=>setPay(x.id,{amount:Math.max(0,Number(e.target.value)||0)})}/>
+        <input type="number" inputMode="decimal" min="0" step="0.01" value={x.amount||""} placeholder="$" onChange={e=>setPay(x.id,{amount:Math.max(0,Number(e.target.value)||0)})}/>
         <button className="remove" onClick={()=>onPatch({payouts:pay.filter(y=>y.id!==x.id)})}>×</button>
         <div style={{gridColumn:"1/5",display:"flex",gap:6,flexWrap:"wrap",marginTop:-2}}>{PAYOUT_METHODS.map(m=><button key={m} type="button" onClick={()=>setPay(x.id,{method:m})} style={{padding:"4px 10px",borderRadius:999,fontSize:12,fontWeight:700,border:"1px solid "+((x.method||"")===m?"#175cd3":"#d0d5dd"),background:(x.method||"")===m?"#eff8ff":"#fff",color:(x.method||"")===m?"#175cd3":"#667085"}}>{m==="Cash"?"💵 Cash":m==="Check"?"🧾 Check":m==="Zelle"?"⚡ Zelle":m==="Card"?"💳 Card":"Other"}</button>)}{!x.method&&<small style={{color:"#b54708",alignSelf:"center"}}>як виплатив?</small>}</div>
       </div>)}

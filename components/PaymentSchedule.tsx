@@ -56,7 +56,7 @@ export default function PaymentSchedule({st,contractTotal,depositPct,onPatch}:{s
       <span title={r.done?"оплачено":r.got>0?"частково":""}>{r.done?"✅":r.got>0?"◐":r.overdue?"⚠️":"○"}</span>
       <input placeholder="Deposit / Progress / Final" value={r.label} onChange={e=>set(r.id,{label:e.target.value})}/>
       <DateInput value={r.due||""} onChange={v=>set(r.id,{due:v||undefined})}/>
-      <input type="number" step="0.01" value={r.amount} onChange={e=>set(r.id,{amount:Number(e.target.value)||0})}/>
+      <input type="number" inputMode="decimal" step="0.01" value={r.amount} onChange={e=>set(r.id,{amount:Number(e.target.value)||0})}/>
       <button className="remove" onClick={()=>onPatch({schedule:steps.filter(s=>s.id!==r.id)})}>×</button>
     </div>)}
     {steps.length>0&&<small className="muted" style={{display:"block",marginTop:8}}>Разом за графіком {money(sum)}{Math.abs(sum-contractTotal)>0.01?` · договір ${money(contractTotal)} (різниця ${money(r2(contractTotal-sum))})`:""}. Графік іде в PDF для клієнта.</small>}

@@ -89,12 +89,12 @@ export default function JobsSchedule({user,list,onClose}:{user:User|null;list:St
       <label>Що робимо<input value={edit.title} onChange={e=>setEdit({...edit,title:e.target.value})} placeholder="Ванна, плитка на кухні…"/></label>
       <div style={{display:"grid",gridTemplateColumns:"1fr 110px",gap:8}}>
         <label>З якого дня<input type="date" value={edit.start} onChange={e=>setEdit({...edit,start:e.target.value})}/></label>
-        <label>Робочих днів<input type="number" min={1} max={60} value={edit.days} onChange={e=>setEdit({...edit,days:Math.max(1,Number(e.target.value)||1)})}/></label>
+        <label>Робочих днів<input type="number" inputMode="decimal" min={1} max={60} value={edit.days} onChange={e=>setEdit({...edit,days:Math.max(1,Number(e.target.value)||1)})}/></label>
       </div>
       <label style={{display:"flex",gap:8,alignItems:"center"}}><input type="checkbox" style={{width:"auto"}} checked={edit.sat} onChange={e=>setEdit({...edit,sat:e.target.checked})}/>працюю і в суботу</label>
       <label>Час (необов'язково)<input value={edit.time||""} onChange={e=>setEdit({...edit,time:e.target.value})} placeholder="18:00 або «ввечері»"/></label>
       <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
-        <label>Завдаток, $<input type="number" min={0} value={edit.depAmount||""} onChange={e=>setEdit({...edit,depAmount:Number(e.target.value)||0})} placeholder="0"/></label>
+        <label>Завдаток, $<input type="number" inputMode="decimal" min={0} value={edit.depAmount||""} onChange={e=>setEdit({...edit,depAmount:Number(e.target.value)||0})} placeholder="0"/></label>
         <label>Чекаємо до<input type="date" value={edit.depDue||""} onChange={e=>setEdit({...edit,depDue:e.target.value})}/></label>
       </div>
       {(edit.depAmount||0)>0&&<label style={{display:"flex",gap:8,alignItems:"center"}}><input type="checkbox" style={{width:"auto"}} checked={!!edit.depGot} onChange={e=>setEdit({...edit,depGot:e.target.checked})}/>завдаток отримано</label>}

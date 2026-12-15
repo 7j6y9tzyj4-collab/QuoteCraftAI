@@ -95,9 +95,9 @@ export default function Onboarding({user,ui,saveUi,onDone,onTry}:{user:User;ui:U
         <h2 style={{marginTop:6}}>💵 {T("Оплата і ціни","Payments & prices")}</h2>
         <label>{T("Zelle для завдатку (телефон або email, необов'язково)","Zelle for deposits (phone or email, optional)")}<input value={zelle} onChange={e=>setZelle(e.target.value)} placeholder="(555) 123-4567"/></label>
         <p className="muted" style={{fontSize:13,margin:"4px 0 12px"}}>{T("Клієнт побачить його після «Accept».","The client sees it after tapping Accept.")}</p>
-        <label>{T("Скільки береш за годину праці, $","Your labor rate per hour, $")}<input type="number" min={20} max={300} step={5} value={hourly} onChange={e=>setHourly(Number(e.target.value))}/></label>
+        <label>{T("Скільки береш за годину праці, $","Your labor rate per hour, $")}<input type="number" inputMode="decimal" min={20} max={300} step={5} value={hourly} onChange={e=>setHourly(Number(e.target.value))}/></label>
         <p className="muted" style={{fontSize:13,margin:"4px 0 12px"}}>{T("За цією ставкою програма сама підлаштує всі ціни в прайсі. Потім можна змінити будь-яку окремо.","The app adjusts every price in your price list to this rate. You can change any of them later.")}</p>
-        <label>{T("Мінімальна ціна роботи, $","Minimum job price, $")}<input type="number" min={0} step={50} value={minPrice} onChange={e=>setMinPrice(Number(e.target.value))}/></label>
+        <label>{T("Мінімальна ціна роботи, $","Minimum job price, $")}<input type="number" inputMode="decimal" min={0} step={50} value={minPrice} onChange={e=>setMinPrice(Number(e.target.value))}/></label>
         <p className="muted" style={{fontSize:13,margin:"4px 0 12px"}}>{T("Програма попередить, якщо естімейт менший.","The app warns you when an estimate is below it.")}</p>
         <div style={{padding:12,borderRadius:12,background:"#eef4ff",fontSize:14,lineHeight:1.5}}>
           {T("📋 Прайс уже заповнено типовими цінами для Чикаго (праця, матеріали, оздоблення). AI бере ціни тільки звідти. Свої ставки можна змінити будь-коли у вкладці Prices.","📋 Your price list is pre-filled with typical Chicago-area prices (labor, materials, finishes). The AI only uses prices from it. Change any rate anytime in the Prices tab.")}

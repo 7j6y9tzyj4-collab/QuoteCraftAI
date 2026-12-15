@@ -42,7 +42,7 @@ export default function OwnerSettings({user,onChange}:{user:User|null;onChange?:
 
     <h2 style={{marginTop:20}}>📏 Мінімальна ціна роботи</h2>
     <p className="muted" style={{fontSize:14}}>Якщо естімейт менший — калькулятор попередить і запропонує додати доплату за малу роботу. 0 — вимкнено.</p>
-    <label>Мінімум, $<input type="number" min={0} step={50} value={p.min_job_price} onChange={e=>set({min_job_price:Number(e.target.value)})}/></label>
+    <label>Мінімум, $<input type="number" inputMode="decimal" min={0} step={50} value={p.min_job_price} onChange={e=>set({min_job_price:Number(e.target.value)})}/></label>
 
     <div className="actions" style={{marginTop:10}}><button className="primary" onClick={save} disabled={busy||!dirty}>{busy?"Зберігаю…":"Зберегти"}</button></div>
     {msg&&<p className="muted" style={{fontSize:14}}>{msg}</p>}

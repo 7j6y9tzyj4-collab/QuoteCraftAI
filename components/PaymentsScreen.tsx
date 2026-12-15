@@ -1100,7 +1100,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
            <div style={{display:"grid",gridTemplateColumns:"minmax(0,130px) minmax(0,1fr) minmax(0,100px)",gap:6}}>
              <DateInput value={r.date} style={!normDate(r.date)?{borderColor:"#f04438"}:undefined} onChange={v=>setLine<Receipt>("receipts",r.id,{date:v})}/>
              <input placeholder="Магазин" value={r.store} onChange={e=>setLine<Receipt>("receipts",r.id,{store:e.target.value})}/>
-             <input type="number" step="0.01" value={r.amount} onChange={e=>setLine<Receipt>("receipts",r.id,{amount:Number(e.target.value)||0})}/>
+             <input type="number" inputMode={Number(r.amount)<0?undefined:"decimal"} step="0.01" value={r.amount} onChange={e=>setLine<Receipt>("receipts",r.id,{amount:Number(e.target.value)||0})}/>
            </div>
            <div style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) 130px",gap:6}}>
              <input placeholder="Що купив" value={r.items} onChange={e=>setLine<Receipt>("receipts",r.id,{items:e.target.value})}/>
@@ -1268,7 +1268,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
      {cur.receipts.filter(r=>!storeF||storeChain(r.store)===storeF).map((r:Receipt)=><div key={r.id} data-rid={r.id} style={{display:"grid",gridTemplateColumns:"52px minmax(124px,1fr) 84px 36px",gap:8,marginTop:10,paddingTop:10,borderTop:"1px solid #f2f4f7",alignItems:"start",...(isFresh(r)?{background:"#fffaeb",borderRadius:10,padding:6}:{})}}>
        <div>{(r.photoPath||r.photoData)?<ReceiptThumb r={r}/>:<span className="muted" style={{fontSize:11}}>без фото</span>}</div>
        <DateInput value={r.date} onChange={v=>setLine<Receipt>("receipts",r.id,{date:v})}/>
-       <input type="number" step="0.01" value={r.amount} onChange={e=>setLine<Receipt>("receipts",r.id,{amount:Number(e.target.value)||0})}/>
+       <input type="number" inputMode={Number(r.amount)<0?undefined:"decimal"} step="0.01" value={r.amount} onChange={e=>setLine<Receipt>("receipts",r.id,{amount:Number(e.target.value)||0})}/>
        <button className="remove" onClick={()=>delLine("receipts",r.id)}>×</button>
        <div style={{display:"grid",gap:6,gridColumn:"1/-1"}}>
          <input placeholder="Магазин" value={r.store} onChange={e=>setLine<Receipt>("receipts",r.id,{store:e.target.value})}/>
@@ -1297,7 +1297,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
      {cur.payments.map((p:Payment)=><div key={p.id} style={{display:"grid",gridTemplateColumns:"130px 1fr 110px 42px",gap:8,marginTop:8}}>
        <DateInput value={p.date} onChange={v=>setLine<Payment>("payments",p.id,{date:v})}/>
        <select value={p.method} onChange={e=>setLine<Payment>("payments",p.id,{method:e.target.value})}>{METHODS.map(m=><option key={m}>{m}</option>)}</select>
-       <input type="number" step="0.01" value={p.amount} onChange={e=>setLine<Payment>("payments",p.id,{amount:Number(e.target.value)||0})}/>
+       <input type="number" inputMode={Number(p.amount)<0?undefined:"decimal"} step="0.01" value={p.amount} onChange={e=>setLine<Payment>("payments",p.id,{amount:Number(e.target.value)||0})}/>
        <button className="remove" onClick={()=>delLine("payments",p.id)}>×</button>
      </div>)}
      </>}

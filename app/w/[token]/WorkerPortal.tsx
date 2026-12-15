@@ -7,7 +7,7 @@ import type {WorkerView,WorkerProject} from "@/lib/workerView";
 import {prepareJobPhoto} from "@/lib/jobPhotos";
 import ShopList from "@/components/ShopList";
 import AutoTranslate from "@/components/AutoTranslate";
-import {Receipt,Camera,Clock,Navigation,MapPin,ChevronRight,CircleCheck,KeyRound} from "lucide-react";
+import {Receipt,Camera,Clock,Navigation,MapPin,ChevronRight,CircleCheck,KeyRound,TimerOff} from "lucide-react";
 
 const money=(n:number)=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(n||0);
 const today=()=>new Date().toLocaleDateString("sv-SE");
@@ -126,7 +126,7 @@ function Project({token,p,lang,worker,shift}:{token:string;p:WorkerProject;lang:
       <div style={{display:"grid",gridTemplateColumns:"repeat(5,1fr)",gap:6,marginTop:8}}>
         {[4,6,8,9,10].map(h=><button key={h} onClick={()=>setHours(h)} style={{...big,background:hours===h?"#0071E3":"#F2F2F7",color:hours===h?"#fff":"#1D1D1F"}}>{h}</button>)}
       </div>
-      <input type="number" step="0.5" min="0.5" max="16" placeholder={L.other} value={hours} onChange={e=>setHours(e.target.value?Number(e.target.value):"")} style={{width:"100%",padding:10,borderRadius:10,border:"1px solid #D1D1D6",fontSize:16,marginTop:8}}/>
+      <input type="number" inputMode="decimal" step="0.5" min="0.5" max="16" placeholder={L.other} value={hours} onChange={e=>setHours(e.target.value?Number(e.target.value):"")} style={{width:"100%",padding:10,borderRadius:10,border:"1px solid #D1D1D6",fontSize:16,marginTop:8}}/>
       <input placeholder={L.note} value={note} onChange={e=>setNote(e.target.value)} style={{width:"100%",padding:10,borderRadius:10,border:"1px solid #D1D1D6",fontSize:16,marginTop:8}}/>
       <button disabled={!hours||busy==="h"} onClick={addHours} style={{...big,width:"100%",marginTop:8,background:"#248A3D",color:"#fff",opacity:!hours?.5:1}}>{busy==="h"?L.saving:L.save(String(hours||""))}</button>
       {p.days.length>0&&<div style={{marginTop:12}}>
@@ -150,7 +150,7 @@ function Project({token,p,lang,worker,shift}:{token:string;p:WorkerProject;lang:
         {dup&&<p style={{margin:"0 0 8px",color:"#9A5700",fontSize:14,fontWeight:700}}>⚠ {lang==="en"?"This receipt is already in the app:":"Цей чек уже є в програмі:"} <span style={{fontWeight:500}}>{dup}</span><br/>{lang==="en"?"Add it anyway?":"Додати все одно?"}</p>}
         <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
           <label style={{fontSize:13,color:"#636366"}}>{lang==="en"?"Store":"Магазин"}<input value={draft.store||""} onChange={e=>setDraft({...draft,store:e.target.value})} style={{display:"block",width:"100%",padding:10,borderRadius:10,border:"1px solid #D1D1D6",fontSize:16,boxSizing:"border-box"}}/></label>
-          <label style={{fontSize:13,color:"#636366"}}>{lang==="en"?"Total, $":"Сума, $"}<input type="number" step="0.01" value={draft.amount||""} onChange={e=>setDraft({...draft,amount:Number(e.target.value)||0})} style={{display:"block",width:"100%",padding:10,borderRadius:10,border:"1px solid #D1D1D6",fontSize:16,boxSizing:"border-box"}}/></label>
+          <label style={{fontSize:13,color:"#636366"}}>{lang==="en"?"Total, $":"Сума, $"}<input type="number" inputMode="decimal" step="0.01" value={draft.amount||""} onChange={e=>setDraft({...draft,amount:Number(e.target.value)||0})} style={{display:"block",width:"100%",padding:10,borderRadius:10,border:"1px solid #D1D1D6",fontSize:16,boxSizing:"border-box"}}/></label>
         </div>
         <small style={{display:"block",color:"#636366",marginTop:6}}>{draft.date}{draft.items?` · ${String(draft.items).slice(0,140)}`:""}</small>
         <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:6,marginTop:8}}>
@@ -192,11 +192,14 @@ function MyReceipts({token,v,lang}:{token:string;v:WorkerView;lang:Lang}){
   const tag=(r:typeof all[number])=>r.payer==="mine"?{t:en?"💳 my card":"💳 моя картка",c:"#0071E3",b:"rgba(0,122,255,0.10)"}:r.payer==="biz"?{t:en?"💼 business card":"💼 бізнес-картка",c:"#636366",b:"#F2F2F7"}:{t:en?"⚠ who paid?":"⚠ хто платив?",c:"#C5221F",b:"rgba(255,59,48,0.12)"};
   const btn=(on:boolean):React.CSSProperties=>({padding:"11px 6px",borderRadius:10,border:on?"2px solid #1D1D1F":"1px solid #D1D1D6",background:on?"#1D1D1F":"#fff",color:on?"#fff":"#1D1D1F",fontWeight:700,fontSize:14});
   return <>
-    <button onClick={()=>setOpen(o=>!o)} style={{display:"block",width:"100%",textAlign:"left",border:"none",background:"#fff",borderRadius:14,padding:14,marginTop:10,boxShadow:"0 1px 2px rgba(0,0,0,0.04), 0 4px 16px rgba(0,0,0,0.04)"}}>
-      <small style={{display:"block",color:"#8e8e93",fontSize:13,fontWeight:500}}>🧾 {en?"My receipts":"Мої чеки"}</small>
-      <b style={{display:"block",fontSize:24,fontWeight:700,marginTop:4,color:"#000"}}>{all.length} · {money(sum)}</b>
-      <small style={{display:"block",color:none?"#C5221F":"#8e8e93",fontSize:12,marginTop:1}}>{en?`my card: ${mine.length} · ${money(mine.reduce((a,r)=>a+r.amount,0))}`:`з моєї картки: ${mine.length} · ${money(mine.reduce((a,r)=>a+r.amount,0))}`}{none?(en?` · ⚠ ${none} without payer`:` · ⚠ ${none} без платника`):""} · {open?(en?"hide":"сховати"):(en?"tap to open":"натисни")}</small>
-    </button>
+    <div className="qm2-space"/>
+    <div className="qm2-list"><button className="qm2-row" onClick={()=>setOpen(o=>!o)} aria-expanded={open}>
+      <span className="qm2-row-ico" style={{background:none?"#FF3B30":"#FF9500"}}><Receipt size={18}/></span>
+      <span className="qm2-row-main wrap"><span className="qm2-row-title" style={{display:"block"}}>{en?"My receipts":"Мої чеки"} · {all.length}</span>
+        <span className="qm2-row-sub" style={{display:"block",color:none?"var(--red-text)":undefined}}>{en?`my card: ${mine.length} · ${money(mine.reduce((a,r)=>a+r.amount,0))}`:`з моєї картки: ${mine.length} · ${money(mine.reduce((a,r)=>a+r.amount,0))}`}{none?(en?` · ${none} without payer`:` · ${none} без платника`):""}</span></span>
+      <span className="qm2-row-end" style={{color:"var(--text)",fontWeight:600}}>{money(sum)}</span>
+      <ChevronRight size={18} className="qm2-chev" style={{transform:open?"rotate(90deg)":undefined}}/>
+    </button></div>
     {open&&<div style={{...card,marginTop:10,padding:0}}>
       {err&&<div style={{padding:"10px 14px",color:"#C5221F",fontSize:14}}>{err}</div>}
       {all.map((r,k)=>{const g=tag(r);const on=sel===r.id;return <div key={r.sid+r.id} style={{borderTop:k?"1px solid #f2f2f7":"none"}}>
@@ -331,8 +334,8 @@ export default function WorkerPortal({token,v,preview}:{token:string;v:WorkerVie
       <button onClick={()=>open(v.shift?.sid||cur,"w-clock")}><MapPin size={22}/><span>{v.shift?(en?"Finish":"Закінчити"):(en?"Start":"Почати")}</span></button>
     </div>}
 
-    <div className="qmh-legacy"><MyReceipts token={token} v={v} lang={lang}/>
-    <GapCards token={token} gaps={v.gaps||[]} en={lang==="en"}/></div>
+    <GapCards token={token} gaps={v.gaps||[]} en={lang==="en"}/>
+    <MyReceipts token={token} v={v} lang={lang}/>
 
     {v.today.length>0&&<><h2 className="qm2-h2">{en?"Today":"Сьогодні"}</h2>
       <div className="qm2-list">{v.today.map((j,k)=><div className="qm2-job" key={k}>
@@ -410,7 +413,7 @@ function ShiftClock({token,sid,shift,en,address}:{token:string;sid:string;shift:
     :here?<>
       <p style={{margin:"0 0 10px",fontSize:16}}>🟢 {en?"Working since":"Працюєш з"} <b>{startT}</b> · <b>{dur}</b>{shift!.dist!=null&&shift!.dist>250?<span style={{color:"#9A5700"}}> · {en?"far from the job address":"далеко від адреси об'єкта"}</span>:null}</p>
       <label style={{display:"flex",gap:8,alignItems:"center",fontSize:15,marginBottom:8}}><input type="checkbox" checked={lunch} onChange={e=>setLunch(e.target.checked)} style={{width:20,height:20}}/>{en?"Subtract 30 min lunch":"Мінус 30 хв обід"}</label>
-      {need&&<input type="number" step="0.25" min="0.25" max="16" value={manual} onChange={e=>setManual(e.target.value)} placeholder={en?"hours actually worked":"скільки годин реально працював"} style={{width:"100%",padding:10,borderRadius:10,border:"1px solid #D1D1D6",fontSize:16,marginBottom:8}}/>}
+      {need&&<input type="number" inputMode="decimal" step="0.25" min="0.25" max="16" value={manual} onChange={e=>setManual(e.target.value)} placeholder={en?"hours actually worked":"скільки годин реально працював"} style={{width:"100%",padding:10,borderRadius:10,border:"1px solid #D1D1D6",fontSize:16,marginBottom:8}}/>}
       <button disabled={busy||(need&&!manual)} onClick={()=>go("clock_out")} style={{...btn,background:"#D70015"}}>{busy?"…":en?"⏹ Finished work":"⏹ Закінчив роботу"}</button>
     </>:<>
       <p style={{margin:"0 0 10px",fontSize:14,color:"#636366"}}>{en?"Tap when you start and when you finish — hours are counted automatically. Location must be on; it is saved only at these two moments.":"Натисни, коли почав і коли закінчив, і години порахуються самі. Потрібен доступ до місця — воно записується лише в ці два моменти."}{address?"":(en?" (No job address yet — location will be saved without checking.)":" (Адреси об'єкта нема — місце запишеться без перевірки.)")}</p>
@@ -433,15 +436,19 @@ function GapCards({token,gaps,en}:{token:string;gaps:NonNullable<WorkerView["gap
   const tm=(iso:string)=>new Date(iso).toLocaleTimeString(en?"en-US":"uk-UA",{hour:"numeric",minute:"2-digit"});
   const left=gaps.filter(g=>!done.includes(g.id));if(!left.length)return null;
   async function ans(id:string,count:boolean){setBusy(id);setErr("");try{await post({token,action:"gap_answer",id,count});setDone(d=>[...d,id])}catch(e){setErr(e instanceof Error?e.message:String(e))}finally{setBusy("")}}
-  const b:React.CSSProperties={flex:1,border:"none",borderRadius:12,padding:"12px 10px",fontWeight:700,fontSize:15};
-  return <>{left.map(g=><div key={g.id} style={{...card,border:"2px solid #FF9500"}}>
-    <b style={{fontSize:16}}>⏸ {en?`You were off site ${tm(g.from)}–${tm(g.to)} (${g.min} min)`:`Тебе не було на об'єкті ${tm(g.from)}–${tm(g.to)} (${g.min} хв)`}</b>
-    {g.client&&<div style={{color:"#8e8e93",fontSize:13,marginTop:2}}>{g.client}</div>}
-    <div style={{color:"#636366",fontSize:14,margin:"6px 0 10px"}}>{en?"Count this time in your workday?":"Рахувати цей час у робочий день?"}</div>
-    <div style={{display:"flex",gap:8}}>
-      <button disabled={busy===g.id} onClick={()=>ans(g.id,true)} style={{...b,background:"#248A3D",color:"#fff"}}>🛒 {en?"Work (materials)":"Так, по роботі"}</button>
-      <button disabled={busy===g.id} onClick={()=>ans(g.id,false)} style={{...b,background:"#F2F2F7",color:"#1D1D1F"}}>🍔 {en?"Lunch / personal":"Ні, обід / особисте"}</button>
+  // demo card: orange icon marks what needs an answer; one primary and one secondary button
+  return <>{left.map(g=><div key={g.id}><div className="qm2-space"/><div className="qm2-card qm2-pad">
+    <div style={{display:"flex",gap:12,alignItems:"flex-start"}}>
+      <span className="qm2-row-ico" style={{background:"#FF9500"}}><TimerOff size={18}/></span>
+      <span style={{flex:1,minWidth:0}}>
+        <span style={{display:"block",fontWeight:600}}>{en?`Off site ${tm(g.from)}–${tm(g.to)} · ${g.min} min`:`Не на об'єкті ${tm(g.from)}–${tm(g.to)} · ${g.min} хв`}</span>
+        <span className="qm2-row-sub" style={{display:"block",whiteSpace:"normal"}}>{g.client?`${g.client} · `:""}{en?"Count this time in your workday?":"Рахувати цей час у робочий день?"}</span>
+      </span>
     </div>
-    {err&&<div style={{color:"#C5221F",fontSize:13,marginTop:6}}>{err}</div>}
-  </div>)}</>;
+    <div style={{display:"flex",gap:8,marginTop:12}}>
+      <button className="qm2-primary" style={{flex:1,minHeight:44,fontSize:15}} disabled={busy===g.id} onClick={()=>ans(g.id,true)}>{en?"Yes, for work":"Так, по роботі"}</button>
+      <button className="qm2-secondary" style={{flex:1}} disabled={busy===g.id} onClick={()=>ans(g.id,false)}>{en?"No, lunch / personal":"Ні, обід / особисте"}</button>
+    </div>
+    {err&&<p className="qm2-err">{err}</p>}
+  </div></div>)}</>;
 }

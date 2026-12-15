@@ -146,7 +146,7 @@ export default function HoursCalendar({list,onPatch,onClose}:{list:Statement[];o
           <select value={fSid} onChange={e=>pickProject(e.target.value)}>{projects.map(s=><option key={s.id} value={s.id}>{s.client||"Без імені"}{s.project?` — ${s.project}`:""}</option>)}</select>
           <div style={{display:"grid",gridTemplateColumns:"1fr 90px auto",gap:6}}>
             {(sel?.crew||[]).length>0?<select value={fWid} onChange={e=>setFWid(e.target.value)}>{(sel?.crew||[]).map(c=><option key={c.id} value={c.id}>{c.name||"Без імені"}{c.self?" (я)":""}</option>)}</select>:<input disabled value="Я (додам у проєкт)"/>}
-            <input type="number" min="0" step="0.5" placeholder="год" value={fHours} onChange={e=>setFHours(e.target.value)}/>
+            <input type="number" inputMode="decimal" min="0" step="0.5" placeholder="год" value={fHours} onChange={e=>setFHours(e.target.value)}/>
             <button className="primary" style={{padding:"10px 14px"}} disabled={!(Number(fHours)>0)} onClick={save}>Зберегти</button>
           </div></>}
       </div>}
@@ -181,7 +181,7 @@ export default function HoursCalendar({list,onPatch,onClose}:{list:Statement[];o
           <select value={pSid} onChange={e=>{setPSid(e.target.value);const o=(projOf.get(k)||[]).find(x=>x.sid===e.target.value);setPAmt(o&&o.owed>0?String(o.owed):"")}}>
             {(projOf.get(k)||[]).map(o=>{const s=projects.find(x=>x.id===o.sid);return <option key={o.sid} value={o.sid}>{s?.client||"Без імені"}{s?.project?` — ${s.project}`:""} · винен {money(o.owed)}</option>})}
           </select>
-          <input type="number" min="0" step="0.01" placeholder="$" value={pAmt} onChange={e=>setPAmt(e.target.value)}/>
+          <input type="number" inputMode="decimal" min="0" step="0.01" placeholder="$" value={pAmt} onChange={e=>setPAmt(e.target.value)}/>
           <button className="primary" style={{padding:"10px 14px"}} disabled={!(Number(pAmt)>0)} onClick={savePay}>Виплатити</button>
         </div>}
       </div>})}

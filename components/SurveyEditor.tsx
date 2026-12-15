@@ -435,7 +435,7 @@ export default function SurveyEditor({survey,user,clientId,clientName,tasks,onCh
           <div style={{marginTop:10}}>
             {r.plan.tasks.map((t,i)=><div key={i} style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) 72px 64px 36px",gap:6,marginTop:6,alignItems:"start"}}>
               <div><BInput value={t.name} onCommit={v=>setTask(r.id,i,{name:v})}/>{(t.basis||t.note)&&<small className="muted">{[t.basis,t.note].filter(Boolean).join(" · ")}</small>}</div>
-              <BInput type="number" step="0.5" value={String(t.qty)} onCommit={v=>setTask(r.id,i,{qty:Number(v)||0})}/>
+              <BInput type="number" inputMode="decimal" step="0.5" value={String(t.qty)} onCommit={v=>setTask(r.id,i,{qty:Number(v)||0})}/>
               <select value={t.unit} onChange={e=>setTask(r.id,i,{unit:e.target.value})}>{Object.entries(UNIT).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>
               <button className="remove" onClick={()=>setTask(r.id,i,null)}>×</button>
             </div>)}

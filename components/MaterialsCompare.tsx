@@ -37,7 +37,7 @@ export default function MaterialsCompare({st,calc,planMat,onPatch}:{st:Statement
       <button onClick={()=>setMode("estimate")} style={pill(st.matMode==="estimate")}>За естімейтом<small style={{display:"block",fontWeight:500,opacity:.8}}>більше — доплата клієнту, менше — різниця твоя</small></button>
       <button onClick={()=>setMode("included")} style={pill(st.matMode==="included")}>Входять у ціну<small style={{display:"block",fontWeight:500,opacity:.8}}>ціна «під ключ»: клієнту не додаються, чеки — твої витрати</small></button>
     </div>
-    {st.matMode==="estimate"&&<label style={{marginTop:8,display:"block"}}>Сума матеріалів за естімейтом, $<input type="number" min={0} step={1} value={st.matPlan??""} onChange={e=>onPatch({matPlan:e.target.value===""?undefined:Math.max(0,Number(e.target.value)||0)})}/></label>}
+    {st.matMode==="estimate"&&<label style={{marginTop:8,display:"block"}}>Сума матеріалів за естімейтом, $<input type="number" inputMode="decimal" min={0} step={1} value={st.matPlan??""} onChange={e=>onPatch({matPlan:e.target.value===""?undefined:Math.max(0,Number(e.target.value)||0)})}/></label>}
     <div style={{marginTop:8,padding:10,borderRadius:10,fontSize:14,lineHeight:1.45,background:t.fixed?(t.matOver>0?"#fef3f2":"#ecfdf3"):"#f8fafc",color:t.fixed?(t.matOver>0?"#b42318":"#067647"):"#344054"}}>
       {t.included
         ?<>Клієнт платить тільки ціну роботи <b>{money(t.labor)}</b> — матеріали вже в ній. Чеки ({money(t.receipts)}) клієнт не бачить, вони зменшують твій прибуток у 💰.</>

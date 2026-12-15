@@ -205,3 +205,17 @@ main.shared .sharedCard > p { line-height: 1.4; }
 .shell.app.apple main p.muted:not([data-open]) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; cursor: pointer; }
 .qmDlgList button:focus-visible { outline: 2px solid #0066CC; outline-offset: -3px; border-radius: 10px; }
 main.shared { padding-top: calc(env(safe-area-inset-top) + 20px); }
+
+/* «My prices», opened row: full card width — description on top, then all number fields in a compact two-column grid */
+.shell.app.apple .price:not([data-collapsed]) { grid-template-columns: 1fr; gap: 10px; align-items: start; }
+.shell.app.apple .price:not([data-collapsed]) > div:last-child { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
+.shell.app.apple .price > div:last-child > label { display: block; min-width: 0; }
+.shell.app.apple .price > div:last-child > label > input { margin-top: 4px; font-variant-numeric: tabular-nums; }
+.shell.app.apple .price > div:first-child > label { display: block; margin-top: 10px; }
+.shell.app.apple .price > div:first-child > label > select { margin-top: 4px; }
+.shell.app.apple .price > div:first-child > b { font-weight: 600; }
+.shell.app.apple .price > div:first-child > small { font-size: 13px; line-height: 1.35; }
+.shell.app.apple .price > div:first-child > details > summary { color: var(--accent-text); min-height: 32px; display: flex; align-items: center; }
+/* one weight scale: headings 700, titles and buttons 600, body 400 (old screens used 750–900 in places) */
+.shell.app.apple main b, .shell.app.apple main strong { font-weight: 600; }
+.shell.app.apple .itemtop input { font-weight: 600; }
