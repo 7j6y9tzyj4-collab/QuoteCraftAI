@@ -173,3 +173,16 @@ main.shared .primary { background: #0071E3; color: #fff; border: none; border-ra
 main.shared .secondary { background: rgba(0, 122, 255, 0.10); color: #0066CC; border: none; border-radius: 12px; min-height: 44px; padding: 0 14px; font-size: 15px; font-weight: 600; }
 main.shared input:where(:not([type=checkbox], [type=radio], [type=file])), main.shared textarea, main.shared select { background: #F2F2F7; border: none; border-radius: 12px; min-height: 44px; padding: 10px 12px; font-size: 17px; }
 @media print { body:has(> main.shared) { background: #fff; } main.shared .sharedCard { box-shadow: none; } }
+.qmDlgList { display: flex; flex-direction: column; border-top: 1px solid rgba(60, 60, 67, 0.14); }
+.qmDlgList button { min-height: 50px; border: 0; background: none; font: inherit; font-size: 17px; color: #0066CC; cursor: pointer; padding: 6px 14px; }
+.qmDlgList button + button { border-top: 1px solid rgba(60, 60, 67, 0.14); }
+.qmDlgList button.cancel { font-weight: 600; }
+.qmDlgList button:active { background: #F2F2F7; }
+
+/* ---- less text on screen: long grey hints show two lines, a tap opens the rest (handler in QuoteCraftApp) ---- */
+.shell.app.apple .panel > p.muted:not([data-open]), .shell.app.apple .panel > small.muted:not([data-open]),
+.shell.app.apple .assistant > p.muted:not([data-open]), .shell.app.apple main > p.muted:not([data-open]) {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; cursor: pointer; }
+.shell.app.apple .panel > p.muted, .shell.app.apple .panel > small.muted { font-size: 14px; margin: 4px 0 8px; }
+/* a section page already has its title: the crew panel's own heading repeated it */
+.shell.app.apple #crew-panel > .panel > .head:first-child { display: none; }

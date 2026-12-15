@@ -12,7 +12,8 @@ Legend: [x] done · [~] unified by the global layer, own markup still old · [ ]
 - [x] Nested screens (schedule, hours, report, own expenses, survey, calculator): one iOS-style bar — «‹ Назад», centred title
 - [x] Messages and toasts in the demo style
 - [x] Confirmations and alerts: in-app dialog (`components/qm2/dialog.tsx`) replaces `confirm()` / `alert()` in the Apple theme; other themes and the helper / client pages keep the system ones
-- [ ] One system `prompt()` left (which Good / Better / Best option the client accepted)
+- [x] Option choice (Good / Better / Best) asked with the in-app dialog instead of a numbered system prompt
+- [x] Long grey hints collapsed to two lines everywhere (tap to read); repeated section heading removed (crew)
 
 ## 2. Home
 - [x] Finance card, quick actions, today, needs attention, helper entries, notifications bell

@@ -1,5 +1,5 @@
 "use client";
-import {qmConfirm,qmAlert} from "@/components/qm2/dialog";
+import {qmAlert,qmChoose,qmConfirm} from "@/components/qm2/dialog";
 import HelperFresh from "@/components/HelperFresh";
 import {upsertMerged} from "@/lib/upsertMerged";
 import {useEffect,useMemo,useRef,useState} from "react";
@@ -871,9 +871,9 @@ export default function QuoteCraftApp(){
    if(calcTiers?.enabled){
      let ti=calcTiers.chosen;
      if(typeof ti!=="number"){
-       const a=window.prompt(`Який варіант погодив клієнт?\n1 — ${calcTiers.names[0]}\n2 — ${calcTiers.names[1]}\n3 — ${calcTiers.names[2]}`,"2");
-       const n=Number(a);if(!(n>=1&&n<=3))return;
-       ti=n-1;setCalcTiers({...calcTiers,chosen:ti});
+       const n=await qmChoose("Який варіант погодив клієнт?",[calcTiers.names[0],calcTiers.names[1],calcTiers.names[2]]);
+       if(n===null)return;
+       ti=n;setCalcTiers({...calcTiers,chosen:ti});
      }
      const x=tierSummary(calcItems,calcTiers,ti,{loc:calcLocationMultiplier,includeFinish:calcIncludeFinish,discountType:calcDiscountType,discountValue:calcDiscountValue});
      items=x.items;totalsV=x.totals;disc=x.discount;
@@ -1963,13 +1963,15 @@ export default function QuoteCraftApp(){
  const ms=(k:string)=>!apple||moreSec===k;
  const APPLE_TABS:{k:string;label:string;to:typeof screen}[]=[{k:"home",label:"Головна",to:"home"},{k:"pay",label:"Проєкти",to:"pay"},{k:"saved",label:"Естімейти",to:"saved"},{k:"clients",label:"Клієнти",to:"clients"},{k:"more",label:"Ще",to:"prices"}];
  // «?» help and the new-version button inside the new screens' own top bar (the old header is hidden there)
+ // long grey hints are shown as two lines in the Apple theme; a tap opens the full text (qm2-theme.css)
+ const openHint=(e:React.MouseEvent)=>{const t=(e.target as HTMLElement).closest?.("p.muted, small.muted") as HTMLElement|null;if(t&&!t.closest("button, a, label")){if(t.hasAttribute("data-open"))t.removeAttribute("data-open");else t.setAttribute("data-open","")}};
  const openMore=(k:string)=>{setMoreSec(k);try{document.querySelector(".shell.app>main")?.scrollTo(0,0)}catch{}};
  const topExtra=<span className="qmh-legacy" style={{display:"inline-flex",gap:6,alignItems:"center"}}><HelpPanel screen={screen}/><UpdateButton onlyFresh/></span>;
  const onSiteEl=user?<OnSiteCard names={sid=>{const s=payStatements.find(x=>x.id===sid);return s?`${s.client||""}${s.project?` — ${s.project}`:""}`:""}}
      onLog={p=>{(window as unknown as {__qcPendingHours?:unknown}).__qcPendingHours=p;setPayOpenTab("crew");setPayOpenFlash(null);setPayOpenId(p.sid);setScreen("pay");setTimeout(()=>window.dispatchEvent(new Event("qc-log-hours")),300)}}/>:null;
  return <div className={`shell app${ui.text==="large"?" large":""}${biz?" biz":""}${apple?" apple":""}`}><AutoTranslate on={ui.lang==="en"} strip={biz||apple}/>{needSetup&&!ui.onboarded&&user&&<Onboarding user={user} ui={ui} saveUi={saveUi} onDone={()=>{setNeedSetup(false);setCompanyTick(t=>t+1)}} onTry={p=>{clearCalcFields();setCalcItems([]);setCalcPrompt(p);setScreen("calc");void generateCalc(undefined,p)}}/>}
   {!apple&&<header><div><strong>{(biz||apple)&&companyName()!=="Your Company"?companyName():"QuoteMaister"}</strong><small>{biz?"Estimates · Jobs · Payments":"Real AI estimate parsing"}</small></div><div style={{display:"flex",gap:8,alignItems:"center"}}><HelpPanel screen={screen}/><UpdateButton/></div></header>}
-  <main>
+  <main onClick={apple?openHint:undefined}>
    {(screen==="pay"||(screen==="home"&&!apple))&&onSiteEl}
    {screen==="home"&&apple&&<AppleHome user={user} statements={payStatements} inbox={inbox} clients={clients} onStatements={setPayStatements} awaitingSlot={<AwaitingReplies user={user} clients={clients} calcs={calcSaved} onOpenCalc={openCalc}/>}
       dueSlot={<PaymentsDue embed user={user} statements={payStatements} clients={clients} zelle={ownerPrefs.zelle} onOpen={id=>{setPayOpenId(id);setScreen("pay")}}/>}

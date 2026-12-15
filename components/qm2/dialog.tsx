@@ -4,7 +4,7 @@
 // Outside the Apple theme (other themes, helper and client pages) the system dialogs are used as before.
 import {useEffect,useRef,useState} from "react";
 
-type Ask={kind:"confirm"|"alert";text:string;done:(ok:boolean)=>void};
+type Ask={kind:"confirm"|"alert";text:string;done:(ok:boolean)=>void}|{kind:"choose";text:string;options:string[];pick:(i:number|null)=>void};
 let show:((a:Ask)=>void)|null=null;
 const themed=()=>typeof document!=="undefined"&&!!show&&!!document.querySelector(".shell.app.apple");
 
@@ -17,6 +17,16 @@ export function qmAlert(text:string):Promise<void>{
   return new Promise(res=>show!({kind:"alert",text,done:()=>res()}));
 }
 
+/** One of several named options (replaces a numbered prompt()). Resolves to the option's index, or null when cancelled. */
+export function qmChoose(text:string,options:string[]):Promise<number|null>{
+  if(!themed()){
+    if(typeof window==="undefined")return Promise.resolve(null);
+    const a=window.prompt(`${text}\n${options.map((o,i)=>`${i+1} — ${o}`).join("\n")}`,"");const n=Number(a);
+    return Promise.resolve(n>=1&&n<=options.length&&Number.isInteger(n)?n-1:null);
+  }
+  return new Promise(res=>show!({kind:"choose",text,options,pick:res}));
+}
+
 const DANGER=/^(Видалити|Прибрати|Забути|Заблокувати|Забрати|Скасувати)/;
 
 export default function QmDialogHost(){
@@ -24,7 +34,8 @@ export default function QmDialogHost(){
   const okRef=useRef<HTMLButtonElement>(null);
   useEffect(()=>{show=a=>setQueue(q=>[...q,a]);return()=>{show=null}},[]);
   const cur=queue[0];
-  const close=(ok:boolean)=>{if(!cur)return;cur.done(ok);setQueue(q=>q.slice(1))};
+  const close=(ok:boolean)=>{if(!cur)return;if(cur.kind==="choose")cur.pick(null);else cur.done(ok);setQueue(q=>q.slice(1))};
+  const pick=(i:number)=>{if(!cur||cur.kind!=="choose")return;cur.pick(i);setQueue(q=>q.slice(1))};
   useEffect(()=>{if(!cur)return;okRef.current?.focus();
     const onKey=(e:KeyboardEvent)=>{if(e.key==="Escape"){e.preventDefault();close(false)}};
     document.addEventListener("keydown",onKey);return()=>document.removeEventListener("keydown",onKey);
@@ -35,10 +46,13 @@ export default function QmDialogHost(){
   return <div className="qmDlgBack" role="presentation">
     <div className="qmDlg" role="alertdialog" aria-modal="true" aria-label={cur.text.slice(0,80)}>
       <p>{cur.text}</p>
-      <div className="qmDlgBtns">
+      {cur.kind==="choose"?<div className="qmDlgList">
+        {cur.options.map((o,i)=><button key={i} ref={i===0?okRef:undefined} onClick={()=>pick(i)}>{o}</button>)}
+        <button className="cancel" onClick={()=>close(false)}>Скасувати</button>
+      </div>:<div className="qmDlgBtns">
         {cur.kind==="confirm"&&<button onClick={()=>close(false)}>Скасувати</button>}
         <button ref={okRef} className={danger?"danger":"ok"} onClick={()=>close(true)}>OK</button>
-      </div>
+      </div>}
     </div>
   </div>;
 }
