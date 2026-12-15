@@ -1,5 +1,5 @@
 "use client";
-import HelperFresh from "@/components/HelperFresh";
+import {freshRows} from "@/components/HelperFresh";
 import FindPurchase from "@/components/FindPurchase";
 import {useEffect,useMemo,useState} from "react";
 import type {User} from "@supabase/supabase-js";
@@ -11,7 +11,7 @@ import {scheduleStatus} from "@/components/PaymentSchedule";
 import {ownerFirst,companyName,cardList} from "@/lib/company";
 import {findClient,type Client} from "@/lib/clients";
 import CrewOwed,{crewOwedAll} from "@/components/CrewOwed";
-import {Bell,CircleUserRound,Plus,Receipt,Clock,DollarSign,CalendarPlus,Navigation,Phone,MessageCircle,ChevronRight,UserRoundCheck,FileClock,BellRing,AlertTriangle,Wallet,HardHat,TrendingUp,FilePen} from "lucide-react";
+import {Bell,CircleUserRound,Plus,Receipt,Clock,DollarSign,CalendarPlus,Navigation,Phone,MessageCircle,ChevronRight,UserRoundCheck,FileClock,BellRing,AlertTriangle,Wallet,HardHat,TrendingUp,FilePen,Camera} from "lucide-react";
 
 // 🍏 Home (Apple style v2): finance card, one primary button, 4 quick tiles, today, needs attention, projects.
 const money=(n:number)=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:0}).format(n||0);
@@ -103,6 +103,7 @@ export default function AppleHome({user,statements,clients=[],draftLabel,inbox,o
   const dayLabel=(iso:string)=>iso===t?"Сьогодні":new Date(iso+"T12:00:00").toLocaleDateString("uk-UA",{weekday:"short",day:"numeric",month:"short"});
   const attention=(inbox.detail?.length||(inbox.total>0?1:0))+v.dueNow.length+deposits.length+v.warns.length+(awaiting.n>0?1:0);
   const [finOpen,setFinOpen]=useState(false);
+  const fresh=useMemo(()=>freshRows(statements),[statements]);
   const toggle=(k:typeof open)=>setOpen(open===k?"":k);
   const scrollTo=(id:string)=>document.getElementById(id)?.scrollIntoView({behavior:"smooth",block:"start"});
   const brand=companyName()!=="Your Company"?companyName():"QuoteMaister";
@@ -207,7 +208,16 @@ export default function AppleHome({user,statements,clients=[],draftLabel,inbox,o
       {awaiting.n>0&&<Row icon={<FileClock size={18}/>} iconBg="#FF9500" title={`Естімейти чекають відповіді · ${awaiting.n}`} sub={`${awaiting.viewed} відкрили`} onClick={()=>awaitingSlot?(setFinOpen(true),toggle("await"),scrollTo("qmh-fin")):onGo("saved")}/>}
       {v.warns.map(w=><Row key={w.id} icon={<AlertTriangle size={18}/>} iconBg="#FF9500" title={w.text} sub={w.sub} onClick={()=>onOpenProject(w.sid,w.tab)} wrap/>)}
     </div>
-    <div style={{marginTop:10}}><HelperFresh list={statements} onOpen={(sid,tab,id)=>onOpenProject(sid,tab,id)}/></div>
+    {fresh.length>0&&<>
+      <h2 className="qm2-h2">Записали помічники <span className="qm2-sub" style={{fontWeight:400}}>{fresh.length}</span></h2>
+      <div className="qm2-list">{fresh.map(r=>{const raw=r.text.replace(/^\S+\s/,"");const cut=raw.indexOf(" — ");const head=cut>0?raw.slice(0,cut):raw;const note=cut>0?raw.slice(cut+3):"";
+        const check=/перевір/i.test(raw);const I=r.tab==="rec"?Receipt:r.tab==="photo"?Camera:Clock;
+        return <Row key={r.tab+r.id} icon={<I size={18}/>} iconBg={check?"#FF9500":"#007AFF"} wrap onClick={()=>onOpenProject(r.sid,r.tab,r.id)}
+          title={<span data-notr>{head}</span>}
+          sub={<>{note&&<span data-notr style={{display:"block",color:check?"var(--orange-text)":undefined}}>{note}</span>}<span data-notr>{r.where}</span>{freshWhen(r.at)?` · ${freshWhen(r.at)}`:""}</>}/>})}
+      </div>
+      <div className="qm2-sub" style={{fontSize:13,margin:"8px 4px 0"}}>Тримається 36 годин. У проєкті новий запис підсвічений.</div>
+    </>}
     <div style={{marginTop:10}}><FindPurchase onOpenProject={sid=>onOpenProject(sid,"rec")}/></div>
   </div></div>;
 }
@@ -221,3 +231,6 @@ function Row({onClick,icon,iconBg,title,sub,end,chevron=true,wrap}:{onClick?:()=
     {chevron&&onClick&&<ChevronRight size={18} className="qm2-chev"/>}
   </button>;
 }
+
+/** Same wording as HelperFresh: how long ago a helper recorded it. */
+function freshWhen(at:string){const d=new Date(at);if(isNaN(d.getTime()))return "";const h=Math.round((Date.now()-d.getTime())/3600e3);return h<1?"щойно":h<24?`${h} год тому`:"вчора"}
