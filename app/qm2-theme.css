@@ -186,3 +186,22 @@ main.shared input:where(:not([type=checkbox], [type=radio], [type=file])), main.
 .shell.app.apple .panel > p.muted, .shell.app.apple .panel > small.muted { font-size: 14px; margin: 4px 0 8px; }
 /* a section page already has its title: the crew panel's own heading repeated it */
 .shell.app.apple #crew-panel > .panel > .head:first-child { display: none; }
+
+/* client pages: list rows that open another document (projects, estimates, approvals) as demo list cards */
+main.shared .sharedCard a[href^="/q/"] { background: #F2F2F7; border: none !important; border-radius: 14px !important; min-height: 60px; }
+main.shared .sharedCard a[href^="/q/"]:active { background: #E5E5EA; }
+main.shared .sharedCard > p { line-height: 1.4; }
+
+/* ---- «My prices»: one compact row per price; a tap opens its fields (PriceEditor sets data-collapsed) ---- */
+.shell.app.apple .price { border-bottom: 1px solid var(--sep); padding: 12px 0; }
+.shell.app.apple .price > div:first-child { cursor: pointer; }
+.shell.app.apple .price[data-collapsed] { grid-template-columns: 1fr; }
+.shell.app.apple .price[data-collapsed] > div:last-child,
+.shell.app.apple .price[data-collapsed] > div:first-child > :is(details, label, small:last-of-type) { display: none; }
+.shell.app.apple .price > div:first-child > b:first-child { font-size: 17px; font-weight: 600; }
+.shell.app.apple .price > div:first-child > b:first-child::after { content: "›"; float: right; color: var(--icon-3); font-weight: 400; font-size: 20px; line-height: 1; transition: transform 0.2s; }
+.shell.app.apple .price:not([data-collapsed]) > div:first-child > b:first-child::after { transform: rotate(90deg); }
+/* hints anywhere on a screen (not only directly in a card) collapse to two lines */
+.shell.app.apple main p.muted:not([data-open]) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; cursor: pointer; }
+.qmDlgList button:focus-visible { outline: 2px solid #0066CC; outline-offset: -3px; border-radius: 10px; }
+main.shared { padding-top: calc(env(safe-area-inset-top) + 20px); }

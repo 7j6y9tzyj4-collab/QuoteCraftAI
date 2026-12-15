@@ -26,6 +26,9 @@ export default function PriceEditor({prices,onSave}:Props){
  const [status,setStatus]=useState("");
  const [resetOpen,setResetOpen]=useState(false);
  const [invalid,setInvalid]=useState<string[]>([]);
+ const [openRow,setOpenRow]=useState<string|null>(null);
+ const [apple,setApple]=useState(false);
+ useEffect(()=>{setApple(!!document.querySelector(".shell.app.apple"))},[]);
  const [pct,setPct]=useState(5);
  const [withMat,setWithMat]=useState(false);
  const [preview,setPreview]=useState<PriceRule[]|null>(null);
@@ -60,6 +63,9 @@ export default function PriceEditor({prices,onSave}:Props){
   }catch(error){if(active.current)setStatus(error instanceof Error?error.message:"Не вдалося зберегти. Спробуй ще раз.")}
   finally{if(active.current)setSaving(false)}
  }
+ // Apple theme only: each price is one compact row; a tap opens its fields (rows with an invalid value stay open)
+ const collapsed=(r:PriceRule)=>apple&&openRow!==r.id&&validPrice(r)&&!invalid.some(k=>k.startsWith(r.id));
+ const toggleRow=(e:React.MouseEvent,id:string)=>{if(!apple||(e.target as HTMLElement).closest("input, select, a, summary, label"))return;setOpenRow(o=>o===id?null:id)};
  return <div>
   <p className="muted">Ставки для New estimate. Редагуй ціни й натисни «Зберегти ціни». Уже створені кошториси не перераховуються.</p>
   <p className="muted">Базові ставки: готове дзеркало — $75; звичайний світильник на готовому підключенні — $125. Нова проводка та складний монтаж рахуються окремо. Це узгоджені ставки, а не автоматична синхронізація з Homewyse.</p>
@@ -102,7 +108,7 @@ export default function PriceEditor({prices,onSave}:Props){
   {!draft.some(r=>(!category||categoryOf(r)===category)&&matches(r,query))&&<p>Нічого не знайдено. Зміни пошук або категорію.</p>}
   {Array.from(new Set([...categories,...draft.map(categoryOf)])).filter(c=>!category||c===category).map(c=>{
    const rows=draft.filter(r=>categoryOf(r)===c&&matches(r,query));
-   return rows.length>0&&<section key={c}><h3>{c} · {rows.length}</h3>{rows.map(r=><article className="price" key={r.id}><div><b>{r.name}</b><small style={{display:"block"}}>{r.aliases.find(a=>/[а-яіїєґ]/i.test(a))} · {r.unit}</small><b>${bounds(r).min}–${bounds(r).max}</b>{((r.materialRate??0)>0||(r.finishRate??0)>0)&&<small> · праця {r.rate} + матеріали {r.materialRate||0}{(r.finishRate??0)>0?` + оздоблення ${r.finishRate}`:""} = {Math.round((r.rate+(r.materialRate||0)+(r.finishRate||0))*100)/100}/{r.unit}</small>}
+   return rows.length>0&&<section key={c}><h3>{c} · {rows.length}</h3>{rows.map(r=><article className="price" key={r.id} data-collapsed={collapsed(r)?"":undefined}><div onClick={e=>toggleRow(e,r.id)}><b>{r.name}</b><small style={{display:"block"}}>{r.aliases.find(a=>/[а-яіїєґ]/i.test(a))} · {r.unit}</small><b>${bounds(r).min}–${bounds(r).max}</b>{((r.materialRate??0)>0||(r.finishRate??0)>0)&&<small> · праця {r.rate} + матеріали {r.materialRate||0}{(r.finishRate??0)>0?` + оздоблення ${r.finishRate}`:""} = {Math.round((r.rate+(r.materialRate||0)+(r.finishRate||0))*100)/100}/{r.unit}</small>}
    {(r.materialNote||r.finishNote)&&<details><summary style={{fontSize:13}}>З чого складаються матеріали</summary>{r.materialNote&&<small style={{display:"block"}}>Матеріали: {r.materialNote}</small>}{r.finishNote&&<small style={{display:"block"}}>Оздоблення: {r.finishNote}</small>}</details>}
    <label>Категорія<select disabled={saving} value={categoryOf(r)} onChange={e=>replace(draft.map(p=>p.id===r.id?{...p,category:e.target.value}:p))}>{Array.from(new Set([...categories,categoryOf(r)])).map(c=><option key={c}>{c}</option>)}</select></label>
    {chicagoPrices[r.id]?<small style={{display:"block"}}><a href={chicagoPrices[r.id].url} target="_blank" rel="noreferrer">{chicagoPrices[r.id].source}</a> · прайс джерела: ${chicagoPrices[r.id].low}–${chicagoPrices[r.id].high}<br/>{chicagoPrices[r.id].scope}</small>:<small>Власна / базова ставка; ринкове джерело не перевірене.</small>}

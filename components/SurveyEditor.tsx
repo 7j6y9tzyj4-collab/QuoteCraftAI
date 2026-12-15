@@ -310,7 +310,7 @@ export default function SurveyEditor({survey,user,clientId,clientName,tasks,onCh
       const a=roomAreas(r);const busy=busyRoom===r.id;
       return <section className="panel" key={r.id}>
         <div className="head"><BInput value={r.name} placeholder={`Кімната ${idx+1}`} onCommit={v=>setRoom(r.id,{name:v})} style={{fontWeight:800,fontSize:17,border:0,padding:"4px 0",background:"transparent"}}/>
-          <button className="remove" onClick={async ()=>{if(await qmConfirm(`Прибрати «${r.name||"кімнату"}»?`))save({rooms:survey.rooms.filter(x=>x.id!==r.id)})}}>×</button></div>
+          <button className="remove" onClick={async ()=>{if(await qmConfirm(`Прибрати «${r.name||"кімнату"}»?`))save({rooms:sRef.current.rooms.filter(x=>x.id!==r.id)})}}>×</button></div>
 
         <div className="grid3" style={{marginTop:8}}>
           <DimInput label="Довжина" value={r.length} onChange={v=>setRoom(r.id,{length:v})}/>

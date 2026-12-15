@@ -6,6 +6,8 @@ import {useRouter} from "next/navigation";
 import type {WorkerView,WorkerProject} from "@/lib/workerView";
 import {prepareJobPhoto} from "@/lib/jobPhotos";
 import ShopList from "@/components/ShopList";
+import AutoTranslate from "@/components/AutoTranslate";
+import {Receipt,Camera,Clock,Navigation,MapPin,ChevronRight,CircleCheck,KeyRound} from "lucide-react";
 
 const money=(n:number)=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(n||0);
 const today=()=>new Date().toLocaleDateString("sv-SE");
@@ -100,7 +102,7 @@ function Project({token,p,lang,worker,shift}:{token:string;p:WorkerProject;lang:
       setMsg(L.sent+out.join(", "));router.refresh();
     }catch(e){setMsg(e instanceof Error?e.message:String(e))}finally{setBusy("");if(rec.current)rec.current.value="";if(ph.current)ph.current.value=""}
   }
-  const big:React.CSSProperties={padding:"14px 10px",borderRadius:14,fontWeight:600,fontSize:16,border:"none"};
+  const big:React.CSSProperties={padding:"0 12px",minHeight:50,borderRadius:14,fontWeight:600,fontSize:16,border:"none",display:"inline-flex",alignItems:"center",justifyContent:"center"};
   return <>
     <div style={card}>
       <h2 style={{margin:0}}>{p.client}</h2>
@@ -288,54 +290,85 @@ export default function WorkerPortal({token,v,preview}:{token:string;v:WorkerVie
   const en=lang==="en";const hr=new Date().getHours();
   const hello=en?(hr<12?"Good morning":hr<18?"Good afternoon":"Good evening"):(hr<12?"Доброго ранку":hr<18?"Добрий день":"Добрий вечір");
   const open=(sid:string,to:"w-proj"|"w-hours"|"w-media"|"w-clock"="w-proj")=>{const k=v.projects.findIndex(x=>x.sid===sid);if(k>=0)setI(k);setTimeout(()=>document.getElementById(to)?.scrollIntoView({behavior:"smooth",block:"start"}),80)};
-  const tile:React.CSSProperties={background:"#fff",borderRadius:14,padding:14,minWidth:0,boxShadow:"0 1px 2px rgba(0,0,0,0.04), 0 4px 16px rgba(0,0,0,0.04)"};
-  const tl:React.CSSProperties={display:"block",color:"#8e8e93",fontSize:13,fontWeight:500};
-  const tb:React.CSSProperties={display:"block",fontSize:24,fontWeight:700,marginTop:4,letterSpacing:"-.02em",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"};
-  const ts:React.CSSProperties={display:"block",color:"#8e8e93",fontSize:12,marginTop:1};
-  const h2s:React.CSSProperties={fontSize:20,margin:"20px 8px 8px",letterSpacing:"-.01em"};
-  const act:React.CSSProperties={border:"none",borderRadius:10,background:"rgba(47,109,246,.1)",color:"#0071E3",fontWeight:600,fontSize:14,padding:"8px 12px",textDecoration:"none"};
-  return <div style={{maxWidth:560,margin:"0 auto",padding:"8px 4px 40px"}}>
-    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"8px 8px 0"}}><small style={{color:"#8e8e93",fontWeight:600}}>{v.company}</small><span style={{display:"flex",gap:4}}>{(["uk","en"] as Lang[]).map(l=><button key={l} onClick={()=>pick(l)} style={{padding:"4px 10px",borderRadius:999,border:"none",fontWeight:600,background:lang===l?"#1D1D1F":"#e5e5ea",color:lang===l?"#fff":"#1D1D1F"}}>{l==="uk"?"UA":"EN"}</button>)}</span></div>
-    <div style={{padding:"4px 8px 0"}}>
-      <small style={{color:"#8e8e93",textTransform:"uppercase",fontWeight:600,fontSize:12}}>{new Date().toLocaleDateString(L.loc,{weekday:"long",day:"numeric",month:"long"})}</small>
-      <h1 style={{margin:"2px 0 0",fontSize:30,letterSpacing:"-.02em"}}>{hello}, {v.worker}</h1>
-    </div>
-    <div style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) minmax(0,1fr)",gap:10,marginTop:12}}>
-      <div style={{...tile,cursor:"pointer",outline:det==="week"?"2px solid #0071E3":"none"}} onClick={()=>setDet(det==="week"?null:"week")}><small style={tl}>{en?"This week":"Цей тиждень"} ›</small><b style={{...tb,color:"#248A3D"}}>{money(v.week.earned)}</b><small style={ts}>{v.week.hours} {L.h} × ${v.rate}</small></div>
-      <div style={{...tile,cursor:"pointer",outline:det==="owed"?"2px solid #0071E3":"none"}} onClick={()=>setDet(det==="owed"?null:"owed")}><small style={tl}>{en?"Owed to you":"Тобі винні"} ›</small><b style={{...tb,color:v.owed>0.5?"#9A5700":"#248A3D"}}>{money(v.owed)}</b>
-        <small style={ts}>{en?"work":"робота"} {money(Math.max(0,v.owed-v.reimb))}{v.reimb>0?<> + {en?"receipts":"чеки"} {money(v.reimb)}</>:null}</small></div>
-      <div style={{...tile,cursor:"pointer",outline:det==="hours"?"2px solid #0071E3":"none"}} onClick={()=>setDet(det==="hours"?null:"hours")}><small style={tl}>{en?"All hours":"Усього годин"} ›</small><b style={tb}>{v.hours}</b><small style={ts}>{en?"earned":"заробив"} {money(v.earned)}</small></div>
-      <div style={{...tile,cursor:"pointer",outline:det==="paid"?"2px solid #0071E3":"none"}} onClick={()=>setDet(det==="paid"?null:"paid")}><small style={tl}>{en?"Paid out":"Виплачено"} ›</small><b style={tb}>{money(v.paid)}</b><small style={ts}>{v.lastPaid?`${en?"last":"остання"}: ${money(v.lastPaid.amount)}${v.lastPaid.method?` (${v.lastPaid.method})`:""} · ${fmtL(v.lastPaid.date,L.loc)}`:(en?"no payouts yet":"виплат ще не було")}</small></div>
-    </div>
-    {det?<MoneyDetail key={det} v={v} kind={det} lang={lang} onClose={()=>setDet(null)}/>:<small style={{display:"block",color:"#8e8e93",padding:"6px 8px 0"}}>{en?"Tap a tile to see where the numbers come from.":"Натисни на плитку — побачиш, звідки ці цифри."}</small>}
-    <MyReceipts token={token} v={v} lang={lang}/>
-    {v.reimb>0&&<small style={{display:"block",color:"#8e8e93",padding:"6px 8px 0"}}>{en?"Receipts paid with your own card are added to what you are owed.":"Чеки, оплачені твоєю карткою, додаються до того, що тобі винні."}</small>}
+  const shiftPr=v.shift?v.projects.find(x=>x.sid===v.shift!.sid):undefined;
+  const cur=p?.sid;
+  // Layout, classes and icons: approved demo helper home (redesign-v2, app/v2/worker/page.tsx); data, money and GPS logic are the app's own.
+  return <div className="qmroot" style={{maxWidth:560,margin:"0 auto",paddingBottom:40}}><AutoTranslate on={false} strip/><div className="qmh">
+    <div className="qm2-top"><div className="qm2-sub">{v.company}</div>
+      <div className="qm2-seg" role="group" aria-label="Language" style={{width:104}}>{(["uk","en"] as Lang[]).map(l=><button key={l} aria-pressed={lang===l} onClick={()=>pick(l)}>{l==="uk"?"UA":"EN"}</button>)}</div></div>
+    <div className="qm2-sub qm2-cap">{new Date().toLocaleDateString(L.loc,{weekday:"long",day:"numeric",month:"long"})}</div>
+    <h1 className="qm2-large">{hello}, {v.worker}</h1>
+    <div className="qm2-space"/>
 
-    <GapCards token={token} gaps={v.gaps||[]} en={lang==="en"}/>
-    {v.shift&&(()=>{const pr=v.projects.find(x=>x.sid===v.shift!.sid);return <button onClick={()=>open(v.shift!.sid,"w-clock")} style={{...card,width:"100%",textAlign:"left",border:"2px solid #248A3D",cursor:"pointer",color:"#1D1D1F"}}>
-      🟢 <b>{en?"Shift running":"Зміна йде"}</b>{pr?` · ${pr.client}`:""} · {en?"since":"з"} {new Date(v.shift!.start).toLocaleTimeString(en?"en-US":"uk-UA",{hour:"numeric",minute:"2-digit"})} — <span style={{color:"#D70015",fontWeight:700}}>{en?"tap to finish":"натисни, щоб закінчити"}</span></button>})()}
-    {v.today.length>0&&<><h2 style={h2s}>{en?"Today":"Сьогодні"}</h2>
-      <div style={{...card,marginTop:0,padding:0}}>{v.today.map((j,k)=><div key={k} style={{padding:14,borderTop:k?"1px solid #f2f2f7":"none"}}>
-        <b style={{fontSize:17}}>{j.client}{j.time?` · ${j.time}`:""}</b>
-        {j.title&&<div style={{fontSize:14,color:"#636366"}}>{j.title}</div>}
-        {j.address&&<div style={{fontSize:14,color:"#636366",marginTop:2}}>📍 {j.address}</div>}
-        {j.access&&<div data-notr style={{fontSize:15,marginTop:6,padding:"8px 10px",borderRadius:10,background:"rgba(255,149,0,0.14)",border:"1px solid rgba(255,149,0,0.28)",color:"#1D1D1F"}}>🔑 <b>{en?"How to get in":"Як зайти"}:</b> {j.access}</div>}
-        <div style={{display:"flex",flexWrap:"wrap",gap:8,marginTop:8}}>
-          {j.address&&<a style={act} href={`https://maps.apple.com/?daddr=${encodeURIComponent(j.address)}`} target="_blank" rel="noreferrer">🧭 {en?"Route":"Маршрут"}</a>}
-          {j.sid&&<button style={act} onClick={()=>open(j.sid,"w-clock")}>📍 {v.shift?.sid===j.sid?(en?"Finish work":"Закінчити роботу"):(en?"Start work":"Почав роботу")}</button>}
-          {j.sid&&<button style={act} onClick={()=>open(j.sid,"w-hours")}>⏱ {en?"Log hours":"Записати години"}</button>}
-          {j.sid&&<button style={act} onClick={()=>open(j.sid,"w-media")}>📷 {en?"Receipt":"Чек"}</button>}
+    {v.shift&&<><section className="qm2-fin" aria-label={en?"Current shift":"Поточна зміна"}>
+      <div className="qm2-row-flex" style={{justifyContent:"space-between",flexWrap:"wrap"}}>
+        <span className="qm2-pill on"><CircleCheck size={14}/>{en?"On shift":"Зміна йде"}</span>
+        {shiftPr&&<span className="qm2-pill"><MapPin size={14}/>{shiftPr.client}</span>}
+      </div>
+      <ShiftTimer start={v.shift.start}/>
+      <div className="qm2-fin-label">{en?"Started at":"Початок о"} {new Date(v.shift.start).toLocaleTimeString(en?"en-US":"uk-UA",{hour:"numeric",minute:"2-digit"})}{shiftPr?.project?` · ${shiftPr.project}`:""}</div>
+      <button className="qm2-fin-link" onClick={()=>open(v.shift!.sid,"w-clock")}>{en?"Finish work":"Закінчити роботу"} <ChevronRight size={18}/></button>
+    </section><div className="qm2-space"/></>}
+
+    <section className="qm2-fin" aria-label={en?"My money":"Мої гроші"}>
+      <button onClick={()=>setDet(det==="owed"?null:"owed")} style={{display:"block",width:"100%",textAlign:"left"}}>
+        <div className="qm2-fin-label">{en?"Owed to you":"Тобі винні"}</div>
+        <div className="qm2-fin-big" style={v.owed>0.5?{color:"#FFB340"}:undefined}>{money(v.owed)}</div>
+        <div className="qm2-fin-label" style={{marginTop:2}}>{en?"work":"робота"} {money(Math.max(0,v.owed-v.reimb))}{v.reimb>0?<> + {en?"receipts":"чеки"} {money(v.reimb)}</>:null}</div>
+      </button>
+      <div className="qm2-fin-grid">
+        <button onClick={()=>setDet(det==="week"?null:"week")} style={{textAlign:"left"}}><span className="qm2-fin-label">{en?"This week":"Цей тиждень"}</span><b>{money(v.week.earned)}</b><span className="qm2-fin-label">{v.week.hours} {L.h} × ${v.rate}</span></button>
+        <button onClick={()=>setDet(det==="hours"?null:"hours")} style={{textAlign:"left"}}><span className="qm2-fin-label">{en?"All hours":"Усього годин"}</span><b>{v.hours}</b><span className="qm2-fin-label">{en?"earned":"заробив"} {money(v.earned)}</span></button>
+      </div>
+      <button className="qm2-fin-link" style={{minHeight:v.lastPaid?56:44}} onClick={()=>setDet(det==="paid"?null:"paid")}><span style={{textAlign:"left"}}>{en?"Paid out":"Виплачено"} {money(v.paid)}{v.lastPaid?<span style={{display:"block",fontWeight:400,fontSize:13,opacity:.7}}>{en?"last":"остання"}: {money(v.lastPaid.amount)}{v.lastPaid.method?` (${v.lastPaid.method})`:""} · {fmtL(v.lastPaid.date,L.loc)}</span>:null}</span><ChevronRight size={18} style={{flex:"none"}}/></button>
+    </section>
+    {det&&<div className="qmh-legacy"><MoneyDetail key={det} v={v} kind={det} lang={lang} onClose={()=>setDet(null)}/></div>}
+
+    {cur&&<div className="qm2-quick">
+      <button onClick={()=>open(cur,"w-media")}><Receipt size={22}/><span>{en?"Receipt":"Чек"}</span></button>
+      <button onClick={()=>open(cur,"w-media")}><Camera size={22}/><span>{en?"Photos":"Фото"}</span></button>
+      <button onClick={()=>open(cur,"w-hours")}><Clock size={22}/><span>{en?"Hours":"Години"}</span></button>
+      <button onClick={()=>open(v.shift?.sid||cur,"w-clock")}><MapPin size={22}/><span>{v.shift?(en?"Finish":"Закінчити"):(en?"Start":"Почати")}</span></button>
+    </div>}
+
+    <div className="qmh-legacy"><MyReceipts token={token} v={v} lang={lang}/>
+    <GapCards token={token} gaps={v.gaps||[]} en={lang==="en"}/></div>
+
+    {v.today.length>0&&<><h2 className="qm2-h2">{en?"Today":"Сьогодні"}</h2>
+      <div className="qm2-list">{v.today.map((j,k)=><div className="qm2-job" key={k}>
+        <button className="qm2-job-head" onClick={()=>j.sid&&open(j.sid)} disabled={!j.sid}>
+          {j.time&&<span className="qm2-time">{j.time}</span>}
+          <span style={{flex:1,minWidth:0}}>
+            <span style={{display:"block",fontWeight:600}}>{j.client}</span>
+            {j.title&&<span className="qm2-row-sub" style={{display:"block"}}>{j.title}</span>}
+            {j.address&&<span className="qm2-row-sub" style={{display:"block",whiteSpace:"normal"}}>{j.address}</span>}
+          </span>
+          {j.sid&&<ChevronRight size={18} className="qm2-chev"/>}
+        </button>
+        {j.access&&<p className="qm2-warn" data-notr><KeyRound size={16}/><span><b>{en?"How to get in":"Як зайти"}:</b> {j.access}</span></p>}
+        <div className="qm2-job-actions" style={{paddingLeft:0}}>
+          {j.address&&<a href={`https://maps.apple.com/?daddr=${encodeURIComponent(j.address)}`} target="_blank" rel="noreferrer"><Navigation size={15}/>{en?"Route":"Маршрут"}</a>}
+          {j.sid&&<button onClick={()=>open(j.sid,"w-clock")}><MapPin size={15}/>{v.shift?.sid===j.sid?(en?"Finish work":"Закінчити роботу"):(en?"Start work":"Почав роботу")}</button>}
         </div>
       </div>)}</div></>}
-    {v.soon.length>0&&<><h2 style={h2s}>{en?"Coming up":"Найближчі роботи"}</h2>
-      <div style={{...card,marginTop:0,padding:0}}>{v.soon.map((j,k)=><div key={k} style={{padding:"12px 14px",borderTop:k?"1px solid #f2f2f7":"none",display:"flex",justifyContent:"space-between",gap:10,alignItems:"center"}}>
-        <span style={{minWidth:0}}><b>{j.client}</b>{j.title&&<div style={{fontSize:13,color:"#636366"}}>{j.title}</div>}</span>
-        <span style={{flex:"none",background:"rgba(0,122,255,0.10)",color:"#0071E3",borderRadius:999,padding:"4px 10px",fontWeight:700,fontSize:13}}>{fmtL(j.start,L.loc)}{j.time?` · ${j.time}`:""}</span>
+    {v.soon.length>0&&<><h2 className="qm2-h2">{en?"Coming up":"Найближчі роботи"}</h2>
+      <div className="qm2-list">{v.soon.map((j,k)=><div className="qm2-row noicon" key={k}>
+        <span className="qm2-row-main"><span className="qm2-row-title" style={{display:"block"}}>{j.client}</span>{j.title&&<span className="qm2-row-sub" style={{display:"block"}}>{j.title}</span>}</span>
+        <span className="qm2-badge blue">{fmtL(j.start,L.loc)}{j.time?` · ${j.time}`:""}</span>
       </div>)}</div></>}
-    <h2 id="w-proj" style={h2s}>{en?"My jobs":"Мої об'єкти"}</h2>
-    {v.projects.length>1&&<div style={{display:"flex",gap:6,marginTop:0,flexWrap:"wrap"}}>{v.projects.map((x,k)=><button key={x.sid} onClick={()=>setI(k)} style={{padding:"8px 12px",borderRadius:999,border:"none",fontWeight:700,background:k===i?"#0071E3":"#F2F2F7",color:k===i?"#fff":"#1D1D1F",textAlign:"left",lineHeight:1.2}}>{x.client}{v.projects.filter(y=>y.client===x.client).length>1&&x.project?<small style={{display:"block",fontWeight:500,fontSize:12,opacity:.85}}>{String(x.project).trim().slice(0,28)}</small>:null}</button>)}</div>}
+    <h2 id="w-proj" className="qm2-h2">{en?"My jobs":"Мої об'єкти"}</h2>
+    {v.projects.length>1&&<div className="qm2-seg wrap" role="group" aria-label={en?"My jobs":"Мої об'єкти"} style={{flexWrap:"wrap",marginBottom:4}}>{v.projects.map((x,k)=><button key={x.sid} aria-pressed={k===i} onClick={()=>setI(k)} style={{flex:"1 1 30%"}}>{x.client}{v.projects.filter(y=>y.client===x.client).length>1&&x.project?<small style={{display:"block",fontWeight:400,fontSize:12,opacity:.75}}>{String(x.project).trim().slice(0,28)}</small>:null}</button>)}</div>}
+  </div>
     {p?<Project key={p.sid+lang} token={token} p={p} lang={lang} worker={v.worker} shift={v.shift}/>:<div style={card}>{L.none}</div>}
   </div>;
+}
+
+/** Running time of the open shift, as in the demo's shift card. Display only — hours are still counted by the server. */
+function ShiftTimer({start}:{start:string}){
+  const [now,setNow]=useState(()=>Date.now());
+  useEffect(()=>{const t=window.setInterval(()=>setNow(Date.now()),1000);return()=>window.clearInterval(t)},[]);
+  const s=Math.max(0,Math.floor((now-new Date(start).getTime())/1000));const pad=(n:number)=>String(n).padStart(2,"0");
+  return <div className="qm2-fin-big" style={{fontSize:44,marginTop:10}} aria-live="off" suppressHydrationWarning>{Math.floor(s/3600)}:{pad(Math.floor((s%3600)/60))}:{pad(s%60)}</div>;
 }
 
 // 📍 «Почав / Закінчив роботу» з GPS: години рахуються самі й ідуть власнику, як звичайний запис годин.
@@ -371,7 +404,7 @@ function ShiftClock({token,sid,shift,en,address}:{token:string;sid:string;shift:
   const dur=`${Math.floor(mins/60)} ${en?"h":"год"} ${mins%60} ${en?"min":"хв"}`;
   const startT=here?new Date(shift!.start).toLocaleTimeString(en?"en-US":"uk-UA",{hour:"numeric",minute:"2-digit"}):"";
   const btn={display:"block",width:"100%",padding:16,borderRadius:14,border:"none",fontWeight:600,fontSize:18,color:"#fff",cursor:"pointer"} as const;
-  return <div id="w-clock" style={{...card,border:here?"2px solid #248A3D":undefined}}>
+  return <div id="w-clock" style={card}>
     <h3 style={{marginTop:0}}>{en?"📍 Time clock":"📍 Робочий час"}</h3>
     {other?<p style={{margin:0,color:"#9A5700"}}>{en?"Your shift is running on another job. Finish it there first.":"Зміна йде на іншому об'єкті — спершу закінчи її там."}</p>
     :here?<>

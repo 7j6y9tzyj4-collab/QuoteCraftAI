@@ -51,16 +51,18 @@ Legend: [x] done · [~] unified by the global layer, own markup still old · [ ]
 
 ## 9. «More»
 - [x] Menu structure (demo grouped lists), helper cabinet previews
-- [~] Prices, price history, company profile, payment terms, look & language, notifications, subscription, mail receipts, what the app learned, AI usage, backup, password & sign-out
+- [x] «My prices»: one compact row per price, tap to edit; hints collapsed
+- [~] Price history, company profile, payment terms, look & language, notifications, subscription, mail receipts, what the app learned, AI usage, backup, password & sign-out
 - [~] Translator page (`/translate`)
 
 ## 10. Other interfaces
-- [~] Helper cabinet (`/w/...`): demo palette, cards and weights applied to its inline styles; layout unchanged — not yet checked on a real link
-- [~] Client pages (`/q/...`: estimate, invoice, sign-off): demo type, cards, buttons, fields via `main.shared` rules; content unchanged — not yet checked on a real link
+- [x] Helper cabinet (`/w/...`): home rebuilt on the demo helper screen (shift card with timer, money card, quick tiles, today, coming up, job picker); preview banner no longer overlaps the greeting; hints removed; emoji stripped. Per-job forms (hours, receipts, shopping list, GPS clock) keep their layout in the demo palette
+- [x] Client pages (`/q/...`: estimate, invoice, sign-off, «Your projects», «Your estimates»): demo type, cards, list rows, buttons, palette; content unchanged — to be checked by the owner on a real link
 - [~] Sign-in / sign-up (look only), onboarding
 - [ ] Pop-ups, confirmations, error and loading states, empty lists — one pass
 
 ## 11. Final check
-- [ ] Every screen and nested window walked at iPhone width
+- [x] 24 owner screens and sections walked automatically at iPhone width on sample data: no script errors, no sideways overflow (one error on «Subscription» comes from the offline test server)
+- [ ] Owner's pass on real data on the iPhone
 - [ ] No old look left, no needless duplicates, every function reachable
 - [ ] Data and money figures unchanged; unit tests and build green

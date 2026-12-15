@@ -13,10 +13,10 @@ export default function PayButton({token,now,full}:{token:string;now:number;full
     }catch(e){setErr(e instanceof Error?e.message:String(e));setBusy(false)}
   }
   const btn={display:"block",width:"100%",padding:"14px 16px",borderRadius:12,fontSize:16,fontWeight:700,cursor:"pointer",border:"none"} as const;
-  return <div style={{marginTop:16,padding:16,borderRadius:14,border:"1px solid #d0d5dd"}}>
-    <button disabled={busy} onClick={()=>go(false)} style={{...btn,background:"#175cd3",color:"#fff"}}>{busy?"Opening secure payment…":`Pay ${money(now)} online`}</button>
-    {full>now+0.005&&<button disabled={busy} onClick={()=>go(true)} style={{...btn,marginTop:8,background:"#fff",color:"#175cd3",border:"1px solid #175cd3"}}>Pay the full balance {money(full)}</button>}
-    <p style={{margin:"8px 0 0",fontSize:13,color:"#667085"}}>Card or bank account (ACH). Secure checkout by Stripe.</p>
-    {err&&<p style={{margin:"8px 0 0",fontSize:13,color:"#b42318"}}>{err}</p>}
+  return <div style={{marginTop:16,padding:16,borderRadius:14,border:"1px solid #D1D1D6"}}>
+    <button disabled={busy} onClick={()=>go(false)} style={{...btn,background:"#0066CC",color:"#fff"}}>{busy?"Opening secure payment…":`Pay ${money(now)} online`}</button>
+    {full>now+0.005&&<button disabled={busy} onClick={()=>go(true)} style={{...btn,marginTop:8,background:"#fff",color:"#0066CC",border:"1px solid #0066CC"}}>Pay the full balance {money(full)}</button>}
+    <p style={{margin:"8px 0 0",fontSize:13,color:"#636366"}}>Card or bank account (ACH). Secure checkout by Stripe.</p>
+    {err&&<p style={{margin:"8px 0 0",fontSize:13,color:"#C5221F"}}>{err}</p>}
   </div>;
 }

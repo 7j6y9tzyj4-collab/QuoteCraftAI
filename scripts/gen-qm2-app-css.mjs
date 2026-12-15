@@ -8,6 +8,8 @@
 import fs from "node:fs";
 import postcss from "postcss";
 const [src, commit = "unknown"] = process.argv.slice(2);
+// the owner app (.shell.app) and stand-alone pages such as the helper cabinet (.qmroot) share the same rules
+const ROOT = ":is(.shell.app, .qmroot) .qmh";
 const root = postcss.parse(fs.readFileSync(src, "utf8"));
 root.walkRules(rule => {
   if (rule.parent?.type === "atrule" && /keyframes/.test(rule.parent.name)) return;
@@ -22,13 +24,13 @@ root.walkRules(rule => {
       // base resets (`.qm2 :where(button)`, `.qm2 a`, `.qm2 *` …) must not reach legacy app components embedded in
       // a new screen: those sit inside `.qmh-legacy`. The guard is wrapped in :where() so specificity stays the same.
       const rest = s.slice(5);
-      if (rest.startsWith(".qm2-")) { out.push(".shell.app .qmh " + rest); continue; }
+      if (rest.startsWith(".qm2-")) { out.push(ROOT + " " + rest); continue; }
       const guard = ":where(:not(.qmh-legacy, .qmh-legacy *))";
       const at = rest.indexOf("::");
-      out.push(".shell.app .qmh " + (at >= 0 ? rest.slice(0, at) + guard + rest.slice(at) : rest + guard));
+      out.push(ROOT + " " + (at >= 0 ? rest.slice(0, at) + guard + rest.slice(at) : rest + guard));
       continue;
     }
-    out.push(".shell.app .qmh " + s);
+    out.push(ROOT + " " + s);
   }
   if (!out.length) rule.remove(); else rule.selectors = out;
 });

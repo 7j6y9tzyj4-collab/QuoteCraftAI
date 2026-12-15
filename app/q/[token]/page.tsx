@@ -49,7 +49,7 @@ export default async function SharedQuotePage({params,searchParams}:{params:Prom
     const rd=data.data as any;
     return <main className="shared"><ViewPing token={token}/><div className="sharedCard">
       {logo&&<img src={logo} alt="" style={{maxHeight:48,maxWidth:180,marginBottom:6}}/>}
-      <div style={{color:"#667085",fontSize:13}}>{rd.company}{rd.contact?` · ${rd.contact}`:""}</div>
+      <div style={{color:"#636366",fontSize:13}}>{rd.company}{rd.contact?` · ${rd.contact}`:""}</div>
       <h1 style={{margin:"6px 0 10px"}}>{rd.project||"Room"} — 3D layout</h1>
       <Room3DView room={rd.room}/>
     </div></main>;
@@ -89,10 +89,10 @@ export default async function SharedQuotePage({params,searchParams}:{params:Prom
     const waiting=((open||[]) as any[]).filter(r=>{const k=r.data?.kind;return k!=="invoice"&&k!=="client"&&k!=="bundle"&&k!=="room3d"&&belongs(r.data||{},who,c.client||"")});
     const bal=list.reduce((a,x)=>a+Math.max(0,x.t.balance),0);const now=list.reduce((a,x)=>a+x.due.now,0);
     const active=list.filter(x=>x.t.balance>0.005);const done=list.filter(x=>x.t.balance<=0.005);
-    const row=(x:typeof list[number],i:number,tok:string)=><a key={i} href={`/q/${tok}`} style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,padding:16,borderRadius:14,border:"1px solid #d0d5dd",textDecoration:"none",color:"#101828"}}>
+    const row=(x:typeof list[number],i:number,tok:string)=><a key={i} href={`/q/${tok}`} style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,padding:16,borderRadius:14,border:"1px solid #D1D1D6",textDecoration:"none",color:"#1D1D1F"}}>
       <span><b style={{display:"block",fontSize:17}}>{x.s.project||"Project"}</b>
-        <small style={{color:"#667085"}}>Total {money(x.t.total)} · Paid {money(x.t.paid)}</small></span>
-      <span style={{textAlign:"right",whiteSpace:"nowrap"}}>{x.t.balance>0.005?<><b style={{fontSize:18}}>{money(x.due.now)}</b><br/><small style={{color:"#667085"}}>{x.due.partial?`due now · balance ${money(x.t.balance)}`:"balance due"}</small></>:<b style={{color:"#067647"}}>✓ Paid</b>}<br/><span style={{color:"#2f6df6"}}>Open invoice ›</span></span>
+        <small style={{color:"#636366"}}>Total {money(x.t.total)} · Paid {money(x.t.paid)}</small></span>
+      <span style={{textAlign:"right",whiteSpace:"nowrap"}}>{x.t.balance>0.005?<><b style={{fontSize:18}}>{money(x.due.now)}</b><br/><small style={{color:"#636366"}}>{x.due.partial?`due now · balance ${money(x.t.balance)}`:"balance due"}</small></>:<b style={{color:"#1B7A34"}}>✓ Paid</b>}<br/><span style={{color:"#0071E3"}}>Open invoice ›</span></span>
     </a>;
     return (
       <main className="shared"><ViewPing token={token}/>
@@ -104,21 +104,21 @@ export default async function SharedQuotePage({params,searchParams}:{params:Prom
             <p>Updated: {new Date().toLocaleDateString("en-US",{timeZone:"America/Chicago"})}</p>
             {c.contact&&<p>{c.contact}</p>}
           </div></div>
-          {sp?.paid==="1"&&<div style={{margin:"0 0 16px",padding:16,borderRadius:14,background:"#ecfdf3",color:"#067647"}}>✓ Thank you! Your payment was received. It may take a minute to show here (bank transfers take a few business days).</div>}
+          {sp?.paid==="1"&&<div style={{margin:"0 0 16px",padding:16,borderRadius:14,background:"rgba(52,199,89,0.14)",color:"#1B7A34"}}>✓ Thank you! Your payment was received. It may take a minute to show here (bank transfers take a few business days).</div>}
           {waiting.length>0&&<><h3>Waiting for your approval</h3><div style={{display:"grid",gap:10,marginBottom:20}}>
-            {waiting.map((r:any)=><a key={r.token} href={`/q/${r.token}`} style={{display:"flex",justifyContent:"space-between",gap:12,padding:16,borderRadius:14,border:"1px dashed #fdb022",textDecoration:"none",color:"#101828"}}>
-              <b>{r.data?.kind==="change"?`Change order #${r.data.no}${r.data.title?` — ${r.data.title}`:""}`:r.data?.kind==="signoff"?`Work completion — ${r.data.project||""}`:`Estimate — ${r.data?.project||""}`}</b><span style={{color:"#2f6df6",whiteSpace:"nowrap"}}>Review ›</span></a>)}
+            {waiting.map((r:any)=><a key={r.token} href={`/q/${r.token}`} style={{display:"flex",justifyContent:"space-between",gap:12,padding:16,borderRadius:14,border:"1px dashed #FF9500",textDecoration:"none",color:"#1D1D1F"}}>
+              <b>{r.data?.kind==="change"?`Change order #${r.data.no}${r.data.title?` — ${r.data.title}`:""}`:r.data?.kind==="signoff"?`Work completion — ${r.data.project||""}`:`Estimate — ${r.data?.project||""}`}</b><span style={{color:"#0071E3",whiteSpace:"nowrap"}}>Review ›</span></a>)}
           </div></>}
           {active.length>0&&<><h3>Open invoices</h3><div style={{display:"grid",gap:10}}>{active.map((x,i)=>row(x,i,toks[list.indexOf(x)]))}</div></>}
           {list.length>0&&<div className="sharedTotals" style={{marginTop:16}}>
             <div><span>Total balance</span><span>{money(bal)}</span></div>
             <div className="grand"><span>Due now</span><span>{money(now)}</span></div>
-            {now<bal-0.005&&<div><span style={{color:"#667085"}}>The rest is due when the work is finished</span><span/></div>}
+            {now<bal-0.005&&<div><span style={{color:"#636366"}}>The rest is due when the work is finished</span><span/></div>}
           </div>}
           {now>0.005&&stripeOn()&&<PayButton token={token} now={now} full={bal}/>}
-          {now>0.005&&zelle&&<div style={{marginTop:16,padding:16,borderRadius:14,border:"1px solid #d0d5dd"}}>
+          {now>0.005&&zelle&&<div style={{marginTop:16,padding:16,borderRadius:14,border:"1px solid #D1D1D6"}}>
             <p style={{margin:0,fontSize:15}}>{stripeOn()?"Or send ":"Please send "}<b>{money(now)}</b> via <b>Zelle</b> to <b style={{userSelect:"all"}}>{zelle}</b>.</p>
-            <p style={{margin:"6px 0 0",fontSize:13,color:"#667085"}}>Check or cash is also accepted. {stripeOn()?"":CARD_NOTE} Thank you!</p></div>}
+            <p style={{margin:"6px 0 0",fontSize:13,color:"#636366"}}>Check or cash is also accepted. {stripeOn()?"":CARD_NOTE} Thank you!</p></div>}
           {done.length>0&&<><h3 style={{marginTop:24}}>Paid in full</h3><div style={{display:"grid",gap:10}}>{done.map((x,i)=>row(x,i,toks[list.indexOf(x)]))}</div></>}
           {!list.length&&<p>No invoices yet.</p>}
         </div>
@@ -140,13 +140,13 @@ export default async function SharedQuotePage({params,searchParams}:{params:Prom
             {b.client&&<p>Prepared for: <strong>{b.client}</strong></p>}
             {b.contact&&<p>{b.contact}</p>}
           </div></div>
-          <p style={{fontSize:14,color:"#667085"}}>Each part of the project has its own estimate. Open one to see the details, choose add-ons and accept it — you can accept them separately.</p>
+          <p style={{fontSize:14,color:"#636366"}}>Each part of the project has its own estimate. Open one to see the details, choose add-ons and accept it — you can accept them separately.</p>
           <div style={{display:"grid",gap:10}}>
             {list.map((r:any)=>{const q=r.data;const tot=r.status==="accepted"?acceptedAmounts(q).total:(q?.tiers?.length?q.tiers[1]?.totals.total:q?.totals?.total);
-              return <a key={r.token} href={`/q/${r.token}`} style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,padding:16,borderRadius:14,border:"1px solid #d0d5dd",textDecoration:"none",color:"#101828"}}>
+              return <a key={r.token} href={`/q/${r.token}`} style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,padding:16,borderRadius:14,border:"1px solid #D1D1D6",textDecoration:"none",color:"#1D1D1F"}}>
                 <span><b style={{display:"block",fontSize:17}}>{q?.project||"Estimate"}</b>
-                  <small style={{color:r.status==="accepted"?"#067647":"#667085"}}>{r.status==="accepted"?"✓ Accepted":q?.optional?.length?`${q.optional.length} optional add-on${q.optional.length>1?"s":""}`:"Tap to review"}</small></span>
-                <span style={{textAlign:"right",whiteSpace:"nowrap"}}><b style={{fontSize:18}}>{q?.tiers?.length&&r.status!=="accepted"?"from ":""}{money(q?.tiers?.length&&r.status!=="accepted"?Math.min(...q.tiers.map((x:any)=>x.totals.total)):tot)}</b><br/><span style={{color:"#2f6df6"}}>Open ›</span></span>
+                  <small style={{color:r.status==="accepted"?"#1B7A34":"#636366"}}>{r.status==="accepted"?"✓ Accepted":q?.optional?.length?`${q.optional.length} optional add-on${q.optional.length>1?"s":""}`:"Tap to review"}</small></span>
+                <span style={{textAlign:"right",whiteSpace:"nowrap"}}><b style={{fontSize:18}}>{q?.tiers?.length&&r.status!=="accepted"?"from ":""}{money(q?.tiers?.length&&r.status!=="accepted"?Math.min(...q.tiers.map((x:any)=>x.totals.total)):tot)}</b><br/><span style={{color:"#0071E3"}}>Open ›</span></span>
               </a>})}
           </div>
           {list.length>1&&<div className="sharedTotals" style={{marginTop:16}}><div className="grand"><span>All estimates together</span><span>{money(sum)}</span></div></div>}
@@ -175,7 +175,7 @@ export default async function SharedQuotePage({params,searchParams}:{params:Prom
             <tbody>{c.lines.map((l,i)=><tr key={i}><td>{l.description}</td><td style={{textAlign:"right"}}>{money(l.amount)}</td></tr>)}</tbody>
           </table>
           <div className="sharedTotals"><div className="grand"><span>Change order total</span><span>{money(c.total)}</span></div></div>
-          {c.notes&&<p style={{whiteSpace:"pre-wrap",fontSize:14,color:"#344054",marginTop:16}}>{c.notes}</p>}
+          {c.notes&&<p style={{whiteSpace:"pre-wrap",fontSize:14,color:"#1D1D1F",marginTop:16}}>{c.notes}</p>}
           <AcceptBox token={token} change accepted={data.status==="accepted"} acceptedName={data.accepted_name||""} acceptedAt={data.accepted_at||""} acceptedSig={String((c as any).sig||"")}/>
         </div>
       </main>
@@ -198,7 +198,7 @@ export default async function SharedQuotePage({params,searchParams}:{params:Prom
           </div>
           <PrintButton/>
         </div>
-        {q.measurementNotes&&<div style={{margin:"0 0 16px",padding:12,borderRadius:12,background:"#fffaeb",fontSize:14}}><strong>{PRELIMINARY_NOTE}</strong><p style={{whiteSpace:"pre-wrap",margin:"8px 0 0",color:"#667085"}}>Approximate dimensions: {q.measurementNotes}</p></div>}
+        {q.measurementNotes&&<div style={{margin:"0 0 16px",padding:12,borderRadius:12,background:"rgba(255,149,0,0.14)",fontSize:14}}><strong>{PRELIMINARY_NOTE}</strong><p style={{whiteSpace:"pre-wrap",margin:"8px 0 0",color:"#636366"}}>Approximate dimensions: {q.measurementNotes}</p></div>}
 
         {q.tiers?.length?<TierAccept token={token} tiers={q.tiers} chosen={q.chosenTier} zelle={zelle} accepted={data.status==="accepted"} acceptedName={data.accepted_name||""} acceptedAt={data.accepted_at||""} acceptedSig={String((q as any).sig||"")}/>:<>
         <div style={{overflowX:"auto"}}>
@@ -234,7 +234,7 @@ export default async function SharedQuotePage({params,searchParams}:{params:Prom
           </tbody></table>
         </>):<OptionsAccept token={token} optional={q.optional} baseTotal={t.total} depositPct={t.depositPct||0} accepted={data.status==="accepted"} acceptedName={data.accepted_name||""} acceptedAt={data.accepted_at||""} chosen={q.chosenOptions} zelle={zelle} acceptedSig={String((q as any).sig||"")}/>}
 
-        {q.notes&&<><h3 style={{marginTop:24}}>Notes &amp; exclusions</h3><p style={{whiteSpace:"pre-wrap",fontSize:14,color:"#344054"}}>{q.notes}</p></>}
+        {q.notes&&<><h3 style={{marginTop:24}}>Notes &amp; exclusions</h3><p style={{whiteSpace:"pre-wrap",fontSize:14,color:"#1D1D1F"}}>{q.notes}</p></>}
 
       </div>
     </main>
