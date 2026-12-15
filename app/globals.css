@@ -227,3 +227,29 @@ body:has(.shell.app){overflow:hidden}
 .apActs a,.apActs button{border:none;border-radius:10px;background:rgba(47,109,246,.1);color:#2f6df6;font-weight:600;font-size:14px;padding:8px 12px;text-decoration:none}
 
 .shell.app.apple .total{color:var(--ink)}.shell.app.apple .total .grand{border-top-color:var(--line)}
+/* 🍏 Home v2 (approved demo look): dark finance card, primary button, 4 quick tiles, job cards */
+.hm2 .apHello h1{font-size:34px!important;letter-spacing:-.025em}
+.hm2Fin{background:#111827;color:#f9fafb;border-radius:20px;padding:18px 18px 8px;box-shadow:0 6px 20px rgba(17,24,39,.18)}
+.hm2Fin button{border:none;background:none;color:inherit;text-align:left;padding:0;font:inherit}
+.hm2FinMain{display:block;width:100%}
+.hm2Fin small{display:block;font-size:13px;color:rgba(249,250,251,.62);font-weight:500}
+.hm2FinMain b{display:block;font-size:34px;font-weight:700;letter-spacing:-.02em;margin-top:2px}
+.hm2FinMain em{font-style:normal;font-size:13px;color:rgba(249,250,251,.62)}
+.hm2FinGrid{display:grid;grid-template-columns:1fr 1fr;gap:14px 12px;margin-top:14px;padding-top:14px;border-top:1px solid rgba(255,255,255,.12)}
+.hm2FinGrid button{min-width:0}
+.hm2FinGrid b{display:block;font-size:20px;font-weight:700;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hm2Due{color:#ffb340}
+.hm2FinLink{display:flex!important;justify-content:space-between;align-items:center;width:100%;margin-top:12px;padding:12px 0!important;border-top:1px solid rgba(255,255,255,.12)!important;font-size:15px!important;color:rgba(249,250,251,.85)!important}
+.hm2FinLink b{color:#fff}
+.hm2Primary{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:54px;margin-top:14px;border:none;border-radius:16px;background:#0071e3;color:#fff;font-size:17px;font-weight:600}
+.hm2Quick{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:12px}
+.hm2Quick button{min-height:76px;border:none;border-radius:16px;background:var(--card);color:#1d1d1f;font-size:13px;font-weight:600;display:grid;gap:4px;justify-items:center;align-content:center;box-shadow:0 1px 2px rgba(0,0,0,.04),0 4px 16px rgba(0,0,0,.04)}
+.hm2Quick button span{font-size:22px}
+.hm2Quick button.on{outline:2px solid #007aff}
+.hm2 .apGroup h2{font-size:22px}
+.hm2Job+.hm2Job{margin-top:10px}
+.hm2JobHead{display:flex;align-items:center;gap:12px;width:100%;padding:14px 14px 4px;border:none;background:none;text-align:left;color:#000}
+.hm2JobHead b{display:block;font-size:17px;font-weight:600}
+.hm2JobHead small{display:block;color:var(--muted);font-size:13px;margin-top:2px}
+.hm2Acts{display:flex;flex-wrap:wrap;gap:8px;padding:8px 14px 14px}
+.hm2Acts a,.hm2Acts button{min-height:40px;display:inline-flex;align-items:center;border:none;border-radius:999px;background:rgba(0,122,255,.10);color:#0066cc;font-weight:600;font-size:14px;padding:0 14px;text-decoration:none}
