@@ -1,8 +1,8 @@
 "use client";
 import {useEffect,useRef,useState,type DragEvent} from "react";
 import {createPortal} from "react-dom";
-import {Camera,Files,Plus,Search,MapPin,ClipboardPaste,CalendarDays,Clock,BarChart3,Wrench} from "lucide-react";
-import {Badge,Segmented,Row} from "@/components/qm2/ui";
+import {Camera,Files,Plus,Search,MapPin,ClipboardPaste,CalendarDays,Clock,BarChart3,Wrench,Phone,MessageCircle,Navigation,Share,DollarSign,Package,HardHat,Image as ImageIcon,ListTodo,Receipt as ReceiptIcon,Trash2} from "lucide-react";
+import {Badge,Segmented,Row,BackBar} from "@/components/qm2/ui";
 import {nativeDocScan} from "@/lib/nativeApp";
 import {isMatFeeLine,matFeePctOfLine} from "@/lib/matFee";
 import type {User} from "@supabase/supabase-js";
@@ -52,6 +52,8 @@ import {scanReceipt,shrinkImage,dataUrlToBlob,blobToDataUrl,imageSize} from "@/l
 
 // Розрахунок з клієнтом: робота + чеки на матеріали − оплати = залишок, PDF для клієнта.
 const SK="qc_statements";
+/** whole dollars, as in the QuoteMaister 2.0 demo cards */
+const money0=(x:number)=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:0}).format(Math.round(x||0));
 const money=(n:number)=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(n||0);
 const today=()=>new Date().toLocaleDateString("en-US",{month:"2-digit",day:"2-digit",year:"numeric"});
 const uid=()=>crypto.randomUUID();
@@ -123,6 +125,8 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
  const [withPhotos,setWithPhotos]=useState(true);
  const [statusFilter,setStatusFilter]=useState<"all"|"active"|"planned"|"done">("all");
  const [pq,setPq]=useState("");
+ const [addOpen,setAddOpen]=useState(false);
+ useEffect(()=>{if(apple)window.scrollTo(0,0)},[ptab,apple]);
  const schedJobs=useScheduleJobs(user);
  // «Заплановано»: старт у Графіку робіт ще попереду (Mubeena з понеділка) — окремий колір і вкладка
  const startOf=(s:Statement)=>upcomingStart(s,schedJobs,listRef.current);
@@ -1120,20 +1124,71 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
  const shopCall=async(x:any)=>{const r=await fetch("/api/shop",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...x,sid:cur.id})});const j=await r.json();if(!r.ok)throw new Error(j.error);return j};
 
  return <>
-   <div className="screenbar noPrint"><button onClick={()=>setOpenId(null)}>← {apple?"Проєкти":"Список"}</button><b>{apple?"":"Розрахунок"}</b><button onClick={remove} style={{color:"#b42318"}}>Видалити</button></div>
-   {apple&&(()=>{const p=profitOf(cur);const st=stOf(cur);const m=STATUS_META[st];const pct=t.total>0?Math.min(100,Math.round(t.paid/t.total*100)):0;
-     const tabs:[typeof ptab,string,number|null][]=[["over","Огляд",null],["rec","Чеки",cur.receipts.length],["pay","Оплати",cur.payments.length],["crew","Команда",null],["photo","Фото",(cur.photos||[]).length]];
-     return <div className="apProj">
-       <div className="apProjHead"><h1>{cur.client||"Без імені"}</h1><small>{cur.project}</small><span className="apPill" style={{background:m.bg,color:m.color}}>{m.label}</span></div>
-       <div className="apStats">
-         <div className="apStat"><small>Робота (контракт)</small><b>{money(t.labor)}</b><em>{t.included?"матеріали входять у ціну":<>+ матеріали {money(t.materials)}<br/>разом для клієнта {money(t.total)}</>}</em></div>
-         <div className="apStat"><small>Мій заробіток</small><b className={p.low?"apWarn":"apGood"}>{money(p.profit)}</b><em>{p.perHour!==null?<>мої {p.myHours} год → <b style={{fontSize:"inherit",color:p.perHour>=50?"#067647":"#b54708"}}>{money(p.perHour)}/год</b></>:p.margin!==null?`${p.margin}% роботи`:""}</em></div>
-         <div className="apStat"><small>Витрати</small><b>{money(t.receipts+p.cost)}</b><em>чеки {money(t.receipts)}{p.cost>0?` · помічники ${money(p.cost)}`:""}</em></div>
-         <div className="apStat"><small>{t.balance>=0?"Клієнт винен":"Переплата"}</small><b className={t.balance>0.5?"apWarn":"apGood"}>{money(Math.abs(t.balance))}</b><em>оплачено {pct}%</em></div>
+   {!apple&&<div className="screenbar noPrint"><button onClick={()=>setOpenId(null)}>← {apple?"Проєкти":"Список"}</button><b>{apple?"":"Розрахунок"}</b><button onClick={remove} style={{color:"#b42318"}}>Видалити</button></div>}
+   {apple&&(()=>{const p=profitOf(cur);const st=stOf(cur);const m=STATUS_META[st];
+     // Layout and classes: approved demo project page (redesign-v2, components/v2/owner/ProjectDetails.tsx); data and actions are the app's own.
+     const TONE:Record<StatusKey,"blue"|"orange"|"green"|"red">={active:"blue",planned:"orange",waiting:"red",done:"green"};
+     const c=findClient(clientBook,cur.client,cur.clientId);const title=cur.project||cur.client||"Проєкт";
+     const fresh=(k:string)=>freshRows([cur]).some(f=>f.tab===k);
+     const nu=(k:string)=>fresh(k)?<Badge tone="orange">НОВЕ</Badge>:undefined;
+     const due=dueNowOf(cur,t);
+     const TITLES:Record<typeof ptab,string>={over:"",rec:"Матеріали й чеки",pay:"Оплати",crew:"Команда й години",photo:"Фото проєкту"};
+     const share=async()=>{try{if(navigator.share){await navigator.share({title,text:`${title} — ${cur.client||""}`});return}}catch{return}try{await navigator.clipboard.writeText(`${title} — ${cur.client||""}`);setMsg("Скопійовано.")}catch{}};
+     if(ptab!=="over")return <div className="qmh"><div className="qmh-page" style={{paddingBottom:0}}>
+       <BackBar label={title} onBack={()=>setPtab("over")}/>
+       <h1 className="qm2-large" style={{fontSize:30}}>{TITLES[ptab]}</h1>
+       <div className="qm2-sub">{cur.client||"Без імені"}{c?.address?` · ${c.address}`:""}</div>
+       <div className="qm2-space"/>
+     </div></div>;
+     return <div className="qmh"><div className="qmh-page" style={{paddingBottom:0}}>
+       <BackBar label="Проєкти" onBack={()=>setOpenId(null)} right={<Badge tone={TONE[st]}>{m.label}</Badge>}/>
+       <h1 className="qm2-large" style={{fontSize:30}}>{title}</h1>
+       <div className="qm2-sub">{cur.client||"Без імені"}{c?.address?` · ${c.address}`:""}</div>
+       <div className="qm2-space"/>
+       <section className="qm2-fin" aria-label="Мій заробіток на проєкті">
+         <div className="qm2-fin-label">Мій заробіток на проєкті</div>
+         <div className="qm2-fin-big" style={p.low?{color:"#FF6961"}:undefined}>{money0(p.profit)}</div>
+         <div className="qm2-fin-label" style={{marginTop:2}}>{p.perHour!==null?`мої ${p.myHours} год → ${money0(p.perHour)}/год`:p.margin!==null?`${p.margin}% роботи`:"робота мінус помічники"}{t.included?" · матеріали входять у ціну":""}</div>
+         <div className="qm2-fin-grid">
+           <div><span className="qm2-fin-label">Контракт</span><b>{money0(t.total)}</b></div>
+           <div><span className="qm2-fin-label">Витрати</span><b>{money0(t.receipts+p.cost)}</b></div>
+           <div><span className="qm2-fin-label">Отримано</span><b>{money0(t.paid)}</b></div>
+           <div><span className="qm2-fin-label">{t.balance>=0?"Залишок оплати":"Переплата"}</span><b style={t.balance>0.5?{color:"#FFB340"}:undefined}>{money0(Math.abs(t.balance))}</b></div>
+         </div>
+       </section>
+       <div className="qm2-actions4">
+         {c?.phone?<a href={`tel:${c.phone}`}><Phone size={20}/><span>Дзвінок</span></a>:<button disabled style={{opacity:.45}}><Phone size={20}/><span>Дзвінок</span></button>}
+         {c?.phone?<a href={`sms:${c.phone}`}><MessageCircle size={20}/><span>SMS</span></a>:<button disabled style={{opacity:.45}}><MessageCircle size={20}/><span>SMS</span></button>}
+         {c?.address?<a href={`https://maps.apple.com/?daddr=${encodeURIComponent(c.address)}`} target="_blank" rel="noreferrer"><Navigation size={20}/><span>Маршрут</span></a>:<button disabled style={{opacity:.45}}><Navigation size={20}/><span>Маршрут</span></button>}
+         <button onClick={share}><Share size={20}/><span>Поділитися</span></button>
        </div>
-       <div className="apBar apBarBig"><i style={{width:pct+"%"}}/></div>
-       <div className="apSeg">{tabs.map(([k,l,n])=><button key={k} className={ptab===k?"on":""} onClick={()=>setPtab(k)}>{l}{n?<i>{n}</i>:null}{freshRows([cur]).some(f=>f.tab===k)&&<b style={{marginLeft:4,background:"#fdb022",color:"#fff",borderRadius:6,padding:"0 5px",fontSize:10}}>НОВЕ</b>}</button>)}</div>
-     </div>})()}
+       <div className="qm2-twocol">
+         <div>
+           <div className="qm2-caption">Гроші</div>
+           <div className="qm2-list">
+             <Row onClick={()=>setPtab("pay")} icon={<DollarSign size={18}/>} iconBg="#34C759" title="Оплати" sub={due.now>0.5?`Пора взяти ${money(due.now)}`:undefined} end={nu("pay")??cur.payments.length}/>
+             <Row onClick={()=>setPtab("rec")} icon={<Package size={18}/>} iconBg="#FF9500" title="Матеріали й чеки" sub={`${cur.receipts.length} чек.`} end={nu("rec")??money(t.receipts)}/>
+             <Row onClick={()=>setPtab("crew")} icon={<HardHat size={18}/>} iconBg="#5856D6" title="Команда й години" sub={p.cost>0?`помічники ${money(p.cost)}`:undefined} end={nu("crew")}/>
+           </div>
+         </div>
+         <div>
+           <div className="qm2-caption">Робота</div>
+           <div className="qm2-list">
+             <Row onClick={()=>setPtab("photo")} icon={<ImageIcon size={18}/>} iconBg="#32ADE6" title="Фото проєкту" end={nu("photo")??((cur.photos||[]).length||undefined)}/>
+             <Row onClick={()=>document.getElementById("qmh-details")?.scrollIntoView({behavior:"smooth",block:"start"})} icon={<ListTodo size={18}/>} iconBg="#30B0C7" title="Деталі, робота, рішення" sub="Клієнт, рядки роботи, change orders, нотатки"/>
+           </div>
+         </div>
+       </div>
+       <div className="qm2-space"/><div className="qm2-space"/>
+       {!addOpen?<button className="qm2-primary" onClick={()=>setAddOpen(true)}><Plus size={22} strokeWidth={2.4}/>Додати оплату або витрату</button>
+       :<div className="qm2-list">
+         <Row onClick={()=>{setAddOpen(false);setPtab("pay")}} icon={<DollarSign size={18}/>} iconBg="#34C759" title="Оплата від клієнта" sub="Zelle · Check · Card · Cash"/>
+         <Row onClick={()=>{setAddOpen(false);setPtab("rec")}} icon={<ReceiptIcon size={18}/>} iconBg="#FF9500" title="Витрата або чек"/>
+         <Row onClick={()=>{setAddOpen(false);setPtab("crew")}} icon={<HardHat size={18}/>} iconBg="#5856D6" title="Години роботи"/>
+         <Row onClick={()=>setAddOpen(false)} title={<span style={{color:"var(--accent-text)"}}>Скасувати</span>} chevron={false}/>
+       </div>}
+       <div className="qm2-caption" id="qmh-details">Деталі</div>
+     </div></div>})()}
    {show("over")&&<section className="panel grid">
      <ClientPicker value={cur.client} valueId={cur.clientId} onChange={(v,id)=>update({client:v,clientId:id})} clients={clientBook} onAdd={c=>{onAddClient?.(c);if(c.name.trim().toLowerCase()===cur.client.trim().toLowerCase())update({clientId:c.id})}}/>
      {!cur.own&&<label className="noPrint" style={{display:"block",margin:"8px 0"}}><small className="muted">🔑 Як зайти на об’єкт (код гаража, де ключ) — бачиш ти й помічник, клієнт не бачить</small><input value={cur.access||""} onChange={e=>update({access:e.target.value.slice(0,300)||undefined})} placeholder="Напр.: гараж — код 1234" autoComplete="off"/></label>}
@@ -1275,6 +1330,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
        try{await navigator.clipboard.writeText(link);setMsg(`Кабінет клієнта «${cur.client}» (усі його проєкти й залишки) скопійовано: `+link)}catch{setMsg("Кабінет клієнта: "+link)}
      }catch(e){setMsg("Не вдалося: "+(e instanceof Error?e.message:String(e)))}}}>👤 Кабінет клієнта — усі проєкти {cur.client} одним посиланням</button></div>}
    {cur.receipts.some(r=>r.photoPath||r.photoData)&&<div className="actions noPrint" style={{marginTop:8}}><button className="secondary" disabled={busy} onClick={receiptsPdf}>📥 Скачати всі чеки проєкту (PDF)</button></div>}
+   {apple&&ptab==="over"&&<div className="qmh" style={{marginTop:14}}><div className="qm2-list"><Row onClick={remove} icon={<Trash2 size={18}/>} iconBg="#FF3B30" title={<span style={{color:"var(--red-text)"}}>Видалити проєкт</span>} chevron={false}/></div></div>}
    {inputs}
  </>;
 }

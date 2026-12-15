@@ -3,7 +3,7 @@
 // (redesign-v2, components/v2/ui.tsx); Row is the demo Row rendered as a button (the app navigates with callbacks,
 // not links). Styles come from app/qm2-app.css, so they work only inside a `.qmh` container.
 import type {ReactNode} from "react";
-import {ChevronRight} from "lucide-react";
+import {ChevronLeft,ChevronRight} from "lucide-react";
 
 export function Badge({tone,children}:{tone:"blue"|"green"|"orange"|"red"|"gray";children:ReactNode}){
   return <span className={"qm2-badge "+tone}>{children}</span>;
@@ -24,4 +24,12 @@ export function Row({onClick,icon,iconBg,title,sub,end,chevron=true,wrap}:{onCli
   </>;
   const cls="qm2-row"+(icon?"":" noicon");
   return onClick?<button className={cls} onClick={onClick}>{inner}</button>:<div className={cls}>{inner}</div>;
+}
+
+/** Demo BackBar (components/v2/ui.tsx) with a callback instead of a link. */
+export function BackBar({label,onBack,right}:{label:string;onBack:()=>void;right?:ReactNode}){
+  return <div className="qm2-top">
+    <button className="qm2-back" onClick={onBack}><ChevronLeft size={24}/>{label}</button>
+    <div className="qm2-top-actions">{right}</div>
+  </div>;
 }
