@@ -1,6 +1,8 @@
 "use client";
 import {useEffect,useRef,useState,type DragEvent} from "react";
 import {createPortal} from "react-dom";
+import {Camera,Files,Plus,Search,MapPin,ClipboardPaste,CalendarDays,Clock,BarChart3,Wrench} from "lucide-react";
+import {Badge,Segmented,Row} from "@/components/qm2/ui";
 import {nativeDocScan} from "@/lib/nativeApp";
 import {isMatFeeLine,matFeePctOfLine} from "@/lib/matFee";
 import type {User} from "@supabase/supabase-js";
@@ -120,6 +122,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
  const [zoneOn,setZoneOn]=useState(false);
  const [withPhotos,setWithPhotos]=useState(true);
  const [statusFilter,setStatusFilter]=useState<"all"|"active"|"planned"|"done">("all");
+ const [pq,setPq]=useState("");
  const schedJobs=useScheduleJobs(user);
  // «Заплановано»: старт у Графіку робіт ще попереду (Mubeena з понеділка) — окремий колір і вкладка
  const startOf=(s:Statement)=>upcomingStart(s,schedJobs,listRef.current);
@@ -910,6 +913,94 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
      <StoreImport list={list} onAdd={importStore}/>
      <MonthReceiptsButton list={list}/>
    </>;
+   if(apple){
+     // Layout and classes: approved demo Projects screen (redesign-v2, app/v2/(owner)/projects/page.tsx); data and actions are the app's own.
+     const TONE:Record<StatusKey,"blue"|"orange"|"green"|"red">={active:"blue",planned:"orange",waiting:"red",done:"green"};
+     const n=(k:"all"|"active"|"planned"|"done")=>clients.filter(s=>inTab(s,k)).length;
+     const qq=pq.trim().toLowerCase();
+     const m0=(x:number)=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:0}).format(Math.round(x||0));
+     const shown=[...clients].filter(s=>inTab(s,statusFilter)).filter(s=>!qq||[s.client,s.project,findClient(clientBook,s.client,s.clientId)?.address||""].some(x=>String(x||"").toLowerCase().includes(qq))).sort((a,b)=>ORDER[stOf(a)]-ORDER[stOf(b)]);
+     return <>{batchView}<div className="qmh"><div className="qmh-page" {...dropProps(null)} style={dragOn?{outline:"2px dashed var(--accent)",borderRadius:18}:undefined}>
+       <div className="qm2-top"><span/><div className="qm2-top-actions">
+         {list.length>0&&<button className="qm2-icon-btn" aria-label="Чек" disabled={busy} onClick={()=>setPicking(p=>!p)}><Camera size={24}/></button>}
+         <button className="qm2-icon-btn" aria-label="Пакет чеків" disabled={busy||!!batch} onClick={()=>fileRef.current?.click()}><Files size={23}/></button>
+         <button className="qm2-icon-btn" aria-label="Новий проєкт" onClick={create}><Plus size={26}/></button>
+       </div></div>
+       <h1 className="qm2-large">Проєкти</h1>
+       <div className="qm2-toolbar">
+         <label className="qm2-search"><Search size={18}/><input placeholder="Пошук проєктів" value={pq} onChange={e=>setPq(e.target.value)} aria-label="Пошук проєктів"/></label>
+       </div>
+       <div className="qm2-stats" style={{marginBottom:14}}>
+         <div className="qm2-stat"><b>{n("active")}</b><span>В роботі</span></div>
+         <div className="qm2-stat"><b>{n("planned")}</b><span>Заплановані</span></div>
+         <div className="qm2-stat"><b>{n("done")}</b><span>Завершені</span></div>
+       </div>
+       <Segmented wrap label="Статус" value={statusFilter} onChange={setStatusFilter} options={[{value:"all",label:"Усі"},{value:"active",label:"В роботі"},{value:"planned",label:"Заплановані"},{value:"done",label:"Завершені"}]}/>
+       {busy&&<p className="qm2-sub" style={{marginTop:10}}>Читаю…</p>}
+       {picking&&<><div className="qm2-space"/><div className="qm2-list">
+         <div className="qm2-row noicon"><span className="qm2-row-sub" style={{whiteSpace:"normal"}}>Для кого чек? «Фото» — камера; «Скріншот» — вставити скопійований скріншот з програми магазину.</span></div>
+         {list.map(s=><div key={s.id} className="qm2-row noicon"><span className="qm2-row-main"><span className="qm2-row-title" style={{display:"block"}}>{s.client||"Без імені"}</span>{s.project&&<span className="qm2-row-sub" style={{display:"block"}}>{s.project}</span>}</span>
+           <button className="qm2-secondary" onClick={()=>quickReceipt(s.id)}><Camera size={16}/>Фото</button>
+           <button className="qm2-secondary" onClick={()=>pasteReceipt(s.id)}><ClipboardPaste size={16}/>Скріншот</button></div>)}
+       </div></>}
+       {toastEl}{msg&&<MsgBox msg={msg}/>}
+       {mailReview.length>0&&<><div className="qm2-space"/><div className="qm2-card qm2-pad">
+         <b>Чеки з пошти — куди? · {mailReview.length}</b>
+         <div className="qm2-sub" style={{fontSize:14}}>Програма не впевнена. Синя кнопка — її підказка.</div>
+         {mailReview.map(r=>{const p=r.payload||{};const targets=[...list.filter(s=>!s.own&&stOf(s)!=="done"),...list.filter(s=>s.own)];if(!targets.some(s=>s.own))targets.push(newOwnStatement());return <div key={r.id} style={{marginTop:12,paddingTop:12,borderTop:"1px solid var(--sep)"}}>
+           <div style={{display:"flex",gap:10,alignItems:"flex-start"}}>
+             {p.photoPath&&<div style={{width:56,flex:"none"}}><ReceiptThumb r={{id:p.id,date:p.date,store:p.store,items:p.items,amount:p.amount,photoPath:p.photoPath}}/></div>}
+             <div style={{flex:1,minWidth:0}}><b>{p.store||r.store} · {money(Number(p.amount)||0)}</b><div className="qm2-row-sub" style={{whiteSpace:"normal"}}>{p.date} · {p.items}</div>{p.job&&<div className="qm2-row-sub" style={{whiteSpace:"normal",fontWeight:600}}>Job на чеку: {p.job}</div>}{r.reason&&<div className="qm2-row-sub" style={{whiteSpace:"normal"}}>{r.reason}</div>}</div>
+           </div>
+           <div style={{display:"flex",gap:6,flexWrap:"wrap",marginTop:8}}>
+             {targets.map(s=><button key={s.id} className={s.id===r.suggest?"qm2-primary":"qm2-secondary"} style={s.id===r.suggest?{width:"auto",minHeight:44,fontSize:15,borderRadius:12}:undefined} onClick={()=>chooseMail(r,s.id)}>{s.own?"Мої витрати":`${s.client}${s.project&&list.filter(x=>x.client===s.client).length>1?` — ${s.project.slice(0,24)}`:""}`}</button>)}
+             <button className="qm2-secondary" onClick={()=>chooseMail(r,"skip")}>Не рахувати</button>
+           </div>
+         </div>})}
+       </div></>}
+       {pendingAcc.map(p=><div key={p.token}><div className="qm2-space"/><div className="qm2-card qm2-pad">
+         <b>{p.q.client} прийняв(ла) естімейт «{p.q.project||"Estimate"}» — {money(acceptedAmounts(p.q).total)}</b>
+         <div className="qm2-sub" style={{fontSize:14}}>У клієнта вже є інші розрахунки, тому питаю, щоб не задвоїти.</div>
+         <div style={{display:"flex",gap:8,marginTop:10,flexWrap:"wrap"}}><button className="qm2-primary" style={{flex:1,minHeight:44}} onClick={()=>resolvePending(p,true)}><Plus size={18}/>Створити розрахунок</button><button className="qm2-secondary" style={{flex:1}} onClick={()=>resolvePending(p,false)}>Вже є / не треба</button></div>
+       </div></div>)}
+       <div className="qm2-space"/>
+       {clients.length===0&&<div className="qm2-empty">Ще немає проєктів.</div>}
+       {clients.length>0&&shown.length===0&&<div className="qm2-empty">Нічого не знайдено.</div>}
+       {shown.map(s=>{const t=statementTotals(s);const st=stOf(s);const m=STATUS_META[st];const start=startOf(s);const addr=findClient(clientBook,s.client,s.clientId)?.address;const pr=profitOf(s);const jr=jobRate(s);
+         const pct=t.total>0?Math.min(100,Math.round(t.paid/t.total*100)):null;
+         return <button key={s.id} className="qm2-pcard" onClick={()=>{setOpenId(s.id);setMsg("")}}>
+           <div className="qm2-pcard-top">
+             <div style={{minWidth:0}}>
+               <h3>{s.project||"Проєкт"}</h3>
+               <div className="qm2-row-sub">{s.client||"Без імені"}</div>
+               {addr&&<div className="qm2-row-sub" style={{display:"flex",alignItems:"center",gap:4}}><MapPin size={13}/>{addr}</div>}
+             </div>
+             <Badge tone={TONE[st]}>{m.label}{st==="planned"&&start?` · з ${shortDate(start)}`:""}</Badge>
+           </div>
+           <div className="qm2-money3">
+             <div><span>Контракт</span><b>{m0(t.total)}</b></div>
+             <div><span>Отримано</span><b>{m0(t.paid)}</b></div>
+             <div><span>Залишок</span><b>{m0(t.balance)}</b></div>
+           </div>
+           {pct!==null&&<div style={{marginTop:12}}>
+             <div className="qm2-row-sub" style={{display:"flex",justifyContent:"space-between",gap:8}}><span>Оплачено{pr.cost>0&&pr.margin!==null?` · прибуток ${money(pr.profit)} · ${pr.margin}%`:""}{st==="done"&&jr.hours>0?` · ${money(jr.rate)}/год`:""}</span><span className="qm2-num">{pct}%</span></div>
+             <div className="qm2-progress" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}><i style={{width:`${pct}%`,background:pr.low?"var(--red)":undefined}}/></div>
+           </div>}
+         </button>})}
+
+       <h2 className="qm2-h2">Інструменти</h2>
+       {list.some(x=>!x.own)&&<VoiceLog list={list} onApply={applyVoice}/>}
+       <div className="qm2-list">
+         <Row icon={<CalendarDays size={18}/>} iconBg="#007AFF" title="Графік робіт" sub="Хто, з якого дня і скільки днів · найближчий вільний день" onClick={()=>setJobsCal(true)}/>
+         <Row icon={<Clock size={18}/>} iconBg="#34C759" title="Години по днях і тижнях" sub="Хто, де й скільки годин працював, підсумок тижня" onClick={()=>setHoursCal(true)}/>
+         <Row icon={<BarChart3 size={18}/>} iconBg="#5856D6" title="Річний звіт" sub="Дохід по клієнтах і місяцях, мої витрати, CSV" onClick={()=>setReport(true)}/>
+         <Row icon={<Wrench size={18}/>} iconBg="#FF9500" title="Мої витрати" sub={`Інструменти й матеріали для себе — ${new Date(ownMonth+"-15").toLocaleDateString("uk-UA",{month:"long"})}`} end={money(ownTotal(ownMonth))} onClick={openOwn}/>
+       </div>
+       <StoreImport list={list} onAdd={importStore}/>
+       <MonthReceiptsButton list={list}/>
+       <p className="qm2-sub" style={{fontSize:13,margin:"12px 4px 0"}}>Робота + чеки на матеріали − оплати клієнта = залишок. Пакет чеків: PDF з Нотаток, назва файлу = ім'я клієнта («Uzma.pdf») — сам знайду проєкт. {dragOn?"Відпусти — прочитаю всі чеки":"Можна перетягнути файли сюди."}</p>
+     </div></div>{inputs}</>;
+   }
    return <>{batchView}{!apple&&<HelperFresh list={list} onOpen={(sid,tab,id)=>{setOpenId(sid);setPtab(tab);if(id)setFlash(id);if(!apple)setTimeout(()=>document.getElementById(tab==="crew"?"crew-panel":"")?.scrollIntoView({behavior:"smooth",block:"start"}),250)}}/>}<section className="panel" {...dropProps(null)} style={dragOn?{outline:"2px dashed #2563eb",background:"#eff6ff"}:undefined}>
      <div className="head"><h1>Оплати</h1><div style={{display:"flex",gap:6,flexWrap:"wrap",justifyContent:"flex-end"}}>{list.length>0&&<button className="add" disabled={busy} onClick={()=>setPicking(p=>!p)}>{busy?"Читаю…":"📷 Чек"}</button>}<button className="add" disabled={busy||!!batch} onClick={()=>fileRef.current?.click()} title="Кілька фото або PDF з Нотаток — проєкт знайду за назвою файлу">📦 Пакет</button><button className="add" onClick={create}>＋ Новий</button></div></div>
      {picking&&<div style={{marginTop:10,padding:10,background:"#f8fafc",borderRadius:12}}>

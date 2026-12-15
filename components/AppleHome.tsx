@@ -1,5 +1,6 @@
 "use client";
 import {freshRows} from "@/components/HelperFresh";
+import {Row} from "@/components/qm2/ui";
 import FindPurchase from "@/components/FindPurchase";
 import {useEffect,useMemo,useState} from "react";
 import type {User} from "@supabase/supabase-js";
@@ -222,15 +223,6 @@ export default function AppleHome({user,statements,clients=[],draftLabel,inbox,o
   </div></div>;
 }
 
-/** List row from the demo design system (components/v2/ui.tsx → Row), as a button. */
-function Row({onClick,icon,iconBg,title,sub,end,chevron=true,wrap}:{onClick?:()=>void;icon?:React.ReactNode;iconBg?:string;title:React.ReactNode;sub?:React.ReactNode;end?:React.ReactNode;chevron?:boolean;wrap?:boolean}){
-  return <button className={"qm2-row"+(icon?"":" noicon")} onClick={onClick}>
-    {icon&&<span className="qm2-row-ico" style={iconBg?{background:iconBg}:undefined}>{icon}</span>}
-    <span className={"qm2-row-main"+(wrap?" wrap":"")}><span className="qm2-row-title" style={{display:"block"}}>{title}</span>{sub&&<span className="qm2-row-sub" style={{display:"block"}}>{sub}</span>}</span>
-    {end!==undefined&&end!==null&&<span className="qm2-row-end">{end}</span>}
-    {chevron&&onClick&&<ChevronRight size={18} className="qm2-chev"/>}
-  </button>;
-}
 
 /** Same wording as HelperFresh: how long ago a helper recorded it. */
 function freshWhen(at:string){const d=new Date(at);if(isNaN(d.getTime()))return "";const h=Math.round((Date.now()-d.getTime())/3600e3);return h<1?"щойно":h<24?`${h} год тому`:"вчора"}
