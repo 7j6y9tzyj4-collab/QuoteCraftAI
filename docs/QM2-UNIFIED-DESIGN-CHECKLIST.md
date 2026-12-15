@@ -54,7 +54,8 @@ Legend: [x] done · [~] unified by the global layer, own markup still old · [ ]
 - [~] Translator page (`/translate`)
 
 ## 10. Other interfaces
-- [ ] Helper cabinet (`/w/...`), client pages (`/q/...`, `/c/...`, invoice, sign-off)
+- [~] Helper cabinet (`/w/...`): demo palette, cards and weights applied to its inline styles; layout unchanged — not yet checked on a real link
+- [~] Client pages (`/q/...`: estimate, invoice, sign-off): demo type, cards, buttons, fields via `main.shared` rules; content unchanged — not yet checked on a real link
 - [~] Sign-in / sign-up (look only), onboarding
 - [ ] Pop-ups, confirmations, error and loading states, empty lists — one pass
 

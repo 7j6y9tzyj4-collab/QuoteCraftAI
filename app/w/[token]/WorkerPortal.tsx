@@ -49,7 +49,7 @@ function useUk(texts:string[],on:boolean,token:string){
   },[key,on,!!map]);
   return {tr:(t:string)=>on&&t&&map?(map[t]||t):t,busy:on&&busy};
 }
-const card:React.CSSProperties={background:"#fff",borderRadius:16,padding:16,marginTop:12,boxShadow:"0 1px 3px #0001"};
+const card:React.CSSProperties={background:"#fff",borderRadius:18,padding:16,marginTop:12,boxShadow:"0 1px 2px rgba(0,0,0,0.04), 0 4px 16px rgba(0,0,0,0.04)"};
 
 async function post(body:object){
   const r=await fetch("/api/worker",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
@@ -100,77 +100,77 @@ function Project({token,p,lang,worker,shift}:{token:string;p:WorkerProject;lang:
       setMsg(L.sent+out.join(", "));router.refresh();
     }catch(e){setMsg(e instanceof Error?e.message:String(e))}finally{setBusy("");if(rec.current)rec.current.value="";if(ph.current)ph.current.value=""}
   }
-  const big:React.CSSProperties={padding:"14px 10px",borderRadius:14,fontWeight:800,fontSize:16,border:"none"};
+  const big:React.CSSProperties={padding:"14px 10px",borderRadius:14,fontWeight:600,fontSize:16,border:"none"};
   return <>
     <div style={card}>
       <h2 style={{margin:0}}>{p.client}</h2>
-      <p style={{margin:"4px 0 0",color:"#475467"}}>{p.project}</p>
+      <p style={{margin:"4px 0 0",color:"#636366"}}>{p.project}</p>
       <div style={{display:"flex",gap:8,marginTop:10,flexWrap:"wrap"}}>
-        {p.address&&<a href={`https://maps.apple.com/?q=${encodeURIComponent(p.address)}`} target="_blank" rel="noreferrer" style={{...big,background:"#eef2f7",color:"#101828",textDecoration:"none",flex:1,textAlign:"center"}}>📍 {p.address}</a>}
-        {p.phone&&<a href={`tel:${p.phone.replace(/[^\d+]/g,"")}`} style={{...big,background:"#eef2f7",color:"#101828",textDecoration:"none",flex:"none"}}>{L.call}</a>}
+        {p.address&&<a href={`https://maps.apple.com/?q=${encodeURIComponent(p.address)}`} target="_blank" rel="noreferrer" style={{...big,background:"#F2F2F7",color:"#1D1D1F",textDecoration:"none",flex:1,textAlign:"center"}}>📍 {p.address}</a>}
+        {p.phone&&<a href={`tel:${p.phone.replace(/[^\d+]/g,"")}`} style={{...big,background:"#F2F2F7",color:"#1D1D1F",textDecoration:"none",flex:"none"}}>{L.call}</a>}
       </div>
-      {p.access&&<div data-notr style={{fontSize:15,margin:"8px 0",padding:"8px 10px",borderRadius:10,background:"#fffaeb",border:"1px solid #fedf89",color:"#101828"}}>🔑 <b>{lang==="en"?"How to get in":"Як зайти"}:</b> {p.access}</div>}
+      {p.access&&<div data-notr style={{fontSize:15,margin:"8px 0",padding:"8px 10px",borderRadius:10,background:"rgba(255,149,0,0.14)",border:"1px solid rgba(255,149,0,0.28)",color:"#1D1D1F"}}>🔑 <b>{lang==="en"?"How to get in":"Як зайти"}:</b> {p.access}</div>}
       <StoreLinks address={p.address} title={lang==="en"?"🛒 Nearest stores":"🛒 Найближчі магазини"} compact/>
     </div>
 
-    {p.scope.length>0&&<details style={card} open={p.scope.length<=6}><summary style={{fontWeight:800,fontSize:16}}>{L.scope}{trBusy?` · ${L.tr}`:""}</summary>
-      <ol style={{paddingLeft:20}}>{p.scope.filter(s=>!s.optional).map((s,i)=><li key={i} style={{marginTop:6}}><b>{tr(s.name)}</b>{s.qty>1||s.unit!=="each"?` — ${s.qty} ${unitL(s.unit)}`:""}{s.note&&<div style={{fontSize:13,color:"#667085"}}>{tr(s.note)}</div>}</li>)}</ol>
-      {p.scope.some(s=>s.optional)&&<p style={{fontSize:13,color:"#667085"}}>{L.opts}{p.scope.filter(s=>s.optional).map(s=>tr(s.name)).join("; ")}</p>}
+    {p.scope.length>0&&<details style={card} open={p.scope.length<=6}><summary style={{fontWeight:600,fontSize:16}}>{L.scope}{trBusy?` · ${L.tr}`:""}</summary>
+      <ol style={{paddingLeft:20}}>{p.scope.filter(s=>!s.optional).map((s,i)=><li key={i} style={{marginTop:6}}><b>{tr(s.name)}</b>{s.qty>1||s.unit!=="each"?` — ${s.qty} ${unitL(s.unit)}`:""}{s.note&&<div style={{fontSize:13,color:"#636366"}}>{tr(s.note)}</div>}</li>)}</ol>
+      {p.scope.some(s=>s.optional)&&<p style={{fontSize:13,color:"#636366"}}>{L.opts}{p.scope.filter(s=>s.optional).map(s=>tr(s.name)).join("; ")}</p>}
     </details>}
     <ShiftClock token={token} sid={p.sid} shift={shift||null} en={lang==="en"} address={p.address}/>
     <div id="w-hours" style={card}>
       <h3 style={{marginTop:0}}>{L.hoursH}</h3>
-      <input type="date" value={date} max={today()} onChange={e=>setDate(e.target.value)} style={{width:"100%",padding:10,borderRadius:10,border:"1px solid #d0d5dd",fontSize:16}}/>
+      <input type="date" value={date} max={today()} onChange={e=>setDate(e.target.value)} style={{width:"100%",padding:10,borderRadius:10,border:"1px solid #D1D1D6",fontSize:16}}/>
       <div style={{display:"grid",gridTemplateColumns:"repeat(5,1fr)",gap:6,marginTop:8}}>
-        {[4,6,8,9,10].map(h=><button key={h} onClick={()=>setHours(h)} style={{...big,background:hours===h?"#2563eb":"#eef2f7",color:hours===h?"#fff":"#101828"}}>{h}</button>)}
+        {[4,6,8,9,10].map(h=><button key={h} onClick={()=>setHours(h)} style={{...big,background:hours===h?"#0071E3":"#F2F2F7",color:hours===h?"#fff":"#1D1D1F"}}>{h}</button>)}
       </div>
-      <input type="number" step="0.5" min="0.5" max="16" placeholder={L.other} value={hours} onChange={e=>setHours(e.target.value?Number(e.target.value):"")} style={{width:"100%",padding:10,borderRadius:10,border:"1px solid #d0d5dd",fontSize:16,marginTop:8}}/>
-      <input placeholder={L.note} value={note} onChange={e=>setNote(e.target.value)} style={{width:"100%",padding:10,borderRadius:10,border:"1px solid #d0d5dd",fontSize:16,marginTop:8}}/>
-      <button disabled={!hours||busy==="h"} onClick={addHours} style={{...big,width:"100%",marginTop:8,background:"#079455",color:"#fff",opacity:!hours?.5:1}}>{busy==="h"?L.saving:L.save(String(hours||""))}</button>
+      <input type="number" step="0.5" min="0.5" max="16" placeholder={L.other} value={hours} onChange={e=>setHours(e.target.value?Number(e.target.value):"")} style={{width:"100%",padding:10,borderRadius:10,border:"1px solid #D1D1D6",fontSize:16,marginTop:8}}/>
+      <input placeholder={L.note} value={note} onChange={e=>setNote(e.target.value)} style={{width:"100%",padding:10,borderRadius:10,border:"1px solid #D1D1D6",fontSize:16,marginTop:8}}/>
+      <button disabled={!hours||busy==="h"} onClick={addHours} style={{...big,width:"100%",marginTop:8,background:"#248A3D",color:"#fff",opacity:!hours?.5:1}}>{busy==="h"?L.saving:L.save(String(hours||""))}</button>
       {p.days.length>0&&<div style={{marginTop:12}}>
-        {p.days.slice(0,5).map((d,i)=><div key={i} style={{display:"flex",justifyContent:"space-between",padding:"6px 0",borderTop:"1px solid #eaecf0",fontSize:14}}>
-          <span>{fmt(d.date)}{d.note?<small style={{color:"#667085"}}> · {d.note}</small>:null}</span><b>{d.hours} {L.h}{d.pending?" ⏳":""}</b></div>)}
-        <small style={{color:"#667085"}}>{L.total}: <b>{p.hours} {L.h}</b>{p.days.some(d=>d.pending)?" · "+L.pending:""}{p.days.length>5?(lang==="en"?" · all days — tap “This week” at the top":" · усі дні — плитка «Цей тиждень» угорі"):""}</small>
+        {p.days.slice(0,5).map((d,i)=><div key={i} style={{display:"flex",justifyContent:"space-between",padding:"6px 0",borderTop:"1px solid rgba(60,60,67,0.14)",fontSize:14}}>
+          <span>{fmt(d.date)}{d.note?<small style={{color:"#636366"}}> · {d.note}</small>:null}</span><b>{d.hours} {L.h}{d.pending?" ⏳":""}</b></div>)}
+        <small style={{color:"#636366"}}>{L.total}: <b>{p.hours} {L.h}</b>{p.days.some(d=>d.pending)?" · "+L.pending:""}{p.days.length>5?(lang==="en"?" · all days — tap “This week” at the top":" · усі дні — плитка «Цей тиждень» угорі"):""}</small>
       </div>}
     </div>
 
     <div id="w-media" style={card}>
       <h3 style={{marginTop:0}}>{L.media}</h3>
       <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
-        <button disabled={!!busy||!!draft} onClick={()=>{const scan=nativeDocScan();if(scan)void scan.then(fs=>{if(fs.length){const dt=new DataTransfer();dt.items.add(fs[0]);void upload(dt.files,"receipt")}});else rec.current?.click()}} style={{...big,background:"#2563eb",color:"#fff"}}>{busy==="receipt"?L.reading:L.rec}</button>
-        <button disabled={!!busy} onClick={()=>ph.current?.click()} style={{...big,background:"#7a5af8",color:"#fff"}}>{busy==="photo"?L.sending:L.photo}</button>
+        <button disabled={!!busy||!!draft} onClick={()=>{const scan=nativeDocScan();if(scan)void scan.then(fs=>{if(fs.length){const dt=new DataTransfer();dt.items.add(fs[0]);void upload(dt.files,"receipt")}});else rec.current?.click()}} style={{...big,background:"#0071E3",color:"#fff"}}>{busy==="receipt"?L.reading:L.rec}</button>
+        <button disabled={!!busy} onClick={()=>ph.current?.click()} style={{...big,background:"#0071E3",color:"#fff"}}>{busy==="photo"?L.sending:L.photo}</button>
       </div>
       <input ref={rec} type="file" accept="image/*" capture="environment" hidden onChange={e=>upload(e.target.files,"receipt")}/>
       <input ref={ph} type="file" accept="image/*" multiple hidden onChange={e=>upload(e.target.files,"photo")}/>
-      <small style={{color:"#667085",display:"block",marginTop:6}}>{L.counts(p.receipts,p.photos)}</small>
-      {draft&&<div style={{marginTop:10,padding:12,borderRadius:14,border:dup?"2px solid #f79009":"1px solid #d0d5dd",background:dup?"#fffaeb":"#fff"}}>
+      <small style={{color:"#636366",display:"block",marginTop:6}}>{L.counts(p.receipts,p.photos)}</small>
+      {draft&&<div style={{marginTop:10,padding:12,borderRadius:14,border:dup?"2px solid #FF9500":"1px solid #D1D1D6",background:dup?"rgba(255,149,0,0.14)":"#fff"}}>
         <b style={{display:"block",marginBottom:6}}>{lang==="en"?"Check the receipt":"Перевір чек"}</b>
-        {dup&&<p style={{margin:"0 0 8px",color:"#b54708",fontSize:14,fontWeight:700}}>⚠ {lang==="en"?"This receipt is already in the app:":"Цей чек уже є в програмі:"} <span style={{fontWeight:500}}>{dup}</span><br/>{lang==="en"?"Add it anyway?":"Додати все одно?"}</p>}
+        {dup&&<p style={{margin:"0 0 8px",color:"#9A5700",fontSize:14,fontWeight:700}}>⚠ {lang==="en"?"This receipt is already in the app:":"Цей чек уже є в програмі:"} <span style={{fontWeight:500}}>{dup}</span><br/>{lang==="en"?"Add it anyway?":"Додати все одно?"}</p>}
         <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
-          <label style={{fontSize:13,color:"#667085"}}>{lang==="en"?"Store":"Магазин"}<input value={draft.store||""} onChange={e=>setDraft({...draft,store:e.target.value})} style={{display:"block",width:"100%",padding:10,borderRadius:10,border:"1px solid #d0d5dd",fontSize:16,boxSizing:"border-box"}}/></label>
-          <label style={{fontSize:13,color:"#667085"}}>{lang==="en"?"Total, $":"Сума, $"}<input type="number" step="0.01" value={draft.amount||""} onChange={e=>setDraft({...draft,amount:Number(e.target.value)||0})} style={{display:"block",width:"100%",padding:10,borderRadius:10,border:"1px solid #d0d5dd",fontSize:16,boxSizing:"border-box"}}/></label>
+          <label style={{fontSize:13,color:"#636366"}}>{lang==="en"?"Store":"Магазин"}<input value={draft.store||""} onChange={e=>setDraft({...draft,store:e.target.value})} style={{display:"block",width:"100%",padding:10,borderRadius:10,border:"1px solid #D1D1D6",fontSize:16,boxSizing:"border-box"}}/></label>
+          <label style={{fontSize:13,color:"#636366"}}>{lang==="en"?"Total, $":"Сума, $"}<input type="number" step="0.01" value={draft.amount||""} onChange={e=>setDraft({...draft,amount:Number(e.target.value)||0})} style={{display:"block",width:"100%",padding:10,borderRadius:10,border:"1px solid #D1D1D6",fontSize:16,boxSizing:"border-box"}}/></label>
         </div>
-        <small style={{display:"block",color:"#475467",marginTop:6}}>{draft.date}{draft.items?` · ${String(draft.items).slice(0,140)}`:""}</small>
+        <small style={{display:"block",color:"#636366",marginTop:6}}>{draft.date}{draft.items?` · ${String(draft.items).slice(0,140)}`:""}</small>
         <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:6,marginTop:8}}>
           {(["mine","biz"] as const).map(k=>{const on=k==="biz"?draft.paidBy==="biz":draft.paidBy!=="biz"&&!!draft.paidBy;
-            return <button key={k} onClick={()=>setDraft({...draft,paidBy:k==="biz"?"biz":worker})} style={{padding:"10px 6px",borderRadius:10,border:on?"2px solid #101828":"1px solid #d0d5dd",background:on?"#101828":"#fff",color:on?"#fff":"#344054",fontWeight:700,fontSize:14}}>
+            return <button key={k} onClick={()=>setDraft({...draft,paidBy:k==="biz"?"biz":worker})} style={{padding:"10px 6px",borderRadius:10,border:on?"2px solid #1D1D1F":"1px solid #D1D1D6",background:on?"#1D1D1F":"#fff",color:on?"#fff":"#1D1D1F",fontWeight:700,fontSize:14}}>
               {k==="mine"?(lang==="en"?"💳 My own card":"💳 Моя картка"):(lang==="en"?"💼 Business card":"💼 Бізнес-картка")}</button>})}
         </div>
-        <small style={{display:"block",color:"#667085",marginTop:4}}>{draft.card?`${lang==="en"?"Card on receipt":"Картка на чеку"}: ****${draft.card}`:(lang==="en"?"Card not read — choose who paid.":"Картку не прочитало — вибери, хто платив.")}</small>
-        {!draft.amount&&<small style={{display:"block",color:"#b42318",marginTop:4}}>{lang==="en"?"Total not read — type it in.":"Суму не прочитало — впиши вручну."}</small>}
+        <small style={{display:"block",color:"#636366",marginTop:4}}>{draft.card?`${lang==="en"?"Card on receipt":"Картка на чеку"}: ****${draft.card}`:(lang==="en"?"Card not read — choose who paid.":"Картку не прочитало — вибери, хто платив.")}</small>
+        {!draft.amount&&<small style={{display:"block",color:"#C5221F",marginTop:4}}>{lang==="en"?"Total not read — type it in.":"Суму не прочитало — впиши вручну."}</small>}
         <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginTop:10}}>
-          <button disabled={busy==="rc"} onClick={cancelReceipt} style={{...big,background:"#eef2f7",color:"#344054"}}>{lang==="en"?"✕ Cancel":"✕ Скасувати"}</button>
-          <button disabled={busy==="rc"||!draft.paidBy} onClick={confirmReceipt} style={{...big,background:dup?"#f79009":"#079455",color:"#fff"}}>{busy==="rc"?"…":dup?(lang==="en"?"Add anyway":"Все одно додати"):(lang==="en"?"✓ Add":"✓ Додати")}</button>
+          <button disabled={busy==="rc"} onClick={cancelReceipt} style={{...big,background:"#F2F2F7",color:"#1D1D1F"}}>{lang==="en"?"✕ Cancel":"✕ Скасувати"}</button>
+          <button disabled={busy==="rc"||!draft.paidBy} onClick={confirmReceipt} style={{...big,background:dup?"#FF9500":"#248A3D",color:"#fff"}}>{busy==="rc"?"…":dup?(lang==="en"?"Add anyway":"Все одно додати"):(lang==="en"?"✓ Add":"✓ Додати")}</button>
         </div>
       </div>}
     </div>
     <ShopList key={"p"+p.sid} kind="punch" hideEmpty lang={lang} authHeaders={{"x-worker-token":token}} style={card} call={async(x:any)=>{const a=x.action==="list"?"shop_list":"shop_"+x.action;return post({...x,token,sid:p.sid,action:a})}}/>
     <ShopList key={p.sid} lang={lang} authHeaders={{"x-worker-token":token}} style={card} call={async(x:any)=>{const a=x.action==="list"?"shop_list":"shop_"+x.action;return post({...x,token,sid:p.sid,action:a})}}/>
-    {msg&&<div style={{...card,background:msg.startsWith("✓")?"#ecfdf3":"#fef3f2",color:msg.startsWith("✓")?"#067647":"#b42318"}}>{msg}</div>}
+    {msg&&<div style={{...card,background:msg.startsWith("✓")?"rgba(52,199,89,0.14)":"rgba(255,59,48,0.12)",color:msg.startsWith("✓")?"#1B7A34":"#C5221F"}}>{msg}</div>}
 
-    {p.materials.length>0&&<details style={card}><summary style={{fontWeight:800,fontSize:16}}>{L.buy}{trBusy?` · ${L.tr}`:""}</summary>
-      <ul style={{paddingLeft:20}}>{p.materials.map((m,i)=><li key={i} style={{marginTop:6}}>{tr(m.name)}{m.note&&<div style={{fontSize:13,color:"#667085"}}>{tr(m.note)}</div>}</li>)}</ul>
-      <p style={{fontSize:13,color:"#667085"}}>{L.buyHint}</p>
+    {p.materials.length>0&&<details style={card}><summary style={{fontWeight:600,fontSize:16}}>{L.buy}{trBusy?` · ${L.tr}`:""}</summary>
+      <ul style={{paddingLeft:20}}>{p.materials.map((m,i)=><li key={i} style={{marginTop:6}}>{tr(m.name)}{m.note&&<div style={{fontSize:13,color:"#636366"}}>{tr(m.note)}</div>}</li>)}</ul>
+      <p style={{fontSize:13,color:"#636366"}}>{L.buyHint}</p>
     </details>}
   </>;
 }
@@ -187,30 +187,30 @@ function MyReceipts({token,v,lang}:{token:string;v:WorkerView;lang:Lang}){
     try{await post({token,sid:r.sid,action:"receipt_payer",id:r.id,paidBy:k});router.refresh()}catch(e){setErr(e instanceof Error?e.message:String(e))}finally{setBusy("")}}
   async function photo(r:typeof all[number]){setBusy(r.id+"p");setErr("");
     try{const d=await post({token,sid:r.sid,action:"receipt_photo",id:r.id});if(d.url)setUrls(u=>({...u,[r.id]:d.url}))}catch(e){setErr(e instanceof Error?e.message:String(e))}finally{setBusy("")}}
-  const tag=(r:typeof all[number])=>r.payer==="mine"?{t:en?"💳 my card":"💳 моя картка",c:"#7a5af8",b:"#f4f3ff"}:r.payer==="biz"?{t:en?"💼 business card":"💼 бізнес-картка",c:"#475467",b:"#f2f4f7"}:{t:en?"⚠ who paid?":"⚠ хто платив?",c:"#b42318",b:"#fef3f2"};
-  const btn=(on:boolean):React.CSSProperties=>({padding:"11px 6px",borderRadius:10,border:on?"2px solid #101828":"1px solid #d0d5dd",background:on?"#101828":"#fff",color:on?"#fff":"#344054",fontWeight:700,fontSize:14});
+  const tag=(r:typeof all[number])=>r.payer==="mine"?{t:en?"💳 my card":"💳 моя картка",c:"#0071E3",b:"rgba(0,122,255,0.10)"}:r.payer==="biz"?{t:en?"💼 business card":"💼 бізнес-картка",c:"#636366",b:"#F2F2F7"}:{t:en?"⚠ who paid?":"⚠ хто платив?",c:"#C5221F",b:"rgba(255,59,48,0.12)"};
+  const btn=(on:boolean):React.CSSProperties=>({padding:"11px 6px",borderRadius:10,border:on?"2px solid #1D1D1F":"1px solid #D1D1D6",background:on?"#1D1D1F":"#fff",color:on?"#fff":"#1D1D1F",fontWeight:700,fontSize:14});
   return <>
-    <button onClick={()=>setOpen(o=>!o)} style={{display:"block",width:"100%",textAlign:"left",border:"none",background:"#fff",borderRadius:14,padding:14,marginTop:10,boxShadow:"0 1px 3px #0001"}}>
+    <button onClick={()=>setOpen(o=>!o)} style={{display:"block",width:"100%",textAlign:"left",border:"none",background:"#fff",borderRadius:14,padding:14,marginTop:10,boxShadow:"0 1px 2px rgba(0,0,0,0.04), 0 4px 16px rgba(0,0,0,0.04)"}}>
       <small style={{display:"block",color:"#8e8e93",fontSize:13,fontWeight:500}}>🧾 {en?"My receipts":"Мої чеки"}</small>
       <b style={{display:"block",fontSize:24,fontWeight:700,marginTop:4,color:"#000"}}>{all.length} · {money(sum)}</b>
-      <small style={{display:"block",color:none?"#b42318":"#8e8e93",fontSize:12,marginTop:1}}>{en?`my card: ${mine.length} · ${money(mine.reduce((a,r)=>a+r.amount,0))}`:`з моєї картки: ${mine.length} · ${money(mine.reduce((a,r)=>a+r.amount,0))}`}{none?(en?` · ⚠ ${none} without payer`:` · ⚠ ${none} без платника`):""} · {open?(en?"hide":"сховати"):(en?"tap to open":"натисни")}</small>
+      <small style={{display:"block",color:none?"#C5221F":"#8e8e93",fontSize:12,marginTop:1}}>{en?`my card: ${mine.length} · ${money(mine.reduce((a,r)=>a+r.amount,0))}`:`з моєї картки: ${mine.length} · ${money(mine.reduce((a,r)=>a+r.amount,0))}`}{none?(en?` · ⚠ ${none} without payer`:` · ⚠ ${none} без платника`):""} · {open?(en?"hide":"сховати"):(en?"tap to open":"натисни")}</small>
     </button>
     {open&&<div style={{...card,marginTop:10,padding:0}}>
-      {err&&<div style={{padding:"10px 14px",color:"#b42318",fontSize:14}}>{err}</div>}
+      {err&&<div style={{padding:"10px 14px",color:"#C5221F",fontSize:14}}>{err}</div>}
       {all.map((r,k)=>{const g=tag(r);const on=sel===r.id;return <div key={r.sid+r.id} style={{borderTop:k?"1px solid #f2f2f7":"none"}}>
-        <button onClick={()=>setSel(on?"":r.id)} style={{display:"flex",width:"100%",justifyContent:"space-between",gap:10,alignItems:"center",padding:"12px 14px",border:"none",background:on?"#f9fafb":"transparent",textAlign:"left",color:"#000"}}>
+        <button onClick={()=>setSel(on?"":r.id)} style={{display:"flex",width:"100%",justifyContent:"space-between",gap:10,alignItems:"center",padding:"12px 14px",border:"none",background:on?"#F2F2F7":"transparent",textAlign:"left",color:"#000"}}>
           <span style={{minWidth:0}}><b style={{display:"block",fontSize:16}}>{r.store||(en?"Receipt":"Чек")}</b>
             <small style={{display:"block",color:"#8e8e93"}}>{fmtL(r.date,T[lang].loc)} · {r.where}</small>
             <small style={{display:"inline-block",marginTop:4,padding:"2px 8px",borderRadius:8,background:g.b,color:g.c,fontWeight:700}}>{g.t}</small></span>
           <b style={{flex:"none",fontSize:16}}>{money(r.amount)}</b>
         </button>
         {on&&<div style={{padding:"0 14px 14px"}}>
-          <div style={{fontSize:14,color:"#475467"}}>{en?"Card on the receipt":"Картка на чеку"}: <b>{r.card?`****${r.card}`:(en?"not read":"не прочиталась")}</b></div>
-          {r.items&&<div style={{fontSize:13,color:"#667085",marginTop:4}}>{r.items}</div>}
-          {r.pending&&<div style={{fontSize:13,color:"#b54708",marginTop:4}}>{en?"Not reviewed by the owner yet":"Власник ще не переглянув"}</div>}
-          {r.photo&&(urls[r.id]?<a href={urls[r.id]} target="_blank" rel="noreferrer"><img src={urls[r.id]} alt="" style={{display:"block",width:"100%",maxHeight:360,objectFit:"contain",borderRadius:10,marginTop:8,background:"#f2f4f7"}}/></a>
-            :<button disabled={busy===r.id+"p"} onClick={()=>photo(r)} style={{marginTop:8,border:"none",borderRadius:10,background:"rgba(47,109,246,.1)",color:"#2f6df6",fontWeight:600,fontSize:14,padding:"8px 12px"}}>{busy===r.id+"p"?"…":(en?"🖼 Show receipt photo":"🖼 Показати фото чека")}</button>)}
-          <div style={{fontSize:13,color:"#667085",marginTop:10}}>{en?"Who paid for it?":"Хто за нього платив?"}</div>
+          <div style={{fontSize:14,color:"#636366"}}>{en?"Card on the receipt":"Картка на чеку"}: <b>{r.card?`****${r.card}`:(en?"not read":"не прочиталась")}</b></div>
+          {r.items&&<div style={{fontSize:13,color:"#636366",marginTop:4}}>{r.items}</div>}
+          {r.pending&&<div style={{fontSize:13,color:"#9A5700",marginTop:4}}>{en?"Not reviewed by the owner yet":"Власник ще не переглянув"}</div>}
+          {r.photo&&(urls[r.id]?<a href={urls[r.id]} target="_blank" rel="noreferrer"><img src={urls[r.id]} alt="" style={{display:"block",width:"100%",maxHeight:360,objectFit:"contain",borderRadius:10,marginTop:8,background:"#F2F2F7"}}/></a>
+            :<button disabled={busy===r.id+"p"} onClick={()=>photo(r)} style={{marginTop:8,border:"none",borderRadius:10,background:"rgba(47,109,246,.1)",color:"#0071E3",fontWeight:600,fontSize:14,padding:"8px 12px"}}>{busy===r.id+"p"?"…":(en?"🖼 Show receipt photo":"🖼 Показати фото чека")}</button>)}
+          <div style={{fontSize:13,color:"#636366",marginTop:10}}>{en?"Who paid for it?":"Хто за нього платив?"}</div>
           <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:6,marginTop:4}}>
             <button disabled={!!busy} onClick={()=>setPayer(r,"mine")} style={btn(r.payer==="mine")}>{busy===r.id+"mine"?"…":(en?"💳 My own card":"💳 Моя картка")}</button>
             <button disabled={!!busy} onClick={()=>setPayer(r,"biz")} style={btn(r.payer==="biz")}>{busy===r.id+"biz"?"…":(en?"💼 Business card":"💼 Бізнес-картка")}</button>
@@ -231,7 +231,7 @@ function MoneyDetail({v,kind,lang,onClose}:{v:WorkerView;kind:Det;lang:Lang;onCl
   const name=(p:WorkerProject)=>`${p.client}${p.project?` — ${p.project}`:""}`;
   const row:React.CSSProperties={display:"flex",justifyContent:"space-between",gap:10,padding:"9px 0",borderTop:"1px solid #f2f2f7",fontSize:15};
   const sub:React.CSSProperties={display:"block",color:"#8e8e93",fontSize:12,marginTop:1};
-  const tot=(l:string,val:string,c?:string)=><div style={{...row,fontWeight:800,fontSize:16,borderTop:"2px solid #e5e5ea",color:c}}><span>{l}</span><span>{val}</span></div>;
+  const tot=(l:string,val:string,c?:string)=><div style={{...row,fontWeight:600,fontSize:16,borderTop:"2px solid #e5e5ea",color:c}}><span>{l}</span><span>{val}</span></div>;
   let title="",body:React.ReactNode=null;
   if(kind==="week"){
     const to=shift(wk,6);
@@ -246,8 +246,8 @@ function MoneyDetail({v,kind,lang,onClose}:{v:WorkerView;kind:Det;lang:Lang;onCl
         <button disabled={wk>=v.weekFrom} onClick={()=>setWk(shift(wk,7))} style={{border:"none",background:"#f2f2f7",borderRadius:10,padding:"8px 12px",fontWeight:700,opacity:wk>=v.weekFrom?.3:1}}>›</button>
       </div>
       {!days.length&&<div style={{color:"#8e8e93",padding:"10px 0"}}>{en?"No hours this week.":"Цього тижня годин немає."}</div>}
-      {days.map((d,k)=><div key={k} style={row}><span style={{minWidth:0}}><b>{fmtL(d.date,loc)}</b> · {name(d.p)}{d.pending&&<b style={{color:"#b54708",fontSize:12}}> · {en?"not confirmed yet":"ще не підтверджено"}</b>}{d.note&&<small style={sub}>{d.note}</small>}</span><span style={{whiteSpace:"nowrap",textAlign:"right"}}>{d.hours} {en?"h":"год"}<small style={sub}>{money(d.hours*d.p.rate)}</small></span></div>)}
-      {days.length>0&&tot(en?`Total: ${h} h`:`Разом: ${h} год`,money(e),"#079455")}
+      {days.map((d,k)=><div key={k} style={row}><span style={{minWidth:0}}><b>{fmtL(d.date,loc)}</b> · {name(d.p)}{d.pending&&<b style={{color:"#9A5700",fontSize:12}}> · {en?"not confirmed yet":"ще не підтверджено"}</b>}{d.note&&<small style={sub}>{d.note}</small>}</span><span style={{whiteSpace:"nowrap",textAlign:"right"}}>{d.hours} {en?"h":"год"}<small style={sub}>{money(d.hours*d.p.rate)}</small></span></div>)}
+      {days.length>0&&tot(en?`Total: ${h} h`:`Разом: ${h} год`,money(e),"#248A3D")}
     </>;
   }else if(kind==="hours"){
     title=en?"Hours by job":"Години по об'єктах";
@@ -257,8 +257,8 @@ function MoneyDetail({v,kind,lang,onClose}:{v:WorkerView;kind:Det;lang:Lang;onCl
   }else if(kind==="owed"){
     title=en?"What you are owed":"Що тобі винні";
     const ps=v.projects.filter(p=>Math.abs(p.owed)>0.005||p.earned||p.paid);
-    body=<>{ps.map(p=><div key={p.sid} style={row}><span style={{minWidth:0}}><b>{name(p)}</b><small style={sub}>{en?"work":"робота"} {money(p.earned)}{p.reimb>0?` + ${en?"receipts":"чеки"} ${money(p.reimb)}`:""}{p.paid>0?` − ${en?"paid":"виплачено"} ${money(p.paid)}`:""}</small></span><b style={{whiteSpace:"nowrap",color:p.owed>0.5?"#c2410c":p.owed<-0.5?"#2f6df6":"#079455"}}>{money(p.owed)}</b></div>)}
-      {tot(en?"Total owed":"Разом винні",money(v.owed),v.owed>0.5?"#c2410c":"#079455")}
+    body=<>{ps.map(p=><div key={p.sid} style={row}><span style={{minWidth:0}}><b>{name(p)}</b><small style={sub}>{en?"work":"робота"} {money(p.earned)}{p.reimb>0?` + ${en?"receipts":"чеки"} ${money(p.reimb)}`:""}{p.paid>0?` − ${en?"paid":"виплачено"} ${money(p.paid)}`:""}</small></span><b style={{whiteSpace:"nowrap",color:p.owed>0.5?"#9A5700":p.owed<-0.5?"#0071E3":"#248A3D"}}>{money(p.owed)}</b></div>)}
+      {tot(en?"Total owed":"Разом винні",money(v.owed),v.owed>0.5?"#9A5700":"#248A3D")}
       {ps.some(p=>p.owed<-0.5)&&<small style={sub}>{en?"A negative amount means you were paid ahead for that job.":"Мінус — тобі заплатили наперед за цей об'єкт."}</small>}</>;
   }else{
     title=en?"Payouts":"Виплати";
@@ -268,7 +268,7 @@ function MoneyDetail({v,kind,lang,onClose}:{v:WorkerView;kind:Det;lang:Lang;onCl
       {all.length>0&&tot(en?"Total paid":"Разом виплачено",money(v.paid))}</>;
   }
   return <div style={{...card,marginTop:10}}>
-    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}><b style={{fontSize:18}}>{title}</b><button onClick={onClose} style={{border:"none",background:"#f2f2f7",borderRadius:999,width:30,height:30,fontWeight:800}}>✕</button></div>
+    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}><b style={{fontSize:18}}>{title}</b><button onClick={onClose} style={{border:"none",background:"#f2f2f7",borderRadius:999,width:30,height:30,fontWeight:600}}>✕</button></div>
     {body}
   </div>;
 }
@@ -288,38 +288,38 @@ export default function WorkerPortal({token,v,preview}:{token:string;v:WorkerVie
   const en=lang==="en";const hr=new Date().getHours();
   const hello=en?(hr<12?"Good morning":hr<18?"Good afternoon":"Good evening"):(hr<12?"Доброго ранку":hr<18?"Добрий день":"Добрий вечір");
   const open=(sid:string,to:"w-proj"|"w-hours"|"w-media"|"w-clock"="w-proj")=>{const k=v.projects.findIndex(x=>x.sid===sid);if(k>=0)setI(k);setTimeout(()=>document.getElementById(to)?.scrollIntoView({behavior:"smooth",block:"start"}),80)};
-  const tile:React.CSSProperties={background:"#fff",borderRadius:14,padding:14,minWidth:0,boxShadow:"0 1px 3px #0001"};
+  const tile:React.CSSProperties={background:"#fff",borderRadius:14,padding:14,minWidth:0,boxShadow:"0 1px 2px rgba(0,0,0,0.04), 0 4px 16px rgba(0,0,0,0.04)"};
   const tl:React.CSSProperties={display:"block",color:"#8e8e93",fontSize:13,fontWeight:500};
   const tb:React.CSSProperties={display:"block",fontSize:24,fontWeight:700,marginTop:4,letterSpacing:"-.02em",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"};
   const ts:React.CSSProperties={display:"block",color:"#8e8e93",fontSize:12,marginTop:1};
   const h2s:React.CSSProperties={fontSize:20,margin:"20px 8px 8px",letterSpacing:"-.01em"};
-  const act:React.CSSProperties={border:"none",borderRadius:10,background:"rgba(47,109,246,.1)",color:"#2f6df6",fontWeight:600,fontSize:14,padding:"8px 12px",textDecoration:"none"};
+  const act:React.CSSProperties={border:"none",borderRadius:10,background:"rgba(47,109,246,.1)",color:"#0071E3",fontWeight:600,fontSize:14,padding:"8px 12px",textDecoration:"none"};
   return <div style={{maxWidth:560,margin:"0 auto",padding:"8px 4px 40px"}}>
-    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"8px 8px 0"}}><small style={{color:"#8e8e93",fontWeight:600}}>{v.company}</small><span style={{display:"flex",gap:4}}>{(["uk","en"] as Lang[]).map(l=><button key={l} onClick={()=>pick(l)} style={{padding:"4px 10px",borderRadius:999,border:"none",fontWeight:800,background:lang===l?"#101828":"#e5e5ea",color:lang===l?"#fff":"#101828"}}>{l==="uk"?"UA":"EN"}</button>)}</span></div>
+    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"8px 8px 0"}}><small style={{color:"#8e8e93",fontWeight:600}}>{v.company}</small><span style={{display:"flex",gap:4}}>{(["uk","en"] as Lang[]).map(l=><button key={l} onClick={()=>pick(l)} style={{padding:"4px 10px",borderRadius:999,border:"none",fontWeight:600,background:lang===l?"#1D1D1F":"#e5e5ea",color:lang===l?"#fff":"#1D1D1F"}}>{l==="uk"?"UA":"EN"}</button>)}</span></div>
     <div style={{padding:"4px 8px 0"}}>
       <small style={{color:"#8e8e93",textTransform:"uppercase",fontWeight:600,fontSize:12}}>{new Date().toLocaleDateString(L.loc,{weekday:"long",day:"numeric",month:"long"})}</small>
       <h1 style={{margin:"2px 0 0",fontSize:30,letterSpacing:"-.02em"}}>{hello}, {v.worker}</h1>
     </div>
     <div style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) minmax(0,1fr)",gap:10,marginTop:12}}>
-      <div style={{...tile,cursor:"pointer",outline:det==="week"?"2px solid #2f6df6":"none"}} onClick={()=>setDet(det==="week"?null:"week")}><small style={tl}>{en?"This week":"Цей тиждень"} ›</small><b style={{...tb,color:"#079455"}}>{money(v.week.earned)}</b><small style={ts}>{v.week.hours} {L.h} × ${v.rate}</small></div>
-      <div style={{...tile,cursor:"pointer",outline:det==="owed"?"2px solid #2f6df6":"none"}} onClick={()=>setDet(det==="owed"?null:"owed")}><small style={tl}>{en?"Owed to you":"Тобі винні"} ›</small><b style={{...tb,color:v.owed>0.5?"#c2410c":"#079455"}}>{money(v.owed)}</b>
+      <div style={{...tile,cursor:"pointer",outline:det==="week"?"2px solid #0071E3":"none"}} onClick={()=>setDet(det==="week"?null:"week")}><small style={tl}>{en?"This week":"Цей тиждень"} ›</small><b style={{...tb,color:"#248A3D"}}>{money(v.week.earned)}</b><small style={ts}>{v.week.hours} {L.h} × ${v.rate}</small></div>
+      <div style={{...tile,cursor:"pointer",outline:det==="owed"?"2px solid #0071E3":"none"}} onClick={()=>setDet(det==="owed"?null:"owed")}><small style={tl}>{en?"Owed to you":"Тобі винні"} ›</small><b style={{...tb,color:v.owed>0.5?"#9A5700":"#248A3D"}}>{money(v.owed)}</b>
         <small style={ts}>{en?"work":"робота"} {money(Math.max(0,v.owed-v.reimb))}{v.reimb>0?<> + {en?"receipts":"чеки"} {money(v.reimb)}</>:null}</small></div>
-      <div style={{...tile,cursor:"pointer",outline:det==="hours"?"2px solid #2f6df6":"none"}} onClick={()=>setDet(det==="hours"?null:"hours")}><small style={tl}>{en?"All hours":"Усього годин"} ›</small><b style={tb}>{v.hours}</b><small style={ts}>{en?"earned":"заробив"} {money(v.earned)}</small></div>
-      <div style={{...tile,cursor:"pointer",outline:det==="paid"?"2px solid #2f6df6":"none"}} onClick={()=>setDet(det==="paid"?null:"paid")}><small style={tl}>{en?"Paid out":"Виплачено"} ›</small><b style={tb}>{money(v.paid)}</b><small style={ts}>{v.lastPaid?`${en?"last":"остання"}: ${money(v.lastPaid.amount)}${v.lastPaid.method?` (${v.lastPaid.method})`:""} · ${fmtL(v.lastPaid.date,L.loc)}`:(en?"no payouts yet":"виплат ще не було")}</small></div>
+      <div style={{...tile,cursor:"pointer",outline:det==="hours"?"2px solid #0071E3":"none"}} onClick={()=>setDet(det==="hours"?null:"hours")}><small style={tl}>{en?"All hours":"Усього годин"} ›</small><b style={tb}>{v.hours}</b><small style={ts}>{en?"earned":"заробив"} {money(v.earned)}</small></div>
+      <div style={{...tile,cursor:"pointer",outline:det==="paid"?"2px solid #0071E3":"none"}} onClick={()=>setDet(det==="paid"?null:"paid")}><small style={tl}>{en?"Paid out":"Виплачено"} ›</small><b style={tb}>{money(v.paid)}</b><small style={ts}>{v.lastPaid?`${en?"last":"остання"}: ${money(v.lastPaid.amount)}${v.lastPaid.method?` (${v.lastPaid.method})`:""} · ${fmtL(v.lastPaid.date,L.loc)}`:(en?"no payouts yet":"виплат ще не було")}</small></div>
     </div>
     {det?<MoneyDetail key={det} v={v} kind={det} lang={lang} onClose={()=>setDet(null)}/>:<small style={{display:"block",color:"#8e8e93",padding:"6px 8px 0"}}>{en?"Tap a tile to see where the numbers come from.":"Натисни на плитку — побачиш, звідки ці цифри."}</small>}
     <MyReceipts token={token} v={v} lang={lang}/>
     {v.reimb>0&&<small style={{display:"block",color:"#8e8e93",padding:"6px 8px 0"}}>{en?"Receipts paid with your own card are added to what you are owed.":"Чеки, оплачені твоєю карткою, додаються до того, що тобі винні."}</small>}
 
     <GapCards token={token} gaps={v.gaps||[]} en={lang==="en"}/>
-    {v.shift&&(()=>{const pr=v.projects.find(x=>x.sid===v.shift!.sid);return <button onClick={()=>open(v.shift!.sid,"w-clock")} style={{...card,width:"100%",textAlign:"left",border:"2px solid #079455",cursor:"pointer",color:"#101828"}}>
-      🟢 <b>{en?"Shift running":"Зміна йде"}</b>{pr?` · ${pr.client}`:""} · {en?"since":"з"} {new Date(v.shift!.start).toLocaleTimeString(en?"en-US":"uk-UA",{hour:"numeric",minute:"2-digit"})} — <span style={{color:"#d92d20",fontWeight:700}}>{en?"tap to finish":"натисни, щоб закінчити"}</span></button>})()}
+    {v.shift&&(()=>{const pr=v.projects.find(x=>x.sid===v.shift!.sid);return <button onClick={()=>open(v.shift!.sid,"w-clock")} style={{...card,width:"100%",textAlign:"left",border:"2px solid #248A3D",cursor:"pointer",color:"#1D1D1F"}}>
+      🟢 <b>{en?"Shift running":"Зміна йде"}</b>{pr?` · ${pr.client}`:""} · {en?"since":"з"} {new Date(v.shift!.start).toLocaleTimeString(en?"en-US":"uk-UA",{hour:"numeric",minute:"2-digit"})} — <span style={{color:"#D70015",fontWeight:700}}>{en?"tap to finish":"натисни, щоб закінчити"}</span></button>})()}
     {v.today.length>0&&<><h2 style={h2s}>{en?"Today":"Сьогодні"}</h2>
       <div style={{...card,marginTop:0,padding:0}}>{v.today.map((j,k)=><div key={k} style={{padding:14,borderTop:k?"1px solid #f2f2f7":"none"}}>
         <b style={{fontSize:17}}>{j.client}{j.time?` · ${j.time}`:""}</b>
-        {j.title&&<div style={{fontSize:14,color:"#667085"}}>{j.title}</div>}
-        {j.address&&<div style={{fontSize:14,color:"#667085",marginTop:2}}>📍 {j.address}</div>}
-        {j.access&&<div data-notr style={{fontSize:15,marginTop:6,padding:"8px 10px",borderRadius:10,background:"#fffaeb",border:"1px solid #fedf89",color:"#101828"}}>🔑 <b>{en?"How to get in":"Як зайти"}:</b> {j.access}</div>}
+        {j.title&&<div style={{fontSize:14,color:"#636366"}}>{j.title}</div>}
+        {j.address&&<div style={{fontSize:14,color:"#636366",marginTop:2}}>📍 {j.address}</div>}
+        {j.access&&<div data-notr style={{fontSize:15,marginTop:6,padding:"8px 10px",borderRadius:10,background:"rgba(255,149,0,0.14)",border:"1px solid rgba(255,149,0,0.28)",color:"#1D1D1F"}}>🔑 <b>{en?"How to get in":"Як зайти"}:</b> {j.access}</div>}
         <div style={{display:"flex",flexWrap:"wrap",gap:8,marginTop:8}}>
           {j.address&&<a style={act} href={`https://maps.apple.com/?daddr=${encodeURIComponent(j.address)}`} target="_blank" rel="noreferrer">🧭 {en?"Route":"Маршрут"}</a>}
           {j.sid&&<button style={act} onClick={()=>open(j.sid,"w-clock")}>📍 {v.shift?.sid===j.sid?(en?"Finish work":"Закінчити роботу"):(en?"Start work":"Почав роботу")}</button>}
@@ -329,11 +329,11 @@ export default function WorkerPortal({token,v,preview}:{token:string;v:WorkerVie
       </div>)}</div></>}
     {v.soon.length>0&&<><h2 style={h2s}>{en?"Coming up":"Найближчі роботи"}</h2>
       <div style={{...card,marginTop:0,padding:0}}>{v.soon.map((j,k)=><div key={k} style={{padding:"12px 14px",borderTop:k?"1px solid #f2f2f7":"none",display:"flex",justifyContent:"space-between",gap:10,alignItems:"center"}}>
-        <span style={{minWidth:0}}><b>{j.client}</b>{j.title&&<div style={{fontSize:13,color:"#667085"}}>{j.title}</div>}</span>
-        <span style={{flex:"none",background:"#e8f0fe",color:"#2f6df6",borderRadius:999,padding:"4px 10px",fontWeight:700,fontSize:13}}>{fmtL(j.start,L.loc)}{j.time?` · ${j.time}`:""}</span>
+        <span style={{minWidth:0}}><b>{j.client}</b>{j.title&&<div style={{fontSize:13,color:"#636366"}}>{j.title}</div>}</span>
+        <span style={{flex:"none",background:"rgba(0,122,255,0.10)",color:"#0071E3",borderRadius:999,padding:"4px 10px",fontWeight:700,fontSize:13}}>{fmtL(j.start,L.loc)}{j.time?` · ${j.time}`:""}</span>
       </div>)}</div></>}
     <h2 id="w-proj" style={h2s}>{en?"My jobs":"Мої об'єкти"}</h2>
-    {v.projects.length>1&&<div style={{display:"flex",gap:6,marginTop:0,flexWrap:"wrap"}}>{v.projects.map((x,k)=><button key={x.sid} onClick={()=>setI(k)} style={{padding:"8px 12px",borderRadius:999,border:"none",fontWeight:700,background:k===i?"#2563eb":"#eef2f7",color:k===i?"#fff":"#101828",textAlign:"left",lineHeight:1.2}}>{x.client}{v.projects.filter(y=>y.client===x.client).length>1&&x.project?<small style={{display:"block",fontWeight:500,fontSize:12,opacity:.85}}>{String(x.project).trim().slice(0,28)}</small>:null}</button>)}</div>}
+    {v.projects.length>1&&<div style={{display:"flex",gap:6,marginTop:0,flexWrap:"wrap"}}>{v.projects.map((x,k)=><button key={x.sid} onClick={()=>setI(k)} style={{padding:"8px 12px",borderRadius:999,border:"none",fontWeight:700,background:k===i?"#0071E3":"#F2F2F7",color:k===i?"#fff":"#1D1D1F",textAlign:"left",lineHeight:1.2}}>{x.client}{v.projects.filter(y=>y.client===x.client).length>1&&x.project?<small style={{display:"block",fontWeight:500,fontSize:12,opacity:.85}}>{String(x.project).trim().slice(0,28)}</small>:null}</button>)}</div>}
     {p?<Project key={p.sid+lang} token={token} p={p} lang={lang} worker={v.worker} shift={v.shift}/>:<div style={card}>{L.none}</div>}
   </div>;
 }
@@ -370,25 +370,25 @@ function ShiftClock({token,sid,shift,en,address}:{token:string;sid:string;shift:
   const mins=here?Math.max(0,Math.round((now-new Date(shift!.start).getTime())/60000)):0;
   const dur=`${Math.floor(mins/60)} ${en?"h":"год"} ${mins%60} ${en?"min":"хв"}`;
   const startT=here?new Date(shift!.start).toLocaleTimeString(en?"en-US":"uk-UA",{hour:"numeric",minute:"2-digit"}):"";
-  const btn={display:"block",width:"100%",padding:16,borderRadius:14,border:"none",fontWeight:800,fontSize:18,color:"#fff",cursor:"pointer"} as const;
-  return <div id="w-clock" style={{...card,border:here?"2px solid #079455":undefined}}>
+  const btn={display:"block",width:"100%",padding:16,borderRadius:14,border:"none",fontWeight:600,fontSize:18,color:"#fff",cursor:"pointer"} as const;
+  return <div id="w-clock" style={{...card,border:here?"2px solid #248A3D":undefined}}>
     <h3 style={{marginTop:0}}>{en?"📍 Time clock":"📍 Робочий час"}</h3>
-    {other?<p style={{margin:0,color:"#b54708"}}>{en?"Your shift is running on another job. Finish it there first.":"Зміна йде на іншому об'єкті — спершу закінчи її там."}</p>
+    {other?<p style={{margin:0,color:"#9A5700"}}>{en?"Your shift is running on another job. Finish it there first.":"Зміна йде на іншому об'єкті — спершу закінчи її там."}</p>
     :here?<>
-      <p style={{margin:"0 0 10px",fontSize:16}}>🟢 {en?"Working since":"Працюєш з"} <b>{startT}</b> · <b>{dur}</b>{shift!.dist!=null&&shift!.dist>250?<span style={{color:"#b54708"}}> · {en?"far from the job address":"далеко від адреси об'єкта"}</span>:null}</p>
+      <p style={{margin:"0 0 10px",fontSize:16}}>🟢 {en?"Working since":"Працюєш з"} <b>{startT}</b> · <b>{dur}</b>{shift!.dist!=null&&shift!.dist>250?<span style={{color:"#9A5700"}}> · {en?"far from the job address":"далеко від адреси об'єкта"}</span>:null}</p>
       <label style={{display:"flex",gap:8,alignItems:"center",fontSize:15,marginBottom:8}}><input type="checkbox" checked={lunch} onChange={e=>setLunch(e.target.checked)} style={{width:20,height:20}}/>{en?"Subtract 30 min lunch":"Мінус 30 хв обід"}</label>
-      {need&&<input type="number" step="0.25" min="0.25" max="16" value={manual} onChange={e=>setManual(e.target.value)} placeholder={en?"hours actually worked":"скільки годин реально працював"} style={{width:"100%",padding:10,borderRadius:10,border:"1px solid #d0d5dd",fontSize:16,marginBottom:8}}/>}
-      <button disabled={busy||(need&&!manual)} onClick={()=>go("clock_out")} style={{...btn,background:"#d92d20"}}>{busy?"…":en?"⏹ Finished work":"⏹ Закінчив роботу"}</button>
+      {need&&<input type="number" step="0.25" min="0.25" max="16" value={manual} onChange={e=>setManual(e.target.value)} placeholder={en?"hours actually worked":"скільки годин реально працював"} style={{width:"100%",padding:10,borderRadius:10,border:"1px solid #D1D1D6",fontSize:16,marginBottom:8}}/>}
+      <button disabled={busy||(need&&!manual)} onClick={()=>go("clock_out")} style={{...btn,background:"#D70015"}}>{busy?"…":en?"⏹ Finished work":"⏹ Закінчив роботу"}</button>
     </>:<>
-      <p style={{margin:"0 0 10px",fontSize:14,color:"#667085"}}>{en?"Tap when you start and when you finish — hours are counted automatically. Location must be on; it is saved only at these two moments.":"Натисни, коли почав і коли закінчив, і години порахуються самі. Потрібен доступ до місця — воно записується лише в ці два моменти."}{address?"":(en?" (No job address yet — location will be saved without checking.)":" (Адреси об'єкта нема — місце запишеться без перевірки.)")}</p>
-      <button disabled={busy} onClick={()=>go("clock_in")} style={{...btn,background:"#079455"}}>{busy?"…":en?"▶ Started work":"▶ Почав роботу"}</button>
-      {denied&&<div style={{marginTop:10,padding:12,borderRadius:12,background:"#fffaeb",border:"1px solid #fedf89",fontSize:14,lineHeight:1.5}}>
+      <p style={{margin:"0 0 10px",fontSize:14,color:"#636366"}}>{en?"Tap when you start and when you finish — hours are counted automatically. Location must be on; it is saved only at these two moments.":"Натисни, коли почав і коли закінчив, і години порахуються самі. Потрібен доступ до місця — воно записується лише в ці два моменти."}{address?"":(en?" (No job address yet — location will be saved without checking.)":" (Адреси об'єкта нема — місце запишеться без перевірки.)")}</p>
+      <button disabled={busy} onClick={()=>go("clock_in")} style={{...btn,background:"#248A3D"}}>{busy?"…":en?"▶ Started work":"▶ Почав роботу"}</button>
+      {denied&&<div style={{marginTop:10,padding:12,borderRadius:12,background:"rgba(255,149,0,0.14)",border:"1px solid rgba(255,149,0,0.28)",fontSize:14,lineHeight:1.5}}>
         <b>{en?"📍 Location is turned off for this page":"📍 Доступ до місця вимкнено"}</b>
         <ol style={{margin:"6px 0 0",paddingLeft:18}}>{(en?["Open Settings → Privacy & Security → Location Services — turn it On.","Scroll down to Safari Websites → choose “While Using the App”.","Come back here and tap “▶ Started work” again."]
           :["Відкрий Налаштування → Конфіденційність і безпека → Служби локації — увімкни.","Прокрути вниз до «Веб-сайти Safari» → вибери «Під час використання».","Повернись сюди й натисни «▶ Почав роботу» ще раз."]).map((t,k)=><li key={k}>{t}</li>)}</ol>
-        <small style={{color:"#667085"}}>{en?"Location is saved only when you tap Start and Finish — nobody tracks you in between.":"Місце записується тільки коли натискаєш «Почав» і «Закінчив» — між ними ніхто не стежить."}</small>
+        <small style={{color:"#636366"}}>{en?"Location is saved only when you tap Start and Finish — nobody tracks you in between.":"Місце записується тільки коли натискаєш «Почав» і «Закінчив» — між ними ніхто не стежить."}</small>
       </div>}
-      {fails>=2&&!denied&&<button disabled={busy} onClick={()=>go("clock_in",true)} style={{...btn,marginTop:8,background:"#fff",color:"#b54708",border:"1px solid #b54708",fontSize:15}}>{en?"Start without location (the owner will see ⚠️)":"Почати без місця (власник побачить ⚠️)"}</button>}
+      {fails>=2&&!denied&&<button disabled={busy} onClick={()=>go("clock_in",true)} style={{...btn,marginTop:8,background:"#fff",color:"#9A5700",border:"1px solid #9A5700",fontSize:15}}>{en?"Start without location (the owner will see ⚠️)":"Почати без місця (власник побачить ⚠️)"}</button>}
     </>}
     {msg&&<p style={{margin:"8px 0 0",fontSize:14}}>{msg}</p>}
   </div>;
@@ -401,14 +401,14 @@ function GapCards({token,gaps,en}:{token:string;gaps:NonNullable<WorkerView["gap
   const left=gaps.filter(g=>!done.includes(g.id));if(!left.length)return null;
   async function ans(id:string,count:boolean){setBusy(id);setErr("");try{await post({token,action:"gap_answer",id,count});setDone(d=>[...d,id])}catch(e){setErr(e instanceof Error?e.message:String(e))}finally{setBusy("")}}
   const b:React.CSSProperties={flex:1,border:"none",borderRadius:12,padding:"12px 10px",fontWeight:700,fontSize:15};
-  return <>{left.map(g=><div key={g.id} style={{...card,border:"2px solid #f79009"}}>
+  return <>{left.map(g=><div key={g.id} style={{...card,border:"2px solid #FF9500"}}>
     <b style={{fontSize:16}}>⏸ {en?`You were off site ${tm(g.from)}–${tm(g.to)} (${g.min} min)`:`Тебе не було на об'єкті ${tm(g.from)}–${tm(g.to)} (${g.min} хв)`}</b>
     {g.client&&<div style={{color:"#8e8e93",fontSize:13,marginTop:2}}>{g.client}</div>}
-    <div style={{color:"#475467",fontSize:14,margin:"6px 0 10px"}}>{en?"Count this time in your workday?":"Рахувати цей час у робочий день?"}</div>
+    <div style={{color:"#636366",fontSize:14,margin:"6px 0 10px"}}>{en?"Count this time in your workday?":"Рахувати цей час у робочий день?"}</div>
     <div style={{display:"flex",gap:8}}>
-      <button disabled={busy===g.id} onClick={()=>ans(g.id,true)} style={{...b,background:"#079455",color:"#fff"}}>🛒 {en?"Work (materials)":"Так, по роботі"}</button>
-      <button disabled={busy===g.id} onClick={()=>ans(g.id,false)} style={{...b,background:"#f2f4f7",color:"#344054"}}>🍔 {en?"Lunch / personal":"Ні, обід / особисте"}</button>
+      <button disabled={busy===g.id} onClick={()=>ans(g.id,true)} style={{...b,background:"#248A3D",color:"#fff"}}>🛒 {en?"Work (materials)":"Так, по роботі"}</button>
+      <button disabled={busy===g.id} onClick={()=>ans(g.id,false)} style={{...b,background:"#F2F2F7",color:"#1D1D1F"}}>🍔 {en?"Lunch / personal":"Ні, обід / особисте"}</button>
     </div>
-    {err&&<div style={{color:"#b42318",fontSize:13,marginTop:6}}>{err}</div>}
+    {err&&<div style={{color:"#C5221F",fontSize:13,marginTop:6}}>{err}</div>}
   </div>)}</>;
 }

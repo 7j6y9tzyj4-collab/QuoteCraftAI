@@ -157,3 +157,19 @@ body:has(.shell.app.apple) .qcToast.warn { box-shadow: inset 4px 0 0 #FF9500, 0 
 @keyframes qmDlgIn { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .qmDlgBack { animation: none; } }
 @media print { .qmDlgBack { display: none; } }
+
+/* ---- helper cabinet and client pages (/w, /q): same family — system font, demo background, cards, type ---- */
+body:has(> main.shared) { background: #F5F5F7; }
+main.shared { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", system-ui, sans-serif; color: #1D1D1F; -webkit-font-smoothing: antialiased; font-size: 17px; line-height: 1.35; }
+main.shared .sharedCard { border: none; border-radius: 18px; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 16px rgba(0, 0, 0, 0.04); }
+main.shared .sharedHead h1 { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.12; }
+main.shared .sharedHead p, main.shared .sharedNote { color: #636366; }
+main.shared .sharedEyebrow, main.shared .eyebrow { font-size: 13px; font-weight: 400; letter-spacing: 0.02em; text-transform: uppercase; color: #636366; }
+main.shared .sharedTable th { font-size: 13px; font-weight: 400; color: #636366; letter-spacing: 0.02em; }
+main.shared .sharedTable th, main.shared .sharedTable td { border-bottom: 1px solid rgba(60, 60, 67, 0.14); font-size: 15px; font-variant-numeric: tabular-nums; }
+main.shared .sharedTotals div { font-variant-numeric: tabular-nums; }
+main.shared .sharedTotals .grand { border-top: 1px solid rgba(60, 60, 67, 0.14); font-weight: 700; }
+main.shared .primary { background: #0071E3; color: #fff; border: none; border-radius: 14px; min-height: 50px; padding: 0 16px; font-size: 17px; font-weight: 600; }
+main.shared .secondary { background: rgba(0, 122, 255, 0.10); color: #0066CC; border: none; border-radius: 12px; min-height: 44px; padding: 0 14px; font-size: 15px; font-weight: 600; }
+main.shared input:where(:not([type=checkbox], [type=radio], [type=file])), main.shared textarea, main.shared select { background: #F2F2F7; border: none; border-radius: 12px; min-height: 44px; padding: 10px 12px; font-size: 17px; }
+@media print { body:has(> main.shared) { background: #fff; } main.shared .sharedCard { box-shadow: none; } }
