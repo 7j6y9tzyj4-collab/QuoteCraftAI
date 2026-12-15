@@ -68,7 +68,7 @@ export type Statement={
   /** виплати помічникам */
   payouts?:Payout[];
   /** фото роботи (від мене або помічника за посиланням) */
-  photos?:{id:string;/** id запису помічника (worker_inbox) */inbox?:string;path:string;date:string;by?:string;note?:string;at?:string}[];
+  photos?:{id:string;/** id запису помічника (worker_inbox) */inbox?:string;path:string;date:string;by?:string;note?:string;at?:string;/** "before / after" pair: the after photo points at its before photo */kind?:"before"|"after";pair?:string}[];
   /** матеріали в рахунку: "receipts" — клієнт платить рівно за чеками (за замовчуванням);
    *  "estimate" — фіксовано за естімейтом (matPlan): більше — доплата клієнту, менше — різниця моя;
    *  "included" — ціна «під ключ»: матеріали вже в ціні роботи, клієнту не додаються, чеки — мої витрати */
