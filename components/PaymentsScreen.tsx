@@ -974,10 +974,10 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
          const pct=t.total>0?Math.min(100,Math.round(t.paid/t.total*100)):null;
          return <button key={s.id} className="qm2-pcard" onClick={()=>{setOpenId(s.id);setMsg("")}}>
            <div className="qm2-pcard-top">
-             <div style={{minWidth:0}}>
+             <div style={{minWidth:0,flex:1}}>
                <h3>{s.project||"Проєкт"}</h3>
                <div className="qm2-row-sub">{s.client||"Без імені"}</div>
-               {addr&&<div className="qm2-row-sub" style={{display:"flex",alignItems:"center",gap:4}}><MapPin size={13}/>{addr}</div>}
+               {addr&&<div className="qm2-row-sub" style={{display:"flex",alignItems:"center",gap:4,minWidth:0}}><MapPin size={13} style={{flex:"none"}}/><span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{String(addr).trim()}</span></div>}
              </div>
              <Badge tone={TONE[st]}>{m.label}{st==="planned"&&start?` · з ${shortDate(start)}`:""}</Badge>
            </div>
@@ -987,7 +987,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
              <div><span>Залишок</span><b>{m0(t.balance)}</b></div>
            </div>
            {pct!==null&&<div style={{marginTop:12}}>
-             <div className="qm2-row-sub" style={{display:"flex",justifyContent:"space-between",gap:8}}><span>Оплачено{pr.cost>0&&pr.margin!==null?` · прибуток ${money(pr.profit)} · ${pr.margin}%`:""}{st==="done"&&jr.hours>0?` · ${money(jr.rate)}/год`:""}</span><span className="qm2-num">{pct}%</span></div>
+             <div className="qm2-row-sub" style={{display:"flex",justifyContent:"space-between",gap:8}}><span>Оплачено{pr.cost>0&&pr.margin!==null?` · прибуток ${money0(pr.profit)} · ${pr.margin}%`:""}{st==="done"&&jr.hours>0?` · ${money0(jr.rate)}/год`:""}</span><span className="qm2-num">{pct}%</span></div>
              <div className="qm2-progress" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}><i style={{width:`${pct}%`,background:pr.low?"var(--red)":undefined}}/></div>
            </div>}
          </button>})}
