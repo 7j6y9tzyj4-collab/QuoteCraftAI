@@ -256,3 +256,45 @@ main.shared .qmroot summary { min-height: 32px; }
 .shell.app.apple .qmCoSum { font-variant-numeric: tabular-nums; font-size: 17px; white-space: nowrap; }
 .shell.app.apple .qmCoChev { color: #C7C7CC; font-size: 22px; line-height: 1; transition: transform .15s; }
 .shell.app.apple .qmCoChev[data-on] { transform: rotate(90deg); }
+
+/* ---- Client invoice (app/q/[token]/InvoiceView.tsx): QuoteMaister 2.0 layout — header, money card, rows that open, how to pay ---- */
+main.shared .invPage { max-width: 640px; margin: 0 auto; font-variant-numeric: tabular-nums; }
+main.shared .invHead h1 { font-size: 30px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.12; margin: 4px 0 4px; }
+main.shared .invHead p { margin: 0; color: #636366; font-size: 15px; }
+main.shared .invHead strong, main.shared .invPage b { font-weight: 600; }
+main.shared .invFin { margin-top: 16px; padding: 20px; border-radius: 22px; background: #141A2B; color: #fff; display: flex; flex-direction: column; gap: 2px; }
+main.shared .invFinLabel { font-size: 13px; color: rgba(255, 255, 255, 0.68); }
+main.shared .invFinBig { font-size: 36px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; }
+main.shared .invFinGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 12px; margin-top: 14px; padding-top: 14px; border-top: 1px solid rgba(255, 255, 255, 0.14); }
+main.shared .invFinGrid div { display: flex; flex-direction: column; gap: 2px; }
+main.shared .invFinGrid b { font-size: 19px; }
+main.shared .invOk { margin-top: 12px; padding: 14px 16px; border-radius: 16px; background: rgba(52, 199, 89, 0.14); color: #1B7A34; font-size: 15px; }
+main.shared .invCaption { margin: 22px 4px 8px; font-size: 13px; font-weight: 400; letter-spacing: 0.02em; text-transform: uppercase; color: #636366; }
+main.shared .invCard { margin-top: 12px; background: #fff; border-radius: 18px; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 16px rgba(0, 0, 0, 0.04); overflow: hidden; }
+main.shared .invCaption + .invCard { margin-top: 0; }
+main.shared .invRow + .invRow { border-top: 1px solid rgba(60, 60, 67, 0.14); }
+main.shared .invRow > summary, main.shared .invRow.invPlain, main.shared .invZelle { display: flex; align-items: center; gap: 10px; min-height: 60px; padding: 10px 16px; }
+main.shared .invRow > summary { cursor: pointer; list-style: none; }
+main.shared .invRow > summary::-webkit-details-marker, main.shared .invMore > summary::-webkit-details-marker { display: none; }
+main.shared .invRowMain { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+main.shared .invRowMain b { font-size: 17px; }
+main.shared .invRowMain small, main.shared .invRecTop small { font-size: 14px; color: #636366; }
+main.shared .invNum { font-size: 17px; white-space: nowrap; text-align: right; }
+main.shared .invChev { color: #C7C7CC; flex: none; transition: transform .15s; }
+main.shared .invRow[open] > summary .invChev { transform: rotate(90deg); }
+main.shared .invBody { padding: 0 16px 6px; }
+main.shared .invLine, main.shared .invRec { padding: 10px 0; border-top: 1px solid rgba(60, 60, 67, 0.14); font-size: 15px; }
+main.shared .invRecTop { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+main.shared .invRecTop > span:first-child { min-width: 0; }
+main.shared .invRecTop b + small { display: block; }
+main.shared .invRecTop .invNum { font-size: 15px; }
+main.shared .invRec p { margin: 4px 0 0; color: #636366; font-size: 14px; line-height: 1.35; }
+main.shared .invRec a, main.shared .invMore > summary { display: inline-block; margin-top: 6px; color: #0066CC; font-size: 14px; cursor: pointer; list-style: none; text-decoration: none; }
+main.shared .invSub > div { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; font-size: 14px; color: #636366; border-top: 1px solid rgba(60, 60, 67, 0.10); }
+main.shared .invSub > div > span:last-child { white-space: nowrap; }
+main.shared .invPay > div:first-child:not(.invZelle) { margin: 0 !important; border: none !important; border-radius: 0 !important; border-bottom: 1px solid rgba(60, 60, 67, 0.14) !important; }
+main.shared .invPay > p { margin: 0; padding: 0 16px 14px; font-size: 14px; color: #636366; line-height: 1.35; }
+main.shared .invZelle b { font-size: 19px; }
+main.shared .invCopy { background: rgba(0, 122, 255, 0.10); color: #0066CC; border: none; border-radius: 12px; min-height: 36px; padding: 0 14px; font-size: 15px; font-weight: 600; cursor: pointer; flex: none; }
+main.shared .invNotes { margin: 16px 4px 0; white-space: pre-wrap; font-size: 13px; color: #636366; line-height: 1.4; }
+@media print { main.shared .invFin { background: #fff; color: #000; border: 1px solid #999; } main.shared .invFinLabel { color: #444; } main.shared .invCard { box-shadow: none; border: 1px solid #ccc; } }

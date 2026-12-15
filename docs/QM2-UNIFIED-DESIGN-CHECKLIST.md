@@ -69,3 +69,4 @@ Legend: [x] done · [~] unified by the global layer, own markup still old · [ ]
 - [ ] Owner's pass on real data on the iPhone
 - [ ] No old look left, no needless duplicates, every function reachable
 - [ ] Data and money figures unchanged; unit tests and build green
+- [x] Client invoice (/q, kind=invoice): header, money card (Due now vs Balance due when a partial payment is set), Work / Materials / Payments received as rows that open, pending change orders, "How to pay" with a Copy button for Zelle, one date format. Same figures as before (d.totals / d.due). Other client pages (estimate, change order, sign-off, client portal) still use the earlier palette-only pass.

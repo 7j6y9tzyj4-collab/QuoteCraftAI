@@ -1,4 +1,5 @@
 import PayButton from "./PayButton";
+import CopyText from "./CopyText";
 /** без підключеного Stripe: картка — за окремим посиланням, з комісією Stripe */
 export const CARD_NOTE="You can also pay by credit/debit card through a secure payment link (a 2.9% + $0.30 card processing fee applies) — just ask and we'll send it.";
 const money=(n:number)=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(n||0);
@@ -13,51 +14,80 @@ export type InvoiceData={logo?:string;company:string;contact:string;client:strin
 // Рахунок для клієнта: робота + матеріали за чеками − оплати = залишок. Цифри завжди свіжі з Оплат.
 /** рядок без ціни: «no charge» → Included, інакше «—» (ціна буде пізніше) */
 const amt=(x:{description:string;amount:number})=>x.amount?money(x.amount):/no charge/i.test(x.description)?"Included":"—";
+/** one date format on the whole page: "Dec 5, 2026" (stored dates come as 12/05/2026 or 2026-12-05) */
+const fmtDate=(v:string)=>{const s=String(v||"").trim();let m=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);let d:Date|null=null;
+  if(m)d=new Date(Number(m[3]),Number(m[1])-1,Number(m[2]));else{m=s.match(/^(\d{4})-(\d{2})-(\d{2})/);if(m)d=new Date(Number(m[1]),Number(m[2])-1,Number(m[3]))}
+  return d&&!isNaN(d.getTime())?d.toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"}):s};
+const Chev=()=><svg className="invChev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="m9 18 6-6-6-6"/></svg>;
+const Sub=({rows}:{rows:{description:string;amount:number}[]})=><div className="invSub">{rows.map((x,j)=><div key={j}><span>{x.description}</span><span>{amt(x)}</span></div>)}</div>;
+
+// Layout only: money card on top, then Work / Materials / Payments as rows that open on tap, then how to pay.
+// Every figure comes from d.totals / d.due exactly as before; nothing is recalculated here.
 export default function InvoiceView({d}:{d:InvoiceData}){
   const t=d.totals;const due=d.due||{now:Math.max(0,t.balance),partial:false};const pay=due.now;
+  const showRec=d.receipts.length>0&&!t.included&&(!t.fixed||(t.matOver||0)>0);
+  const recList=<div className="invBody">{d.receipts.map((r,i)=><div key={i} className="invRec">
+    <div className="invRecTop"><span><b>{r.store||"Receipt"}</b><small>{fmtDate(r.date)}</small></span><span className="invNum">{money(r.amount)}</span></div>
+    {r.items&&<p>{r.items}</p>}
+    {r.photo&&<a href={r.photo} target="_blank" rel="noreferrer">View receipt photo</a>}
+  </div>)}</div>;
   return <>
-    <div className="sharedHead"><div>
-      {d.logo&&<img src={d.logo} alt="" style={{height:52,maxWidth:200,objectFit:"contain",display:"block",marginBottom:8}}/>}<span className="sharedEyebrow">{d.company}</span>
-      <h1>Invoice — {d.project||"Project"}</h1>
-      {d.client&&<p>Client: <strong>{d.client}</strong></p>}
-      <p>Updated: {d.date}</p>
-      {d.contact&&<p>{d.contact}</p>}
-    </div></div>
-    <h3>Work</h3>
-    <table className="sharedTable"><tbody>{d.labor.map((l,i)=><tr key={i}><td>{l.details?.length
-        ?<details><summary style={{cursor:"pointer"}}>{l.description} <span style={{color:"#0066CC",fontSize:13,whiteSpace:"nowrap"}}>· View breakdown</span></summary>
-          <table style={{width:"100%",marginTop:6,fontSize:13,color:"#636366",borderCollapse:"collapse"}}><tbody>{l.details.map((x,j)=><tr key={j}><td style={{padding:"4px 8px 4px 0",borderTop:"1px solid rgba(60,60,67,0.14)"}}>{x.description}</td><td style={{padding:"4px 0",borderTop:"1px solid rgba(60,60,67,0.14)",textAlign:"right",whiteSpace:"nowrap"}}>{amt(x)}</td></tr>)}</tbody></table>
-        </details>
-        :l.description}</td><td style={{textAlign:"right",verticalAlign:"top"}}>{l.amount?<>{l.amount<0?"−":""}{money(Math.abs(l.amount))}</>:amt(l)}</td></tr>)}</tbody></table>
-    {d.receipts.length>0&&!t.included&&(!t.fixed||(t.matOver||0)>0)&&<details style={{marginTop:20,border:"1px solid #D1D1D6",borderRadius:14,padding:"12px 14px"}}>
-      <summary style={{cursor:"pointer",fontWeight:700}}><span style={{display:"inline-flex",width:"calc(100% - 20px)",justifyContent:"space-between",gap:8}}><span>{t.fixed?"Materials — store receipts (over the estimate)":"Materials (store receipts)"} · {d.receipts.length} <span style={{color:"#0066CC",fontWeight:600,fontSize:14}}>View all</span></span><span>{money(d.receipts.reduce((a,r)=>a+r.amount,0))}</span></span></summary>
-      <table className="sharedTable" style={{marginTop:10}}><tbody>{d.receipts.map((r,i)=><tr key={i}><td><strong>{r.store||"Receipt"}</strong> · {r.date}{r.items&&<div className="sharedNote">{r.items}</div>}{r.photo&&<a href={r.photo} target="_blank" rel="noreferrer" style={{fontSize:13}}>View receipt</a>}</td><td style={{textAlign:"right"}}>{money(r.amount)}</td></tr>)}</tbody></table></details>}
-    {(d.pending||[]).length>0&&<><h3 style={{marginTop:20}}>Change orders awaiting your approval</h3>
-      <p style={{fontSize:13,color:"#636366",margin:"0 0 8px"}}>Not included in the total below until approved.</p>
-      {d.pending!.map((c,i)=><details key={i} style={{border:"1px dashed #D1D1D6",borderRadius:14,padding:"10px 14px",marginBottom:8}}>
-        <summary style={{cursor:"pointer"}}><span style={{display:"inline-flex",width:"calc(100% - 20px)",justifyContent:"space-between",gap:8}}><span>Change order #{c.no}{c.title?` — ${c.title}`:""} <span style={{color:"#0066CC",fontSize:13}}>View</span></span><b>{money(c.total)}</b></span></summary>
-        <table style={{width:"100%",marginTop:6,fontSize:13,color:"#636366",borderCollapse:"collapse"}}><tbody>{c.lines.map((x,j)=><tr key={j}><td style={{padding:"4px 8px 4px 0",borderTop:"1px solid rgba(60,60,67,0.14)"}}>{x.description}</td><td style={{padding:"4px 0",borderTop:"1px solid rgba(60,60,67,0.14)",textAlign:"right",whiteSpace:"nowrap"}}>{amt(x)}</td></tr>)}</tbody></table>
-      </details>)}</>}
-    {d.payments.length>0&&<><h3 style={{marginTop:20}}>Payments received</h3>
-      <table className="sharedTable"><tbody>{d.payments.map((p,i)=><tr key={i}><td>{p.date} · {p.method}</td><td style={{textAlign:"right"}}>−{money(p.amount)}</td></tr>)}</tbody></table></>}
-    <div className="sharedTotals" style={{marginTop:16}}>
-      <div><span>Work</span><span>{money(t.labor)}</span></div>
-      {t.fixed?<><div><span>Materials (per estimate)</span><span>{money(t.matPlan||0)}</span></div>{(t.matOver||0)>0&&<div><span>Additional materials (over estimate)</span><span>{money(t.matOver||0)}</span></div>}</>
-        :t.included?<div><span>Materials</span><span>Included</span></div>
-        :<div><span>Materials</span><span>{money(t.materials)}</span></div>}
-      {(t.matFee||0)>0&&<div><span>Material purchasing &amp; delivery ({t.matFeePct}% of materials)</span><span>{money(t.matFee||0)}</span></div>}
-      <div><span>Total</span><span>{money(t.total)}</span></div>
-      <div><span>Paid</span><span>−{money(t.paid)}</span></div>
-      <div className={due.partial?"":"grand"}><span>{t.balance>=0?"Balance due":"Credit"}</span><span>{money(Math.abs(t.balance))}</span></div>
-      {due.partial&&<><div className="grand"><span>Due now</span><span>{money(due.now)}</span></div>
-        <div><span style={{color:"#636366"}}>The rest is due when the work is finished (final invoice at the end)</span><span/></div></>}
+    <div className="invHead">
+      {d.logo&&<img src={d.logo} alt="" style={{height:48,maxWidth:200,objectFit:"contain",display:"block",marginBottom:10}}/>}
+      <span className="sharedEyebrow">{d.company}</span>
+      <h1>{d.project||"Project"}</h1>
+      <p>Invoice{d.client?<> for <strong>{d.client}</strong></>:null} · Updated {fmtDate(d.date)}</p>
     </div>
-    {d.paid&&<div style={{marginTop:16,padding:16,borderRadius:14,background:"rgba(52,199,89,0.14)",color:"#1B7A34"}}>✓ Thank you! Your payment was received. It may take a minute to show here (bank transfers take a few business days).</div>}
-    {pay>0.005&&d.payToken&&<PayButton token={d.payToken} now={pay} full={Math.max(0,t.balance)}/>}
-    {pay>0.005&&d.zelle&&<div style={{marginTop:16,padding:16,borderRadius:14,border:"1px solid #D1D1D6"}}>
-      <p style={{margin:0,fontSize:15}}>{d.payToken?"Or send ":"Please send "}<b>{money(pay)}</b> via <b>Zelle</b> to <b style={{userSelect:"all"}}>{d.zelle}</b>.</p>
-      <p style={{margin:"6px 0 0",fontSize:13,color:"#636366"}}>Check or cash is also accepted. {d.payToken?"":CARD_NOTE} Thank you!</p></div>}
-    {t.balance<=0.005&&<div style={{marginTop:16,padding:16,borderRadius:14,background:"rgba(52,199,89,0.14)",color:"#1B7A34"}}>✓ Paid in full. Thank you!</div>}
-    {d.notes&&<p style={{whiteSpace:"pre-wrap",fontSize:13,color:"#636366",marginTop:16}}>{d.notes}</p>}
+
+    <section className="invFin" aria-label="Invoice summary">
+      <span className="invFinLabel">{t.balance<-0.005?"Credit":due.partial?"Due now":"Balance due"}</span>
+      <b className="invFinBig">{money(t.balance<-0.005?Math.abs(t.balance):due.partial?due.now:Math.max(0,t.balance))}</b>
+      {due.partial&&<span className="invFinLabel">The rest is due when the work is finished (final invoice at the end)</span>}
+      <div className="invFinGrid">
+        <div><span className="invFinLabel">Total</span><b>{money(t.total)}</b></div>
+        <div><span className="invFinLabel">Paid</span><b>{money(t.paid)}</b></div>
+        {due.partial&&<div><span className="invFinLabel">Balance due</span><b>{money(Math.abs(t.balance))}</b></div>}
+      </div>
+    </section>
+    {d.paid&&<div className="invOk">Thank you! Your payment was received. It may take a minute to show here (bank transfers take a few business days).</div>}
+    {t.balance<=0.005&&<div className="invOk">Paid in full. Thank you!</div>}
+
+    <section className="invCard">
+      <details className="invRow">
+        <summary><span className="invRowMain"><b>Work</b><small>{d.labor.length} {d.labor.length===1?"item":"items"}</small></span><span className="invNum">{money(t.labor)}</span><Chev/></summary>
+        <div className="invBody">{d.labor.map((l,i)=><div key={i} className="invLine">
+          <div className="invRecTop"><span>{l.description}</span><span className="invNum">{l.amount?<>{l.amount<0?"−":""}{money(Math.abs(l.amount))}</>:amt(l)}</span></div>
+          {l.details?.length?<details className="invMore"><summary>View breakdown</summary><Sub rows={l.details}/></details>:null}
+        </div>)}</div>
+      </details>
+      {t.included?<div className="invRow invPlain"><span className="invRowMain"><b>Materials</b></span><span className="invNum">Included</span></div>
+      :t.fixed?<>
+        <div className="invRow invPlain"><span className="invRowMain"><b>Materials</b><small>per estimate</small></span><span className="invNum">{money(t.matPlan||0)}</span></div>
+        {(t.matOver||0)>0&&(showRec?<details className="invRow"><summary><span className="invRowMain"><b>Additional materials</b><small>over the estimate · {d.receipts.length} {d.receipts.length===1?"receipt":"receipts"}</small></span><span className="invNum">{money(t.matOver||0)}</span><Chev/></summary>{recList}</details>
+          :<div className="invRow invPlain"><span className="invRowMain"><b>Additional materials</b><small>over the estimate</small></span><span className="invNum">{money(t.matOver||0)}</span></div>)}
+      </>
+      :showRec?<details className="invRow"><summary><span className="invRowMain"><b>Materials</b><small>{d.receipts.length} store {d.receipts.length===1?"receipt":"receipts"}</small></span><span className="invNum">{money(t.materials)}</span><Chev/></summary>{recList}</details>
+      :<div className="invRow invPlain"><span className="invRowMain"><b>Materials</b></span><span className="invNum">{money(t.materials)}</span></div>}
+      {(t.matFee||0)>0&&<div className="invRow invPlain"><span className="invRowMain"><b>Material purchasing &amp; delivery</b><small>{t.matFeePct}% of materials</small></span><span className="invNum">{money(t.matFee||0)}</span></div>}
+      {d.payments.length>0&&<details className="invRow">
+        <summary><span className="invRowMain"><b>Payments received</b><small>{d.payments.length} {d.payments.length===1?"payment":"payments"}</small></span><span className="invNum">−{money(t.paid)}</span><Chev/></summary>
+        <div className="invBody">{d.payments.map((p,i)=><div key={i} className="invLine"><div className="invRecTop"><span>{fmtDate(p.date)}<small> · {p.method}</small></span><span className="invNum">−{money(p.amount)}</span></div></div>)}</div>
+      </details>}
+    </section>
+
+    {(d.pending||[]).length>0&&<><h3 className="invCaption">Change orders awaiting your approval</h3>
+      <section className="invCard">{d.pending!.map((c,i)=><details key={i} className="invRow">
+        <summary><span className="invRowMain"><b>Change order #{c.no}{c.title?` — ${c.title}`:""}</b><small>Not included in the total until approved</small></span><span className="invNum">{money(c.total)}</span><Chev/></summary>
+        <div className="invBody"><Sub rows={c.lines}/></div>
+      </details>)}</section></>}
+
+    {pay>0.005&&(d.payToken||d.zelle)&&<><h3 className="invCaption">How to pay {money(pay)}</h3>
+      <section className="invCard invPay">
+        {d.payToken&&<PayButton token={d.payToken} now={pay} full={Math.max(0,t.balance)}/>}
+        {d.zelle&&<div className="invZelle"><span className="invRowMain"><small>Zelle</small><b style={{userSelect:"all"}}>{d.zelle}</b></span><CopyText text={d.zelle}/></div>}
+        {d.zelle&&<p>Check or cash is also accepted. {d.payToken?"":CARD_NOTE}</p>}
+      </section></>}
+    {d.notes&&<p className="invNotes">{d.notes}</p>}
+    {d.contact&&<p className="invNotes">{d.contact}</p>}
   </>;
 }
