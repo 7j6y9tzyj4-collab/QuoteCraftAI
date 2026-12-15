@@ -2,7 +2,7 @@
 import {qmConfirm} from "@/components/qm2/dialog";
 import MeetingRecorder from "@/components/MeetingRecorder";
 import {useMemo,useRef,useState} from "react";
-import {Phone,MessageCircle,Mail,Navigation,Plus,Search,UserPlus,Trash2} from "lucide-react";
+import {Phone,MessageCircle,Mail,Navigation,Plus,Search,UserPlus,Trash2,FolderKanban,FileText,Link2,UserRound,Mic,Ruler,TrendingUp} from "lucide-react";
 import {Avatar,BackBar,Row} from "@/components/qm2/ui";
 import type {SavedCalc} from "@/lib/calcTypes";
 import type {Statement} from "@/lib/statement";
@@ -32,7 +32,7 @@ export default function ClientsScreen({apple=false,topExtra,clients,calcs,statem
   const [surveyId,setSurveyId]=useState<string|null>(null);
   const [roomId,setRoomId]=useState<string|null>(null);
   const [bundleMsg,setBundleMsg]=useState("");
-  const [bundleBusy,setBundleBusy]=useState(false);
+  const [bundleBusy,setBundleBusy]=useState(false);const [sec,setSec]=useState<""|"contact"|"meet"|"survey"|"fin">("");
   const missing=useMemo(()=>missingClientNames(clients,calcs,statements),[clients,calcs,statements]);
   const rows=useMemo(()=>clients.map(c=>({c,h:clientHistory(c,calcs,statements,clients)})).sort((a,b)=>{
     const mx=(...xs:string[])=>xs.reduce((m,x)=>x>m?x:m,"");const la=mx(a.h.sts[0]?.updatedAt||"",a.h.ests[0]?.updatedAt||"",a.c.updatedAt),lb=mx(b.h.sts[0]?.updatedAt||"",b.h.ests[0]?.updatedAt||"",b.c.updatedAt);return lb.localeCompare(la)}),[clients,calcs,statements]);
@@ -73,25 +73,42 @@ export default function ClientsScreen({apple=false,topExtra,clients,calcs,statem
         </div>
         <div className="qm2-space"/>
         <button className="qm2-primary" onClick={()=>onNewEstimate(cur)}><Plus size={22} strokeWidth={2.4}/>Новий естімейт</button>
-        <div className="qm2-caption">Контакти</div>
+        {h.sts.length>0&&<><div className="qm2-caption">Проєкти</div>
+        <div className="qm2-list">{h.sts.map(x=>{const t=statementTotals(x);return <Row key={x.id} onClick={()=>onOpenStatement(x.id)} icon={<FolderKanban size={18}/>} iconBg="#007AFF" title={x.project||"Проєкт"} sub={`${d(x.updatedAt)} · чеків ${x.receipts.length} · оплат ${x.payments.length}`}
+          end={<span className="qm2-num" style={{color:t.balance>0.01?"var(--red-text)":undefined}}>{t.balance>0.01?money(t.balance):"сплачено"}</span>}/>})}</div></>}
+        {h.ests.length>0&&<><div className="qm2-caption">Естімейти</div>
+        <div className="qm2-list">{h.ests.map(c=><Row key={c.id} onClick={()=>onOpenCalc(c)} icon={<FileText size={18}/>} iconBg="#5856D6" title={c.project||"Estimate"} sub={`${d(c.updatedAt)} · ${c.items?.length||0} позицій${c.shareToken?" · надіслано":""}`} end={<span className="qm2-num">{money(c.total)}</span>}/>)}
+          {onShareBundle&&<Row icon={<Link2 size={18}/>} iconBg="#34C759" title={h.ests.length>1?`Одне посилання на всі ${h.ests.length} естімейти`:"Посилання клієнту"} sub={cur.bundleToken?"посилання вже є — натиск оновить цифри":undefined} chevron={false}
+            onClick={bundleBusy?undefined:async()=>{setBundleBusy(true);setBundleMsg("");try{setBundleMsg(await onShareBundle(cur,h.ests))}catch(err){setBundleMsg("Не вдалося: "+(err instanceof Error?err.message:String(err)))}finally{setBundleBusy(false)}}}/>}
+        </div>
+        {bundleMsg&&<div className="qm2-sub" style={{fontSize:13,marginTop:6,wordBreak:"break-all"}}>{bundleMsg}</div>}
+        {cur.bundleToken&&!bundleMsg&&<div className="qm2-sub" style={{fontSize:13,marginTop:6}}><a href={`/q/${cur.bundleToken}`} target="_blank" rel="noreferrer">Відкрити посилання клієнта</a></div>}</>}
+        <div className="qm2-caption">Клієнт</div>
+        <div className="qm2-list">
+          <Row onClick={()=>setSec(sec==="contact"?"":"contact")} icon={<UserRound size={18}/>} iconBg="#8E8E93" title="Контакти й примітки" sub={[cur.phone,cur.email].filter(Boolean).join(" · ")||"не заповнено"}/>
+          <Row onClick={()=>setSec(sec==="meet"?"":"meet")} icon={<Mic size={18}/>} iconBg="#FF3B30" title="Зустрічі" end={(cur.meetings||[]).length||undefined}/>
+          <Row onClick={()=>setSec(sec==="survey"?"":"survey")} icon={<Ruler size={18}/>} iconBg="#FF9500" title="Огляди об’єкта" end={(cur.surveys||[]).length||undefined}/>
+          <Row onClick={()=>setSec(sec==="fin"?"":"fin")} icon={<TrendingUp size={18}/>} iconBg="#30B0C7" title="Заробіток на клієнті"/>
+        </div>
+        <div className="qm2-space"/>
       </div></div>
       :<div className="screenbar noPrint"><button onClick={()=>{setOpenId(null);setDraft(null)}}>← Клієнти</button><b>{cur.name}</b><button onClick={async ()=>{if(await qmConfirm(`Видалити клієнта «${cur.name}» зі списку? Естімейти й Оплати залишаться.`)){onDelete(cur.id);setOpenId(null)}}} style={{color:"#b42318"}}>Видалити</button></div>}
-      <section className="panel grid">
+      {(!apple||sec==="contact"||dirty)&&<section className="panel grid">
         <label>Ім'я<input value={e.name} onChange={x=>set({name:x.target.value})}/></label>
         <label>Телефон<input type="tel" value={e.phone||""} onChange={x=>set({phone:x.target.value})}/></label>
         <label className="wide">Адреса<input value={e.address||""} onChange={x=>set({address:x.target.value})}/></label>
         <label>Email<input type="email" value={e.email||""} onChange={x=>set({email:x.target.value})}/></label>
         <label className="wide">Примітки<textarea rows={2} value={e.notes||""} onChange={x=>set({notes:x.target.value})}/></label>
         {dirty&&<div className="actions wide"><button className="primary" onClick={()=>{onSave({...e,name:e.name.trim(),updatedAt:new Date().toISOString()});setDraft(null)}}>Зберегти</button><button className="secondary" onClick={()=>setDraft(null)}>Скасувати</button></div>}
-      </section>
+      </section>}
       {!apple&&<div className="actions noPrint" style={{flexWrap:"wrap"}}>
         {cur.phone&&<a className="secondary" style={{textAlign:"center",textDecoration:"none",padding:12,borderRadius:13,fontWeight:800,flex:1}} href={telHref(cur.phone)}>📞 Подзвонити</a>}
         {cur.phone&&<a className="secondary" style={{textAlign:"center",textDecoration:"none",padding:12,borderRadius:13,fontWeight:800,flex:1}} href={smsHref(cur.phone)}>💬 SMS</a>}
         {cur.address&&<a className="secondary" style={{textAlign:"center",textDecoration:"none",padding:12,borderRadius:13,fontWeight:800,flex:1}} href={mapHref(cur.address)} target="_blank" rel="noreferrer">📍 Карта</a>}
         <button className="primary" style={{flex:1}} onClick={()=>onNewEstimate(cur)}>＋ Новий естімейт</button>
       </div>}
-      <MeetingRecorder key={"m"+cur.id} client={cur} onSave={onSave} onEstimate={m=>onMeetingToEstimate?.(cur,m)}/>
-      <section className="panel"><div className="head"><h2>📋 Огляди об'єкта</h2><button className="add" onClick={()=>{const s=newSurvey(cur.address);onSave({...cur,surveys:[s,...(cur.surveys||[])],updatedAt:new Date().toISOString()});setSurveyId(s.id)}}>＋ Огляд</button></div>
+      {(!apple||sec==="meet")&&<div className="qmSub"><MeetingRecorder key={"m"+cur.id} client={cur} onSave={onSave} onEstimate={m=>onMeetingToEstimate?.(cur,m)}/></div>}
+      {(!apple||sec==="survey")&&<div className="qmSub"><section className="panel"><div className="head"><h2>📋 Огляди об'єкта</h2><button className="add" onClick={()=>{const s=newSurvey(cur.address);onSave({...cur,surveys:[s,...(cur.surveys||[])],updatedAt:new Date().toISOString()});setSurveyId(s.id)}}>＋ Огляд</button></div>
         {!(cur.surveys||[]).length&&<p className="muted" style={{fontSize:14}}>Приїхав на об'єкт → «＋ Огляд»: кімнати, розміри в дюймах, фото, що треба зробити → AI складе план → одним натиском в естімейт.</p>}
         {(cur.surveys||[]).map(s=><div key={s.id} style={{display:"flex",gap:6,alignItems:"stretch"}}>
           <div style={{flex:1,minWidth:0}}><button className="estimate" style={{width:"100%"}} onClick={()=>{setRoomId(null);setSurveyId(s.id)}}><span><b>{s.title||"Огляд"}</b><small>{s.date} · кімнат {s.rooms.length} · фото {s.rooms.reduce((a,r)=>a+r.photos.length,0)}{s.rooms.some(r=>r.plan)?" · є план":""}</small></span><span style={{alignSelf:"center"}}>›</span></button>
@@ -99,15 +116,15 @@ export default function ClientsScreen({apple=false,topExtra,clients,calcs,statem
           </div>
           <button type="button" title="Видалити огляд" onClick={async()=>{const photos=s.rooms.reduce((a,r)=>a+r.photos.length,0);if(!await qmConfirm(`Видалити «${s.title||"Огляд"}» (${s.date}, кімнат ${s.rooms.length}, фото ${photos})? Це назавжди.`))return;const now=clientsNow.current.find(c=>c.id===cur.id)||cur;onSave({...now,surveys:(now.surveys||[]).filter(x=>x.id!==s.id),updatedAt:new Date().toISOString()})}} style={{marginTop:9,width:44,borderRadius:14,background:"#fff0ee",color:"#b42318",fontSize:18}}>🗑</button>
         </div>)}
-      </section>
-      <section className="total">
+      </section></div>}
+      {(!apple||sec==="fin")&&<section className="total">
         {!apple&&<div><span>Оцінено (естімейти)</span><span>{money(h.quoted)}</span></div>}
         {!apple&&<div><span>Отримано</span><span>{money(h.paid)}</span></div>}
         <div><span>Матеріали за чеками</span><span>{money(h.materials)}</span></div>
         <div><span>Заробіток (отримано − чеки)</span><b>{money(h.earned)}</b></div>
         {!apple&&<div className="grand"><span>{h.balance>=0?"Винен зараз":"Переплата"}</span><b style={{color:h.balance>0.01?"#fda29b":undefined}}>{money(Math.abs(h.balance))}</b></div>}
-      </section>
-      <section className="panel"><div className="head"><h2>Розрахунки (Оплати)</h2></div>
+      </section>}
+      {!apple&&<><section className="panel"><div className="head"><h2>Розрахунки (Оплати)</h2></div>
         {!h.sts.length&&<p className="empty">Ще немає.</p>}
         {h.sts.map(s=>{const t=statementTotals(s);return <button key={s.id} className="estimate" onClick={()=>onOpenStatement(s.id)}><span><b>{s.project||"Payment statement"}</b><small>{d(s.updatedAt)} · чеків {s.receipts.length} · оплат {s.payments.length}</small></span><span style={{textAlign:"right"}}><strong style={{color:t.balance>0.01?"#b42318":"#067647"}}>{money(t.balance)}</strong><small className="muted">залишок</small></span></button>})}
       </section>
@@ -119,7 +136,7 @@ export default function ClientsScreen({apple=false,topExtra,clients,calcs,statem
           {cur.bundleToken&&!bundleMsg&&<p className="muted" style={{fontSize:13,marginTop:6}}>Посилання вже є — натиск оновить цифри в ньому. <a href={`/q/${cur.bundleToken}`} target="_blank" rel="noreferrer">відкрити</a></p>}
         </div>}
         {h.ests.map(c=><button key={c.id} className="estimate" onClick={()=>onOpenCalc(c)}><span><b>{c.project||"Estimate"}</b><small>{d(c.updatedAt)} · {c.items?.length||0} позицій{c.shareToken?" · 🔗":""}</small></span><strong>{money(c.total)}</strong></button>)}
-      </section>
+      </section></>}
     </>;
   }
 

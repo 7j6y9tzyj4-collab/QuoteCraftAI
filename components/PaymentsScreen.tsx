@@ -1503,7 +1503,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
    {show("crew")&&<div className="qmSub qmLinks"><WorkerLinks user={user} st={cur}/></div>}
    {(apple?ptab==="punch":true)&&<section className="panel"><ShopList key={"p"+cur.id} kind="punch" call={shopCall}/><SignoffBox user={user} st={cur} phone={findClient(clientBook,cur.client,cur.clientId)?.phone}/></section>}
    {sub("review")&&<div className="qmSub"><ReviewAsk st={cur} phone={findClient(clientBook,cur.client,cur.clientId)?.phone} done={stOf(cur)==="done"} onPatch={update}/></div>}
-   {show("photo")&&<StatementPhotos st={cur} onPatch={update} forceOpen={apple}/>}
+   {show("photo")&&<div className="qmSub"><StatementPhotos st={cur} onPatch={update} forceOpen={apple}/></div>}
 
    {!apple&&<section className="panel"><label>Примітка в PDF<textarea rows={3} value={cur.notes} onChange={e=>update({notes:e.target.value})}/></label></section>}
 
