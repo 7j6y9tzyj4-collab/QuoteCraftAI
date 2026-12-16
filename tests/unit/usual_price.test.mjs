@@ -1,0 +1,20 @@
+// tsx tests/unit/usual_price.test.mjs — "your usual price" hint: median per estimate, current estimate left out, two estimates minimum.
+import assert from "node:assert/strict";
+const { usualRates } = await import("../../lib/priceHistory.ts");
+let n = 0; const t = (c, m) => { assert.ok(c, m); n++; };
+const li = (taskId, quantity, laborRate, extra = {}) => ({ id: taskId + quantity, taskId, name: taskId, unit: "sqft", quantity, laborRate, materialRate: 2, difficulty: "standard", ...extra });
+const est = (id, items, updatedAt = "2026-10-01T00:00:00Z") => ({ id, client: "c", project: "p", items, updatedAt, locationMultiplier: 1 });
+const saved = [est("a", [li("tile", 100, 10)]), est("b", [li("tile", 50, 14)], "2026-11-01T00:00:00Z"), est("c", [li("tile", 10, 12), li("tile", 30, 16)]), est("d", [li("paint", 200, 2)])];
+let u = usualRates(saved);
+t(u.get("tile|sqft").count === 3, "one value per estimate");
+t(u.get("tile|sqft").median === 14, "median of 10, 14 and 15 (15 = qty-weighted 12 and 16)");
+t(u.get("tile|sqft").min === 10 && u.get("tile|sqft").max === 15, "range");
+t(u.get("tile|sqft").last.startsWith("2026-11"), "last date");
+t(!u.has("paint|sqft"), "a single estimate gives no hint");
+u = usualRates(saved, "b");
+t(u.get("tile|sqft").count === 2 && u.get("tile|sqft").median === 12.5, "the estimate being edited is left out");
+t(!usualRates([est("a", [li("CUSTOM", 1, 100)]), est("b", [li("CUSTOM", 1, 200)])]).size, "custom lines are not compared");
+t(!usualRates([est("a", [li("tile", 1, 10, { optional: true })]), est("b", [li("tile", 1, 12, { optional: true })])]).size, "optional lines are skipped");
+t(usualRates([est("a", [li("tile", 10, 10, { difficulty: "difficult", difficultyMultipliers: { difficult: 1.5 } })]), est("b", [li("tile", 10, 10)])]).get("tile|sqft").max === 15, "rate is what the client was charged per unit (difficulty included)");
+t(!usualRates([est("a", [li("tile", 10, 10)]), est("b", [{ ...li("tile", 10, 10), unit: "each" }])]).size, "different units are not mixed");
+console.log(`usual price: ${n} checks passed`);
