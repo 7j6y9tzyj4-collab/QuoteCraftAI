@@ -44,7 +44,7 @@ import TiersPanel,{TierToggles} from "@/components/TiersPanel";
 import {tierSummary,type Tiers} from "@/lib/tiers";
 import UpdateButton from "@/components/UpdateButton";
 import HelpPanel from "@/components/HelpPanel";
-import {Plus,Search,Copy,Trash2,Archive,Link2,Send,FileDown,ShoppingCart,Printer,Calculator,Inbox,Brain,Languages,Building2,Wallet,SunMoon,Bell,CreditCard,Sparkles,DatabaseBackup,ShieldCheck,SplitSquareHorizontal} from "lucide-react";
+import {Plus,Search,Copy,Trash2,Archive,Link2,Send,FileDown,ShoppingCart,Printer,Calculator,Inbox,Brain,Languages,Building2,Wallet,SunMoon,Bell,CreditCard,Sparkles,DatabaseBackup,ShieldCheck,SplitSquareHorizontal,User as UserIcon,SlidersHorizontal,StickyNote,Lightbulb,FileText,SearchCheck,FilePlus2,ChevronRight} from "lucide-react";
 import BeforeAfterTool from "@/components/BeforeAfterTool";
 import {Row,BackBar,Badge} from "@/components/qm2/ui";
 import PriceHistory from "@/components/PriceHistory";
@@ -210,7 +210,9 @@ export default function QuoteCraftApp(){
  const [prefsOpen,setPrefsOpen]=useState(false);
  const [moreSec,setMoreSec]=useState("");
  const [estQ,setEstQ]=useState("");const [estArch,setEstArch]=useState(false); // 🍏 «Ще»: який розділ відкрито ("" — меню)
- const [calcOpts,setCalcOpts]=useState(false);const [calcTpl,setCalcTpl]=useState(false);
+ const [calcTpl,setCalcTpl]=useState(false);
+ // Apple estimate screen: the one open section, the AI window, the sum details, and a counter that asks CalcEditBox to run its review
+ const [calcSec,setCalcSec]=useState<string|null>(null);const [calcAi,setCalcAi]=useState(false);const [calcSum,setCalcSum]=useState(false);const [reviewTick,setReviewTick]=useState(0);
  const [openItem,setOpenItem]=useState<string|null>(null);const itemsN=useRef(0);
  // a single item added by hand opens for editing; a whole AI-built list stays compact
  useEffect(()=>{if(calcItems.length===itemsN.current+1)setOpenItem(calcItems[calcItems.length-1].id);itemsN.current=calcItems.length},[calcItems]);
@@ -1985,6 +1987,11 @@ export default function QuoteCraftApp(){
  const topExtra=<span className="qmh-legacy" style={{display:"inline-flex",gap:6,alignItems:"center"}}><HelpPanel screen={screen}/><UpdateButton onlyFresh/></span>;
  const onSiteEl=user?<OnSiteCard names={sid=>{const s=payStatements.find(x=>x.id===sid);return s?`${s.client||""}${s.project?` — ${s.project}`:""}`:""}}
      onLog={p=>{(window as unknown as {__qcPendingHours?:unknown}).__qcPendingHours=p;setPayOpenTab("crew");setPayOpenFlash(null);setPayOpenId(p.sid);setScreen("pay");setTimeout(()=>window.dispatchEvent(new Event("qc-log-hours")),300)}}/>:null;
+ // one CalcEditBox instance: in the page for the classic layouts, inside the AI window for the Apple layout
+ const calcEditEl=<CalcEditBox checkTick={reviewTick} items={calcItems} tasks={calcTasks} loc={calcLocationMultiplier} includeFinish={calcIncludeFinish} project={calcProject} discountType={calcDiscountType} discountValue={calcDiscountValue} depositPct={calcDepositPct} notes={calcNotes} measurements={calcMeasurementNotes} applyTask={applyCalcTask}
+      onChange={x=>{setCalcItems(x.items);setCalcDiscountType(x.discountType);setCalcDiscountValue(x.discountValue);setCalcDepositPct(x.depositPct);setCalcNotes(x.notes)}}/>;
+ const calcHints=(calcMeasurementNotes?1:0)+(calcMinShort>0?1:0)+(calcTime&&calcItems.length>0?1:0)+calcSanity.length;
+ const calcRow=(k:string,order:number,icon:React.ReactNode,bg:string,title:string,sub?:string)=><div className={"qmh noPrint qmSecRow qmO"+order} data-open={calcSec===k||undefined}><div className="qm2-list"><Row icon={icon} iconBg={bg} title={title} sub={sub} onClick={()=>setCalcSec(calcSec===k?null:k)}/></div></div>;
  return <div className={`shell app${ui.text==="large"?" large":""}${biz?" biz":""}${apple?" apple":""}`}><AutoTranslate on={ui.lang==="en"} strip={biz||apple}/>{needSetup&&!ui.onboarded&&user&&<Onboarding user={user} ui={ui} saveUi={saveUi} onDone={()=>{setNeedSetup(false);setCompanyTick(t=>t+1)}} onTry={p=>{clearCalcFields();setCalcItems([]);setCalcPrompt(p);setScreen("calc");void generateCalc(undefined,p)}}/>}
   {!apple&&<header><div><strong>{(biz||apple)&&companyName()!=="Your Company"?companyName():"QuoteMaister"}</strong><small>{biz?"Estimates · Jobs · Payments":"Real AI estimate parsing"}</small></div><div style={{display:"flex",gap:8,alignItems:"center"}}><HelpPanel screen={screen}/><UpdateButton/></div></header>}
   <main onClick={apple?openHint:undefined}>
@@ -2037,9 +2044,9 @@ export default function QuoteCraftApp(){
        <div className="itemtop"><input value={i.description} onChange={e=>update(i.id,{description:e.target.value})}/><button className="remove noPrint" onClick={()=>remove(i.id)}>×</button></div>
        {prices.find(p=>p.id===i.serviceId)&&<p className="muted noPrint">Діапазон у Prices: ${bounds(prices.find(p=>p.id===i.serviceId)!).min}–${bounds(prices.find(p=>p.id===i.serviceId)!).max} / {unitLabel(i.unit)}. Нижче — вибрана ціна для цього кошторису.</p>}
        {i.note&&<div className="itemNote">ℹ {i.note}</div>}
-       {typeof i.confidence==="number"&&i.confidence<.7&&<div className="itemWarning">⚠ Low confidence — verify this item.</div>}
+       {typeof i.confidence==="number"&&i.confidence<.7&&<div className="itemWarning">⚠ Низька впевненість — перевір цю позицію.</div>}
        <div className="itemgrid">
-        <label>Quantity<input type="number" inputMode="decimal" min="0" step="0.01" value={i.quantity} onChange={e=>update(i.id,{quantity:Number(e.target.value)})}/></label>
+        <label>Кількість<input type="number" inputMode="decimal" min="0" step="0.01" value={i.quantity} onChange={e=>update(i.id,{quantity:Number(e.target.value)})}/></label>
         <label>Unit<select value={i.unit} onChange={e=>update(i.id,{unit:e.target.value as Unit})}><option value="each">each</option><option value="sqft">sq ft</option><option value="hour">hour</option><option value="linear_ft">linear ft</option><option value="room">room</option></select></label>
         <label>Праця, $/од<input type="number" inputMode="decimal" min="0" step="0.01" value={i.unitPrice} onChange={e=>update(i.id,{unitPrice:Number(e.target.value)})}/></label>
         <label>Матеріали, $/од<input type="number" inputMode="decimal" min="0" step="0.01" value={itemMaterialRate(i)} onChange={e=>update(i.id,{materialRate:Math.max(0,Number(e.target.value)||0)})}/></label>
@@ -2077,15 +2084,36 @@ export default function QuoteCraftApp(){
     <button className="primary apGo" onClick={()=>generateCalc()} disabled={calcListening||calcThinking||calcTranscribing||!calcPrompt.trim()}>{calcThinking?"AI рахує…":"Створити естімейт"}</button>
     <button className="apLink" onClick={addCalcItem}>Скласти вручну, без AI</button>
    </div>}
-   {screen==="calc"&&calcItems.length>0&&!calcSavedId&&!calcThinking&&<div className="noPrint" style={{position:"fixed",left:12,right:12,bottom:"calc(env(safe-area-inset-bottom) + 88px)",zIndex:60,maxWidth:560,margin:"0 auto",display:"flex",gap:10,alignItems:"center",padding:"10px 12px",borderRadius:apple?999:16,background:apple?"rgba(28,28,30,0.92)":"#101828",color:"#fff",boxShadow:"0 8px 24px rgba(16,24,40,.25)"}}>
+   {screen==="calc"&&!apple&&calcItems.length>0&&!calcSavedId&&!calcThinking&&<div className="noPrint" style={{position:"fixed",left:12,right:12,bottom:"calc(env(safe-area-inset-bottom) + 88px)",zIndex:60,maxWidth:560,margin:"0 auto",display:"flex",gap:10,alignItems:"center",padding:"10px 12px",borderRadius:apple?999:16,background:apple?"rgba(28,28,30,0.92)":"#101828",color:"#fff",boxShadow:"0 8px 24px rgba(16,24,40,.25)"}}>
      <span style={{flex:1,fontSize:apple?15:14,lineHeight:1.3,paddingLeft:apple?8:0}}>Естімейт ще не збережено</span>
      <button onClick={()=>saveCalc()} style={apple?{background:"#0071E3",color:"#fff",fontWeight:600,borderRadius:999,padding:"0 16px",minHeight:36,fontSize:15}:{background:"#12b76a",color:"#fff",fontWeight:800,borderRadius:12,padding:"10px 14px"}}>💾 Зберегти</button>
    </div>}
-   {screen==="calc"&&!(apple&&calcItems.length===0)&&<>
-    {apple&&<div className="qmh noPrint" style={{display:"flex",justifyContent:"flex-end",marginBottom:-8}}>{topExtra}</div>}
-    <div className="screenbar noPrint"><button onClick={()=>setScreen("home")}>← Back</button><b>Calculator{calcSavedId&&<small className="muted" style={{fontWeight:400,marginLeft:6}}>✓ збережено</small>}</b><button onClick={clearCalc}>{calcSavedId?"Новий":"Clear"}</button></div>
+   {screen==="calc"&&!(apple&&calcItems.length===0)&&<div className={apple?"qmCalc":undefined} style={apple?undefined:{display:"contents"}}>
+    {apple&&<div className="qmh noPrint qmO0" style={{display:"flex",justifyContent:"flex-end",marginBottom:-8}}>{topExtra}</div>}
+    <div className="screenbar noPrint qmO1"><button onClick={()=>setScreen("home")}>← Назад</button><b>Естімейт{calcSavedId&&<small className="muted" style={{fontWeight:400,marginLeft:6}}>✓ збережено</small>}</b>{apple?<button className="qmCalcSave" onClick={()=>saveCalc()}>Зберегти</button>:<button onClick={clearCalc}>{calcSavedId?"Новий":"Очистити"}</button>}</div>
+    {apple&&<div className="qmh noPrint qmO10">
+      <div className="qm2-fin">
+        <div className="qm2-fin-label" style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}} data-notr>{calcClient.trim()||"Клієнт не вказаний"}{calcProject.trim()?` · ${calcProject.trim()}`:""}</div>
+        <div className="qm2-fin-big">{money(calcGrandTotal)}</div>
+        <div className="qm2-fin-grid" style={calcDiscount>0?{gridTemplateColumns:"1fr 1fr 1fr"}:undefined}>
+          <div><span className="qm2-fin-label">Робота</span><b>{money(calcTotalsValue.labor)}</b></div>
+          <div><span className="qm2-fin-label">Матеріали</span><b>{money(calcTotalsValue.lineTotal-calcTotalsValue.labor)}</b></div>
+          {calcDiscount>0&&<div><span className="qm2-fin-label">Знижка</span><b>−{money(calcDiscount)}</b></div>}
+        </div>
+        <button className="qm2-fin-link" aria-expanded={calcSum} onClick={()=>setCalcSum(v=>!v)}>Деталі суми<ChevronRight size={18} style={{transform:calcSum?"rotate(90deg)":undefined}}/></button>
+      </div>
+      <div className="qm2-actions4" style={{gridTemplateColumns:"repeat(3,1fr)",marginBottom:0}}>
+        <button onClick={()=>setCalcAi(true)}><Sparkles size={22}/>AI-зміни</button>
+        <button onClick={()=>{setCalcAi(true);setReviewTick(t=>t+1)}}><SearchCheck size={22}/>Перевірка</button>
+        <button disabled={calcPdfBusy} onClick={shareCalcLink}><Send size={22}/>Надіслати</button>
+      </div>
+      {calcMessage&&!calcAi&&<p className="qm2-sub" style={{margin:"10px 2px 0",fontSize:14}}>{calcMessage}</p>}
+    </div>}
+    <div className={apple?"qmAiSheet noPrint":undefined} data-open={(apple&&calcAi)||undefined} style={apple?undefined:{display:"contents"}}>
+    {apple&&<div className="qmAiBar"><b>AI-помічник</b><button onClick={()=>setCalcAi(false)}>Готово</button></div>}
+    {apple&&calcEditEl}
     <section className="assistant noPrint">
-      <div className="assisttitle"><span>🧮</span><div><b>Опиши роботу простою мовою</b><small>Українська, English або змішано — порахує labor, materials і supplies</small></div></div>
+      <div className="assisttitle"><span>🧮</span><div><b>Опиши роботу простою мовою</b><small>Українська, English або змішано — порахує роботу, матеріали й витратні</small></div></div>
       <textarea value={calcPrompt} onChange={e=>setCalcPrompt(e.target.value)} placeholder="Покласти ламінат 1350 sqft, встановити плінтус і shoe molding 310 linear ft, пофарбувати кімнату 25 на 18 висота 8 футів."/>
       <input ref={calcPhotoInput} type="file" accept="image/*" multiple hidden onChange={e=>{const files=Array.from(e.target.files||[]);e.target.value="";void addCalcPhotos(files)}}/>
       {calcPhotos.length>0&&<div className="jobPhotos">{calcPhotos.map(p=><figure key={p.id}>
@@ -2094,17 +2122,18 @@ export default function QuoteCraftApp(){
       {calcMessage&&<div className="statusMessage">{calcMessage}</div>}
       <div className="actions">
        <button className="secondary" disabled={calcPhotoBusy||calcThinking||calcPhotos.length>=4} onClick={()=>calcPhotoInput.current?.click()}>{calcPhotoBusy?"Готую фото…":"📷 Фото-заміри"}</button>
-       {!calcListening?<button className="secondary" onClick={startCalcVoice} disabled={calcTranscribing}>{calcTranscribing?"⏳ Розпізнаю…":"🎤 Voice"}</button>:<button className={calcMediaRecorderRef.current?"voice recording":"voice listening"} onClick={stopCalcVoice}>{calcMediaRecorderRef.current?"⏹ Стоп і надіслати":"⏹ Stop"}</button>}
-       <button className="primary" onClick={()=>generateCalc()} disabled={calcListening||calcThinking||calcTranscribing}>{calcThinking?"AI is analyzing…":"Розрахувати"}</button>
+       {!calcListening?<button className="secondary" onClick={startCalcVoice} disabled={calcTranscribing}>{calcTranscribing?"⏳ Розпізнаю…":"🎤 Голосом"}</button>:<button className={calcMediaRecorderRef.current?"voice recording":"voice listening"} onClick={stopCalcVoice}>{calcMediaRecorderRef.current?"⏹ Стоп і надіслати":"⏹ Stop"}</button>}
+       <button className="primary" onClick={()=>generateCalc()} disabled={calcListening||calcThinking||calcTranscribing}>{calcThinking?"AI рахує…":"Розрахувати"}</button>
       </div>
       {calcPhotos.length>0&&<PhotoMeasurements key={calcPrompt+calcPhotos.map(p=>p.id).join("|")} text={calcPrompt} photos={calcPhotos.map(p=>p.dataUrl)} disabled={calcThinking||calcListening||calcTranscribing||calcPhotoBusy} onApprove={notes=>void generateCalc(notes)}/>}
       {calcTranscribing&&<div className="recHint">Розпізнаю голос… це займає кілька секунд.</div>}
     </section>
+    </div>
 
-    <section className="panel grid noPrint"><ClientPicker value={calcClient} valueId={calcClientId} onChange={pickCalcClient} clients={clients} onAdd={c=>{saveClient(c);if(c.name.trim().toLowerCase()===calcClient.trim().toLowerCase())setCalcClientId(c.id)}}/><label>Project<input value={calcProject} onChange={e=>setCalcProject(e.target.value)}/></label>{apple&&<button type="button" className="qmFoldRow" aria-expanded={calcOpts} onClick={()=>setCalcOpts(v=>!v)}><span className="qmItemMain"><b>Параметри естімейту</b><small>{calcDiscountValue>0?`знижка ${calcDiscountType==="percent"?calcDiscountValue+"%":money(calcDiscountValue)} · `:""}завдаток {calcDepositPct}% · закупівля {calcMatFeePct}%{calcLocationMultiplier!==1?` · множник ${calcLocationMultiplier}`:""}</small></span><span className="qmItemChev">›</span></button>}<div className="qmCalcOpts" data-shut={(apple&&!calcOpts)||undefined}><label>Location multiplier<input type="number" inputMode="decimal" min="0.5" max="3" step="0.01" value={calcLocationMultiplier} onChange={e=>setCalcLocationMultiplier(Number(e.target.value)||1)}/></label><label>Знижка на роботу<select value={calcDiscountType} onChange={e=>setCalcDiscountType(e.target.value as "percent"|"amount")}><option value="percent">відсоток, %</option><option value="amount">сума, $</option></select></label><label>{calcDiscountType==="percent"?"Знижка, %":"Знижка, $"}<input type="number" inputMode="decimal" min="0" step={calcDiscountType==="percent"?"1":"10"} value={calcDiscountValue} onChange={e=>setCalcDiscountValue(Math.max(0,Number(e.target.value)||0))}/></label><label>Deposit, %<input type="number" inputMode="decimal" min="0" max="100" step="5" value={calcDepositPct} onChange={e=>setCalcDepositPct(Math.min(100,Math.max(0,Number(e.target.value)||0)))}/></label><label>Закупівля матеріалів, %<input type="number" inputMode="decimal" min="0" max="50" step="5" value={calcMatFeePct} onChange={e=>setCalcMatFeePct(Math.min(50,Math.max(0,Number(e.target.value)||0)))}/><small className="muted">окремий рядок в естімейті; 0 — не брати</small></label></div></section>
-    {calcMeasurementNotes&&<section className="panel noPrint"><b>Попередній естімейт — потрібні заміри на обʼєкті</b><p>{PRELIMINARY_NOTE}</p><details><summary>Підтверджені приблизні розміри</summary><p style={{whiteSpace:"pre-wrap"}}>{calcMeasurementNotes}</p></details><button className="secondary" onClick={async ()=>{if(await qmConfirm("Прибрати позначку «попередній»? (коли вже зробив точні заміри)"))setCalcMeasurementNotes("")}}>Заміри зроблено — прибрати позначку</button></section>}
+    <section className={"panel grid noPrint"+(apple?calcSec==="opts"?" qmO51":" qmO41":"")} data-part={apple?calcSec||undefined:undefined} data-shut={(apple&&calcSec!=="client"&&calcSec!=="opts")||undefined}><ClientPicker value={calcClient} valueId={calcClientId} onChange={pickCalcClient} clients={clients} onAdd={c=>{saveClient(c);if(c.name.trim().toLowerCase()===calcClient.trim().toLowerCase())setCalcClientId(c.id)}}/><label>Назва проєкту<input value={calcProject} onChange={e=>setCalcProject(e.target.value)}/></label><div className="qmCalcOpts"><label>Множник регіону<input type="number" inputMode="decimal" min="0.5" max="3" step="0.01" value={calcLocationMultiplier} onChange={e=>setCalcLocationMultiplier(Number(e.target.value)||1)}/></label><label>Знижка на роботу<select value={calcDiscountType} onChange={e=>setCalcDiscountType(e.target.value as "percent"|"amount")}><option value="percent">відсоток, %</option><option value="amount">сума, $</option></select></label><label>{calcDiscountType==="percent"?"Знижка, %":"Знижка, $"}<input type="number" inputMode="decimal" min="0" step={calcDiscountType==="percent"?"1":"10"} value={calcDiscountValue} onChange={e=>setCalcDiscountValue(Math.max(0,Number(e.target.value)||0))}/></label><label>Завдаток, %<input type="number" inputMode="decimal" min="0" max="100" step="5" value={calcDepositPct} onChange={e=>setCalcDepositPct(Math.min(100,Math.max(0,Number(e.target.value)||0)))}/></label><label>Закупівля матеріалів, %<input type="number" inputMode="decimal" min="0" max="50" step="5" value={calcMatFeePct} onChange={e=>setCalcMatFeePct(Math.min(50,Math.max(0,Number(e.target.value)||0)))}/><small className="muted">окремий рядок в естімейті; 0 — не брати</small></label></div></section>
+    {calcMeasurementNotes&&<section className="panel noPrint qmO71" data-shut={(apple&&calcSec!=="ai")||undefined}><b>Попередній естімейт — потрібні заміри на обʼєкті</b><p>{PRELIMINARY_NOTE}</p><details><summary>Підтверджені приблизні розміри</summary><p style={{whiteSpace:"pre-wrap"}}>{calcMeasurementNotes}</p></details><button className="secondary" onClick={async ()=>{if(await qmConfirm("Прибрати позначку «попередній»? (коли вже зробив точні заміри)"))setCalcMeasurementNotes("")}}>Заміри зроблено — прибрати позначку</button></section>}
 
-    <section className="panel"><div className="head"><h2>Line items</h2><button className="add noPrint" onClick={addCalcItem}>＋ Add item</button></div>
+    <section className="panel qmO30"><div className="head"><h2>Роботи</h2><button className="add noPrint" onClick={addCalcItem}>＋ Додати</button></div>
       {calcItems.length===0?<p className="empty">AI-позиції з'являться тут.</p>:calcItems.map(li=>{
         const c=computeCalcLine(li,calcLocationMultiplier,calcIncludeFinish);
         const shut=apple&&openItem!==li.id;
@@ -2117,7 +2146,7 @@ export default function QuoteCraftApp(){
          </button>}
          <div className="itemtop">
           <select value={li.taskId} onChange={e=>updateCalcItem(li.id,{taskId:e.target.value})}>
-           {!li.taskId&&<option value="">— Select task —</option>}
+           {!li.taskId&&<option value="">— Вибери роботу —</option>}
            {calcCategories.map(cat=><optgroup label={cat} key={cat}>{calcTasks.filter(t=>t.category===cat).map(t=><option value={t.id} key={t.id}>{t.name}</option>)}</optgroup>)}
           </select>
           <button className="remove noPrint" title="Вище" aria-label="Вище" onClick={()=>moveCalcItem(li.id,-1)} style={{background:"#eef2f7",color:"#344054"}}>▲</button>
@@ -2129,26 +2158,26 @@ export default function QuoteCraftApp(){
           <label style={{gridColumn:"1/-1"}}>Назва для клієнта<input value={li.name} placeholder="Назва роботи" onChange={e=>updateCalcItem(li.id,{name:e.target.value})}/></label>
           <label style={{gridColumn:"1/-1"}}>Примітка (під назвою)<input value={li.note||""} placeholder="Необов'язково" onChange={e=>updateCalcItem(li.id,{note:e.target.value||undefined})}/></label>
          </div>
-         {typeof li.confidence==="number"&&li.confidence<.7&&<div className="itemWarning">⚠ Low confidence — verify this item.</div>}
+         {typeof li.confidence==="number"&&li.confidence<.7&&<div className="itemWarning">⚠ Низька впевненість — перевір цю позицію.</div>}
          <div className="itemgrid">
-          <label>Quantity<input type="number" inputMode="decimal" min="0" step="0.01" value={li.quantity} onChange={e=>updateCalcItem(li.id,{quantity:Number(e.target.value)})}/></label>
-          <label>Unit<input value={unitLabel(li.unit)} disabled/></label>
-          <label>Difficulty<select value={li.difficulty} onChange={e=>updateCalcItem(li.id,{difficulty:e.target.value as CalcDifficulty})}><option value="basic">Basic</option><option value="standard">Standard</option><option value="difficult">Difficult</option></select></label>
+          <label>Кількість<input type="number" inputMode="decimal" min="0" step="0.01" value={li.quantity} onChange={e=>updateCalcItem(li.id,{quantity:Number(e.target.value)})}/></label>
+          <label>Одиниця<input value={unitLabel(li.unit)} disabled/></label>
+          <label>Складність<select value={li.difficulty} onChange={e=>updateCalcItem(li.id,{difficulty:e.target.value as CalcDifficulty})}><option value="basic">Проста</option><option value="standard">Стандартна</option><option value="difficult">Складна</option></select></label>
           {/* Власні ставки прямо в кошторисі — діють лише на цей рядок, прайс не змінюють.
               Ввів свою ціну праці → складність Standard і без мінімальної ціни: рахується рівно qty × ставка. */}
           <label>Праця, $/од<input type="number" inputMode="decimal" min="0" step="0.01" value={li.laborRate} onChange={e=>updateCalcItem(li.id,{laborRate:Math.max(0,Number(e.target.value)||0),difficulty:"standard",minPrice:0,laborOwn:true})}/></label>
           <label>Матеріали, $/од<input type="number" inputMode="decimal" min="0" step="0.01" value={li.materialRate} onChange={e=>updateCalcItem(li.id,{materialRate:Math.max(0,Number(e.target.value)||0),minPrice:0})}/></label>
           <label>Оздоблення, $/од<input type="number" inputMode="decimal" min="0" step="0.01" value={li.finishRate||0} onChange={e=>updateCalcItem(li.id,{finishRate:Math.max(0,Number(e.target.value)||0),finishOwn:true,minPrice:0})}/></label>
-          <div className="linetotal"><span>{li.optional?"Опційно":"Total"}</span><b>{money(c.lineTotal)}</b></div>
+          <div className="linetotal"><span>{li.optional?"Опційно":"Разом"}</span><b>{money(c.lineTotal)}</b></div>
           <label className="noPrint" style={{display:"flex",gap:6,alignItems:"center",gridColumn:"1/-1",fontWeight:600}}><input type="checkbox" style={{width:"auto"}} checked={!!li.optional} onChange={e=>updateCalcItem(li.id,{optional:e.target.checked})}/>Опційно — показати окремо, не додавати в суму</label>
           {calcTiers?.enabled&&<TierToggles li={li} onChange={tiers=>updateCalcItem(li.id,{tiers})}/>}
          </div>
-         <small>{li.optional&&"◇ опційно, не в сумі · "}{li.laborOwn&&"✎ своя ставка · "}Праця {money(c.labor)} · Матеріали {money(c.materials)}{c.finish>0?<> · Оздоблення {money(c.finish)}</>:null}{c.supplies>0?<> · Supplies {money(c.supplies)}</>:null} · Range {money(c.low)}–{money(c.high)}</small>
+         <small>{li.optional&&"◇ опційно, не в сумі · "}{li.laborOwn&&"✎ своя ставка · "}Праця {money(c.labor)} · Матеріали {money(c.materials)}{c.finish>0?<> · Оздоблення {money(c.finish)}</>:null}{c.supplies>0?<> · Витратні {money(c.supplies)}</>:null} · Діапазон {money(c.low)}–{money(c.high)}</small>
         </article>;
       })}
     </section>
 
-    <section className="panel"><label>Notes &amp; exclusions<textarea ref={notesRef} rows={8} value={calcNotes} onChange={e=>setCalcNotes(e.target.value)}/></label>
+    <section className="panel qmO61" data-shut={(apple&&calcSec!=="notes")||undefined}><label>Нотатки й умови (бачить клієнт)<textarea ref={notesRef} rows={8} value={calcNotes} onChange={e=>setCalcNotes(e.target.value)}/></label>
      {apple&&<button type="button" className="qmFoldRow noPrint" aria-expanded={calcTpl} onClick={()=>setCalcTpl(v=>!v)}><span className="qmItemMain"><b>Шаблони нотаток</b><small>{noteTemplates.length?`збережено: ${noteTemplates.length}`:"ще немає"}</small></span><span className="qmItemChev">›</span></button>}
      <div className="noPrint" style={{marginTop:10,display:apple&&!calcTpl?"none":undefined}}>
       <small className="muted">Шаблони — натисни, щоб додати в кінець нотаток:</small>
@@ -2165,51 +2194,53 @@ export default function QuoteCraftApp(){
       <small className="muted">Виділи абзац у нотатках — збережеться тільки він; без виділення — весь текст.</small>
      </div>{calcNotes!==DEFAULT_CALC_NOTES&&<button className="secondary full noPrint" onClick={()=>setCalcNotes(DEFAULT_CALC_NOTES)}>Повернути стандартний текст умов</button>}</section>
 
+    <div className={apple?"qmO52":undefined} style={apple?undefined:{display:"contents"}} data-shut={(apple&&calcSec!=="opts")||undefined}>
     <label className="noPrint" style={{display:"flex",gap:8,alignItems:"center",margin:"8px 0"}}><input type="checkbox" checked={calcIncludeFinish} onChange={e=>setCalcIncludeFinish(e.target.checked)}/>Включити базове оздоблення (плитка, прилади, світильники за цінами Home Depot / Floor &amp; Decor)</label>
     <TiersPanel tiers={calcTiers} setTiers={setCalcTiers} items={calcItems} loc={calcLocationMultiplier} includeFinish={calcIncludeFinish} discountType={calcDiscountType} discountValue={calcDiscountValue} depositPct={calcDepositPct}/>
-    <section className="total">
-     <div><span>Labor</span><span>{money(calcTotalsValue.labor)}</span></div>
-     <div><span>Materials</span><span>{money(calcTotalsValue.materials)}</span></div>
-     {calcTotalsValue.finish>0&&<div><span>Finish allowance (basic grade)</span><span>{money(calcTotalsValue.finish)}</span></div>}
-     {calcTotalsValue.supplies>0&&<div><span>Supplies</span><span>{money(calcTotalsValue.supplies)}</span></div>}
-     <div className={calcDiscount>0?undefined:"grand"}><span>Subtotal</span><b>{money(calcTotalsValue.lineTotal)}</b></div>
-     {calcDiscount>0&&<><div><span>{calcDiscountLabel}</span><span>−{money(calcDiscount)}</span></div><div className="grand"><span>Total</span><b>{money(calcGrandTotal)}</b></div></>}
-     <div><span>Estimated range</span><b>{money(Math.max(0,calcTotalsValue.low-calcDiscount))} – {money(Math.max(0,calcTotalsValue.high-calcDiscount))}</b></div>
-     {calcDeposit>0&&<div><span>Required deposit ({calcDepositPct}%)</span><b>{money(calcDeposit)}</b></div>}
+    </div>
+    <section className="total qmO11" data-shut={(apple&&!calcSum)||undefined}>
+     <div><span>Робота</span><span>{money(calcTotalsValue.labor)}</span></div>
+     <div><span>Матеріали</span><span>{money(calcTotalsValue.materials)}</span></div>
+     {calcTotalsValue.finish>0&&<div><span>Оздоблення (базовий рівень)</span><span>{money(calcTotalsValue.finish)}</span></div>}
+     {calcTotalsValue.supplies>0&&<div><span>Витратні матеріали</span><span>{money(calcTotalsValue.supplies)}</span></div>}
+     <div className={calcDiscount>0?undefined:"grand"}><span>Проміжний підсумок</span><b>{money(calcTotalsValue.lineTotal)}</b></div>
+     {calcDiscount>0&&<><div><span>{calcDiscountLabel}</span><span>−{money(calcDiscount)}</span></div><div className="grand"><span>Разом</span><b>{money(calcGrandTotal)}</b></div></>}
+     <div><span>Орієнтовний діапазон</span><b>{money(Math.max(0,calcTotalsValue.low-calcDiscount))} – {money(Math.max(0,calcTotalsValue.high-calcDiscount))}</b></div>
+     {calcDeposit>0&&<div><span>Завдаток ({calcDepositPct}%)</span><b>{money(calcDeposit)}</b></div>}
      {calcOptionalTotal>0&&<div><span>Опційні позиції (не в сумі)</span><span>+{money(calcOptionalTotal)}</span></div>}
     </section>
-    <CalcEditBox items={calcItems} tasks={calcTasks} loc={calcLocationMultiplier} includeFinish={calcIncludeFinish} project={calcProject} discountType={calcDiscountType} discountValue={calcDiscountValue} depositPct={calcDepositPct} notes={calcNotes} measurements={calcMeasurementNotes} applyTask={applyCalcTask}
-      onChange={x=>{setCalcItems(x.items);setCalcDiscountType(x.discountType);setCalcDiscountValue(x.discountValue);setCalcDepositPct(x.depositPct);setCalcNotes(x.notes)}}/>
+    {!apple&&calcEditEl}
 
+    <div className={apple?"qmO72":undefined} style={apple?undefined:{display:"contents"}} data-shut={(apple&&calcSec!=="ai")||undefined}>
+    {apple&&calcHints===0&&<p className="muted noPrint" style={{margin:"0 4px 10px",fontSize:14}}>Зауважень немає. «Перевірка» вгорі — AI шукає, що забуто або занижено.</p>}
     {calcMinShort>0&&<div className="noPrint" style={{margin:"0 0 10px",padding:12,borderRadius:12,background:"#fffaeb",fontSize:14}}>📏 Сума {money(calcGrandTotal)} менша за твій мінімум {money(ownerPrefs.min_job_price)}. <button className="secondary" style={{marginTop:8}} onClick={addMinJobLine}>＋ Доплата за малу роботу {money(calcMinShort)}</button></div>}
     {calcTime&&calcItems.length>0&&<div className="noPrint" style={{margin:"0 0 10px",padding:12,borderRadius:12,background:calcTime.low?"#fff4ed":"#f0fdf4",fontSize:14}}>⏱ Робота {money(Math.max(0,calcTotalsValue.labor-calcDiscount))} — при твоїх середніх {money(calcTime.avg)}/год ({calcTime.count} завершених робіт) це ≈ <b>{calcTime.hours} год</b> (~{calcTime.days} дн. по 9 год). Якщо по факту піде більше — ціна замала.{calcTime.low&&<><br/>⚠️ Схожа робота «{calcTime.low.name}» вийшла лише <b>{money(calcTime.low.rate)}/год</b> ({calcTime.low.hours} год за {money(calcTime.low.labor)}). Якщо ця така ж — перевір, чи вистачає ціни.</>}</div>}
     {calcSanity.map((n,i)=><div key={i} className="noPrint" style={{margin:"0 0 10px",padding:12,borderRadius:12,background:n.level==="warn"?"#fff4ed":"#eff6ff",fontSize:14}}>{n.level==="warn"?"⚠️":"ℹ️"} {n.text}</div>)}
-    {apple?<div className="qmh noPrint" style={{marginBottom:12}}>
-      {/* one grouped list of document actions (demo rows) instead of four rows of mixed buttons; the unsaved-estimate bar above already offers «Save» */}
-      {calcSavedId&&<button className="qm2-primary" onClick={()=>saveCalc()}>Зберегти зміни</button>}
-      <div className="qm2-caption">Надіслати клієнту</div>
-      <div className="qm2-list">
-        <Row icon={<Link2 size={18}/>} iconBg="#007AFF" title={calcShareToken?"Оновити посилання клієнту":"Посилання клієнту"} sub="Сторінка естімейту, де клієнт може прийняти" onClick={calcPdfBusy?undefined:shareCalcLink}/>
-        <Row icon={<Send size={18}/>} iconBg="#34C759" title="Надіслати PDF" onClick={calcPdfBusy?undefined:shareCalcPdf}/>
-      </div>
-      <div className="qm2-caption">Документи</div>
-      <div className="qm2-list">
+    </div>
+    {apple?<>
+      {calcRow("client",40,<UserIcon size={18}/>,"#8E8E93","Інформація клієнта",[calcClient.trim(),calcProject.trim()].filter(Boolean).join(" · ")||"не вказано")}
+      {calcRow("opts",50,<SlidersHorizontal size={18}/>,"#5856D6","Параметри естімейту",`${calcDiscountValue>0?`знижка ${calcDiscountType==="percent"?calcDiscountValue+"%":money(calcDiscountValue)} · `:""}завдаток ${calcDepositPct}% · закупівля ${calcMatFeePct}%${calcTiers?.enabled?" · 3 варіанти":""}`)}
+      {calcRow("notes",60,<StickyNote size={18}/>,"#FF9500","Нотатки, умови та шаблони",`шаблонів: ${noteTemplates.length}`)}
+      {calcRow("ai",70,<Lightbulb size={18}/>,"#FFCC00","AI-аналіз та рекомендації",calcHints>0?`підказок: ${calcHints}`:"зауважень немає")}
+      {calcRow("docs",80,<FileText size={18}/>,"#FF3B30","Документи","PDF, друк, список закупівлі")}
+      <div className="qmh noPrint qmO81" data-shut={calcSec!=="docs"||undefined}><div className="qm2-list">
         <Row icon={<FileDown size={18}/>} iconBg="#FF3B30" title={calcPdfBusy?"Готую PDF…":"Завантажити PDF"} onClick={calcPdfBusy?undefined:downloadCalcPdf}/>
+        <Row icon={<Send size={18}/>} iconBg="#34C759" title="Надіслати PDF" onClick={calcPdfBusy?undefined:shareCalcPdf}/>
         <Row icon={<ShoppingCart size={18}/>} iconBg="#FF9500" title="Список закупівлі" onClick={calcPdfBusy?undefined:downloadShoppingPdf}/>
         <Row icon={<Printer size={18}/>} iconBg="#8E8E93" title="Друк" onClick={printCalcEstimate}/>
         <Row icon={<Copy size={18}/>} iconBg="#8E8E93" title="Скопіювати як текст" onClick={copyCalcAsText}/>
-      </div>
-      <div className="qm2-caption">Проєкт</div>
-      <div className="qm2-list">
+      </div></div>
+      <div className="qmh noPrint qmSecRow qmO90"><div className="qm2-list">
         <Row icon={<Wallet size={18}/>} iconBg="#34C759" title="Перенести в проєкти" sub="Створити проєкт з цього естімейту" onClick={sendCalcToPayments}/>
-      </div>
-    </div>:<>
+        <Row icon={<FilePlus2 size={18}/>} iconBg="#007AFF" title={calcSavedId?"Новий естімейт":"Очистити й почати заново"} onClick={clearCalc}/>
+      </div></div>
+    </>:<>
     <div className="actions noPrint" style={{marginBottom:8}}><button className="primary" onClick={()=>saveCalc()}>💾 {calcSavedId?"Зберегти зміни":"Зберегти естімейт"}</button></div>
     <div className="actions noPrint"><button onClick={downloadCalcPdf} disabled={calcPdfBusy}>{calcPdfBusy?"Готую PDF…":"Завантажити PDF"}</button><button className="secondary" onClick={shareCalcPdf} disabled={calcPdfBusy}>Надіслати PDF</button><button className="secondary" onClick={downloadShoppingPdf} disabled={calcPdfBusy}>Список закупівлі</button></div>
-    <div className="actions noPrint" style={{marginTop:8}}><button className="secondary" onClick={printCalcEstimate}>Друк</button><button className="secondary" onClick={copyCalcAsText}>Copy as text</button></div>
+    <div className="actions noPrint" style={{marginTop:8}}><button className="secondary" onClick={printCalcEstimate}>Друк</button><button className="secondary" onClick={copyCalcAsText}>Скопіювати як текст</button></div>
     <div className="actions noPrint" style={{marginTop:8}}><button className="secondary" onClick={shareCalcLink} disabled={calcPdfBusy}>🔗 {calcShareToken?"Оновити посилання клієнту":"Посилання клієнту"}</button><button className="secondary" onClick={sendCalcToPayments}>💵 В Оплати</button></div>
     </>}
-    {shareMsg&&<section className="panel noPrint" style={{borderColor:"#abefc6",background:"#f6fef9"}}>
+    {shareMsg&&<section className="panel noPrint qmO20" style={{borderColor:"#abefc6",background:"#f6fef9"}}>
       <b>💬 Повідомлення клієнту</b>
       <small className="muted" style={{display:"block",margin:"2px 0 8px"}}>Перевір і за потреби виправ текст. Посилання — в кінці.</small>
       {shareMsg.busy?<p className="muted">Пишу повідомлення…</p>:<textarea value={shareMsg.text} onChange={e=>setShareMsg({...shareMsg,text:e.target.value})} style={{minHeight:170,fontSize:15}}/>}
@@ -2223,10 +2254,12 @@ export default function QuoteCraftApp(){
         <button className="secondary" onClick={()=>setShareMsg(null)}>✕</button>
       </div>
     </section>}
+    <div className={apple?"qmO82":undefined} style={apple?undefined:{display:"contents"}} data-shut={(apple&&calcSec!=="docs")||undefined}>
     {calcShareToken&&<QuoteVersions token={calcShareToken} tick={calcMessage}/>}
     {calcShareToken&&calcQuote&&<p className="muted noPrint" style={{marginTop:6}}>Посилання: {calcQuote.status==="accepted"?<b style={{color:"#067647"}}>✓ Прийнято{typeof calcQuote.chosenTier==="number"&&calcTiers?` варіант «${calcTiers.names[calcQuote.chosenTier]}»`:""}{calcQuote.accepted_name?` — ${calcQuote.accepted_name}`:""}{calcQuote.accepted_at?`, ${new Date(calcQuote.accepted_at).toLocaleDateString("uk-UA")}`:""}{calcQuote.chosenOptions?.length?` · додав опції: ${calcQuote.chosenOptions.map(i=>calcItems.filter(x=>x.optional)[i]?.name).filter(Boolean).join(", ")}`:""}</b>:calcQuote.status==="viewed"?<><b>👁 Клієнт переглянув{calcQuote.viewed_at?` ${new Date(calcQuote.viewed_at).toLocaleDateString("uk-UA")}`:""}</b> <button type="button" className="secondary" style={{padding:"2px 8px",fontSize:12}} onClick={async()=>{const {error}=await supabase.from("shared_quotes").update({status:"sent",viewed_at:null}).eq("token",calcShareToken);if(!error)setCalcQuote(q=>q?{...q,status:"sent",viewed_at:null}:q)}}>це був я</button></>:"надіслано, ще не відкривали"} · <a href={`/q/${calcShareToken}`} target="_blank" rel="noreferrer">відкрити</a></p>}
+    </div>
     {!apple&&<p className="muted noPrint" style={{marginTop:8}}>Ставки праці й матеріалів — у вкладці <b>Prices</b>; калькулятор і кошториси рахують за однією таблицею.</p>}
-   </>}
+   </div>}
 
    {screen==="pay"&&<PaymentsScreen apple={apple} topExtra={apple?topExtra:undefined} user={user} calcs={calcSaved} clients={clients} onAddClient={saveClient} incoming={payIncoming} onIncomingDone={()=>setPayIncoming(null)} openCal={payOpenCal} onCalOpened={()=>setPayOpenCal(false)} openTab={payOpenTab} openFlash={payOpenFlash} openId={payOpenId} onOpened={()=>setPayOpenId(null)}/>}
    {screen==="clients"&&<ClientsScreen apple={apple} topExtra={apple?topExtra:undefined} clients={clients} calcs={calcSaved} statements={payStatements} onSave={saveClient} onDelete={deleteClient} onOpenCalc={openCalc} onOpenStatement={id=>{setPayOpenId(id);setScreen("pay")}} onShareBundle={shareClientBundle} onNewEstimate={async c=>{if(calcItems.length&&!calcSavedId&&!await qmConfirm("Поточний розрахунок у калькуляторі не збережений. Почати новий?"))return;resetCalc();setCalcClient(c.name);setCalcClientId(c.id);setScreen("calc")}}

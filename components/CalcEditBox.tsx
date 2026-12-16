@@ -1,5 +1,5 @@
 "use client";
-import {useRef,useState} from "react";
+import {useEffect,useRef,useState} from "react";
 import type {CalcItem,CalcTask} from "@/lib/calcTypes";
 import {computeCalcLine,computeCalcTotals} from "@/lib/calcEngine";
 
@@ -12,7 +12,8 @@ type Snap={items:CalcItem[];discountType:"percent"|"amount";discountValue:number
 const r4=(n:number)=>Math.round(n*10000)/10000;
 const dm=(li:CalcItem)=>(li.difficultyMultipliers&&li.difficultyMultipliers[li.difficulty])||1;
 
-export default function CalcEditBox({items,tasks,loc,includeFinish,project,discountType,discountValue,depositPct,notes,measurements,applyTask,onChange}:{
+export default function CalcEditBox({items,tasks,loc,includeFinish,project,discountType,discountValue,depositPct,notes,measurements,applyTask,onChange,checkTick=0}:{
+  /** when this number goes up, the review («Перевірити естімейт») starts — the same as pressing its button */ checkTick?:number;
   items:CalcItem[];tasks:CalcTask[];loc:number;includeFinish:boolean;project:string;measurements?:string;
   discountType:"percent"|"amount";discountValue:number;depositPct:number;notes:string;
   applyTask:(item:CalcItem,task:CalcTask)=>CalcItem;
@@ -138,6 +139,8 @@ export default function CalcEditBox({items,tasks,loc,includeFinish,project,disco
     }catch{setMsg("Нема доступу до мікрофона.")}
   }
 
+  const tick=useRef(checkTick);
+  useEffect(()=>{if(checkTick!==tick.current){tick.current=checkTick;if(!busy&&items.length)void check()}},[checkTick]); // eslint-disable-line react-hooks/exhaustive-deps
   if(!items.length)return null;
   return <section className="panel noPrint" style={{borderColor:"#b2ccff",background:"#f5f8ff"}}>
     <b>✏️ Змінити естімейт</b>

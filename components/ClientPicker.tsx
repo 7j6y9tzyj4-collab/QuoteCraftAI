@@ -4,7 +4,7 @@ import {resolvePick,newClient,telHref,mapHref,type Client} from "@/lib/clients";
 
 // Поле «Client» з підказками зі списку клієнтів. Нове ім'я → «＋ Зберегти клієнта» (телефон, адреса).
 // onChange віддає ім'я І незмінний id вибраного клієнта. Два клієнти з однаковим ім'ям → id не вгадуємо, показуємо, кого саме вибрати.
-export default function ClientPicker({value,valueId,onChange,clients,onAdd,label="Client",hideLinks=false}:{/** the screen already has Call / Directions buttons: show only the edit control */hideLinks?:boolean;value:string;valueId?:string;onChange:(v:string,id?:string)=>void;clients:Client[];onAdd:(c:Client)=>void;label?:string}){
+export default function ClientPicker({value,valueId,onChange,clients,onAdd,label="Клієнт",hideLinks=false}:{/** the screen already has Call / Directions buttons: show only the edit control */hideLinks?:boolean;value:string;valueId?:string;onChange:(v:string,id?:string)=>void;clients:Client[];onAdd:(c:Client)=>void;label?:string}){
   const [adding,setAdding]=useState(false);
   const [editing,setEditing]=useState(false);
   const [phone,setPhone]=useState("");
