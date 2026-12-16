@@ -2,6 +2,7 @@ import "./globals.css";
 import "./qm2-app.css";
 import "./home-v2.css";
 import "./qm2-theme.css";
+import "./qm2-dark.css";
 import KeyboardGuard from "@/components/KeyboardGuard";
 import QmDialogHost from "@/components/qm2/dialog";
 import PhotoLightbox from "@/components/PhotoLightbox";

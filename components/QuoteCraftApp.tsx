@@ -216,6 +216,16 @@ export default function QuoteCraftApp(){
  useEffect(()=>{if(calcItems.length===itemsN.current+1)setOpenItem(calcItems[calcItems.length-1].id);itemsN.current=calcItems.length},[calcItems]);
  const [shareMsg,setShareMsg]=useState<{link:string;text:string;busy:boolean}|null>(null); // 💬 повідомлення клієнту до посилання
  const {ui,save:saveUi}=useUiPrefs(user);
+ // Appearance (Apple layout): Light, Dark or System. System follows the device through prefers-color-scheme, so the
+ // iOS schedule switches the app while it is open. The attribute on <html> drives app/qm2-dark.css.
+ useEffect(()=>{
+  const tell=(dark:boolean)=>{try{(window as unknown as {ReactNativeWebView?:{postMessage:(m:string)=>void}}).ReactNativeWebView?.postMessage(dark?"qc:dark:1":"qc:dark:0")}catch{}};
+  if(ui.theme!=="apple"){document.documentElement.removeAttribute("data-qm-dark");tell(false);return}
+  const mq=window.matchMedia("(prefers-color-scheme: dark)");const mode=ui.appearance||"system";
+  const apply=()=>{const dark=mode==="dark"||(mode==="system"&&mq.matches);document.documentElement.toggleAttribute("data-qm-dark",dark);tell(dark)};
+  apply();mq.addEventListener("change",apply);
+  return()=>{mq.removeEventListener("change",apply);document.documentElement.removeAttribute("data-qm-dark")};
+ },[ui.theme,ui.appearance]);
  useEffect(()=>{ // токен до всіх запитів /api/* — для обліку AI і лімітів
    const w=window as any;if(w.__qcFetch)return;w.__qcFetch=true;const orig=window.fetch.bind(window);
    window.fetch=async(input:RequestInfo|URL,init?:RequestInit)=>{

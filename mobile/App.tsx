@@ -32,6 +32,7 @@ export default function App() {
   const [err, setErr] = useState("");
   const [geo, setGeo] = useState<GeoStatus | null>(null);
   const [ba, setBa] = useState(false); // "Before & After" camera (full photo quality), opened from the site
+  const [dark, setDark] = useState(false); // the site tells us which theme it shows, so the status bar and safe areas match
   const web = useRef<{ injectJavaScript(js: string): void } | null>(null);
   const scanning = useRef(false);
   const [start, setStart] = useState("");
@@ -138,10 +139,10 @@ export default function App() {
       : geo === "no-sites" ? { t: "📍 Поки немає об'єктів з адресою — години записуй кнопкою.", a: "Оновити", f: refreshGeo }
         : { t: "📍 Не вдалося оновити зони об'єктів (нема інтернету?).", a: "Спробувати ще", f: refreshGeo }) : null;
 
-  return <SafeAreaView style={s.wrap}><StatusBar style="dark" />
+  return <SafeAreaView style={[s.wrap, dark ? s.wrapDark : null]}><StatusBar style={dark ? "light" : "dark"} />
     {banner && <View style={[s.banner, (banner as { red?: boolean }).red ? s.bannerRed : null]}><Text style={[s.bannerT, (banner as { red?: boolean }).red ? s.bannerRedT : null]}>{banner.t}</Text><Pressable onPress={banner.f}><Text style={s.bannerA}>{banner.a}</Text></Pressable></View>}
     <BeforeAfter visible={ba} onClose={() => setBa(false)} />
-    <WebView ref={web} source={{ uri }} style={{ flex: 1 }}
+    <WebView ref={web} source={{ uri }} style={{ flex: 1, backgroundColor: dark ? "#000" : "#f2f2f7" }}
       originWhitelist={["https://*"]}
       geolocationEnabled javaScriptEnabled domStorageEnabled
       sharedCookiesEnabled allowsInlineMediaPlayback mediaPlaybackRequiresUserAction={false}
@@ -170,6 +171,7 @@ export default function App() {
         if (d.length > 20000) return;
         const owner = mode === "owner", worker = mode === "worker";
         if (d === "qc:signout") signOut();
+        else if (d === "qc:dark:1" || d === "qc:dark:0") setDark(owner && d === "qc:dark:1");
         else if (d === "qc:ba" && owner) setBa(true);
         else if (d.startsWith("qc:oauth:") && owner) void startOAuth(d, origin);
         else if (d === "qc:geo" && worker) refreshGeo();
@@ -198,7 +200,7 @@ export default function App() {
 }
 
 const s = StyleSheet.create({
-  wrap: { flex: 1, backgroundColor: "#f2f2f7" }, center: { flex: 1, alignItems: "center", justifyContent: "center" },
+  wrap: { flex: 1, backgroundColor: "#f2f2f7" }, wrapDark: { backgroundColor: "#000" }, center: { flex: 1, alignItems: "center", justifyContent: "center" },
   box: { flex: 1, justifyContent: "center", padding: 24, gap: 10 },
   h1: { fontSize: 34, fontWeight: "800", marginBottom: 16, textAlign: "center" },
   primary: { backgroundColor: "#2f6df6", borderRadius: 14, padding: 16, alignItems: "center" }, primaryT: { color: "#fff", fontSize: 17, fontWeight: "700" },
