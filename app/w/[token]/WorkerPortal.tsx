@@ -316,7 +316,7 @@ export default function WorkerPortal({token,v,preview}:{token:string;v:WorkerVie
       <button onClick={()=>setDet(det==="owed"?null:"owed")} style={{display:"block",width:"100%",textAlign:"left"}}>
         <div className="qm2-fin-label">{en?"Owed to you":"Тобі винні"}</div>
         <div className="qm2-fin-big" style={v.owed>0.5?{color:"#FFB340"}:undefined}>{money(v.owed)}</div>
-        <div className="qm2-fin-label" style={{marginTop:2}}>{en?"work":"робота"} {money(Math.max(0,v.owed-v.reimb))}{v.reimb>0?<> + {en?"receipts":"чеки"} {money(v.reimb)}</>:null}</div>
+        <div className="qm2-fin-label" style={{marginTop:2}}>{en?"work":"робота"} {money(Math.max(0,v.owed-(v.reimbOwed??0)))}{(v.reimbOwed??0)>0?<> + {en?"receipts":"чеки"} {money(v.reimbOwed??0)}</>:null}</div>
       </button>
       <div className="qm2-fin-grid">
         <button onClick={()=>setDet(det==="week"?null:"week")} style={{textAlign:"left"}}><span className="qm2-fin-label">{en?"This week":"Цей тиждень"}</span><b>{money(v.week.earned)}</b><span className="qm2-fin-label">{v.week.hours} {L.h} × ${v.rate}</span></button>
