@@ -44,7 +44,8 @@ import TiersPanel,{TierToggles} from "@/components/TiersPanel";
 import {tierSummary,type Tiers} from "@/lib/tiers";
 import UpdateButton from "@/components/UpdateButton";
 import HelpPanel from "@/components/HelpPanel";
-import {Plus,Search,Copy,Trash2,Archive,Link2,Send,FileDown,ShoppingCart,Printer,Calculator,Inbox,Brain,Languages,Building2,Wallet,SunMoon,Bell,CreditCard,Sparkles,DatabaseBackup,ShieldCheck} from "lucide-react";
+import {Plus,Search,Copy,Trash2,Archive,Link2,Send,FileDown,ShoppingCart,Printer,Calculator,Inbox,Brain,Languages,Building2,Wallet,SunMoon,Bell,CreditCard,Sparkles,DatabaseBackup,ShieldCheck,SplitSquareHorizontal} from "lucide-react";
+import BeforeAfterTool from "@/components/BeforeAfterTool";
 import {Row,BackBar,Badge} from "@/components/qm2/ui";
 import PriceHistory from "@/components/PriceHistory";
 import {validPrice,bounds,categoryOf} from "@/lib/priceCatalog";
@@ -2277,6 +2278,7 @@ export default function QuoteCraftApp(){
      <div className="qm2-list">
        <Row onClick={()=>openMore("prices")} icon={<Calculator size={18}/>} iconBg="#34C759" title="Мої ціни" sub="Ставки, з яких рахується естімейт"/>
        <Row onClick={()=>openMore("mail")} icon={<Inbox size={18}/>} iconBg="#FF9500" title="Чеки з пошти" sub="Автоматично з Gmail"/>
+       <Row onClick={()=>openMore("ba")} icon={<SplitSquareHorizontal size={18}/>} iconBg="#32ADE6" title="До і після" sub="Фото «після» точно в кадр фото «до»"/>
        <Row onClick={()=>openMore("lessons")} icon={<Brain size={18}/>} iconBg="#AF52DE" title="Чого навчилась програма" sub="Правки, які AI запам'ятав"/>
        <Row onClick={()=>{window.location.href="/translate"}} icon={<Languages size={18}/>} iconBg="#32ADE6" title="Перекладач UA ⇄ EN" sub="Розмова з клієнтом через AirPods"/>
      </div>
@@ -2295,7 +2297,8 @@ export default function QuoteCraftApp(){
    </div></div>
      :<div className="qmh"><BackBar label="Ще" onBack={()=>setMoreSec("")} right={topExtra}/></div>)}{!apple&&<div className="noPrint" hidden={apple} style={{display:"flex",justifyContent:"flex-end",marginBottom:8}}><button className={prefsOpen?"primary":"secondary"} onClick={()=>{setPrefsOpen(v=>!v);document.querySelector("main")?.scrollTo({top:0})}} style={{padding:"10px 14px",fontWeight:800}}>{prefsOpen?"← До цін":"⚙ Налаштування"}</button></div>}{(apple?moreSec==="prices":!prefsOpen)&&<><span className="eyebrow">PRICE LIBRARY</span><h1>Твої ціни</h1><p className="muted">AI визначає роботу, але не вигадує ціну. Ставка береться звідси.</p><RegionPrices user={user} prices={prices} onSave={savePrices}/><PriceHistory saved={calcSaved} old={all} prices={prices}/><PriceEditor key={user?.id||"guest"} prices={prices} onSave={savePrices}/></>}
 
-{(apple?(moreSec!==""&&moreSec!=="prices"):prefsOpen)&&<div className={apple?"panel qmMore":undefined}>
+{apple&&moreSec==="ba"&&<BeforeAfterTool/>}
+{(apple?(moreSec!==""&&moreSec!=="prices"&&moreSec!=="ba"):prefsOpen)&&<div className={apple?"panel qmMore":undefined}>
   {!apple&&<span className="eyebrow">ACCOUNT</span>}
   {ms("company")&&<CompanyProfile user={user} onChange={()=>setCompanyTick(t=>t+1)}/>}
   {ms("backup")&&<BackupPanel user={user}/>}

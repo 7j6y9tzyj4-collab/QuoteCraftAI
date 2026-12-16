@@ -10,12 +10,13 @@ const TRUSTED_ORIGINS = ["https://quotecraftai-app.vercel.app", "https://quotema
 const WebView = RNWebView as unknown as ComponentType<WebViewProps & { ref?: unknown }>;
 import { BASE, clearToken, deviceId, getToken, reportGeoStatus, setToken, stopGeofences, syncGeofences, type GeoStatus } from "./geo";
 import { docScanAvailable, scanDocument, scanRoom, scanSupported } from "./modules/qc-scan";
+import BeforeAfter from "./BeforeAfter";
 import { ownerOnSite, ownerSiteDone, stopOwnerGeofences, syncOwnerGeofences, type OwnerSite } from "./ownerGeo";
 import { onPushOpen, pushEnable, pushStatus, type PushState } from "./push";
 import { NativeOAuthGate, OAUTH_RETURN, type ShellCtx } from "./oauthCallback";
 
 // сайт дізнається, що LiDAR-сканер вбудований у застосунок (iPhone з LiDAR), і не просить відкривати QuoteMaister Scan
-const NATIVE_FLAGS = `window.__QC_NATIVE_SCAN=${scanSupported() ? "true" : "false"};window.__QC_NATIVE_PUSH=true;window.__QC_NATIVE_DOCSCAN=${docScanAvailable() ? "true" : "false"};window.__QC_NATIVE_OWNERGEO=true;window.__QC_NATIVE_OAUTH=2;window.__QC_NATIVE_ONSITE=true;true;`;
+const NATIVE_FLAGS = `window.__QC_NATIVE_SCAN=${scanSupported() ? "true" : "false"};window.__QC_NATIVE_PUSH=true;window.__QC_NATIVE_DOCSCAN=${docScanAvailable() ? "true" : "false"};window.__QC_NATIVE_OWNERGEO=true;window.__QC_NATIVE_OAUTH=2;window.__QC_NATIVE_ONSITE=true;window.__QC_NATIVE_BA=true;true;`;
 
 // QuoteMaister на телефоні: всі екрани — це сайт (оновлюється без App Store),
 // а застосунок додає те, чого сайт не вміє: геозони об'єктів для помічника.
@@ -30,6 +31,7 @@ export default function App() {
   const [link, setLink] = useState("");
   const [err, setErr] = useState("");
   const [geo, setGeo] = useState<GeoStatus | null>(null);
+  const [ba, setBa] = useState(false); // "Before & After" camera (full photo quality), opened from the site
   const web = useRef<{ injectJavaScript(js: string): void } | null>(null);
   const scanning = useRef(false);
   const [start, setStart] = useState("");
@@ -138,6 +140,7 @@ export default function App() {
 
   return <SafeAreaView style={s.wrap}><StatusBar style="dark" />
     {banner && <View style={[s.banner, (banner as { red?: boolean }).red ? s.bannerRed : null]}><Text style={[s.bannerT, (banner as { red?: boolean }).red ? s.bannerRedT : null]}>{banner.t}</Text><Pressable onPress={banner.f}><Text style={s.bannerA}>{banner.a}</Text></Pressable></View>}
+    <BeforeAfter visible={ba} onClose={() => setBa(false)} />
     <WebView ref={web} source={{ uri }} style={{ flex: 1 }}
       originWhitelist={["https://*"]}
       geolocationEnabled javaScriptEnabled domStorageEnabled
@@ -167,6 +170,7 @@ export default function App() {
         if (d.length > 20000) return;
         const owner = mode === "owner", worker = mode === "worker";
         if (d === "qc:signout") signOut();
+        else if (d === "qc:ba" && owner) setBa(true);
         else if (d.startsWith("qc:oauth:") && owner) void startOAuth(d, origin);
         else if (d === "qc:geo" && worker) refreshGeo();
         else if (d.startsWith("qc:scan:") && owner && /^[0-9a-f]{32}$/.test(d.slice(8))) startScan(d.slice(8));
