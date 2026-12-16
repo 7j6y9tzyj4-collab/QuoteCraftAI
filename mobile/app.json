@@ -13,6 +13,7 @@
       "infoPlist": {
         "NSCameraUsageDescription": "QuoteMaister uses the camera to photograph receipts and job photos, and to scan rooms with LiDAR for measurements.",
         "NSPhotoLibraryUsageDescription": "QuoteMaister lets you attach receipt and job photos from your library.",
+        "NSPhotoLibraryAddUsageDescription": "QuoteMaister saves your before and after job photos to your photo library when you ask it to.",
         "NSMicrophoneUsageDescription": "QuoteMaister records voice notes and client meetings when you ask it to.",
         "ITSAppUsesNonExemptEncryption": false
       }

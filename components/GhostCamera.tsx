@@ -6,6 +6,7 @@ import {X,RotateCcw,Check} from "lucide-react";
  * Full-screen camera with an optional semi-transparent "ghost" of an earlier photo on top of the live
  * picture, so the "after" shot can be lined up with the "before" one. The frame has the ghost's aspect
  * ratio and the saved picture is exactly what the frame shows, so the two photos overlap edge to edge.
+ * After the shot the overlay is hidden, so the preview is the clean result.
  */
 export default function GhostCamera({ghostUrl,title,onSave,onClose}:{ghostUrl?:string;title:string;onSave:(jpeg:Blob)=>Promise<void>|void;onClose:()=>void}){
   const video=useRef<HTMLVideoElement>(null);const stream=useRef<MediaStream|null>(null);const file=useRef<HTMLInputElement>(null);
@@ -44,9 +45,10 @@ export default function GhostCamera({ghostUrl,title,onSave,onClose}:{ghostUrl?:s
   const take=()=>{
     const v=video.current;if(!v||!v.videoWidth)return;
     const vw=v.videoWidth,vh=v.videoHeight;let sw=vw,sh=vw/aspect;if(sh>vh){sh=vh;sw=vh*aspect} // same crop as object-fit: cover
-    const k=Math.min(1,2400/Math.max(sw,sh));const c=document.createElement("canvas");c.width=Math.round(sw*k);c.height=Math.round(sh*k);
+    // full camera resolution, no downscaling; encoded once at high quality
+    const c=document.createElement("canvas");c.width=Math.round(sw);c.height=Math.round(sh);
     c.getContext("2d")!.drawImage(v,(vw-sw)/2,(vh-sh)/2,sw,sh,0,0,c.width,c.height);
-    c.toBlob(b=>{if(b)setShot({blob:b,url:URL.createObjectURL(b)})},"image/jpeg",0.9);
+    c.toBlob(b=>{if(b)setShot({blob:b,url:URL.createObjectURL(b)})},"image/jpeg",0.95);
   };
   const save=async(b:Blob)=>{setBusy(true);try{await onSave(b)}finally{setBusy(false)}};
   const bar:React.CSSProperties={display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,padding:"10px 16px",color:"#fff"};
@@ -58,13 +60,13 @@ export default function GhostCamera({ghostUrl,title,onSave,onClose}:{ghostUrl?:s
       <div style={{position:"relative",width:box.w,height:box.h,overflow:"hidden",background:"#111",borderRadius:6}}>
         <video ref={video} playsInline muted autoPlay style={{position:"absolute",inset:0,width:"100%",height:"100%",objectFit:"cover",display:shot?"none":"block"}}/>
         {shot&&<img src={shot.url} alt="" style={{position:"absolute",inset:0,width:"100%",height:"100%",objectFit:"cover"}}/>}
-        {ghostUrl&&<img src={ghostUrl} alt="" onLoad={e=>{const i=e.currentTarget;if(i.naturalWidth&&i.naturalHeight)setAspect(i.naturalWidth/i.naturalHeight)}}
+        {ghostUrl&&<img src={ghostUrl} alt="" hidden={!!shot} onLoad={e=>{const i=e.currentTarget;if(i.naturalWidth&&i.naturalHeight)setAspect(i.naturalWidth/i.naturalHeight)}}
           style={{position:"absolute",inset:0,width:"100%",height:"100%",objectFit:"cover",opacity:opacity/100,pointerEvents:"none"}}/>}
         {err&&<div style={{position:"absolute",inset:0,display:"grid",placeItems:"center",padding:24,color:"#fff",textAlign:"center",fontSize:16,lineHeight:1.4}}>{err}</div>}
       </div>
     </div>
     <div style={{padding:"8px 20px 0",color:"#fff",display:"grid",gap:8}}>
-      {ghostUrl&&<label style={{display:"flex",alignItems:"center",gap:12,fontSize:14,margin:0,color:"#fff"}}><span style={{width:124,whiteSpace:"nowrap"}}>Фото «до» {opacity}%</span>
+      {ghostUrl&&!shot&&<label style={{display:"flex",alignItems:"center",gap:12,fontSize:14,margin:0,color:"#fff"}}><span style={{width:124,whiteSpace:"nowrap"}}>Фото «до» {opacity}%</span>
         <input type="range" min={0} max={100} step={5} value={opacity} onChange={e=>setOpacity(Number(e.target.value))} style={{flex:1}} aria-label="Прозорість фото «до»"/></label>}
       {zoom&&!shot&&<label style={{display:"flex",alignItems:"center",gap:12,fontSize:14,margin:0,color:"#fff"}}><span style={{width:124,whiteSpace:"nowrap"}}>Зум {zoom.v.toFixed(1)}×</span>
         <input type="range" min={zoom.min} max={zoom.max} step={0.1} value={zoom.v} onChange={e=>applyZoom(Number(e.target.value))} style={{flex:1}} aria-label="Зум"/></label>}
