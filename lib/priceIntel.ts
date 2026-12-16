@@ -18,8 +18,11 @@ export type RateObs={
   base:number;
   /** labor the line carried per unit: difficulty, region and minimum-price top-up included, discount not */
   charged:number;
-  /** the owner typed this rate by hand in the estimate */
+  /** the owner typed a rate by hand in at least one line of this job */
   own:boolean;
+  /** the hand-typed rate itself (lines typed by hand only, qty-weighted; lines decided by a minimum price left out);
+   *  null when no line of this job was typed by hand. Suggestions rest on this, never on a mix with automatic lines. */
+  ownBase:number|null;
   /** a minimum job price topped the line up, so the rate did not decide the price */
   minTopUp:boolean;
   /** estimate-level discount on labor, 0..1 */
@@ -30,45 +33,55 @@ const r2=(n:number)=>Math.round((Number(n)||0)*100)/100;
 const norm=(x:unknown)=>String(x||"").trim().toLowerCase();
 export const rateKey=(taskId:string,unit:unknown)=>taskId+"|"+String(unit||"");
 
-function stageOf(s:SavedCalc,statements:Statement[]):RateStage{
-  const st=statements.find(x=>findCalcFor(x,[s])===s);
-  if(st)return st.status==="done"?"done":"project";
-  return s.shareToken?"sent":"draft";
-}
+const RANK:Record<RateStage,number>={draft:0,sent:1,project:2,done:3};
+/** «Kitchen (copy) (copy)» is the same job as «Kitchen»: the app's own "duplicate" adds that suffix. */
+const baseProject=(x:unknown)=>norm(x).replace(/(\s*\((copy|копія)\))+$/g,"").trim();
 
 /** One observation per job per INDEPENDENT estimate.
- *  Saving the same estimate again is the same estimate (same id); copies made for the same client and project
- *  count once too (the latest one). Custom and optional lines are left out. */
+ *  Saving the same estimate again is the same estimate (same id). Copies made for the same client and project
+ *  (including the app's «… (copy)» duplicates) count once: the version that went furthest (project > sent > draft),
+ *  then the latest. Custom and optional lines are left out.
+ *  Stages come from statements resolved against the WHOLE saved list, so a project linked to estimate A never
+ *  marks its look-alike B. */
 export function rateObservations(saved:SavedCalc[],opt:{excludeId?:string|null;statements?:Statement[]}={}):RateObs[]{
-  const latest=new Map<string,SavedCalc>();
-  for(const s of saved||[]){
-    if(!s||!s.id||(opt.excludeId&&s.id===opt.excludeId))continue;
-    const k=norm(s.client)&&norm(s.project)?"cp:"+norm(s.client)+"|"+norm(s.project):"id:"+s.id;
-    const cur=latest.get(k);
-    if(!cur||String(s.updatedAt||"")>String(cur.updatedAt||""))latest.set(k,s);
+  const all=(saved||[]).filter(s=>s&&s.id);
+  const stage=new Map<string,RateStage>();
+  for(const s of all)stage.set(s.id,s.shareToken?"sent":"draft");
+  for(const st of opt.statements||[]){
+    const c=findCalcFor(st,all);if(!c)continue;
+    const v:RateStage=st.status==="done"?"done":"project";
+    if(RANK[v]>RANK[stage.get(c.id)||"draft"])stage.set(c.id,v);
+  }
+  const pick=new Map<string,SavedCalc>();
+  for(const s of all){
+    if(opt.excludeId&&s.id===opt.excludeId)continue;
+    const k=norm(s.client)&&baseProject(s.project)?"cp:"+norm(s.client)+"|"+baseProject(s.project):"id:"+s.id;
+    const cur=pick.get(k);
+    const a=RANK[stage.get(s.id)||"draft"],b=cur?RANK[stage.get(cur.id)||"draft"]:-1;
+    if(!cur||a>b||(a===b&&String(s.updatedAt||"")>String(cur.updatedAt||"")))pick.set(k,s);
   }
   const out:RateObs[]=[];
-  for(const s of latest.values()){
+  for(const s of pick.values()){
     const loc=s.locationMultiplier??1,fin=s.includeFinish!==false;
-    const agg=new Map<string,{qty:number;base:number;labor:number;own:boolean;min:boolean;name:string;taskId:string;unit:string}>();
+    const agg=new Map<string,{qty:number;base:number;labor:number;own:boolean;min:boolean;oq:number;ob:number;name:string;taskId:string;unit:string}>();
     for(const li of s.items||[]){
       const qty=Number(li.quantity)||0;
       if(!li.taskId||li.taskId==="CUSTOM"||qty<=0||li.optional)continue;
       const c=computeCalcLine(li,loc,fin);
       if(!(c.labor>0))continue;
       const diff=(li.difficultyMultipliers&&li.difficultyMultipliers[li.difficulty])||1;
-      const plain=qty*(Number(li.laborRate)||0)*diff*(Number(loc)||1);
+      const plain=qty*(Number(li.laborRate)||0)*diff*(Number(loc)||1);const topped=c.labor>plain+0.005;
       const k=rateKey(li.taskId,li.unit);
-      const x=agg.get(k)||{qty:0,base:0,labor:0,own:false,min:false,name:li.name||"",taskId:li.taskId,unit:String(li.unit||"")};
-      x.qty+=qty;x.base+=qty*(Number(li.laborRate)||0);x.labor+=c.labor;x.own=x.own||!!li.laborOwn;x.min=x.min||c.labor>plain+0.005;
+      const x=agg.get(k)||{qty:0,base:0,labor:0,own:false,min:false,oq:0,ob:0,name:li.name||"",taskId:li.taskId,unit:String(li.unit||"")};
+      x.qty+=qty;x.base+=qty*(Number(li.laborRate)||0);x.labor+=c.labor;x.own=x.own||!!li.laborOwn;x.min=x.min||topped;
+      if(li.laborOwn&&!topped&&Number(li.laborRate)>0){x.oq+=qty;x.ob+=qty*Number(li.laborRate)}
       agg.set(k,x);
     }
     if(!agg.size)continue;
     const t=computeCalcTotals(s.items||[],loc,fin);const v=Math.max(0,Number(s.discountValue)||0);
     const disc=t.labor>0?Math.min(s.discountType==="amount"?v:t.labor*v/100,t.labor)/t.labor:0;
-    const stage=stageOf(s,opt.statements||[]);
     for(const [key,x] of agg)out.push({key,taskId:x.taskId,unit:x.unit,name:x.name,estimateId:s.id,date:String(s.updatedAt||""),client:s.client||"",project:s.project||"",
-      base:r2(x.base/x.qty),charged:r2(x.labor/x.qty),own:x.own,minTopUp:x.min,discount:Math.round(disc*1000)/1000,stage});
+      base:r2(x.base/x.qty),charged:r2(x.labor/x.qty),own:x.own,ownBase:x.oq>0?r2(x.ob/x.oq):null,minTopUp:x.min,discount:Math.round(disc*1000)/1000,stage:stage.get(s.id)||"draft"});
   }
   return out.sort((a,b)=>b.date.localeCompare(a.date));
 }
@@ -125,22 +138,23 @@ export const MAX_SPREAD=0.25;
 /** "You typed a similar rate by hand in 3+ different estimates — update the price list?"
  *  Only a suggestion: nothing is changed here. Rules:
  *  • only rates typed by hand, in independent estimates, same unit as the price list;
+ *  • only the hand-typed lines themselves count (a job that also has an automatic line is not averaged with it);
  *  • lines where a minimum price decided the total are ignored; the rate is the one before difficulty and region,
  *    and an estimate discount does not lower it (a discount is a deal with one client, not a price);
  *  • the newest hand-typed rate must belong to the group — an old habit he has since dropped is not suggested. */
 export function rateProposals(obs:RateObs[],prices:PriceRule[],dismissed:Record<string,unknown>={}):RateProposal[]{
   const by=new Map<string,RateObs[]>();
-  for(const o of obs){if(!o.own||o.minTopUp||!(o.base>0))continue;const a=by.get(o.key)||[];a.push(o);by.set(o.key,a)}
+  for(const o of obs){if(o.ownBase===null||!(o.ownBase>0))continue;const a=by.get(o.key)||[];a.push(o);by.set(o.key,a)}
   const out:RateProposal[]=[];
   for(const [key,all] of by){
     const p=prices.find(x=>x.id===all[0].taskId);
     if(!p||String(p.unit)!==all[0].unit||!(Number(p.rate)>0))continue;
     const cur=Number(p.rate);const a=[...all].sort((x,y)=>y.date.localeCompare(x.date)).slice(0,6);
-    const side=(o:RateObs)=>o.base>=cur*(1+MIN_SHIFT)?1:o.base<=cur*(1-MIN_SHIFT)?-1:0;
+    const side=(o:RateObs)=>o.ownBase!>=cur*(1+MIN_SHIFT)?1:o.ownBase!<=cur*(1-MIN_SHIFT)?-1:0;
     const dir=side(a[0]);if(!dir)continue;
     const grp=a.filter(o=>side(o)===dir);
     if(grp.length<ENOUGH)continue;
-    const rates=grp.map(o=>o.base);const med=median(rates);
+    const rates=grp.map(o=>o.ownBase!);const med=median(rates);
     if(!(med>0)||(Math.max(...rates)-Math.min(...rates))/med>MAX_SPREAD)continue;
     const suggested=roundRate(med);
     if(Math.abs(suggested-cur)/cur<MIN_SHIFT)continue;

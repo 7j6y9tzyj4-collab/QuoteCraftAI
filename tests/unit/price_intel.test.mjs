@@ -17,7 +17,7 @@ t(rateObservations([...saved, { ...saved[0], id: "a-copy", updatedAt: "2026-12-0
 t(rateObservations([...saved, { ...saved[0], id: "a-copy", updatedAt: "2026-12-01T00:00:00Z" }]).find(o => o.client === "client a").estimateId === "a-copy", "…and the latest copy is the one kept");
 t(rateObservations(saved, { excludeId: "b" }).length === 2, "the estimate being edited is left out");
 t(!rateObservations([est("x", [li("CUSTOM", 1, 100), li("tile", 5, 10, { optional: true })])]).length, "custom and optional lines are left out");
-let o = rateObservations([est("x", [li("tile", 10, 10, { difficulty: "difficult" })], { locationMultiplier: 1.1 })])[0];
+let pr; let o = rateObservations([est("x", [li("tile", 10, 10, { difficulty: "difficult" })], { locationMultiplier: 1.1 })])[0];
 t(o.base === 10 && o.charged === 13.2, "base rate is before difficulty and region, charged is after");
 o = rateObservations([est("x", [li("tile", 2, 10, { minPrice: 500 })])])[0];
 t(o.minTopUp && o.base === 10, "a minimum-price top-up is flagged and does not change the base rate");
@@ -34,6 +34,28 @@ t(rateObservations([{ ...saved[0], shareToken: "tok" }])[0].stage === "sent", "a
 t(rateObservations([saved[0]], { statements: [stm({ calcId: "a", status: "active" })] })[0].stage === "project", "a project made from it: project");
 t(rateObservations([saved[0]], { statements: [stm({ calcId: "a", status: "done" })] })[0].stage === "done", "a finished project: done");
 
+// stage is resolved against the whole saved list; a look-alike is never marked by another estimate's project
+const twinA = { ...saved[0], id: "tw-a", client: "twin", project: "same job", updatedAt: "2026-03-01T00:00:00Z" }, twinB = { ...twinA, id: "tw-b", updatedAt: "2026-06-01T00:00:00Z" };
+let tw = rateObservations([twinA, twinB], { statements: [{ id: "s9", client: "twin", project: "same job", calcId: "tw-a", status: "done" }] });
+t(tw.length === 1 && tw[0].estimateId === "tw-a" && tw[0].stage === "done", "of two versions of one job the one that became the project is kept, with its own stage");
+tw = rateObservations([twinA, twinB], { excludeId: "tw-a", statements: [{ id: "s9", client: "twin", project: "same job", calcId: "tw-a", status: "done" }] });
+t(tw.length === 1 && tw[0].stage === "draft", "a project linked to estimate A does not mark draft B");
+tw = rateObservations([twinA, twinB], { statements: [{ id: "s9", client: "twin", project: "same job", status: "done" }] });
+t(tw[0].stage === "draft", "an ambiguous name-only match marks nothing");
+
+// the app's own «(copy)» duplicates are the same estimate
+const cp = (id, project, d) => ({ ...saved[0], id, client: "dup", project, updatedAt: d });
+t(rateObservations([cp("k1", "Kitchen", "2026-01-01"), cp("k2", "Kitchen (copy)", "2026-01-02"), cp("k3", "Kitchen (copy) (copy)", "2026-01-03")]).length === 1, "duplicates named «… (copy)» count once");
+t(!rateProposals(rateObservations([cp("k1", "Kitchen", "2026-01-01"), cp("k2", "Kitchen (copy)", "2026-01-02"), cp("k3", "Kitchen (copy) (copy)", "2026-01-03")]), prices).length, "…so duplicating one estimate twice is not three observations");
+
+// a job with both an automatic and a hand-typed line: only the hand-typed rate is evidence
+const mixed = ["m1", "m2", "m3"].map(id => est(id, [li("tile", 10, 10), own("tile", 10, 20)]));
+o = rateObservations(mixed)[0];
+t(o.base === 15 && o.ownBase === 20 && o.own, "mixed job: history shows the blend, the hand-typed rate is kept apart");
+pr = rateProposals(rateObservations(mixed), prices);
+t(pr.length === 1 && pr[0].suggested === 20, "the suggestion is the rate he typed (20), never the blend (15)");
+t(rateObservations([est("n", [li("tile", 10, 10)])])[0].ownBase === null, "no hand-typed line: no evidence");
+
 // --- history stats
 let intel = rateIntel(obs, prices).get("tile|sqft");
 t(intel.current === 10 && intel.count === 3 && intel.median === 13.5 && intel.min === 13 && intel.max === 14 && intel.enough, "current, median, range, count");
@@ -46,7 +68,7 @@ t(intel.count === 2 && intel.minTopUps === 1 && intel.median === 11, "minimum-pr
 t(rateIntel(rateObservations([est("u", [{ ...li("tile", 5, 40), unit: "each" }])]), prices).get("tile|each").current === null, "price list in another unit: no current rate to compare");
 
 // --- suggestions
-let pr = rateProposals(obs, prices);
+pr = rateProposals(obs, prices);
 t(pr.length === 1 && pr[0].taskId === "tile" && pr[0].suggested === 13.5 && pr[0].current === 10 && pr[0].direction === "up" && pr[0].basis.length === 3, "three similar hand-typed rates: one suggestion at their median");
 t(!rateProposals(rateObservations(saved.slice(0, 2)), prices).length, "two estimates are not enough");
 t(!rateProposals(rateObservations([...saved.slice(0, 2), { ...saved[0], id: "a2", updatedAt: "2026-12-05T00:00:00Z" }]), prices).length, "re-saving or copying one estimate does not make a third observation");

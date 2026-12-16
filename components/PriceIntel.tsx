@@ -18,7 +18,7 @@ export function RateProposalCard({p,busy,onAccept,onReject}:{p:RateProposal;busy
   const [val,setVal]=useState(String(p.suggested));
   useEffect(()=>{setVal(String(p.suggested))},[p.sig,p.suggested]);
   const rate=Number(val);const ok=isFinite(rate)&&rate>0;
-  const rs=p.basis.map(o=>o.base);const lo=Math.min(...rs),hi=Math.max(...rs);
+  const rs=p.basis.map(o=>o.ownBase??o.base);const lo=Math.min(...rs),hi=Math.max(...rs);
   return <div className="qmPI-card noPrint">
     <b>Оновити прайс?</b>
     <p>«{p.name}»: у {p.basis.length} різних естімейтах ти вручну ставив {lo===hi?usd(lo):`${usd(lo)}–${usd(hi)}`} за {unitLabel(p.unit)}, а в прайсі {usd(p.current)}.</p>
