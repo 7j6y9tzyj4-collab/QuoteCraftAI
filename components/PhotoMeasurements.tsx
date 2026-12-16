@@ -44,7 +44,7 @@ export default function PhotoMeasurements({text,photos,disabled,onApprove}:Props
      <label><input style={{width:"auto"}} type="checkbox" disabled={disabled} checked={d.include} onChange={e=>{setDimensions(v=>v.map((x,j)=>j===i?{...x,include:e.target.checked}:x));setAccepted(false)}}/> {s.name}</label>
      <p>{s.evidence}</p>
      <small>Оцінка AI: {s.lengthLowFt??"?"}–{s.lengthHighFt??"?"} ft × {s.widthLowFt??"?"}–{s.widthHighFt??"?"} ft</small>
-     <div className="grid"><label>Довжина, ft<input type="number" min="0.01" max="1000" step="0.01" disabled={disabled||!d.include} value={d.length} onChange={e=>change("length",e.target.value)}/></label><label>Ширина / висота, ft<input type="number" min="0.01" max="1000" step="0.01" disabled={disabled||!d.include} value={d.width} onChange={e=>change("width",e.target.value)}/></label></div>
+     <div className="grid"><label>Довжина, ft<input type="number" inputMode="decimal" min="0.01" max="1000" step="0.01" disabled={disabled||!d.include} value={d.length} onChange={e=>change("length",e.target.value)}/></label><label>Ширина / висота, ft<input type="number" inputMode="decimal" min="0.01" max="1000" step="0.01" disabled={disabled||!d.include} value={d.width} onChange={e=>change("width",e.target.value)}/></label></div>
      {area!==null&&<p>Прямокутна площа: {d.length} × {d.width} = <b>{area} sq ft</b>. Отвори не відняті.</p>}
     </article>;
    })}

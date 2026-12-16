@@ -1,4 +1,5 @@
 "use client";
+import {qmConfirm,qmAlert} from "@/components/qm2/dialog";
 import {useEffect,useRef,useState} from "react";
 import type {User} from "@supabase/supabase-js";
 import {supabase} from "@/lib/supabase";
@@ -89,8 +90,8 @@ export default function SurveyEditor({survey,user,clientId,clientName,tasks,onCh
     setBusyRoom("");
     if(fileRef.current)fileRef.current.value="";if(camRef.current)camRef.current.value="";
   }
-  function removePhoto(rid:string,p:SurveyPhoto){
-    if(!confirm("Видалити фото?"))return;
+  async function removePhoto(rid:string,p:SurveyPhoto){
+    if(!await qmConfirm("Видалити фото?"))return;
     const room=sRef.current.rooms.find(r=>r.id===rid);if(!room)return;
     setRoom(rid,{photos:room.photos.filter(x=>x.id!==p.id)});
     if(p.path&&user)supabase.storage.from(BUCKET).remove([p.path]).then(()=>{});
@@ -215,7 +216,7 @@ export default function SurveyEditor({survey,user,clientId,clientName,tasks,onCh
   // 📸 Фото-рендер: 3D-ескіз (ракурс) + фото кімнати + побажання → AI-картинка «після ремонту»
   async function makeRender(rid:string,sketchPng:string,view?:string,aspect?:number){
     const room=sRef.current.rooms.find(r=>r.id===rid);if(!room)return;
-    if(!/^data:image\/(jpeg|png|webp);base64,/.test(sketchPng)||sketchPng.length<2000){const m="Рендер: не вдалося зняти картинку з 3D. Покрути 3D трохи і спробуй ще раз.";setMsg(m);alert(m);return}
+    if(!/^data:image\/(jpeg|png|webp);base64,/.test(sketchPng)||sketchPng.length<2000){const m="Рендер: не вдалося зняти картинку з 3D. Покрути 3D трохи і спробуй ще раз.";setMsg(m);void qmAlert(m);return}
     setRenderingRoom(rid);setMsg("");
     try{
       const photos=await roomPhotosData(room,1);
@@ -242,11 +243,11 @@ export default function SurveyEditor({survey,user,clientId,clientName,tasks,onCh
       }
       const cur=sRef.current.rooms.find(x=>x.id===rid);if(!cur)return;
       setRoom(rid,{renders:[...(cur.renders||[]),item]});
-    }catch(e){const m="Рендер: "+(e instanceof Error?e.message:String(e));setMsg(m);alert(m)}
+    }catch(e){const m="Рендер: "+(e instanceof Error?e.message:String(e));setMsg(m);void qmAlert(m)}
     finally{setRenderingRoom("")}
   }
-  function removeRender(rid:string,p:SurveyPhoto){
-    if(!confirm("Видалити рендер?"))return;
+  async function removeRender(rid:string,p:SurveyPhoto){
+    if(!await qmConfirm("Видалити рендер?"))return;
     const room=sRef.current.rooms.find(r=>r.id===rid);if(!room)return;
     setRoom(rid,{renders:(room.renders||[]).filter(x=>x.id!==p.id)});
     if(p.path&&user)supabase.storage.from(BUCKET).remove([p.path]).then(()=>{});
@@ -309,7 +310,7 @@ export default function SurveyEditor({survey,user,clientId,clientName,tasks,onCh
       const a=roomAreas(r);const busy=busyRoom===r.id;
       return <section className="panel" key={r.id}>
         <div className="head"><BInput value={r.name} placeholder={`Кімната ${idx+1}`} onCommit={v=>setRoom(r.id,{name:v})} style={{fontWeight:800,fontSize:17,border:0,padding:"4px 0",background:"transparent"}}/>
-          <button className="remove" onClick={()=>{if(confirm(`Прибрати «${r.name||"кімнату"}»?`))save({rooms:survey.rooms.filter(x=>x.id!==r.id)})}}>×</button></div>
+          <button className="remove" onClick={async ()=>{if(await qmConfirm(`Прибрати «${r.name||"кімнату"}»?`))save({rooms:sRef.current.rooms.filter(x=>x.id!==r.id)})}}>×</button></div>
 
         <div className="grid3" style={{marginTop:8}}>
           <DimInput label="Довжина" value={r.length} onChange={v=>setRoom(r.id,{length:v})}/>
@@ -434,7 +435,7 @@ export default function SurveyEditor({survey,user,clientId,clientName,tasks,onCh
           <div style={{marginTop:10}}>
             {r.plan.tasks.map((t,i)=><div key={i} style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) 72px 64px 36px",gap:6,marginTop:6,alignItems:"start"}}>
               <div><BInput value={t.name} onCommit={v=>setTask(r.id,i,{name:v})}/>{(t.basis||t.note)&&<small className="muted">{[t.basis,t.note].filter(Boolean).join(" · ")}</small>}</div>
-              <BInput type="number" step="0.5" value={String(t.qty)} onCommit={v=>setTask(r.id,i,{qty:Number(v)||0})}/>
+              <BInput type="number" inputMode="decimal" step="0.5" value={String(t.qty)} onCommit={v=>setTask(r.id,i,{qty:Number(v)||0})}/>
               <select value={t.unit} onChange={e=>setTask(r.id,i,{unit:e.target.value})}>{Object.entries(UNIT).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>
               <button className="remove" onClick={()=>setTask(r.id,i,null)}>×</button>
             </div>)}

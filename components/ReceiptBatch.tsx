@@ -64,7 +64,7 @@ export default function ReceiptBatch({drafts,list,askTarget,saving,onPatch,onTar
               <div style={{display:"grid",gridTemplateColumns:"minmax(0,130px) minmax(0,1fr) minmax(0,110px)",gap:6}}>
                 <DateInput value={d.date} onChange={v=>onPatch(d.key,{date:v})}/>
                 <input placeholder="Магазин" value={d.store} onChange={e=>onPatch(d.key,{store:e.target.value})}/>
-                <input type="number" step="0.01" value={d.amount} onChange={e=>onPatch(d.key,{amount:Number(e.target.value)||0})}/>
+                <input type="number" inputMode="decimal" step="0.01" value={d.amount} onChange={e=>onPatch(d.key,{amount:Number(e.target.value)||0})}/>
               </div>
               <input placeholder="Що купив" value={d.items} onChange={e=>onPatch(d.key,{items:e.target.value})}/>
               {(()=>{const projs=d.targetId&&d.targetId!=="new"&&projectsFor?projectsFor(d.targetId):[];if(projs.length<2||d.dupOf)return null;

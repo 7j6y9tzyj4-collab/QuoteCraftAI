@@ -1,4 +1,5 @@
 "use client";
+import {qmConfirm} from "@/components/qm2/dialog";
 import {useEffect,useRef,useState} from "react";
 import type {User} from "@supabase/supabase-js";
 import {supabase} from "@/lib/supabase";
@@ -17,8 +18,11 @@ async function translate(texts:string[]):Promise<string[]>{
 const STATUS:Record<ChangeOrder["status"],string>={draft:"чернетка",sent:"надіслано",viewed:"👁 переглянув",accepted:"✓ погоджено"};
 
 // Доплати по ходу роботи: створив → «🔗 Надіслати» → клієнт тисне Approve → сума сама додається в «Роботу».
-export default function ChangeOrders({st,user,onPatch,setMsg}:{st:Statement;user:User|null;onPatch:(p:Partial<Statement>)=>void;setMsg:(m:string)=>void}){
+export default function ChangeOrders({st,user,onPatch,setMsg,apple}:{apple?:boolean;st:Statement;user:User|null;onPatch:(p:Partial<Statement>)=>void;setMsg:(m:string)=>void}){
   const list=st.changes||[];
+  // Apple theme: each change order is a compact card (title, amount, status); a tap opens the full editor.
+  const [openCo,setOpenCo]=useState("");const nPrev=useRef(list.length);
+  useEffect(()=>{if(list.length>nPrev.current)setOpenCo(list[list.length-1].id);nPrev.current=list.length},[list]);
   const [busyId,setBusyId]=useState("");
   const stRef=useRef(st);stRef.current=st;
   const rec=useRef<MediaRecorder|null>(null);const chunks=useRef<Blob[]>([]);
@@ -158,13 +162,14 @@ export default function ChangeOrders({st,user,onPatch,setMsg}:{st:Statement;user
     }catch(e){setSignErr(e instanceof Error?e.message:String(e))}
     finally{setSignBusy(false)}
   }
-  function manual(co:ChangeOrder){
-    if(!confirm(`Клієнт погодив доплату #${co.no} (${money(changeTotal(co))}) усно? Сума додасться в «Роботу».`))return;
-    onPatch(acceptInto(st,co.id,{status:"accepted",manual:true,acceptedAt:new Date().toISOString()}));
+  async function manual(co:ChangeOrder){
+    if(!await qmConfirm(`Клієнт погодив доплату #${co.no} (${money(changeTotal(co))}) усно? Сума додасться в «Роботу».`))return;
+    // the statement may have changed while the question was open — accept into the current one
+    onPatch(acceptInto(stRef.current,co.id,{status:"accepted",manual:true,acceptedAt:new Date().toISOString()}));
   }
-  function remove(co:ChangeOrder){
-    if(!confirm(`Видалити доплату #${co.no}?`))return;
-    save(list.filter(c=>c.id!==co.id));
+  async function remove(co:ChangeOrder){
+    if(!await qmConfirm(`Видалити доплату #${co.no}?`))return;
+    save((stRef.current.changes||[]).filter(c=>c.id!==co.id));
     if(co.token&&user)supabase.from("shared_quotes").delete().eq("token",co.token).then(()=>{});
   }
 
@@ -176,11 +181,17 @@ export default function ChangeOrders({st,user,onPatch,setMsg}:{st:Statement;user
     {list.map(co=>{
       const locked=co.status==="accepted";
       const t=changeTotal(co);
-      return <div key={co.id} style={{marginTop:12,padding:12,borderRadius:14,background:locked?"#ecfdf3":"#f8fafc",border:"1px solid #e4e7ec"}}>
-        <div style={{display:"flex",justifyContent:"space-between",gap:8,alignItems:"center"}}>
+      const on=!apple||openCo===co.id;
+      return <div key={co.id} style={apple?{marginTop:10,padding:"12px 14px",borderRadius:16,background:"#fff",border:"1px solid rgba(60,60,67,.12)"}:{marginTop:12,padding:12,borderRadius:14,background:locked?"#ecfdf3":"#f8fafc",border:"1px solid #e4e7ec"}}>
+        {apple?<button type="button" className="qmCoHead" aria-expanded={on} onClick={()=>setOpenCo(on?"":co.id)}>
+          <span className="qmCoMain"><b>#{co.no} {co.title||"Доплата"}</b><small style={{color:locked?"#248A3D":"#636366"}}>{STATUS[co.status]}{locked&&co.acceptedName?` — ${co.acceptedName}`:""}{locked&&co.manual?" (усно)":""}</small></span>
+          <span className="qmCoSum">{money(t)}</span><span className="qmCoChev" data-on={on||undefined}>›</span>
+        </button>
+        :<div style={{display:"flex",justifyContent:"space-between",gap:8,alignItems:"center"}}>
           <b>#{co.no} {co.title||"Доплата"}</b>
           <span style={{fontSize:13,color:locked?"#067647":"#667085",whiteSpace:"nowrap"}}>{STATUS[co.status]}{locked&&co.acceptedName?` — ${co.acceptedName}`:""}{locked&&co.manual?" (усно)":""}</span>
-        </div>
+        </div>}
+        {on&&<>
         {!locked&&<label style={{marginTop:8}}>Назва<input value={co.title} placeholder="можна українською: додаткова розетка в коморі" onChange={e=>setCo(co.id,{title:e.target.value})}/></label>}
         {co.lines.map(l=><div key={l.id} style={{display:"grid",gridTemplateColumns:locked?"1fr 110px":"1fr 110px 42px",gap:8,marginTop:8}}>
           {locked?<><span style={{fontSize:14}}>{l.description}</span><span style={{textAlign:"right",fontSize:14}}>{money(l.amount)}</span></>:<>
@@ -200,6 +211,7 @@ export default function ChangeOrders({st,user,onPatch,setMsg}:{st:Statement;user
           <button className="secondary" style={{color:"#b42318",flex:"0 0 auto"}} onClick={()=>remove(co)}>Видалити</button>
         </div>}
         {co.token&&<small className="muted" style={{display:"block",marginTop:6}}><a href={`/q/${co.token}`} target="_blank" rel="noreferrer">відкрити сторінку клієнта</a></small>}
+        </>}
       </div>;
     })}
     {signId&&(()=>{const co=list.find(c=>c.id===signId);if(!co)return null;return <div style={{position:"fixed",inset:0,zIndex:1000,background:"rgba(16,24,40,.6)",display:"flex",alignItems:"flex-end",justifyContent:"center"}}>

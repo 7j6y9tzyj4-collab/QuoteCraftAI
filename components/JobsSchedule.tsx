@@ -1,4 +1,5 @@
 "use client";
+import {qmConfirm} from "@/components/qm2/dialog";
 import {useEffect,useMemo,useRef,useState} from "react";
 import type {User} from "@supabase/supabase-js";
 import {supabase} from "@/lib/supabase";
@@ -25,6 +26,7 @@ export function jobDays(j:Job):string[]{
 
 export default function JobsSchedule({user,list,onClose}:{user:User|null;list:Statement[];onClose:()=>void}){
   const [jobs,setJobs]=useState<Job[]>([]);
+  const jobsNow=useRef(jobs);jobsNow.current=jobs; // after an in-app question, save from the current list
   const [month,setMonth]=useState(()=>{const d=new Date();return new Date(d.getFullYear(),d.getMonth(),1)});
   const [edit,setEdit]=useState<Job|null>(null);
   const [msg,setMsg]=useState("");
@@ -76,8 +78,9 @@ export default function JobsSchedule({user,list,onClose}:{user:User|null;list:St
   const clients=Array.from(new Set(list.filter(s=>!s.own).map(s=>s.client).filter(Boolean)));
   const workers=Array.from(new Set(["Я","Андрій",...list.flatMap(s=>(s.crew||[]).filter(c=>!c.self).map(c=>c.name.trim())).filter(Boolean),...jobs.map(j=>j.worker||"").filter(Boolean)]));
   const fmt=(s:string)=>parse(s).toLocaleDateString("uk-UA",{weekday:"short",day:"numeric",month:"short"});
-  return <section className="panel">
-    <div className="screenbar noPrint" style={{margin:"-4px 0 8px"}}><button onClick={onClose}>← Список</button><b>📅 Графік робіт</b><button onClick={()=>setEdit({id:crypto.randomUUID(),client:"",title:"",start:nextFree?iso(nextFree):todayIso,days:3,sat:false})}>＋ Робота</button></div>
+  return <>
+    <div className="screenbar noPrint"><button onClick={onClose}>← Список</button><b>📅 Графік робіт</b><button onClick={()=>setEdit({id:crypto.randomUUID(),client:"",title:"",start:nextFree?iso(nextFree):todayIso,days:3,sat:false})}>＋ Робота</button></div>
+    <section className="panel">
     {nextFree&&<div style={{padding:10,borderRadius:12,background:"#ecfdf3",color:"#067647",fontWeight:700}}>Я найближче вільний: {fmt(iso(nextFree))}</div>}
     {edit&&<div style={{marginTop:10,padding:12,borderRadius:12,border:"2px solid #2563eb",display:"grid",gap:8}}>
       <label>Клієнт<input list="qc-sched-clients" value={edit.client} onChange={e=>setEdit({...edit,client:e.target.value})} placeholder="Ім'я клієнта"/></label>
@@ -87,19 +90,19 @@ export default function JobsSchedule({user,list,onClose}:{user:User|null;list:St
       <label>Що робимо<input value={edit.title} onChange={e=>setEdit({...edit,title:e.target.value})} placeholder="Ванна, плитка на кухні…"/></label>
       <div style={{display:"grid",gridTemplateColumns:"1fr 110px",gap:8}}>
         <label>З якого дня<input type="date" value={edit.start} onChange={e=>setEdit({...edit,start:e.target.value})}/></label>
-        <label>Робочих днів<input type="number" min={1} max={60} value={edit.days} onChange={e=>setEdit({...edit,days:Math.max(1,Number(e.target.value)||1)})}/></label>
+        <label>Робочих днів<input type="number" inputMode="decimal" min={1} max={60} value={edit.days} onChange={e=>setEdit({...edit,days:Math.max(1,Number(e.target.value)||1)})}/></label>
       </div>
       <label style={{display:"flex",gap:8,alignItems:"center"}}><input type="checkbox" style={{width:"auto"}} checked={edit.sat} onChange={e=>setEdit({...edit,sat:e.target.checked})}/>працюю і в суботу</label>
       <label>Час (необов'язково)<input value={edit.time||""} onChange={e=>setEdit({...edit,time:e.target.value})} placeholder="18:00 або «ввечері»"/></label>
       <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
-        <label>Завдаток, $<input type="number" min={0} value={edit.depAmount||""} onChange={e=>setEdit({...edit,depAmount:Number(e.target.value)||0})} placeholder="0"/></label>
+        <label>Завдаток, $<input type="number" inputMode="decimal" min={0} value={edit.depAmount||""} onChange={e=>setEdit({...edit,depAmount:Number(e.target.value)||0})} placeholder="0"/></label>
         <label>Чекаємо до<input type="date" value={edit.depDue||""} onChange={e=>setEdit({...edit,depDue:e.target.value})}/></label>
       </div>
       {(edit.depAmount||0)>0&&<label style={{display:"flex",gap:8,alignItems:"center"}}><input type="checkbox" style={{width:"auto"}} checked={!!edit.depGot} onChange={e=>setEdit({...edit,depGot:e.target.checked})}/>завдаток отримано</label>}
       {edit.start&&<small className="muted">До {fmt(jobDays(edit)[jobDays(edit).length-1])} включно (неділі не рахуються)</small>}
       <div className="actions">
         <button className="primary" disabled={!edit.client.trim()||!edit.start} onClick={()=>{const j={...edit,client:edit.client.trim(),time:(edit.time||"").trim()||undefined,depAmount:edit.depAmount||undefined,depDue:edit.depAmount?edit.depDue||undefined:undefined,depGot:edit.depAmount?!!edit.depGot:undefined,worker:isMe(edit.worker)?undefined:edit.worker!.trim(),sid:list.find(s=>s.client.trim().toLowerCase()===edit.client.trim().toLowerCase())?.id};void save(jobs.some(x=>x.id===j.id)?jobs.map(x=>x.id===j.id?j:x):[...jobs,j]);setEdit(null)}}>Зберегти</button>
-        {jobs.some(x=>x.id===edit.id)&&<button className="secondary" style={{color:"#b42318"}} onClick={()=>{if(confirm("Видалити цю роботу з графіка?")){void save(jobs.filter(x=>x.id!==edit.id));setEdit(null)}}}>Видалити</button>}
+        {jobs.some(x=>x.id===edit.id)&&<button className="secondary" style={{color:"#b42318"}} onClick={async ()=>{if(await qmConfirm("Видалити цю роботу з графіка?")){void save(jobsNow.current.filter(x=>x.id!==edit.id));setEdit(null)}}}>Видалити</button>}
         <button className="secondary" onClick={()=>setEdit(null)}>Скасувати</button>
       </div>
     </div>}
@@ -126,5 +129,5 @@ export default function JobsSchedule({user,list,onClose}:{user:User|null;list:St
       <span style={{textAlign:"right"}}><small>{fmt(ds[0])}</small><small className="muted">до {fmt(ds[ds.length-1])}</small></span>
     </button>})}
     {msg&&<p className="muted">{msg}</p>}
-  </section>;
+  </section></>;
 }

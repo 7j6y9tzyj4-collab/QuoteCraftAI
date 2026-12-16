@@ -1,4 +1,5 @@
 "use client";
+import {qmConfirm} from "@/components/qm2/dialog";
 import {useEffect,useState} from "react";
 import type {User} from "@supabase/supabase-js";
 import {supabase} from "@/lib/supabase";
@@ -38,7 +39,7 @@ export default function WorkerLinks({user,st}:{user:User|null;st:Statement}){
     }catch(e){setMsg("Не вдалося: "+(e instanceof Error?e.message:String(e))+(String(e).includes("worker_links")?" (таблиця worker_links)":""))}finally{setBusy("")}
   }
   async function unshare(l:Link){
-    if(!confirm(`Забрати в ${l.worker} доступ до цього проєкту?`))return;
+    if(!await qmConfirm(`Забрати в ${l.worker} доступ до цього проєкту?`))return;
     const projects=l.projects.filter(p=>p!==st.id);
     await supabase.from("worker_links").update({projects}).eq("token",l.token);
     setLinks(x=>x.map(y=>y.token===l.token?{...y,projects}:y));

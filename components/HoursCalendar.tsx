@@ -146,7 +146,7 @@ export default function HoursCalendar({list,onPatch,onClose}:{list:Statement[];o
           <select value={fSid} onChange={e=>pickProject(e.target.value)}>{projects.map(s=><option key={s.id} value={s.id}>{s.client||"Без імені"}{s.project?` — ${s.project}`:""}</option>)}</select>
           <div style={{display:"grid",gridTemplateColumns:"1fr 90px auto",gap:6}}>
             {(sel?.crew||[]).length>0?<select value={fWid} onChange={e=>setFWid(e.target.value)}>{(sel?.crew||[]).map(c=><option key={c.id} value={c.id}>{c.name||"Без імені"}{c.self?" (я)":""}</option>)}</select>:<input disabled value="Я (додам у проєкт)"/>}
-            <input type="number" min="0" step="0.5" placeholder="год" value={fHours} onChange={e=>setFHours(e.target.value)}/>
+            <input type="number" inputMode="decimal" min="0" step="0.5" placeholder="год" value={fHours} onChange={e=>setFHours(e.target.value)}/>
             <button className="primary" style={{padding:"10px 14px"}} disabled={!(Number(fHours)>0)} onClick={save}>Зберегти</button>
           </div></>}
       </div>}
@@ -157,8 +157,9 @@ export default function HoursCalendar({list,onPatch,onClose}:{list:Statement[];o
   const cells:(Date|null)[]=[...Array(firstDow).fill(null),...rangeDays];
   while(cells.length%7)cells.push(null);
 
-  return <section className="panel">
-    <div className="head noPrint"><button onClick={onClose} style={{background:"#fff"}}>← Список</button><h2>🗓 Години по днях</h2><span/></div>
+  return <>
+    <div className="screenbar noPrint"><button onClick={onClose}>← Список</button><b>🗓 Години по днях</b><span/></div>
+    <section className="panel">
     <div style={{display:"flex",gap:6,marginTop:10}}>
       {(["week","month"] as const).map(m=><button key={m} onClick={()=>setMode(m)} style={{flex:1,borderRadius:999,padding:"8px 12px",fontWeight:800,background:mode===m?"#101828":"#eef2f7",color:mode===m?"#fff":"#344054"}}>{m==="week"?"Тиждень":"Місяць"}</button>)}
     </div>
@@ -169,7 +170,7 @@ export default function HoursCalendar({list,onPatch,onClose}:{list:Statement[];o
     </div>
 
     <div style={{marginTop:12,background:"#f8fafc",border:"1px solid #e4e7ec",borderRadius:14,padding:"10px 12px"}}>
-      <div style={{display:"flex",justifyContent:"space-between",fontWeight:800}}><span>{mode==="week"?"Тиждень":"Місяць"}</span><span>{totHours} год{totCost>0?` · помічникам ${money(totCost)}`:""}</span></div>
+      <div style={{display:"flex",justifyContent:"space-between",gap:10,fontWeight:800}}><span>{mode==="week"?"Тиждень":"Місяць"}</span><span>{totHours} год{totCost>0?` · помічникам ${money(totCost)}`:""}</span></div>
       {periodRows.length===0?<small className="muted">За цей період годин ще нема.</small>:periodRows.map(([n,v])=>{const k=n.trim().toLowerCase();const owed=owedByName.get(k)||0;return <div key={n} style={{borderTop:"1px solid #eaecf0",marginTop:4,paddingTop:4}}>
         <div style={{display:"flex",justifyContent:"space-between",fontSize:14,alignItems:"center"}}>
           <span>{n}{v.self?" (я)":""}</span>
@@ -181,7 +182,7 @@ export default function HoursCalendar({list,onPatch,onClose}:{list:Statement[];o
           <select value={pSid} onChange={e=>{setPSid(e.target.value);const o=(projOf.get(k)||[]).find(x=>x.sid===e.target.value);setPAmt(o&&o.owed>0?String(o.owed):"")}}>
             {(projOf.get(k)||[]).map(o=>{const s=projects.find(x=>x.id===o.sid);return <option key={o.sid} value={o.sid}>{s?.client||"Без імені"}{s?.project?` — ${s.project}`:""} · винен {money(o.owed)}</option>})}
           </select>
-          <input type="number" min="0" step="0.01" placeholder="$" value={pAmt} onChange={e=>setPAmt(e.target.value)}/>
+          <input type="number" inputMode="decimal" min="0" step="0.01" placeholder="$" value={pAmt} onChange={e=>setPAmt(e.target.value)}/>
           <button className="primary" style={{padding:"10px 14px"}} disabled={!(Number(pAmt)>0)} onClick={savePay}>Виплатити</button>
         </div>}
       </div>})}
@@ -211,5 +212,5 @@ export default function HoursCalendar({list,onPatch,onClose}:{list:Statement[];o
       </div>
       <small className="muted" style={{display:"block",marginTop:8}}>Натисни день — відкриється його тиждень, де можна додати години.</small>
     </>}
-  </section>;
+  </section></>;
 }

@@ -1,4 +1,5 @@
 "use client";
+import {qmConfirm} from "@/components/qm2/dialog";
 import {useCallback,useEffect,useState} from "react";
 import type {User} from "@supabase/supabase-js";
 import {supabase} from "@/lib/supabase";
@@ -46,7 +47,7 @@ export default function SiteLeads({user}:{user:User|null}){
     if(error){setMsg("Не вдалося змінити статус: "+error.message);load()}
   }
   async function remove(l:Lead){
-    if(!confirm(`Видалити заявку «${l.name}» разом з фото?`))return;
+    if(!await qmConfirm(`Видалити заявку «${l.name}» разом з фото?`))return;
     if(l.photos?.length)await supabase.storage.from(BUCKET).remove(l.photos);
     const {error}=await supabase.from("site_leads").delete().eq("id",l.id);
     if(error){setMsg("Не вдалося видалити: "+error.message);return}

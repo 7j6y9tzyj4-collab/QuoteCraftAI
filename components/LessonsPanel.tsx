@@ -1,4 +1,5 @@
 "use client";
+import {qmConfirm} from "@/components/qm2/dialog";
 import {useEffect,useState} from "react";
 import type {User} from "@supabase/supabase-js";
 
@@ -18,7 +19,7 @@ export default function LessonsPanel({user}:{user:User|null}){
       :<div style={{display:"flex",gap:8,alignItems:"start"}}>
         <span data-notr style={{flex:1,fontSize:15}}>{l.text}{l.count>1&&<b style={{color:"#2f6df6"}}> ×{l.count}</b>}{l.source==="manual"&&<small className="muted"> · твоє</small>}{l.example&&l.source!=="manual"&&<small className="muted" style={{display:"block"}}>з правки: «{l.example}»</small>}</span>
         <button className="secondary" onClick={()=>setEdit({id:l.id,text:l.text})} style={{padding:"4px 8px",fontSize:13}}>✎</button>
-        <button className="secondary" onClick={()=>{if(confirm("Забути це правило?"))void call({action:"delete",id:l.id})}} style={{padding:"4px 8px",fontSize:13,color:"#b42318"}}>×</button>
+        <button className="secondary" onClick={async ()=>{if(await qmConfirm("Забути це правило?"))void call({action:"delete",id:l.id})}} style={{padding:"4px 8px",fontSize:13,color:"#b42318"}}>×</button>
       </div>}
     </div>)}
     <div style={{display:"flex",gap:6,marginTop:8}}>

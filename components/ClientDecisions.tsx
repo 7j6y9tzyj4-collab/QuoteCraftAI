@@ -1,5 +1,6 @@
 "use client";
-import {useState} from "react";
+import {qmConfirm} from "@/components/qm2/dialog";
+import {useRef,useState} from "react";
 import type {Statement,Decision} from "@/lib/statement";
 
 // 📝 Рішення клієнта: питання → остання відповідь → дата. Щоб не шукати в переписці, що клієнт вирішив востаннє.
@@ -7,6 +8,7 @@ const today=()=>new Date().toLocaleDateString("sv-SE");
 const fmt=(s:string)=>s?new Date(s+"T12:00:00").toLocaleDateString("uk-UA",{day:"numeric",month:"short"}):"";
 export default function ClientDecisions({st,onPatch}:{st:Statement;onPatch:(p:Partial<Statement>)=>void}){
   const list=st.decisions||[];
+  const stRef=useRef(st);stRef.current=st; // after an in-app question, patch from the current statement
   const [edit,setEdit]=useState<Decision|null>(null);
   const [showOld,setShowOld]=useState("");
   const open=list.filter(d=>!d.answer.trim()).length;
@@ -28,7 +30,7 @@ export default function ClientDecisions({st,onPatch}:{st:Statement;onPatch:(p:Pa
       <label>Що вирішив клієнт (порожньо — ще чекаємо)<textarea rows={2} value={edit.answer} onChange={e=>setEdit({...edit,answer:e.target.value})} placeholder="Зелений, код дасть у четвер"/></label>
       <div className="actions">
         <button className="primary" disabled={!edit.question.trim()} onClick={()=>save(edit)}>Зберегти</button>
-        {list.some(x=>x.id===edit.id)&&<button className="secondary" style={{color:"#b42318"}} onClick={()=>{if(confirm("Видалити це питання?")){onPatch({decisions:list.filter(x=>x.id!==edit.id)});setEdit(null)}}}>Видалити</button>}
+        {list.some(x=>x.id===edit.id)&&<button className="secondary" style={{color:"#b42318"}} onClick={async ()=>{if(await qmConfirm("Видалити це питання?")){onPatch({decisions:(stRef.current.decisions||[]).filter(x=>x.id!==edit.id)});setEdit(null)}}}>Видалити</button>}
         <button className="secondary" onClick={()=>setEdit(null)}>Скасувати</button>
       </div>
     </div>}

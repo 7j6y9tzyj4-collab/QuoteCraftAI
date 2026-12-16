@@ -1,0 +1,22 @@
+/* Additions to the generated demo stylesheet (app/qm2-app.css) needed inside the current app's shell.
+   The design itself comes from qm2-app.css; only shell glue lives here. */
+.qmh {
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", system-ui, sans-serif;
+  font-size: 17px; line-height: 1.35; -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent;
+}
+.shell.app.apple:has(.qmh) { background: #F5F5F7; }
+.qmh-page { padding: 8px 0 24px; animation: qm2-in 0.22s ease-out; }
+@media (prefers-reduced-motion: reduce) { .qmh-page { animation: none !important; } }
+:is(.shell.app, .qmroot) .qmh :where(button):where(:not(.qmh-legacy, .qmh-legacy *)) { box-shadow: none; min-height: 0; width: auto; text-align: inherit; }
+/* legacy app components embedded in a new screen keep the app's own look */
+.qmh .qmh-legacy { font-size: 16px; line-height: normal; color: var(--ink, #101828); }
+/* app actions that the demo shows as links are buttons here */
+:is(.shell.app, .qmroot) .qmh .qm2-job-head { width: 100%; text-align: left; }
+:is(.shell.app, .qmroot) .qmh .qm2-job-actions button { min-height: 44px; padding: 0 12px; border-radius: 999px; background: var(--tint-blue); color: var(--accent-text); font-size: 14px; font-weight: 600;
+  display: inline-flex; align-items: center; gap: 6px; position: relative; }
+:is(.shell.app, .qmroot) .qmh .qm2-quick button.on { box-shadow: inset 0 0 0 2px var(--accent-text); }
+:is(.shell.app, .qmroot) .qmh .qm2-fin-link { width: 100%; }
+:is(.shell.app, .qmroot) .qmh button.qm2-pcard { width: 100%; text-align: left; }
+/* «?» help and «Нова версія» moved from the hidden app header into the new top bar: same look as in the Apple header */
+:is(.shell.app, .qmroot) .qmh .qm2-top .qmh-legacy > button { background: rgba(118,118,128,.12) !important; color: var(--accent-text) !important; box-shadow: none !important; border: none !important; }

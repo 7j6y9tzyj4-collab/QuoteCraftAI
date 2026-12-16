@@ -1,4 +1,5 @@
 "use client";
+import {qmAlert,qmChoose,qmConfirm} from "@/components/qm2/dialog";
 import HelperFresh from "@/components/HelperFresh";
 import {upsertMerged} from "@/lib/upsertMerged";
 import {useEffect,useMemo,useRef,useState} from "react";
@@ -43,6 +44,8 @@ import TiersPanel,{TierToggles} from "@/components/TiersPanel";
 import {tierSummary,type Tiers} from "@/lib/tiers";
 import UpdateButton from "@/components/UpdateButton";
 import HelpPanel from "@/components/HelpPanel";
+import {Plus,Search,Copy,Trash2,Archive,Link2,Send,FileDown,ShoppingCart,Printer,Calculator,Inbox,Brain,Languages,Building2,Wallet,SunMoon,Bell,CreditCard,Sparkles,DatabaseBackup,ShieldCheck} from "lucide-react";
+import {Row,BackBar,Badge} from "@/components/qm2/ui";
 import PriceHistory from "@/components/PriceHistory";
 import {validPrice,bounds,categoryOf} from "@/lib/priceCatalog";
 import {estimateTotals,itemTotal,itemMaterialRate,itemFinishRate} from "@/lib/estimateTotals";
@@ -145,6 +148,8 @@ type AIItem={
 
 export default function QuoteCraftApp(){
  const [screen,setScreen]=useState<"home"|"new"|"saved"|"prices"|"calc"|"pay"|"clients">("home");
+ // a new tab opens at its top, as on iOS. `.shell.app>main` is the scroll container (globals.css), not the window.
+ useEffect(()=>{try{document.querySelector(".shell.app>main")?.scrollTo(0,0);window.scrollTo(0,0)}catch{}},[screen]);
  const [all,setAll]=useState<Estimate[]>([]);
  const [prices,setPrices]=useState<PriceRule[]>(defaults);
  const [cur,setCur]=useState<Estimate>(fresh());
@@ -202,7 +207,12 @@ export default function QuoteCraftApp(){
  const [calcQuote,setCalcQuote]=useState<{status:QuoteStatus;viewed_at:string|null;accepted_at:string|null;accepted_name:string|null;chosenTier?:number;chosenOptions?:number[]}|null>(null);
  const [payIncoming,setPayIncoming]=useState<Statement|null>(null);
  const [prefsOpen,setPrefsOpen]=useState(false);
- const [moreSec,setMoreSec]=useState(""); // 🍏 «Ще»: який розділ відкрито ("" — меню)
+ const [moreSec,setMoreSec]=useState("");
+ const [estQ,setEstQ]=useState("");const [estArch,setEstArch]=useState(false); // 🍏 «Ще»: який розділ відкрито ("" — меню)
+ const [calcOpts,setCalcOpts]=useState(false);const [calcTpl,setCalcTpl]=useState(false);
+ const [openItem,setOpenItem]=useState<string|null>(null);const itemsN=useRef(0);
+ // a single item added by hand opens for editing; a whole AI-built list stays compact
+ useEffect(()=>{if(calcItems.length===itemsN.current+1)setOpenItem(calcItems[calcItems.length-1].id);itemsN.current=calcItems.length},[calcItems]);
  const [shareMsg,setShareMsg]=useState<{link:string;text:string;busy:boolean}|null>(null); // 💬 повідомлення клієнту до посилання
  const {ui,save:saveUi}=useUiPrefs(user);
  useEffect(()=>{ // токен до всіх запитів /api/* — для обліку AI і лімітів
@@ -286,6 +296,7 @@ export default function QuoteCraftApp(){
  const [calcPhotoBusy,setCalcPhotoBusy]=useState(false);
  const calcPhotoInput=useRef<HTMLInputElement|null>(null);
  const [calcSaved,setCalcSaved]=useState<SavedCalc[]>([]);
+ const calcSavedNow=useRef(calcSaved);calcSavedNow.current=calcSaved;
  const [calcSavedAt,setCalcSavedAt]=useState("");
  const [noteTemplates,setNoteTemplates]=useState<NoteTemplate[]>(DEFAULT_NOTE_TEMPLATES);
  const [noteTplName,setNoteTplName]=useState("");
@@ -416,9 +427,11 @@ export default function QuoteCraftApp(){
    setCalcItems(items=>[...items,applyCalcTask(blank,task)]);
  }
 
- function clearCalc(){
-   if(calcItems.length&&!calcSavedId&&!confirm("Почати новий розрахунок? Поточний буде очищено."))return;
-   setCalcItems([]);clearCalcFields();
+ /** Empties the calculator without asking — for callers that have already asked or have nothing to lose. */
+ function resetCalc(){setCalcItems([]);clearCalcFields()}
+ async function clearCalc(){
+   if(calcItems.length&&!calcSavedId&&!await qmConfirm("Почати новий розрахунок? Поточний буде очищено."))return;
+   resetCalc();
  }
  function clearCalcFields(){
    setCalcClient("");setCalcClientId("");setCalcProject("");setCalcLocationMultiplier(1);setCalcNotes(DEFAULT_CALC_NOTES);setCalcPrompt("");setCalcMessage("");setCalcShareToken("");setCalcQuote(null);setCalcSavedId("");setCalcSavedAt("");setCalcDepositPct(25);setCalcMatFeePct(MAT_FEE_DEFAULT);setCalcMeasurementNotes("");setCalcPhotos([]);setCalcDiscountValue(0);setCalcTiers(undefined);
@@ -735,8 +748,8 @@ export default function QuoteCraftApp(){
    return()=>clearTimeout(t);
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[calcItems,calcClient,calcProject,calcLocationMultiplier,calcNotes,calcDiscountType,calcDiscountValue,calcIncludeFinish,calcShareToken,calcDepositPct,calcMatFeePct,calcMeasurementNotes,calcTiers]);
- function openCalc(s:SavedCalc){
-   if(calcItems.length&&!calcSavedId&&!confirm("Поточний розрахунок у калькуляторі не збережений. Відкрити інший замість нього?"))return;
+ async function openCalc(s:SavedCalc){
+   if(calcItems.length&&!calcSavedId&&!await qmConfirm("Поточний розрахунок у калькуляторі не збережений. Відкрити інший замість нього?"))return;
    calcAutoRef.current=false;
    setCalcItems(s.items||[]);setCalcClient(s.client||"");setCalcClientId(s.clientId||"");setCalcProject(s.project||"");setCalcLocationMultiplier(s.locationMultiplier??1);
    setCalcNotes(s.notes??DEFAULT_CALC_NOTES);setCalcDiscountType(s.discountType??"percent");setCalcDiscountValue(Number(s.discountValue)||0);
@@ -749,10 +762,10 @@ export default function QuoteCraftApp(){
    const copy:SavedCalc={...s,id:crypto.randomUUID(),updatedAt:new Date().toISOString(),shareToken:undefined,project:(s.project||"Estimate")+" (copy)"};
    storeCalcList([copy,...calcSaved]);pushCalc(copy);
  }
- function deleteCalc(id:string){
+ async function deleteCalc(id:string){
    const s=calcSaved.find(x=>x.id===id);
-   if(!confirm(`Видалити естімейт «${s?.client||s?.project||"без імені"}»?`))return;
-   storeCalcList(calcSaved.filter(x=>x.id!==id));
+   if(!await qmConfirm(`Видалити естімейт «${s?.client||s?.project||"без імені"}»?`))return;
+   storeCalcList(calcSavedNow.current.filter(x=>x.id!==id)); // the list may have synced while the question was open
    if(user)supabase.from("user_calc_estimates").delete().eq("id",id).then(()=>{});
    if(id===calcSavedId){setCalcSavedId("");setCalcSavedAt("")}
  }
@@ -770,7 +783,7 @@ export default function QuoteCraftApp(){
  async function shareCalcLink(){
    if(!user){setCalcMessage("Увійди в акаунт, щоб надіслати посилання клієнту.");return}
    if(!calcItems.length){setCalcMessage("Спочатку додай позиції.");return}
-   if(calcQuote?.status==="accepted"&&!confirm("Клієнт уже прийняв цей естімейт. Оновити сторінку за тим самим посиланням новими цифрами?"))return;
+   if(calcQuote?.status==="accepted"&&!await qmConfirm("Клієнт уже прийняв цей естімейт. Оновити сторінку за тим самим посиланням новими цифрами?"))return;
    setCalcPdfBusy(true);setCalcMessage("");
    try{
      const data=buildQuoteSnapshot({client:calcClient,project:calcProject,items:calcItems,locationMultiplier:calcLocationMultiplier,includeFinish:calcIncludeFinish,totals:calcTotalsValue,discount:calcDiscount,discountLabel:calcDiscountLabel,grandTotal:calcGrandTotal,notes:calcNotes,depositPct:calcDepositPct,measurementNotes:calcMeasurementNotes,tiers:calcTiers,discountType:calcDiscountType,discountValue:calcDiscountValue});
@@ -855,7 +868,7 @@ export default function QuoteCraftApp(){
    try{await navigator.clipboard.writeText(link);return "Посилання скопійовано: "+link}catch{return "Посилання: "+link}
  }
  // ---- естімейт → Оплати ----
- function sendCalcToPayments(){
+ async function sendCalcToPayments(){
    if(!calcItems.length){setCalcMessage("Спочатку додай позиції.");return}
    const r2=(n:number)=>Math.round(n*100)/100;
    // три варіанти: беремо той, який обрав клієнт (або питаємо)
@@ -863,9 +876,9 @@ export default function QuoteCraftApp(){
    if(calcTiers?.enabled){
      let ti=calcTiers.chosen;
      if(typeof ti!=="number"){
-       const a=window.prompt(`Який варіант погодив клієнт?\n1 — ${calcTiers.names[0]}\n2 — ${calcTiers.names[1]}\n3 — ${calcTiers.names[2]}`,"2");
-       const n=Number(a);if(!(n>=1&&n<=3))return;
-       ti=n-1;setCalcTiers({...calcTiers,chosen:ti});
+       const n=await qmChoose("Який варіант погодив клієнт?",[calcTiers.names[0],calcTiers.names[1],calcTiers.names[2]]);
+       if(n===null)return;
+       ti=n;setCalcTiers({...calcTiers,chosen:ti});
      }
      const x=tierSummary(calcItems,calcTiers,ti,{loc:calcLocationMultiplier,includeFinish:calcIncludeFinish,discountType:calcDiscountType,discountValue:calcDiscountValue});
      items=x.items;totalsV=x.totals;disc=x.discount;
@@ -878,7 +891,7 @@ export default function QuoteCraftApp(){
    s.labor=items.filter(li=>!li.optional&&!isMatFeeItem(li)).map(li=>({id:crypto.randomUUID(),description:li.name,amount:r2(computeCalcLine(li,calcLocationMultiplier,calcIncludeFinish).labor)})).filter(l=>l.amount>0);
    if(disc>0)s.labor.push({id:crypto.randomUUID(),description:calcDiscountLabel,amount:-r2(disc)});
    const mat=r2(totalsV.materials+totalsV.supplies+totalsV.finish);
-   if(mat>0&&!confirm(`Робота ${money(r2(totalsV.labor-disc))} переноситься в Оплати.\n\nМатеріали в естімейті: ${money(mat)}.\nOK — матеріали клієнт платить за чеками (додаватимеш чеки).\nСкасувати — додати матеріали з естімейту однією сумою.`)){
+   if(mat>0&&!await qmConfirm(`Робота ${money(r2(totalsV.labor-disc))} переноситься в Оплати.\n\nМатеріали в естімейті: ${money(mat)}.\nOK — матеріали клієнт платить за чеками (додаватимеш чеки).\nСкасувати — додати матеріали з естімейту однією сумою.`)){
      s.labor.push({id:crypto.randomUUID(),description:"Materials (per estimate)",amount:mat});
      if(feeItem)s.labor.push({id:crypto.randomUUID(),description:feeItem.name,amount:r2(computeCalcLine(feeItem,calcLocationMultiplier,calcIncludeFinish).labor)});
    }else if(feeItem)s.matFee=matFeePctOfLine(feeItem.name)||calcMatFeePct||undefined;
@@ -908,7 +921,7 @@ export default function QuoteCraftApp(){
  function printCalcEstimate(){
    const printWindow=window.open("","_blank");
    if(!printWindow){
-     alert("Safari заблокував нове вікно. Дозвольте pop-ups і спробуйте ще раз.");
+     void qmAlert("Safari заблокував нове вікно. Дозвольте pop-ups і спробуйте ще раз.");
      return;
    }
 
@@ -1685,7 +1698,7 @@ export default function QuoteCraftApp(){
    const printWindow=window.open("","_blank");
 
    if(!printWindow){
-     alert("Safari заблокував нове вікно. Дозвольте pop-ups і спробуйте ще раз.");
+     void qmAlert("Safari заблокував нове вікно. Дозвольте pop-ups і спробуйте ще раз.");
      return;
    }
 
@@ -1954,19 +1967,25 @@ export default function QuoteCraftApp(){
  const biz=ui.theme==="business";const apple=ui.theme==="apple";
  const ms=(k:string)=>!apple||moreSec===k;
  const APPLE_TABS:{k:string;label:string;to:typeof screen}[]=[{k:"home",label:"Головна",to:"home"},{k:"pay",label:"Проєкти",to:"pay"},{k:"saved",label:"Естімейти",to:"saved"},{k:"clients",label:"Клієнти",to:"clients"},{k:"more",label:"Ще",to:"prices"}];
+ // «?» help and the new-version button inside the new screens' own top bar (the old header is hidden there)
+ // long grey hints are shown as two lines in the Apple theme; a tap opens the full text (qm2-theme.css)
+ const openHint=(e:React.MouseEvent)=>{const t=(e.target as HTMLElement).closest?.("p.muted, small.muted") as HTMLElement|null;if(t&&!t.closest("button, a, label")){if(t.hasAttribute("data-open"))t.removeAttribute("data-open");else t.setAttribute("data-open","")}};
+ const openMore=(k:string)=>{setMoreSec(k);try{document.querySelector(".shell.app>main")?.scrollTo(0,0)}catch{}};
+ const topExtra=<span className="qmh-legacy" style={{display:"inline-flex",gap:6,alignItems:"center"}}><HelpPanel screen={screen}/><UpdateButton onlyFresh/></span>;
+ const onSiteEl=user?<OnSiteCard names={sid=>{const s=payStatements.find(x=>x.id===sid);return s?`${s.client||""}${s.project?` — ${s.project}`:""}`:""}}
+     onLog={p=>{(window as unknown as {__qcPendingHours?:unknown}).__qcPendingHours=p;setPayOpenTab("crew");setPayOpenFlash(null);setPayOpenId(p.sid);setScreen("pay");setTimeout(()=>window.dispatchEvent(new Event("qc-log-hours")),300)}}/>:null;
  return <div className={`shell app${ui.text==="large"?" large":""}${biz?" biz":""}${apple?" apple":""}`}><AutoTranslate on={ui.lang==="en"} strip={biz||apple}/>{needSetup&&!ui.onboarded&&user&&<Onboarding user={user} ui={ui} saveUi={saveUi} onDone={()=>{setNeedSetup(false);setCompanyTick(t=>t+1)}} onTry={p=>{clearCalcFields();setCalcItems([]);setCalcPrompt(p);setScreen("calc");void generateCalc(undefined,p)}}/>}
-  <header><div><strong>{(biz||apple)&&companyName()!=="Your Company"?companyName():"QuoteMaister"}</strong><small>{biz?"Estimates · Jobs · Payments":"Real AI estimate parsing"}</small></div><div style={{display:"flex",gap:8,alignItems:"center"}}><HelpPanel screen={screen}/><UpdateButton/></div></header>
-  <main>
-   {(screen==="home"||screen==="pay")&&user&&<OnSiteCard names={sid=>{const s=payStatements.find(x=>x.id===sid);return s?`${s.client||""}${s.project?` — ${s.project}`:""}`:""}}
-     onLog={p=>{(window as unknown as {__qcPendingHours?:unknown}).__qcPendingHours=p;setPayOpenTab("crew");setPayOpenFlash(null);setPayOpenId(p.sid);setScreen("pay");setTimeout(()=>window.dispatchEvent(new Event("qc-log-hours")),300)}}/>}
+  {!apple&&<header><div><strong>{(biz||apple)&&companyName()!=="Your Company"?companyName():"QuoteMaister"}</strong><small>{biz?"Estimates · Jobs · Payments":"Real AI estimate parsing"}</small></div><div style={{display:"flex",gap:8,alignItems:"center"}}><HelpPanel screen={screen}/><UpdateButton/></div></header>}
+  <main onClick={apple?openHint:undefined}>
+   {(screen==="pay"||(screen==="home"&&!apple))&&onSiteEl}
    {screen==="home"&&apple&&<AppleHome user={user} statements={payStatements} inbox={inbox} clients={clients} onStatements={setPayStatements} awaitingSlot={<AwaitingReplies user={user} clients={clients} calcs={calcSaved} onOpenCalc={openCalc}/>}
       dueSlot={<PaymentsDue embed user={user} statements={payStatements} clients={clients} zelle={ownerPrefs.zelle} onOpen={id=>{setPayOpenId(id);setScreen("pay")}}/>}
       draftLabel={calcItems.length>0&&!calcSavedId?(calcClient||calcProject||"поточний розрахунок"):""}
-      onNew={()=>{if(!calcItems.length||calcSavedId){clearCalc()}else if(!confirm("У калькуляторі є незбережений розрахунок. Почати новий? (Скасувати — відкрити поточний)")){setScreen("calc");return}else{setCalcItems([]);clearCalcFields()}setScreen("calc")}}
-      onContinue={()=>setScreen("calc")} onOpenProject={(id,tab,flash)=>{setPayOpenTab(tab||null);setPayOpenFlash(flash||null);setPayOpenId(id);setScreen("pay")}} onGo={s=>{if(s==="cal"){setPayOpenCal(true);setScreen("pay")}else setScreen(s)}}/>}
+      onNew={async ()=>{if(!calcItems.length||calcSavedId){resetCalc()}else if(!await qmConfirm("У калькуляторі є незбережений розрахунок. Почати новий? (Скасувати — відкрити поточний)")){setScreen("calc");return}else{resetCalc()}setScreen("calc")}}
+      onContinue={()=>setScreen("calc")} onOpenProject={(id,tab,flash)=>{setPayOpenTab(tab||null);setPayOpenFlash(flash||null);setPayOpenId(id);setScreen("pay")}} onGo={s=>{if(s==="cal"){setPayOpenCal(true);setScreen("pay")}else setScreen(s)}} onMore={()=>{setMoreSec("");setScreen("prices")}} onSiteSlot={onSiteEl} topExtra={topExtra}/>}
    {screen==="home"&&apple&&<div className="apHomeExtra"><SiteLeads user={user}/></div>}
    {screen==="home"&&!apple&&<>
-    {ui.home.hero&&<><section className="hero"><span>{companyName().toUpperCase()} · ESTIMATOR</span><h1>Скажи, що потрібно зробити.</h1><p>AI розділить роботи й порахує працю, матеріали та оздоблення за твоїми цінами. Можна голосом або з фото-замірами.</p><button className="primary huge" onClick={()=>{if(!calcItems.length||calcSavedId){clearCalc()}else if(!confirm("У калькуляторі є незбережений розрахунок. Почати новий? (Скасувати — відкрити поточний)")){setScreen("calc");return}else{setCalcItems([]);clearCalcFields()}setScreen("calc")}}>＋ New estimate</button>{calcItems.length>0&&<div className="actions" style={{marginTop:10}}><button className="secondary" onClick={()=>setScreen("calc")}>↩ Продовжити: {calcClient||calcProject||"поточний розрахунок"}</button></div>}</section></>}
+    {ui.home.hero&&<><section className="hero"><span>{companyName().toUpperCase()} · ESTIMATOR</span><h1>Скажи, що потрібно зробити.</h1><p>AI розділить роботи й порахує працю, матеріали та оздоблення за твоїми цінами. Можна голосом або з фото-замірами.</p><button className="primary huge" onClick={async ()=>{if(!calcItems.length||calcSavedId){resetCalc()}else if(!await qmConfirm("У калькуляторі є незбережений розрахунок. Почати новий? (Скасувати — відкрити поточний)")){setScreen("calc");return}else{resetCalc()}setScreen("calc")}}>＋ New estimate</button>{calcItems.length>0&&<div className="actions" style={{marginTop:10}}><button className="secondary" onClick={()=>setScreen("calc")}>↩ Продовжити: {calcClient||calcProject||"поточний розрахунок"}</button></div>}</section></>}
     {ui.home.inbox&&<><WorkerInboxBanner sum={inbox} onOpen={()=>setScreen("pay")}/><HelperFresh list={payStatements} onOpen={(id,tab,flash)=>{setPayOpenTab(tab);setPayOpenFlash(flash||null);setPayOpenId(id);setScreen("pay")}}/></>}
     {ui.home.push&&<><PushSetup user={user} compact/></>}
     {ui.home.leads&&<><SiteLeads user={user}/></>}
@@ -2009,17 +2028,17 @@ export default function QuoteCraftApp(){
        {i.note&&<div className="itemNote">ℹ {i.note}</div>}
        {typeof i.confidence==="number"&&i.confidence<.7&&<div className="itemWarning">⚠ Low confidence — verify this item.</div>}
        <div className="itemgrid">
-        <label>Quantity<input type="number" min="0" step="0.01" value={i.quantity} onChange={e=>update(i.id,{quantity:Number(e.target.value)})}/></label>
+        <label>Quantity<input type="number" inputMode="decimal" min="0" step="0.01" value={i.quantity} onChange={e=>update(i.id,{quantity:Number(e.target.value)})}/></label>
         <label>Unit<select value={i.unit} onChange={e=>update(i.id,{unit:e.target.value as Unit})}><option value="each">each</option><option value="sqft">sq ft</option><option value="hour">hour</option><option value="linear_ft">linear ft</option><option value="room">room</option></select></label>
-        <label>Праця, $/од<input type="number" min="0" step="0.01" value={i.unitPrice} onChange={e=>update(i.id,{unitPrice:Number(e.target.value)})}/></label>
-        <label>Матеріали, $/од<input type="number" min="0" step="0.01" value={itemMaterialRate(i)} onChange={e=>update(i.id,{materialRate:Math.max(0,Number(e.target.value)||0)})}/></label>
-        <label>Оздоблення, $/од<input type="number" min="0" step="0.01" value={itemFinishRate(i)} onChange={e=>update(i.id,{finishRate:Math.max(0,Number(e.target.value)||0)})}/></label>
+        <label>Праця, $/од<input type="number" inputMode="decimal" min="0" step="0.01" value={i.unitPrice} onChange={e=>update(i.id,{unitPrice:Number(e.target.value)})}/></label>
+        <label>Матеріали, $/од<input type="number" inputMode="decimal" min="0" step="0.01" value={itemMaterialRate(i)} onChange={e=>update(i.id,{materialRate:Math.max(0,Number(e.target.value)||0)})}/></label>
+        <label>Оздоблення, $/од<input type="number" inputMode="decimal" min="0" step="0.01" value={itemFinishRate(i)} onChange={e=>update(i.id,{finishRate:Math.max(0,Number(e.target.value)||0)})}/></label>
         <div className="linetotal"><span>Total</span><b>{money(itemTotal(i,estIncludeFinish))}</b></div>
        </div><small>{i.quantity} {unitLabel(i.unit)} × ({money(i.unitPrice)} праця{itemMaterialRate(i)>0?` + ${money(itemMaterialRate(i))} матеріали`:""}{estIncludeFinish&&itemFinishRate(i)>0?` + ${money(itemFinishRate(i))} оздоблення`:""})</small>
       </article>)}
     </section>
 
-    <section className="panel grid3 noPrint"><label>Discount, $<input type="number" value={cur.discount} onChange={e=>setCur({...cur,discount:Number(e.target.value)})}/></label><label>Tax, %<input type="number" value={cur.tax} onChange={e=>setCur({...cur,tax:Number(e.target.value)})}/></label><label>Deposit, %<input type="number" value={cur.deposit} onChange={e=>setCur({...cur,deposit:Number(e.target.value)})}/></label></section>
+    <section className="panel grid3 noPrint"><label>Discount, $<input type="number" inputMode="decimal" value={cur.discount} onChange={e=>setCur({...cur,discount:Number(e.target.value)})}/></label><label>Tax, %<input type="number" inputMode="decimal" value={cur.tax} onChange={e=>setCur({...cur,tax:Number(e.target.value)})}/></label><label>Deposit, %<input type="number" inputMode="decimal" value={cur.deposit} onChange={e=>setCur({...cur,deposit:Number(e.target.value)})}/></label></section>
     <label className="noPrint" style={{display:"flex",gap:8,alignItems:"center",margin:"8px 0"}}><input type="checkbox" checked={estIncludeFinish} onChange={e=>setCur({...cur,includeFinish:e.target.checked})}/>Включити базове оздоблення (плитка, прилади, світильники за цінами Home Depot / Floor &amp; Decor)</label>
     <section className="total">{(estTotals.materials>0||estTotals.finish>0)&&<><div><span>Праця</span><span>{money(estTotals.labor)}</span></div><div><span>Матеріали</span><span>{money(estTotals.materials)}</span></div>{estTotals.finish>0&&<div><span>Оздоблення (базове)</span><span>{money(estTotals.finish)}</span></div>}</>}<div><span>Subtotal</span><span>{money(subtotal)}</span></div><div><span>Discount</span><span>−{money(discount)}</span></div><div><span>Tax</span><span>{money(tax)}</span></div><div className="grand"><span>Total</span><b>{money(total)}</b></div><div><span>Required deposit</span><b>{money(deposit)}</b></div></section>
     {user&&<div className="shareRow noPrint"><button className="secondary" onClick={shareEstimate}>🔗 Copy client link</button></div>}
@@ -2027,7 +2046,7 @@ export default function QuoteCraftApp(){
    </>}
 
    {screen==="calc"&&apple&&calcItems.length===0&&<div className="apCompose noPrint">
-    <div className="screenbar"><button onClick={()=>setScreen("home")}>← Головна</button><b/><span/></div>
+    <div className="screenbar"><button onClick={()=>setScreen("home")}>← Головна</button><b/><span className="qmh">{topExtra}</span></div>
     <h1>Новий естімейт</h1>
     <p className="apSub">Розкажи, що треба зробити. AI розкладе роботу на рядки з цінами з твого прайсу.</p>
     <div className="apCard apFields"><ClientPicker value={calcClient} valueId={calcClientId} onChange={pickCalcClient} clients={clients} onAdd={c=>{saveClient(c);if(c.name.trim().toLowerCase()===calcClient.trim().toLowerCase())setCalcClientId(c.id)}}/><label>Проєкт<input value={calcProject} placeholder="напр. Hall bathroom" onChange={e=>setCalcProject(e.target.value)}/></label></div>
@@ -2047,11 +2066,12 @@ export default function QuoteCraftApp(){
     <button className="primary apGo" onClick={()=>generateCalc()} disabled={calcListening||calcThinking||calcTranscribing||!calcPrompt.trim()}>{calcThinking?"AI рахує…":"Створити естімейт"}</button>
     <button className="apLink" onClick={addCalcItem}>Скласти вручну, без AI</button>
    </div>}
-   {screen==="calc"&&calcItems.length>0&&!calcSavedId&&!calcThinking&&<div className="noPrint" style={{position:"fixed",left:12,right:12,bottom:"calc(env(safe-area-inset-bottom) + 88px)",zIndex:60,maxWidth:560,margin:"0 auto",display:"flex",gap:10,alignItems:"center",padding:"10px 12px",borderRadius:16,background:"#101828",color:"#fff",boxShadow:"0 8px 24px rgba(16,24,40,.25)"}}>
-     <span style={{flex:1,fontSize:14,lineHeight:1.3}}>Естімейт ще не збережено</span>
-     <button onClick={()=>saveCalc()} style={{background:"#12b76a",color:"#fff",fontWeight:800,borderRadius:12,padding:"10px 14px"}}>💾 Зберегти</button>
+   {screen==="calc"&&calcItems.length>0&&!calcSavedId&&!calcThinking&&<div className="noPrint" style={{position:"fixed",left:12,right:12,bottom:"calc(env(safe-area-inset-bottom) + 88px)",zIndex:60,maxWidth:560,margin:"0 auto",display:"flex",gap:10,alignItems:"center",padding:"10px 12px",borderRadius:apple?999:16,background:apple?"rgba(28,28,30,0.92)":"#101828",color:"#fff",boxShadow:"0 8px 24px rgba(16,24,40,.25)"}}>
+     <span style={{flex:1,fontSize:apple?15:14,lineHeight:1.3,paddingLeft:apple?8:0}}>Естімейт ще не збережено</span>
+     <button onClick={()=>saveCalc()} style={apple?{background:"#0071E3",color:"#fff",fontWeight:600,borderRadius:999,padding:"0 16px",minHeight:36,fontSize:15}:{background:"#12b76a",color:"#fff",fontWeight:800,borderRadius:12,padding:"10px 14px"}}>💾 Зберегти</button>
    </div>}
    {screen==="calc"&&!(apple&&calcItems.length===0)&&<>
+    {apple&&<div className="qmh noPrint" style={{display:"flex",justifyContent:"flex-end",marginBottom:-8}}>{topExtra}</div>}
     <div className="screenbar noPrint"><button onClick={()=>setScreen("home")}>← Back</button><b>Calculator{calcSavedId&&<small className="muted" style={{fontWeight:400,marginLeft:6}}>✓ збережено</small>}</b><button onClick={clearCalc}>{calcSavedId?"Новий":"Clear"}</button></div>
     <section className="assistant noPrint">
       <div className="assisttitle"><span>🧮</span><div><b>Опиши роботу простою мовою</b><small>Українська, English або змішано — порахує labor, materials і supplies</small></div></div>
@@ -2070,13 +2090,20 @@ export default function QuoteCraftApp(){
       {calcTranscribing&&<div className="recHint">Розпізнаю голос… це займає кілька секунд.</div>}
     </section>
 
-    <section className="panel grid noPrint"><ClientPicker value={calcClient} valueId={calcClientId} onChange={pickCalcClient} clients={clients} onAdd={c=>{saveClient(c);if(c.name.trim().toLowerCase()===calcClient.trim().toLowerCase())setCalcClientId(c.id)}}/><label>Project<input value={calcProject} onChange={e=>setCalcProject(e.target.value)}/></label><label>Location multiplier<input type="number" min="0.5" max="3" step="0.01" value={calcLocationMultiplier} onChange={e=>setCalcLocationMultiplier(Number(e.target.value)||1)}/></label><label>Знижка на роботу<select value={calcDiscountType} onChange={e=>setCalcDiscountType(e.target.value as "percent"|"amount")}><option value="percent">відсоток, %</option><option value="amount">сума, $</option></select></label><label>{calcDiscountType==="percent"?"Знижка, %":"Знижка, $"}<input type="number" min="0" step={calcDiscountType==="percent"?"1":"10"} value={calcDiscountValue} onChange={e=>setCalcDiscountValue(Math.max(0,Number(e.target.value)||0))}/></label><label>Deposit, %<input type="number" min="0" max="100" step="5" value={calcDepositPct} onChange={e=>setCalcDepositPct(Math.min(100,Math.max(0,Number(e.target.value)||0)))}/></label><label>Закупівля матеріалів, %<input type="number" min="0" max="50" step="5" value={calcMatFeePct} onChange={e=>setCalcMatFeePct(Math.min(50,Math.max(0,Number(e.target.value)||0)))}/><small className="muted">окремий рядок в естімейті; 0 — не брати</small></label></section>
-    {calcMeasurementNotes&&<section className="panel noPrint"><b>Попередній естімейт — потрібні заміри на обʼєкті</b><p>{PRELIMINARY_NOTE}</p><details><summary>Підтверджені приблизні розміри</summary><p style={{whiteSpace:"pre-wrap"}}>{calcMeasurementNotes}</p></details><button className="secondary" onClick={()=>{if(confirm("Прибрати позначку «попередній»? (коли вже зробив точні заміри)"))setCalcMeasurementNotes("")}}>Заміри зроблено — прибрати позначку</button></section>}
+    <section className="panel grid noPrint"><ClientPicker value={calcClient} valueId={calcClientId} onChange={pickCalcClient} clients={clients} onAdd={c=>{saveClient(c);if(c.name.trim().toLowerCase()===calcClient.trim().toLowerCase())setCalcClientId(c.id)}}/><label>Project<input value={calcProject} onChange={e=>setCalcProject(e.target.value)}/></label>{apple&&<button type="button" className="qmFoldRow" aria-expanded={calcOpts} onClick={()=>setCalcOpts(v=>!v)}><span className="qmItemMain"><b>Параметри естімейту</b><small>{calcDiscountValue>0?`знижка ${calcDiscountType==="percent"?calcDiscountValue+"%":money(calcDiscountValue)} · `:""}завдаток {calcDepositPct}% · закупівля {calcMatFeePct}%{calcLocationMultiplier!==1?` · множник ${calcLocationMultiplier}`:""}</small></span><span className="qmItemChev">›</span></button>}<div className="qmCalcOpts" data-shut={(apple&&!calcOpts)||undefined}><label>Location multiplier<input type="number" inputMode="decimal" min="0.5" max="3" step="0.01" value={calcLocationMultiplier} onChange={e=>setCalcLocationMultiplier(Number(e.target.value)||1)}/></label><label>Знижка на роботу<select value={calcDiscountType} onChange={e=>setCalcDiscountType(e.target.value as "percent"|"amount")}><option value="percent">відсоток, %</option><option value="amount">сума, $</option></select></label><label>{calcDiscountType==="percent"?"Знижка, %":"Знижка, $"}<input type="number" inputMode="decimal" min="0" step={calcDiscountType==="percent"?"1":"10"} value={calcDiscountValue} onChange={e=>setCalcDiscountValue(Math.max(0,Number(e.target.value)||0))}/></label><label>Deposit, %<input type="number" inputMode="decimal" min="0" max="100" step="5" value={calcDepositPct} onChange={e=>setCalcDepositPct(Math.min(100,Math.max(0,Number(e.target.value)||0)))}/></label><label>Закупівля матеріалів, %<input type="number" inputMode="decimal" min="0" max="50" step="5" value={calcMatFeePct} onChange={e=>setCalcMatFeePct(Math.min(50,Math.max(0,Number(e.target.value)||0)))}/><small className="muted">окремий рядок в естімейті; 0 — не брати</small></label></div></section>
+    {calcMeasurementNotes&&<section className="panel noPrint"><b>Попередній естімейт — потрібні заміри на обʼєкті</b><p>{PRELIMINARY_NOTE}</p><details><summary>Підтверджені приблизні розміри</summary><p style={{whiteSpace:"pre-wrap"}}>{calcMeasurementNotes}</p></details><button className="secondary" onClick={async ()=>{if(await qmConfirm("Прибрати позначку «попередній»? (коли вже зробив точні заміри)"))setCalcMeasurementNotes("")}}>Заміри зроблено — прибрати позначку</button></section>}
 
     <section className="panel"><div className="head"><h2>Line items</h2><button className="add noPrint" onClick={addCalcItem}>＋ Add item</button></div>
       {calcItems.length===0?<p className="empty">AI-позиції з'являться тут.</p>:calcItems.map(li=>{
         const c=computeCalcLine(li,calcLocationMultiplier,calcIncludeFinish);
-        return <article className="item" key={li.id}>
+        const shut=apple&&openItem!==li.id;
+        return <article className="item" key={li.id} data-collapsed={shut||undefined}>
+         {/* Apple theme: a compact row (name, quantity, total); a tap opens the full editor below. Print always shows the full item. */}
+         {apple&&<button type="button" className="qmItemHead noPrint" aria-expanded={!shut} onClick={()=>setOpenItem(shut?li.id:null)}>
+          <span className="qmItemMain"><b>{li.name||calcTasks.find(t=>t.id===li.taskId)?.name||"Нова позиція"}</b>
+           <small>{li.quantity} {unitLabel(li.unit)}{li.optional?" · опційно, не в сумі":""}{li.laborOwn?" · своя ставка":""}{typeof li.confidence==="number"&&li.confidence<.7?<span style={{color:"#C93400"}}> · перевір позицію</span>:null}</small></span>
+          <span className="qmItemSum">{money(c.lineTotal)}</span><span className="qmItemChev">›</span>
+         </button>}
          <div className="itemtop">
           <select value={li.taskId} onChange={e=>updateCalcItem(li.id,{taskId:e.target.value})}>
            {!li.taskId&&<option value="">— Select task —</option>}
@@ -2093,14 +2120,14 @@ export default function QuoteCraftApp(){
          </div>
          {typeof li.confidence==="number"&&li.confidence<.7&&<div className="itemWarning">⚠ Low confidence — verify this item.</div>}
          <div className="itemgrid">
-          <label>Quantity<input type="number" min="0" step="0.01" value={li.quantity} onChange={e=>updateCalcItem(li.id,{quantity:Number(e.target.value)})}/></label>
+          <label>Quantity<input type="number" inputMode="decimal" min="0" step="0.01" value={li.quantity} onChange={e=>updateCalcItem(li.id,{quantity:Number(e.target.value)})}/></label>
           <label>Unit<input value={unitLabel(li.unit)} disabled/></label>
           <label>Difficulty<select value={li.difficulty} onChange={e=>updateCalcItem(li.id,{difficulty:e.target.value as CalcDifficulty})}><option value="basic">Basic</option><option value="standard">Standard</option><option value="difficult">Difficult</option></select></label>
           {/* Власні ставки прямо в кошторисі — діють лише на цей рядок, прайс не змінюють.
               Ввів свою ціну праці → складність Standard і без мінімальної ціни: рахується рівно qty × ставка. */}
-          <label>Праця, $/од<input type="number" min="0" step="0.01" value={li.laborRate} onChange={e=>updateCalcItem(li.id,{laborRate:Math.max(0,Number(e.target.value)||0),difficulty:"standard",minPrice:0,laborOwn:true})}/></label>
-          <label>Матеріали, $/од<input type="number" min="0" step="0.01" value={li.materialRate} onChange={e=>updateCalcItem(li.id,{materialRate:Math.max(0,Number(e.target.value)||0),minPrice:0})}/></label>
-          <label>Оздоблення, $/од<input type="number" min="0" step="0.01" value={li.finishRate||0} onChange={e=>updateCalcItem(li.id,{finishRate:Math.max(0,Number(e.target.value)||0),finishOwn:true,minPrice:0})}/></label>
+          <label>Праця, $/од<input type="number" inputMode="decimal" min="0" step="0.01" value={li.laborRate} onChange={e=>updateCalcItem(li.id,{laborRate:Math.max(0,Number(e.target.value)||0),difficulty:"standard",minPrice:0,laborOwn:true})}/></label>
+          <label>Матеріали, $/од<input type="number" inputMode="decimal" min="0" step="0.01" value={li.materialRate} onChange={e=>updateCalcItem(li.id,{materialRate:Math.max(0,Number(e.target.value)||0),minPrice:0})}/></label>
+          <label>Оздоблення, $/од<input type="number" inputMode="decimal" min="0" step="0.01" value={li.finishRate||0} onChange={e=>updateCalcItem(li.id,{finishRate:Math.max(0,Number(e.target.value)||0),finishOwn:true,minPrice:0})}/></label>
           <div className="linetotal"><span>{li.optional?"Опційно":"Total"}</span><b>{money(c.lineTotal)}</b></div>
           <label className="noPrint" style={{display:"flex",gap:6,alignItems:"center",gridColumn:"1/-1",fontWeight:600}}><input type="checkbox" style={{width:"auto"}} checked={!!li.optional} onChange={e=>updateCalcItem(li.id,{optional:e.target.checked})}/>Опційно — показати окремо, не додавати в суму</label>
           {calcTiers?.enabled&&<TierToggles li={li} onChange={tiers=>updateCalcItem(li.id,{tiers})}/>}
@@ -2111,12 +2138,13 @@ export default function QuoteCraftApp(){
     </section>
 
     <section className="panel"><label>Notes &amp; exclusions<textarea ref={notesRef} rows={8} value={calcNotes} onChange={e=>setCalcNotes(e.target.value)}/></label>
-     <div className="noPrint" style={{marginTop:10}}>
+     {apple&&<button type="button" className="qmFoldRow noPrint" aria-expanded={calcTpl} onClick={()=>setCalcTpl(v=>!v)}><span className="qmItemMain"><b>Шаблони нотаток</b><small>{noteTemplates.length?`збережено: ${noteTemplates.length}`:"ще немає"}</small></span><span className="qmItemChev">›</span></button>}
+     <div className="noPrint" style={{marginTop:10,display:apple&&!calcTpl?"none":undefined}}>
       <small className="muted">Шаблони — натисни, щоб додати в кінець нотаток:</small>
       <div style={{display:"flex",flexWrap:"wrap",gap:6,marginTop:6}}>
        {noteTemplates.map(t=><span key={t.id} style={{display:"inline-flex",alignItems:"center",background:"#eef2f7",borderRadius:10}}>
         <button type="button" className="secondary" style={{padding:"7px 10px"}} onClick={()=>insertNoteTemplate(t)} title={t.text}>＋ {t.name}</button>
-        <button type="button" aria-label="Видалити шаблон" style={{background:"transparent",color:"#b42318",padding:"0 8px"}} onClick={()=>{if(confirm(`Видалити шаблон «${t.name}»?`))removeNoteTemplate(t.id)}}>×</button>
+        <button type="button" aria-label="Видалити шаблон" style={{background:"transparent",color:"#b42318",padding:"0 8px"}} onClick={async ()=>{if(await qmConfirm(`Видалити шаблон «${t.name}»?`))removeNoteTemplate(t.id)}}>×</button>
        </span>)}
       </div>
       <div style={{display:"flex",gap:6,marginTop:8}}>
@@ -2145,10 +2173,31 @@ export default function QuoteCraftApp(){
     {calcMinShort>0&&<div className="noPrint" style={{margin:"0 0 10px",padding:12,borderRadius:12,background:"#fffaeb",fontSize:14}}>📏 Сума {money(calcGrandTotal)} менша за твій мінімум {money(ownerPrefs.min_job_price)}. <button className="secondary" style={{marginTop:8}} onClick={addMinJobLine}>＋ Доплата за малу роботу {money(calcMinShort)}</button></div>}
     {calcTime&&calcItems.length>0&&<div className="noPrint" style={{margin:"0 0 10px",padding:12,borderRadius:12,background:calcTime.low?"#fff4ed":"#f0fdf4",fontSize:14}}>⏱ Робота {money(Math.max(0,calcTotalsValue.labor-calcDiscount))} — при твоїх середніх {money(calcTime.avg)}/год ({calcTime.count} завершених робіт) це ≈ <b>{calcTime.hours} год</b> (~{calcTime.days} дн. по 9 год). Якщо по факту піде більше — ціна замала.{calcTime.low&&<><br/>⚠️ Схожа робота «{calcTime.low.name}» вийшла лише <b>{money(calcTime.low.rate)}/год</b> ({calcTime.low.hours} год за {money(calcTime.low.labor)}). Якщо ця така ж — перевір, чи вистачає ціни.</>}</div>}
     {calcSanity.map((n,i)=><div key={i} className="noPrint" style={{margin:"0 0 10px",padding:12,borderRadius:12,background:n.level==="warn"?"#fff4ed":"#eff6ff",fontSize:14}}>{n.level==="warn"?"⚠️":"ℹ️"} {n.text}</div>)}
+    {apple?<div className="qmh noPrint" style={{marginBottom:12}}>
+      {/* one grouped list of document actions (demo rows) instead of four rows of mixed buttons; the unsaved-estimate bar above already offers «Save» */}
+      {calcSavedId&&<button className="qm2-primary" onClick={()=>saveCalc()}>Зберегти зміни</button>}
+      <div className="qm2-caption">Надіслати клієнту</div>
+      <div className="qm2-list">
+        <Row icon={<Link2 size={18}/>} iconBg="#007AFF" title={calcShareToken?"Оновити посилання клієнту":"Посилання клієнту"} sub="Сторінка естімейту, де клієнт може прийняти" onClick={calcPdfBusy?undefined:shareCalcLink}/>
+        <Row icon={<Send size={18}/>} iconBg="#34C759" title="Надіслати PDF" onClick={calcPdfBusy?undefined:shareCalcPdf}/>
+      </div>
+      <div className="qm2-caption">Документи</div>
+      <div className="qm2-list">
+        <Row icon={<FileDown size={18}/>} iconBg="#FF3B30" title={calcPdfBusy?"Готую PDF…":"Завантажити PDF"} onClick={calcPdfBusy?undefined:downloadCalcPdf}/>
+        <Row icon={<ShoppingCart size={18}/>} iconBg="#FF9500" title="Список закупівлі" onClick={calcPdfBusy?undefined:downloadShoppingPdf}/>
+        <Row icon={<Printer size={18}/>} iconBg="#8E8E93" title="Друк" onClick={printCalcEstimate}/>
+        <Row icon={<Copy size={18}/>} iconBg="#8E8E93" title="Скопіювати як текст" onClick={copyCalcAsText}/>
+      </div>
+      <div className="qm2-caption">Проєкт</div>
+      <div className="qm2-list">
+        <Row icon={<Wallet size={18}/>} iconBg="#34C759" title="Перенести в проєкти" sub="Створити проєкт з цього естімейту" onClick={sendCalcToPayments}/>
+      </div>
+    </div>:<>
     <div className="actions noPrint" style={{marginBottom:8}}><button className="primary" onClick={()=>saveCalc()}>💾 {calcSavedId?"Зберегти зміни":"Зберегти естімейт"}</button></div>
     <div className="actions noPrint"><button onClick={downloadCalcPdf} disabled={calcPdfBusy}>{calcPdfBusy?"Готую PDF…":"Завантажити PDF"}</button><button className="secondary" onClick={shareCalcPdf} disabled={calcPdfBusy}>Надіслати PDF</button><button className="secondary" onClick={downloadShoppingPdf} disabled={calcPdfBusy}>Список закупівлі</button></div>
     <div className="actions noPrint" style={{marginTop:8}}><button className="secondary" onClick={printCalcEstimate}>Друк</button><button className="secondary" onClick={copyCalcAsText}>Copy as text</button></div>
     <div className="actions noPrint" style={{marginTop:8}}><button className="secondary" onClick={shareCalcLink} disabled={calcPdfBusy}>🔗 {calcShareToken?"Оновити посилання клієнту":"Посилання клієнту"}</button><button className="secondary" onClick={sendCalcToPayments}>💵 В Оплати</button></div>
+    </>}
     {shareMsg&&<section className="panel noPrint" style={{borderColor:"#abefc6",background:"#f6fef9"}}>
       <b>💬 Повідомлення клієнту</b>
       <small className="muted" style={{display:"block",margin:"2px 0 8px"}}>Перевір і за потреби виправ текст. Посилання — в кінці.</small>
@@ -2165,35 +2214,88 @@ export default function QuoteCraftApp(){
     </section>}
     {calcShareToken&&<QuoteVersions token={calcShareToken} tick={calcMessage}/>}
     {calcShareToken&&calcQuote&&<p className="muted noPrint" style={{marginTop:6}}>Посилання: {calcQuote.status==="accepted"?<b style={{color:"#067647"}}>✓ Прийнято{typeof calcQuote.chosenTier==="number"&&calcTiers?` варіант «${calcTiers.names[calcQuote.chosenTier]}»`:""}{calcQuote.accepted_name?` — ${calcQuote.accepted_name}`:""}{calcQuote.accepted_at?`, ${new Date(calcQuote.accepted_at).toLocaleDateString("uk-UA")}`:""}{calcQuote.chosenOptions?.length?` · додав опції: ${calcQuote.chosenOptions.map(i=>calcItems.filter(x=>x.optional)[i]?.name).filter(Boolean).join(", ")}`:""}</b>:calcQuote.status==="viewed"?<><b>👁 Клієнт переглянув{calcQuote.viewed_at?` ${new Date(calcQuote.viewed_at).toLocaleDateString("uk-UA")}`:""}</b> <button type="button" className="secondary" style={{padding:"2px 8px",fontSize:12}} onClick={async()=>{const {error}=await supabase.from("shared_quotes").update({status:"sent",viewed_at:null}).eq("token",calcShareToken);if(!error)setCalcQuote(q=>q?{...q,status:"sent",viewed_at:null}:q)}}>це був я</button></>:"надіслано, ще не відкривали"} · <a href={`/q/${calcShareToken}`} target="_blank" rel="noreferrer">відкрити</a></p>}
-    <p className="muted noPrint" style={{marginTop:8}}>Ставки праці й матеріалів — у вкладці <b>Prices</b>; калькулятор і кошториси рахують за однією таблицею.</p>
+    {!apple&&<p className="muted noPrint" style={{marginTop:8}}>Ставки праці й матеріалів — у вкладці <b>Prices</b>; калькулятор і кошториси рахують за однією таблицею.</p>}
    </>}
 
-   {screen==="pay"&&<PaymentsScreen apple={apple} user={user} calcs={calcSaved} clients={clients} onAddClient={saveClient} incoming={payIncoming} onIncomingDone={()=>setPayIncoming(null)} openCal={payOpenCal} onCalOpened={()=>setPayOpenCal(false)} openTab={payOpenTab} openFlash={payOpenFlash} openId={payOpenId} onOpened={()=>setPayOpenId(null)}/>}
-   {screen==="clients"&&<ClientsScreen clients={clients} calcs={calcSaved} statements={payStatements} onSave={saveClient} onDelete={deleteClient} onOpenCalc={openCalc} onOpenStatement={id=>{setPayOpenId(id);setScreen("pay")}} onShareBundle={shareClientBundle} onNewEstimate={c=>{if(calcItems.length&&!calcSavedId&&!confirm("Поточний розрахунок у калькуляторі не збережений. Почати новий?"))return;clearCalc();setCalcClient(c.name);setCalcClientId(c.id);setScreen("calc")}}
+   {screen==="pay"&&<PaymentsScreen apple={apple} topExtra={apple?topExtra:undefined} user={user} calcs={calcSaved} clients={clients} onAddClient={saveClient} incoming={payIncoming} onIncomingDone={()=>setPayIncoming(null)} openCal={payOpenCal} onCalOpened={()=>setPayOpenCal(false)} openTab={payOpenTab} openFlash={payOpenFlash} openId={payOpenId} onOpened={()=>setPayOpenId(null)}/>}
+   {screen==="clients"&&<ClientsScreen apple={apple} topExtra={apple?topExtra:undefined} clients={clients} calcs={calcSaved} statements={payStatements} onSave={saveClient} onDelete={deleteClient} onOpenCalc={openCalc} onOpenStatement={id=>{setPayOpenId(id);setScreen("pay")}} onShareBundle={shareClientBundle} onNewEstimate={async c=>{if(calcItems.length&&!calcSavedId&&!await qmConfirm("Поточний розрахунок у калькуляторі не збережений. Почати новий?"))return;resetCalc();setCalcClient(c.name);setCalcClientId(c.id);setScreen("calc")}}
      user={user} tasks={calcTasks}
-     onMeetingToEstimate={(c,m)=>{
-       if(calcItems.length&&!calcSavedId&&!confirm("Поточний розрахунок у калькуляторі не збережений. Почати новий з розмови?"))return;
-       clearCalc();setCalcClient(c.name);setCalcClientId(c.id);setCalcProject(m.title||"");
+     onMeetingToEstimate={async(c,m)=>{
+       if(calcItems.length&&!calcSavedId&&!await qmConfirm("Поточний розрахунок у калькуляторі не збережений. Почати новий з розмови?"))return;
+       resetCalc();setCalcClient(c.name);setCalcClientId(c.id);setCalcProject(m.title||"");
        const text=m.estimatePrompt||m.scope.join("; ");setCalcPrompt(text);setScreen("calc");
        void generateCalc(undefined,text);
      }}
-     onSurveyToEstimate={(c:Client,s:Survey)=>{
-       if(calcItems.length&&!calcSavedId&&!confirm("Поточний розрахунок у калькуляторі не збережений. Почати новий з огляду?"))return;
-       clearCalc();setCalcClient(c.name);setCalcClientId(c.id);setCalcProject(s.title.replace(/^Огляд\s*/,"")||s.rooms.map(r=>r.name).filter(Boolean).join(", "));
+     onSurveyToEstimate={async(c:Client,s:Survey)=>{
+       if(calcItems.length&&!calcSavedId&&!await qmConfirm("Поточний розрахунок у калькуляторі не збережений. Почати новий з огляду?"))return;
+       resetCalc();setCalcClient(c.name);setCalcClientId(c.id);setCalcProject(s.title.replace(/^Огляд\s*/,"")||s.rooms.map(r=>r.name).filter(Boolean).join(", "));
        const text=surveyToPrompt(s);setCalcPrompt(text);setScreen("calc");
        void generateCalc(undefined,text);
      }}/>}
-   {screen==="saved"&&<section className="panel"><div className="head"><h2>З калькулятора</h2><button className="add" onClick={()=>{clearCalc();setScreen("calc")}}>＋ New</button></div>{calcSaved.length===0?<p className="empty">Ще немає. У калькуляторі натисни «💾 Зберегти естімейт».</p>:calcSaved.map(c=><article className="saved" key={c.id}><button onClick={()=>openCalc(c)}><b>{c.client||"Unnamed client"}{c.id===calcSavedId&&<span className="badge badge-draft">відкритий</span>}</b><small>{c.project||"Estimate"} · {new Date(c.updatedAt).toLocaleDateString("uk-UA")}</small>{findClient(clients,c.client||"",c.clientId)?.address&&<small>📍 {findClient(clients,c.client||"",c.clientId)!.address}</small>}</button><strong>{money(c.total)}</strong><button className="dup" onClick={()=>duplicateCalc(c)} title="Duplicate">⧉</button><button className="delete" onClick={()=>deleteCalc(c.id)}>Delete</button></article>)}</section>}
-   {screen==="saved"&&all.length>0&&(apple?<details className="panel"><summary style={{fontWeight:600,color:"#8e8e93"}}>Старі AI-естімейти (архів) · {all.length}</summary><section className="panel"><div className="head"><h2>Старі AI-естімейти (архів)</h2></div><p className="muted">Нові естімейти робляться в калькуляторі. Ці можна відкрити й переглянути; посилання клієнтам працюють.</p>{all.map(e=><article className="saved" key={e.id}><button onClick={()=>{setCur(e);setScreen("new")}}><b>{e.client||"Unnamed client"}<span className={`badge badge-${e.status||"draft"}`}>{statusLabel(e.status)}</span></b><small>{e.project||"Estimate"}</small></button><strong>{money(value(e))}</strong><button className="dup" onClick={()=>duplicate(e)} title="Duplicate">⧉</button><button className="delete" onClick={()=>deleteEstimate(e.id)}>Delete</button></article>)}</section></details>:<section className="panel"><div className="head"><h2>Старі AI-естімейти (архів)</h2></div><p className="muted">Нові естімейти робляться в калькуляторі. Ці можна відкрити й переглянути; посилання клієнтам працюють.</p>{all.map(e=><article className="saved" key={e.id}><button onClick={()=>{setCur(e);setScreen("new")}}><b>{e.client||"Unnamed client"}<span className={`badge badge-${e.status||"draft"}`}>{statusLabel(e.status)}</span></b><small>{e.project||"Estimate"}</small></button><strong>{money(value(e))}</strong><button className="dup" onClick={()=>duplicate(e)} title="Duplicate">⧉</button><button className="delete" onClick={()=>deleteEstimate(e.id)}>Delete</button></article>)}</section>)}
+   {screen==="saved"&&apple&&(()=>{const qq=estQ.trim().toLowerCase();const hit=(x:{client?:string;project?:string})=>!qq||[x.client||"",x.project||""].some(v=>v.toLowerCase().includes(qq));
+     const TONE:Record<string,"gray"|"blue"|"orange"|"green">={draft:"gray",sent:"blue",viewed:"orange",accepted:"green"};
+     // Layout: approved demo Estimates screen (redesign-v2, app/v2/(owner)/estimates/page.tsx); data and actions are the app's own.
+     return <div className="qmh"><div className="qmh-page">
+       <div className="qm2-top"><span/><div className="qm2-top-actions">{topExtra}<button className="qm2-icon-btn" aria-label="Новий естімейт" onClick={()=>{void clearCalc();setScreen("calc")}}><Plus size={26}/></button></div></div>
+       <h1 className="qm2-large">Естімейти</h1>
+       <div className="qm2-toolbar"><label className="qm2-search"><Search size={18}/><input placeholder="Пошук естімейтів" value={estQ} onChange={e=>setEstQ(e.target.value)} aria-label="Пошук естімейтів"/></label></div>
+       {calcSaved.length===0?<div className="qm2-empty">Ще немає. У калькуляторі натисни «Зберегти естімейт».</div>
+       :<div className="qm2-list">{calcSaved.filter(hit).map(c=>{const addr=findClient(clients,c.client||"",c.clientId)?.address;
+         return <div key={c.id} className="qm2-row" style={{paddingRight:8}}>
+           <button onClick={()=>openCalc(c)} style={{display:"flex",flex:1,minWidth:0,alignItems:"center",gap:12,textAlign:"left"}}>
+             <span className="qm2-row-main"><span className="qm2-row-title" style={{display:"block"}}>{c.client||"Без імені"}{c.id===calcSavedId&&<> <Badge tone="blue">відкритий</Badge></>}</span>
+               <span className="qm2-row-sub" style={{display:"block"}}>{c.project||"Естімейт"} · {new Date(c.updatedAt).toLocaleDateString("uk-UA")}{addr?` · ${addr}`:""}</span></span>
+             <span className="qm2-num" style={{fontWeight:600,flex:"none"}}>{money(c.total)}</span>
+           </button>
+           <button className="qm2-icon-btn" aria-label="Дублювати" onClick={()=>duplicateCalc(c)}><Copy size={18}/></button>
+           <button className="qm2-icon-btn" aria-label="Видалити" style={{color:"var(--red-text)"}} onClick={()=>deleteCalc(c.id)}><Trash2 size={18}/></button>
+         </div>})}</div>}
+       {all.length>0&&<><div className="qm2-space"/><div className="qm2-list">
+         <Row onClick={()=>setEstArch(a=>!a)} icon={<Archive size={18}/>} iconBg="#8E8E93" title="Архів" sub="Старі AI-естімейти. Посилання клієнтам працюють." end={all.length} chevron={false}/>
+         {estArch&&all.filter(hit).map(e=><div key={e.id} className="qm2-row" style={{paddingRight:8}}>
+           <button onClick={()=>{setCur(e);setScreen("new")}} style={{display:"flex",flex:1,minWidth:0,alignItems:"center",gap:12,textAlign:"left"}}>
+             <span className="qm2-row-main"><span className="qm2-row-title" style={{display:"block"}}>{e.client||"Без імені"}</span><span className="qm2-row-sub" style={{display:"block"}}>{e.project||"Естімейт"}</span></span>
+             <span style={{display:"flex",flexDirection:"column",alignItems:"flex-end",gap:4,flex:"none"}}><span className="qm2-num" style={{fontWeight:600}}>{money(value(e))}</span><Badge tone={TONE[e.status||"draft"]}>{statusLabel(e.status)}</Badge></span>
+           </button>
+           <button className="qm2-icon-btn" aria-label="Дублювати" onClick={()=>duplicate(e)}><Copy size={18}/></button>
+           <button className="qm2-icon-btn" aria-label="Видалити" style={{color:"var(--red-text)"}} onClick={()=>deleteEstimate(e.id)}><Trash2 size={18}/></button>
+         </div>)}
+       </div></>}
+     </div></div>})()}
+   {screen==="saved"&&!apple&&<section className="panel"><div className="head"><h2>З калькулятора</h2><button className="add" onClick={()=>{void clearCalc();setScreen("calc")}}>＋ New</button></div>{calcSaved.length===0?<p className="empty">Ще немає. У калькуляторі натисни «💾 Зберегти естімейт».</p>:calcSaved.map(c=><article className="saved" key={c.id}><button onClick={()=>openCalc(c)}><b>{c.client||"Unnamed client"}{c.id===calcSavedId&&<span className="badge badge-draft">відкритий</span>}</b><small>{c.project||"Estimate"} · {new Date(c.updatedAt).toLocaleDateString("uk-UA")}</small>{findClient(clients,c.client||"",c.clientId)?.address&&<small>📍 {findClient(clients,c.client||"",c.clientId)!.address}</small>}</button><strong>{money(c.total)}</strong><button className="dup" onClick={()=>duplicateCalc(c)} title="Duplicate">⧉</button><button className="delete" onClick={()=>deleteCalc(c.id)}>Delete</button></article>)}</section>}
+   {screen==="saved"&&!apple&&all.length>0&&(apple?<details className="panel"><summary style={{fontWeight:600,color:"#8e8e93"}}>Старі AI-естімейти (архів) · {all.length}</summary><section className="panel"><div className="head"><h2>Старі AI-естімейти (архів)</h2></div><p className="muted">Нові естімейти робляться в калькуляторі. Ці можна відкрити й переглянути; посилання клієнтам працюють.</p>{all.map(e=><article className="saved" key={e.id}><button onClick={()=>{setCur(e);setScreen("new")}}><b>{e.client||"Unnamed client"}<span className={`badge badge-${e.status||"draft"}`}>{statusLabel(e.status)}</span></b><small>{e.project||"Estimate"}</small></button><strong>{money(value(e))}</strong><button className="dup" onClick={()=>duplicate(e)} title="Duplicate">⧉</button><button className="delete" onClick={()=>deleteEstimate(e.id)}>Delete</button></article>)}</section></details>:<section className="panel"><div className="head"><h2>Старі AI-естімейти (архів)</h2></div><p className="muted">Нові естімейти робляться в калькуляторі. Ці можна відкрити й переглянути; посилання клієнтам працюють.</p>{all.map(e=><article className="saved" key={e.id}><button onClick={()=>{setCur(e);setScreen("new")}}><b>{e.client||"Unnamed client"}<span className={`badge badge-${e.status||"draft"}`}>{statusLabel(e.status)}</span></b><small>{e.project||"Estimate"}</small></button><strong>{money(value(e))}</strong><button className="dup" onClick={()=>duplicate(e)} title="Duplicate">⧉</button><button className="delete" onClick={()=>deleteEstimate(e.id)}>Delete</button></article>)}</section>)}
 
-   {<section hidden={screen!=="prices"} className="panel">{apple&&(moreSec===""?<div className="apMore">
-     <h1 style={{margin:"0 0 10px"}}>Ще</h1>
-     <div className="apCard">{([["prices","💲","Мої ціни","Ставки, з яких рахується естімейт"],["company","🏢","Компанія і картки","Назва, логотип, телефон, бізнес-картки"],["owner","💵","Оплата й умови","Zelle, завдаток, умови в естімейті"],["view","🎨","Вигляд і мова","Стиль, розмір тексту, що показувати"],["push","🔔","Сповіщення","Push на цей телефон"],["sub","💳","Підписка","Пробний період і оплата QuoteMaister"],["mail","📧","Чеки з пошти","Автоматично з Gmail"],["lessons","🧠","Чого навчилась програма","Правки, які AI запам'ятав"],["ai","🤖","Використання AI","Витрати, користувачі, відгуки"],["backup","💾","Резервна копія","Завантажити всі дані"],["account","🔑","Пароль і вихід",user?.email||""]] as [string,string,string,string][]).map(([k,ic,l,d])=><button key={k} className="apRow" onClick={()=>{setMoreSec(k);document.querySelector("main")?.scrollTo({top:0})}}><span style={{fontSize:22,flex:"none",width:30}}>{ic}</span><span style={{flex:1,minWidth:0}}><b>{l}</b><small>{d}</small></span><span style={{color:"#c7c7cc",fontSize:20}}>›</span></button>)}
-       <a className="apRow" href="/translate" style={{textDecoration:"none",color:"inherit"}}><span style={{fontSize:22,flex:"none",width:30}}>🎧</span><span style={{flex:1,minWidth:0}}><b>Перекладач UA ⇄ EN</b><small>Розмова з клієнтом через AirPods</small></span><span style={{color:"#c7c7cc",fontSize:20}}>›</span></a>
-     </div><WorkerPreviewRows user={user}/></div>
-     :<button className="noPrint" onClick={()=>setMoreSec("")} style={{border:"none",background:"none",color:"#2f6df6",fontWeight:600,fontSize:16,padding:"0 0 10px"}}>‹ Ще</button>)}<div className="noPrint" hidden={apple} style={{display:"flex",justifyContent:"flex-end",marginBottom:8}}><button className={prefsOpen?"primary":"secondary"} onClick={()=>{setPrefsOpen(v=>!v);document.querySelector("main")?.scrollTo({top:0})}} style={{padding:"10px 14px",fontWeight:800}}>{prefsOpen?"← До цін":"⚙ Налаштування"}</button></div>{(apple?moreSec==="prices":!prefsOpen)&&<><span className="eyebrow">PRICE LIBRARY</span><h1>Твої ціни</h1><p className="muted">AI визначає роботу, але не вигадує ціну. Ставка береться звідси.</p><RegionPrices user={user} prices={prices} onSave={savePrices}/><PriceHistory saved={calcSaved} old={all} prices={prices}/><PriceEditor key={user?.id||"guest"} prices={prices} onSave={savePrices}/></>}
+   {<section hidden={screen!=="prices"} className={apple&&moreSec!=="prices"?undefined:"panel"}>{apple&&(moreSec===""?<div className="qmh"><div className="qmh-page">
+     {/* Layout: approved demo «More» screen (redesign-v2, app/v2/(owner)/more/page.tsx); sections open the app's existing screens. */}
+     <div className="qm2-top"><span/><div className="qm2-top-actions">{topExtra}</div></div>
+     <h1 className="qm2-large">Ще</h1>
+     <div className="qm2-space"/>
+     <div className="qm2-list">
+       <Row onClick={()=>openMore("company")} icon={<span style={{fontWeight:700,fontSize:15}}>{(companyName()||"Q").trim().slice(0,1).toUpperCase()}</span>} iconBg="#111827" title={<b>{companyName()!=="Your Company"?companyName():"Моя компанія"}</b>} sub={user?.email||""}/>
+     </div>
+     <div className="qm2-caption">Робота</div>
+     <div className="qm2-list">
+       <Row onClick={()=>openMore("prices")} icon={<Calculator size={18}/>} iconBg="#34C759" title="Мої ціни" sub="Ставки, з яких рахується естімейт"/>
+       <Row onClick={()=>openMore("mail")} icon={<Inbox size={18}/>} iconBg="#FF9500" title="Чеки з пошти" sub="Автоматично з Gmail"/>
+       <Row onClick={()=>openMore("lessons")} icon={<Brain size={18}/>} iconBg="#AF52DE" title="Чого навчилась програма" sub="Правки, які AI запам'ятав"/>
+       <Row onClick={()=>{window.location.href="/translate"}} icon={<Languages size={18}/>} iconBg="#32ADE6" title="Перекладач UA ⇄ EN" sub="Розмова з клієнтом через AirPods"/>
+     </div>
+     <WorkerPreviewRows user={user}/>
+     <div className="qm2-caption">Налаштування</div>
+     <div className="qm2-list">
+       <Row onClick={()=>openMore("company")} icon={<Building2 size={18}/>} iconBg="#8E8E93" title="Компанія і картки" sub="Назва, логотип, телефон, бізнес-картки"/>
+       <Row onClick={()=>openMore("owner")} icon={<Wallet size={18}/>} iconBg="#34C759" title="Оплата й умови" sub="Zelle, завдаток, умови в естімейті"/>
+       <Row onClick={()=>openMore("view")} icon={<SunMoon size={18}/>} iconBg="#5856D6" title="Вигляд і мова" sub="Стиль, розмір тексту, що показувати"/>
+       <Row onClick={()=>openMore("push")} icon={<Bell size={18}/>} iconBg="#FF3B30" title="Сповіщення" sub="Push на цей телефон"/>
+       <Row onClick={()=>openMore("sub")} icon={<CreditCard size={18}/>} iconBg="#34C759" title="Підписка" sub="Пробний період і оплата QuoteMaister"/>
+       <Row onClick={()=>openMore("ai")} icon={<Sparkles size={18}/>} iconBg="#AF52DE" title="Використання AI" sub="Витрати, користувачі, відгуки"/>
+       <Row onClick={()=>openMore("backup")} icon={<DatabaseBackup size={18}/>} iconBg="#8E8E93" title="Резервна копія" sub="Завантажити всі дані"/>
+       <Row onClick={()=>openMore("account")} icon={<ShieldCheck size={18}/>} iconBg="#007AFF" title="Пароль і вихід"/>
+     </div>
+   </div></div>
+     :<div className="qmh"><BackBar label="Ще" onBack={()=>setMoreSec("")} right={topExtra}/></div>)}{!apple&&<div className="noPrint" hidden={apple} style={{display:"flex",justifyContent:"flex-end",marginBottom:8}}><button className={prefsOpen?"primary":"secondary"} onClick={()=>{setPrefsOpen(v=>!v);document.querySelector("main")?.scrollTo({top:0})}} style={{padding:"10px 14px",fontWeight:800}}>{prefsOpen?"← До цін":"⚙ Налаштування"}</button></div>}{(apple?moreSec==="prices":!prefsOpen)&&<><span className="eyebrow">PRICE LIBRARY</span><h1>Твої ціни</h1><p className="muted">AI визначає роботу, але не вигадує ціну. Ставка береться звідси.</p><RegionPrices user={user} prices={prices} onSave={savePrices}/><PriceHistory saved={calcSaved} old={all} prices={prices}/><PriceEditor key={user?.id||"guest"} prices={prices} onSave={savePrices}/></>}
 
-{(apple?(moreSec!==""&&moreSec!=="prices"):prefsOpen)&&<div>
+{(apple?(moreSec!==""&&moreSec!=="prices"):prefsOpen)&&<div className={apple?"panel qmMore":undefined}>
   {!apple&&<span className="eyebrow">ACCOUNT</span>}
   {ms("company")&&<CompanyProfile user={user} onChange={()=>setCompanyTick(t=>t+1)}/>}
   {ms("backup")&&<BackupPanel user={user}/>}
@@ -2242,7 +2344,7 @@ export default function QuoteCraftApp(){
 </div>}
 </section>}
   </main>
-  {apple?<nav className="noPrint" style={{gridTemplateColumns:"repeat(5,1fr)"}}>{APPLE_TABS.map(t=><button key={t.k} className={screen===t.to?"active":""} onClick={()=>{if(t.k==="more")setMoreSec("");setScreen(t.to)}} style={{position:"relative"}}><NavIcon k={t.k}/>{t.k==="pay"&&inbox.total>0&&<i style={{position:"absolute",top:0,right:"calc(50% - 22px)",minWidth:18,height:18,padding:"0 5px",borderRadius:9,background:"#ff3b30",color:"#fff",fontSize:11,fontStyle:"normal",fontWeight:700,lineHeight:"18px"}}>{inbox.total}</i>}<span>{t.label}</span></button>)}</nav>:
+  {apple?<nav className="noPrint" style={{gridTemplateColumns:"repeat(5,1fr)"}}>{APPLE_TABS.map(t=><button key={t.k} className={screen===t.to?"active":""} onClick={()=>{if(t.k==="more")setMoreSec("");setScreen(t.to)}} style={{position:"relative"}}><NavIcon k={t.k==="pay"?"folder":t.k}/>{t.k==="pay"&&inbox.total>0&&<i style={{position:"absolute",top:0,right:"calc(50% - 22px)",minWidth:18,height:18,padding:"0 5px",borderRadius:9,background:"#ff3b30",color:"#fff",fontSize:11,fontStyle:"normal",fontWeight:700,lineHeight:"18px"}}>{inbox.total}</i>}<span>{t.label}</span></button>)}</nav>:
   <nav className="noPrint" style={{gridTemplateColumns:`repeat(${ui.tabs.length},1fr)`}}>{ui.tabs.map(k=>{const t=TABS.find(x=>x.k===k)!;return <button key={k} className={screen===k?"active":""} onClick={()=>setScreen(k)} style={{position:"relative"}}>{biz?<NavIcon k={k}/>:t.icon}{k==="pay"&&inbox.total>0&&<i style={{position:"absolute",top:0,right:"calc(50% - 22px)",minWidth:18,height:18,padding:"0 5px",borderRadius:9,background:"#d92d20",color:"#fff",fontSize:11,fontStyle:"normal",fontWeight:800,lineHeight:"18px"}}>{inbox.total}</i>}<span>{t.label}</span></button>})}</nav>}
  </div>
 }

@@ -1,4 +1,5 @@
 "use client";
+import {qmConfirm} from "@/components/qm2/dialog";
 import {useEffect,useMemo,useRef,useState} from "react";
 import type {PriceRule} from "@/lib/types";
 import {chicagoPrices,applyChicagoPrices} from "@/lib/chicagoPrices";
@@ -25,6 +26,9 @@ export default function PriceEditor({prices,onSave}:Props){
  const [status,setStatus]=useState("");
  const [resetOpen,setResetOpen]=useState(false);
  const [invalid,setInvalid]=useState<string[]>([]);
+ const [openRow,setOpenRow]=useState<string|null>(null);
+ const [apple,setApple]=useState(false);
+ useEffect(()=>{setApple(!!document.querySelector(".shell.app.apple"))},[]);
  const [pct,setPct]=useState(5);
  const [withMat,setWithMat]=useState(false);
  const [preview,setPreview]=useState<PriceRule[]|null>(null);
@@ -59,6 +63,9 @@ export default function PriceEditor({prices,onSave}:Props){
   }catch(error){if(active.current)setStatus(error instanceof Error?error.message:"Не вдалося зберегти. Спробуй ще раз.")}
   finally{if(active.current)setSaving(false)}
  }
+ // Apple theme only: each price is one compact row; a tap opens its fields (rows with an invalid value stay open)
+ const collapsed=(r:PriceRule)=>apple&&openRow!==r.id&&validPrice(r)&&!invalid.some(k=>k.startsWith(r.id));
+ const toggleRow=(e:React.MouseEvent,id:string)=>{if(!apple||(e.target as HTMLElement).closest("input, select, a, summary, label"))return;setOpenRow(o=>o===id?null:id)};
  return <div>
   <p className="muted">Ставки для New estimate. Редагуй ціни й натисни «Зберегти ціни». Уже створені кошториси не перераховуються.</p>
   <p className="muted">Базові ставки: готове дзеркало — $75; звичайний світильник на готовому підключенні — $125. Нова проводка та складний монтаж рахуються окремо. Це узгоджені ставки, а не автоматична синхронізація з Homewyse.</p>
@@ -76,7 +83,7 @@ export default function PriceEditor({prices,onSave}:Props){
     <small className="muted">Округлення: від $20 — до долара, $5–20 — до 50¢. Старі ціни запам'ятаю — можна буде відкотити.</small>
     <div className="actions" style={{marginTop:8}}><button className="primary" onClick={applyRaise}>Застосувати</button><button className="secondary" onClick={()=>setPreview(null)}>Скасувати</button></div>
    </div>}
-   {snap&&!preview&&<button className="secondary full" style={{marginTop:8}} disabled={saving} onClick={()=>{if(confirm(`Повернути ціни, які були до підвищення на ${snap.pct}% (${new Date(snap.date).toLocaleDateString("uk-UA")})? Потім натисни «Зберегти ціни».`)){replace(snap.prices);setStatus("Повернуто ціни до підвищення. Натисни «Зберегти ціни».")}}}>↩ Відкотити підвищення на {snap.pct}% від {new Date(snap.date).toLocaleDateString("uk-UA")}</button>}
+   {snap&&!preview&&<button className="secondary full" style={{marginTop:8}} disabled={saving} onClick={async ()=>{if(await qmConfirm(`Повернути ціни, які були до підвищення на ${snap.pct}% (${new Date(snap.date).toLocaleDateString("uk-UA")})? Потім натисни «Зберегти ціни».`)){replace(snap.prices);setStatus("Повернуто ціни до підвищення. Натисни «Зберегти ціни».")}}}>↩ Відкотити підвищення на {snap.pct}% від {new Date(snap.date).toLocaleDateString("uk-UA")}</button>}
   </details>
   {dupes.length>0&&<details style={{margin:"10px 0"}}>
    <summary><b>🔎 Схожі роботи з різною ціною ({dupes.length})</b></summary>
@@ -101,21 +108,21 @@ export default function PriceEditor({prices,onSave}:Props){
   {!draft.some(r=>(!category||categoryOf(r)===category)&&matches(r,query))&&<p>Нічого не знайдено. Зміни пошук або категорію.</p>}
   {Array.from(new Set([...categories,...draft.map(categoryOf)])).filter(c=>!category||c===category).map(c=>{
    const rows=draft.filter(r=>categoryOf(r)===c&&matches(r,query));
-   return rows.length>0&&<section key={c}><h3>{c} · {rows.length}</h3>{rows.map(r=><article className="price" key={r.id}><div><b>{r.name}</b><small style={{display:"block"}}>{r.aliases.find(a=>/[а-яіїєґ]/i.test(a))} · {r.unit}</small><b>${bounds(r).min}–${bounds(r).max}</b>{((r.materialRate??0)>0||(r.finishRate??0)>0)&&<small> · праця {r.rate} + матеріали {r.materialRate||0}{(r.finishRate??0)>0?` + оздоблення ${r.finishRate}`:""} = {Math.round((r.rate+(r.materialRate||0)+(r.finishRate||0))*100)/100}/{r.unit}</small>}
+   return rows.length>0&&<section key={c}><h3>{c} · {rows.length}</h3>{rows.map(r=><article className="price" key={r.id} data-collapsed={collapsed(r)?"":undefined}><div onClick={e=>toggleRow(e,r.id)} role={apple?"button":undefined} tabIndex={apple?0:undefined} aria-expanded={apple?!collapsed(r):undefined} onKeyDown={apple?e=>{if((e.key==="Enter"||e.key===" ")&&e.target===e.currentTarget){e.preventDefault();setOpenRow(o=>o===r.id?null:r.id)}}:undefined}><b>{r.name}</b><small style={{display:"block"}}>{r.aliases.find(a=>/[а-яіїєґ]/i.test(a))} · {r.unit}</small><b>${bounds(r).min}–${bounds(r).max}</b>{((r.materialRate??0)>0||(r.finishRate??0)>0)&&<small> · праця {r.rate} + матеріали {r.materialRate||0}{(r.finishRate??0)>0?` + оздоблення ${r.finishRate}`:""} = {Math.round((r.rate+(r.materialRate||0)+(r.finishRate||0))*100)/100}/{r.unit}</small>}
    {(r.materialNote||r.finishNote)&&<details><summary style={{fontSize:13}}>З чого складаються матеріали</summary>{r.materialNote&&<small style={{display:"block"}}>Матеріали: {r.materialNote}</small>}{r.finishNote&&<small style={{display:"block"}}>Оздоблення: {r.finishNote}</small>}</details>}
    <label>Категорія<select disabled={saving} value={categoryOf(r)} onChange={e=>replace(draft.map(p=>p.id===r.id?{...p,category:e.target.value}:p))}>{Array.from(new Set([...categories,categoryOf(r)])).map(c=><option key={c}>{c}</option>)}</select></label>
    {chicagoPrices[r.id]?<small style={{display:"block"}}><a href={chicagoPrices[r.id].url} target="_blank" rel="noreferrer">{chicagoPrices[r.id].source}</a> · прайс джерела: ${chicagoPrices[r.id].low}–${chicagoPrices[r.id].high}<br/>{chicagoPrices[r.id].scope}</small>:<small>Власна / базова ставка; ринкове джерело не перевірене.</small>}
    {!validPrice(r)&&<p role="alert">Потрібно: від ≤ вибрана ставка ≤ до.</p>}</div><div>
-   {(["rateMin","rateMax","rate"] as const).map(field=><label key={field}>{field==="rateMin"?"Від, $":field==="rateMax"?"До, $":"Вибрана ставка, $"}<input aria-label={`${field}: ${r.name}`} type="number" min="0" step="0.01" disabled={saving} value={invalid.includes(r.id+field)?"":field==="rate"?r.rate:field==="rateMin"?bounds(r).min:bounds(r).max} onChange={e=>{
+   {(["rateMin","rateMax","rate"] as const).map(field=><label key={field}>{field==="rateMin"?"Від, $":field==="rateMax"?"До, $":"Вибрана ставка, $"}<input aria-label={`${field}: ${r.name}`} type="number" inputMode="decimal" min="0" step="0.01" disabled={saving} value={invalid.includes(r.id+field)?"":field==="rate"?r.rate:field==="rateMin"?bounds(r).min:bounds(r).max} onChange={e=>{
     const raw=e.target.value;const value=Number(raw);const key=r.id+field;
     setInvalid(v=>raw===""||!Number.isFinite(value)||value<0?[...v.filter(id=>id!==key),key]:v.filter(id=>id!==key));
     setDraft(v=>v.map(p=>p.id===r.id?{...p,rateMin:bounds(p).min,rateMax:bounds(p).max,[field]:value}:p));setDirty(true);setStatus("");
    }}/></label>)}
-   <label>Матеріали, $/од<input aria-label={`materialRate: ${r.name}`} type="number" min="0" step="0.01" disabled={saving} value={r.materialRate??0} onChange={e=>{
+   <label>Матеріали, $/од<input aria-label={`materialRate: ${r.name}`} type="number" inputMode="decimal" min="0" step="0.01" disabled={saving} value={r.materialRate??0} onChange={e=>{
     const value=Math.max(0,Number(e.target.value)||0);
     setDraft(v=>v.map(p=>p.id===r.id?{...p,materialRate:value,materialOwn:true}:p));setDirty(true);setStatus("");
    }}/></label>
-   <label>Оздоблення, $/од<input aria-label={`finishRate: ${r.name}`} type="number" min="0" step="0.01" disabled={saving} value={r.finishRate??0} onChange={e=>{
+   <label>Оздоблення, $/од<input aria-label={`finishRate: ${r.name}`} type="number" inputMode="decimal" min="0" step="0.01" disabled={saving} value={r.finishRate??0} onChange={e=>{
     const value=Math.max(0,Number(e.target.value)||0);
     setDraft(v=>v.map(p=>p.id===r.id?{...p,finishRate:value,finishOwn:true}:p));setDirty(true);setStatus("");
    }}/></label>

@@ -1,4 +1,6 @@
 "use client";
+import {Eye} from "lucide-react";
+import {Row} from "@/components/qm2/ui";
 import {useEffect,useState} from "react";
 import type {User} from "@supabase/supabase-js";
 import {supabase} from "@/lib/supabase";
@@ -8,6 +10,7 @@ export default function WorkerPreviewRows({user}:{user:User|null}){
   const [links,setLinks]=useState<{token:string;worker:string}[]>([]);
   useEffect(()=>{if(!user)return;supabase.from("worker_links").select("token,worker,revoked").eq("user_id",user.id).then(({data}:{data:{token:string;worker:string;revoked:boolean}[]|null})=>setLinks((data||[]).filter(l=>!l.revoked&&String(l.worker||"").trim())))},[user]);
   if(!links.length)return null;
-  return <><h3 style={{margin:"18px 4px 6px",fontSize:13,color:"#6c6c70",textTransform:"uppercase",letterSpacing:.4}}>Помічники</h3>
-    <div className="apCard">{links.map(l=><a key={l.token} className="apRow" href={`/w/${l.token}?preview=1`} style={{textDecoration:"none",color:"inherit"}}><span style={{fontSize:22,flex:"none",width:30}}>👁</span><span style={{flex:1,minWidth:0}}><b>Як бачить {l.worker}</b><small>Його кабінет — як у нього на телефоні</small></span><span style={{color:"#c7c7cc",fontSize:20}}>›</span></a>)}</div></>;
+  // demo grouped list (caption + rows); opens the helper's cabinet as he sees it
+  return <><div className="qm2-caption">Помічники</div>
+    <div className="qm2-list">{links.map(l=><Row key={l.token} onClick={()=>{window.location.href=`/w/${l.token}?preview=1`}} icon={<Eye size={18}/>} iconBg="#30B0C7" title={`Як бачить ${l.worker}`} sub="Його кабінет — як у нього на телефоні"/>)}</div></>;
 }

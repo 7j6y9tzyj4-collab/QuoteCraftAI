@@ -31,12 +31,12 @@ export default function TierAccept({token,tiers,accepted,acceptedName,acceptedAt
     <h3 style={{marginTop:8}}>Choose your option</h3>
     <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:10}}>
       {tiers.map((x,i)=>{const active=sel===i;const locked=!!done;return <button key={i} type="button" disabled={locked&&done?.tier!==i} onClick={()=>!locked&&setSel(i)}
-        style={{textAlign:"left",padding:14,borderRadius:16,cursor:locked?"default":"pointer",border:`2px solid ${active?"#2f6df6":"#e4e7ec"}`,background:active?"#eff4ff":"#fff",color:"#101828",opacity:locked&&done?.tier!==i?.5:1,position:"relative"}}>
-        {i===1&&<span style={{position:"absolute",top:-10,right:10,background:"#2f6df6",color:"#fff",fontSize:11,fontWeight:800,padding:"2px 8px",borderRadius:8}}>MOST POPULAR</span>}
+        style={{textAlign:"left",padding:14,borderRadius:16,cursor:locked?"default":"pointer",border:`2px solid ${active?"#0071E3":"rgba(60,60,67,0.14)"}`,background:active?"#eff4ff":"#fff",color:"#1D1D1F",opacity:locked&&done?.tier!==i?.5:1,position:"relative"}}>
+        {i===1&&<span style={{position:"absolute",top:-10,right:10,background:"#0071E3",color:"#fff",fontSize:11,fontWeight:600,padding:"2px 8px",borderRadius:8}}>MOST POPULAR</span>}
         <div style={{fontSize:22}}>{MEDAL[i]}</div>
         <b style={{display:"block",fontSize:16}}>{x.name}</b>
         <b style={{display:"block",fontSize:22,marginTop:4}}>{money(x.totals.total)}</b>
-        {x.totals.deposit>0&&<small style={{color:"#667085"}}>Deposit {money(x.totals.deposit)}</small>}
+        {x.totals.deposit>0&&<small style={{color:"#636366"}}>Deposit {money(x.totals.deposit)}</small>}
       </button>})}
     </div>
 
@@ -63,17 +63,17 @@ export default function TierAccept({token,tiers,accepted,acceptedName,acceptedAt
       {t.totals.deposit>0&&<div><span>Required deposit</span><strong>{money(t.totals.deposit)}</strong></div>}
     </div>
 
-    {done?<><div className="noPrint" style={{marginTop:24,padding:16,borderRadius:14,background:"#ecfdf3",color:"#067647"}}>
+    {done?<><div className="noPrint" style={{marginTop:24,padding:16,borderRadius:14,background:"rgba(52,199,89,0.14)",color:"#1B7A34"}}>
       ✓ Option «{tiers[done.tier??sel]?.name}» accepted{done.name?` by ${done.name}`:""}{done.at?` on ${new Date(done.at).toLocaleDateString("en-US")}`:""}. Thank you — we will contact you to schedule the work.<SigImg src={done.sig}/>
-    </div><ZelleBox zelle={zelle} amount={tiers[done.tier??sel]?.totals.deposit||0}/></>:<div className="noPrint" style={{marginTop:24,padding:16,borderRadius:14,border:"1px solid #d0d5dd"}}>
+    </div><ZelleBox zelle={zelle} amount={tiers[done.tier??sel]?.totals.deposit||0}/></>:<div className="noPrint" style={{marginTop:24,padding:16,borderRadius:14,border:"1px solid #D1D1D6"}}>
       <h3 style={{marginTop:0}}>Accept option «{t.name}» — {money(t.totals.total)}</h3>
-      <p style={{fontSize:14,color:"#667085"}}>Type your name, sign below and press Accept. This does not charge anything — we will contact you to confirm the schedule and deposit.</p>
+      <p style={{fontSize:14,color:"#636366"}}>Type your name, sign below and press Accept. This does not charge anything — we will contact you to confirm the schedule and deposit.</p>
       <SignaturePad ref={pad}/>
       <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
-        <input value={name} onChange={e=>setName(e.target.value)} placeholder="Your full name" style={{flex:"1 1 200px",padding:10,borderRadius:10,border:"1px solid #d0d5dd"}}/>
+        <input value={name} onChange={e=>setName(e.target.value)} placeholder="Your full name" style={{flex:"1 1 200px",padding:10,borderRadius:10,border:"1px solid #D1D1D6"}}/>
         <button className="primary" disabled={busy} onClick={accept}>{busy?"Sending…":`Accept ${t.name}`}</button>
       </div>
-      {err&&<p style={{color:"#b42318",fontSize:14}}>{err}</p>}
+      {err&&<p style={{color:"#C5221F",fontSize:14}}>{err}</p>}
     </div>}
   </>;
 }

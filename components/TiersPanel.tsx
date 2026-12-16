@@ -25,7 +25,7 @@ export default function TiersPanel({tiers,setTiers,items,loc,includeFinish,disco
           return <div key={i} style={{padding:10,borderRadius:14,border:`2px solid ${t.chosen===i?"#12b76a":i===1?"#2f6df6":"#e4e7ec"}`,background:"#fff"}}>
             <div style={{fontSize:20}}>{MEDAL[i]}{t.chosen===i&&<small style={{color:"#067647",fontSize:12}}> ✓ обрав клієнт</small>}</div>
             <input value={t.names[i]} onChange={e=>{const n=[...t.names] as Tiers["names"];n[i]=e.target.value;set({names:n})}} style={{marginTop:4,padding:8}}/>
-            <label style={{marginTop:6,display:"block"}}>Матеріали ×<input type="number" min="0.1" step="0.1" value={t.mult[i]} onChange={e=>{const m=[...t.mult] as Tiers["mult"];m[i]=Math.max(0.1,Number(e.target.value)||1);set({mult:m})}} style={{padding:8}}/></label>
+            <label style={{marginTop:6,display:"block"}}>Матеріали ×<input type="number" inputMode="decimal" min="0.1" step="0.1" value={t.mult[i]} onChange={e=>{const m=[...t.mult] as Tiers["mult"];m[i]=Math.max(0.1,Number(e.target.value)||1);set({mult:m})}} style={{padding:8}}/></label>
             <b style={{display:"block",marginTop:6,fontSize:17}}>{money(s.total)}</b>
             <small className="muted">{s.items.filter(x=>!x.optional).length} рядків</small>
           </div>;

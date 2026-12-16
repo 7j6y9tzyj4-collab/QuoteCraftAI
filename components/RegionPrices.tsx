@@ -1,4 +1,5 @@
 "use client";
+import {qmConfirm} from "@/components/qm2/dialog";
 import {useEffect,useState} from "react";
 import type {User} from "@supabase/supabase-js";
 import {supabase} from "@/lib/supabase";
@@ -18,7 +19,7 @@ export default function RegionPrices({user,prices,onSave}:{user:User|null;prices
   async function apply(){
     if(!user||!st)return;
     if(Math.abs(ratio-1)<0.005){await supabase.from("user_settings").upsert({user_id:user.id,zip:zip.trim(),region_factor:f,updated_at:new Date().toISOString()},{onConflict:"user_id"});setSavedZip(zip.trim());setMsg("ZIP збережено. Ціни вже під цей регіон.");return}
-    if(!confirm(`Перерахувати ставки праці під ${name}? Усі ціни помножаться на ${ratio.toFixed(2)}. Потім окремі ціни можна підправити вручну.`))return;
+    if(!await qmConfirm(`Перерахувати ставки праці під ${name}? Усі ціни помножаться на ${ratio.toFixed(2)}. Потім окремі ціни можна підправити вручну.`))return;
     setBusy(true);setMsg("");
     try{
       const next=prices.map(p=>({...p,rate:roundRate((Number(p.rate)||0)*ratio),...(typeof p.rateMin==="number"?{rateMin:roundRate(p.rateMin*ratio)}:{}),...(typeof p.rateMax==="number"?{rateMax:roundRate(p.rateMax*ratio)}:{})}));

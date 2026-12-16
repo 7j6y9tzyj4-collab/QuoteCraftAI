@@ -133,7 +133,7 @@ body:has(.shell.app){overflow:hidden}
 .shell.app.apple .hero p{color:#3c3c43}
 .shell.app.apple .eyebrow,.shell.app.apple .hero>span{color:var(--muted)}
 .shell.app.apple input,.shell.app.apple textarea,.shell.app.apple select{border-radius:10px;border:none;background:rgba(118,118,128,.12);font-family:inherit}
-.shell.app.apple input:focus,.shell.app.apple textarea:focus,.shell.app.apple select:focus{outline:2px solid rgba(0,122,255,.35);background:#fff}
+.shell.app.apple :where(input,textarea,select):focus{outline:2px solid rgba(0,122,255,.35);background:#fff}
 .shell.app.apple .screenbar button{border:none;background:none;color:var(--blue);font-weight:600}
 .shell.app.apple nav{background:rgba(249,249,249,.9);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);border-top:.5px solid var(--line);padding:6px 4px calc(4px + env(safe-area-inset-bottom))}
 .shell.app.apple nav button{color:#999;font-size:0;padding-top:4px;background:none}

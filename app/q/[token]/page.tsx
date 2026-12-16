@@ -12,6 +12,7 @@ import SignoffView from "./SignoffView";
 import {shopList} from "@/lib/shop";
 import {statementTotals,dueNowOf,type Statement} from "@/lib/statement";
 import {stripeOn} from "@/lib/stripe";
+import CopyText from "./CopyText";
 import {clientProjects,resolveClient,belongs,invoiceTokenFor} from "@/lib/clientPortal";
 import PayButton from "./PayButton";
 import Room3DView from "./Room3DView";
@@ -49,7 +50,7 @@ export default async function SharedQuotePage({params,searchParams}:{params:Prom
     const rd=data.data as any;
     return <main className="shared"><ViewPing token={token}/><div className="sharedCard">
       {logo&&<img src={logo} alt="" style={{maxHeight:48,maxWidth:180,marginBottom:6}}/>}
-      <div style={{color:"#667085",fontSize:13}}>{rd.company}{rd.contact?` · ${rd.contact}`:""}</div>
+      <div style={{color:"#636366",fontSize:13}}>{rd.company}{rd.contact?` · ${rd.contact}`:""}</div>
       <h1 style={{margin:"6px 0 10px"}}>{rd.project||"Room"} — 3D layout</h1>
       <Room3DView room={rd.room}/>
     </div></main>;
@@ -76,7 +77,7 @@ export default async function SharedQuotePage({params,searchParams}:{params:Prom
       receipts:[...st.receipts].filter(r=>Number(r.amount)&&r.kind!=="deposit").map(r=>({date:r.date,store:r.store,items:r.items,amount:Number(r.amount)||0,photo:r.photoPath?signed.get(r.photoPath):undefined})),
       payments:st.payments.map(p=>({date:p.date,amount:Number(p.amount)||0,method:p.method})),totals:t,zelle:settings?.zelle||"",notes:st.notes||"",logo,
       due:dueNowOf(st,t),payToken:stripeOn()&&!st.noCard?token:undefined,noCard:!!st.noCard,paid:sp?.paid==="1"};
-    return <main className="shared"><ViewPing token={token}/><div className="sharedCard"><InvoiceView d={d}/></div></main>;
+    return <main className="shared"><ViewPing token={token}/><div className="invPage"><InvoiceView d={d}/></div></main>;
   }
   if((data.data as any)?.kind==="client"){
     const c=data.data as any;
@@ -91,38 +92,39 @@ export default async function SharedQuotePage({params,searchParams}:{params:Prom
     // card payment is offered only when the owner has not switched it off for any of the open projects
     const noCard=list.some(x=>x.s.noCard&&x.t.balance>0.005);const card=stripeOn()&&!noCard;
     const active=list.filter(x=>x.t.balance>0.005);const done=list.filter(x=>x.t.balance<=0.005);
-    const row=(x:typeof list[number],i:number,tok:string)=><a key={i} href={`/q/${tok}`} style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,padding:16,borderRadius:14,border:"1px solid #d0d5dd",textDecoration:"none",color:"#101828"}}>
-      <span><b style={{display:"block",fontSize:17}}>{x.s.project||"Project"}</b>
-        <small style={{color:"#667085"}}>Total {money(x.t.total)} · Paid {money(x.t.paid)}</small></span>
-      <span style={{textAlign:"right",whiteSpace:"nowrap"}}>{x.t.balance>0.005?<><b style={{fontSize:18}}>{money(x.due.now)}</b><br/><small style={{color:"#667085"}}>{x.due.partial?`due now · balance ${money(x.t.balance)}`:"balance due"}</small></>:<b style={{color:"#067647"}}>✓ Paid</b>}<br/><span style={{color:"#2f6df6"}}>Open invoice ›</span></span>
+    const row=(x:typeof list[number],i:number,tok:string)=><a key={i} href={`/q/${tok}`} className="invRow invPlain invLink">
+      <span className="invRowMain"><b>{x.s.project||"Project"}</b><small>Total {money(x.t.total)} · Paid {money(x.t.paid)}</small></span>
+      <span className="invNum">{x.t.balance>0.005?<>{money(x.due.now)}<small>{x.due.partial?`due now · balance ${money(x.t.balance)}`:"balance due"}</small></>:<span style={{color:"#1B7A34"}}>Paid</span>}</span><svg className="invChev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="m9 18 6-6-6-6"/></svg>
     </a>;
     return (
       <main className="shared"><ViewPing token={token}/>
-        <div className="sharedCard">
-          <div className="sharedHead"><div>
-            {logo&&<img src={logo} alt="" style={{height:52,maxWidth:200,objectFit:"contain",display:"block",marginBottom:8}}/>}<span className="sharedEyebrow">{c.company}</span>
+        <div className="invPage">
+          <div className="invHead">
+            {logo&&<img src={logo} alt="" style={{height:48,maxWidth:200,objectFit:"contain",display:"block",marginBottom:10}}/>}<span className="sharedEyebrow">{c.company}</span>
             <h1>Your projects</h1>
-            {c.client&&<p>Client: <strong>{c.client}</strong></p>}
-            <p>Updated: {new Date().toLocaleDateString("en-US",{timeZone:"America/Chicago"})}</p>
-            {c.contact&&<p>{c.contact}</p>}
-          </div></div>
-          {sp?.paid==="1"&&<div style={{margin:"0 0 16px",padding:16,borderRadius:14,background:"#ecfdf3",color:"#067647"}}>✓ Thank you! Your payment was received. It may take a minute to show here (bank transfers take a few business days).</div>}
-          {waiting.length>0&&<><h3>Waiting for your approval</h3><div style={{display:"grid",gap:10,marginBottom:20}}>
-            {waiting.map((r:any)=><a key={r.token} href={`/q/${r.token}`} style={{display:"flex",justifyContent:"space-between",gap:12,padding:16,borderRadius:14,border:"1px dashed #fdb022",textDecoration:"none",color:"#101828"}}>
-              <b>{r.data?.kind==="change"?`Change order #${r.data.no}${r.data.title?` — ${r.data.title}`:""}`:r.data?.kind==="signoff"?`Work completion — ${r.data.project||""}`:`Estimate — ${r.data?.project||""}`}</b><span style={{color:"#2f6df6",whiteSpace:"nowrap"}}>Review ›</span></a>)}
-          </div></>}
-          {active.length>0&&<><h3>Open invoices</h3><div style={{display:"grid",gap:10}}>{active.map((x,i)=>row(x,i,toks[list.indexOf(x)]))}</div></>}
-          {list.length>0&&<div className="sharedTotals" style={{marginTop:16}}>
-            <div><span>Total balance</span><span>{money(bal)}</span></div>
-            <div className="grand"><span>Due now</span><span>{money(now)}</span></div>
-            {now<bal-0.005&&<div><span style={{color:"#667085"}}>The rest is due when the work is finished</span><span/></div>}
-          </div>}
-          {now>0.005&&card&&<PayButton token={token} now={now} full={bal}/>}
-          {now>0.005&&zelle&&<div style={{marginTop:16,padding:16,borderRadius:14,border:"1px solid #d0d5dd"}}>
-            <p style={{margin:0,fontSize:15}}>{card?"Or send ":"Please send "}<b>{money(now)}</b> via <b>Zelle</b> to <b style={{userSelect:"all"}}>{zelle}</b>.</p>
-            <p style={{margin:"6px 0 0",fontSize:13,color:"#667085"}}>Check or cash is also accepted. {card||noCard?"":CARD_NOTE} Thank you!</p></div>}
-          {done.length>0&&<><h3 style={{marginTop:24}}>Paid in full</h3><div style={{display:"grid",gap:10}}>{done.map((x,i)=>row(x,i,toks[list.indexOf(x)]))}</div></>}
-          {!list.length&&<p>No invoices yet.</p>}
+            <p>{c.client?<><strong>{c.client}</strong> · </>:null}Updated {new Date().toLocaleDateString("en-US",{timeZone:"America/Chicago",month:"short",day:"numeric",year:"numeric"})}</p>
+          </div>
+          {list.length>0&&<section className="invFin" aria-label="Summary">
+            <span className="invFinLabel">{now<bal-0.005?"Due now":"Total balance"}</span>
+            <b className="invFinBig">{money(now<bal-0.005?now:bal)}</b>
+            {now<bal-0.005&&<><span className="invFinLabel">The rest is due when the work is finished</span>
+              <div className="invFinGrid"><div><span className="invFinLabel">Total balance</span><b>{money(bal)}</b></div></div></>}
+          </section>}
+          {sp?.paid==="1"&&<div className="invOk">Thank you! Your payment was received. It may take a minute to show here (bank transfers take a few business days).</div>}
+          {waiting.length>0&&<><h3 className="invCaption">Waiting for your approval</h3><section className="invCard">
+            {waiting.map((r:any)=><a key={r.token} href={`/q/${r.token}`} className="invRow invPlain invLink">
+              <span className="invRowMain"><b>{r.data?.kind==="change"?`Change order #${r.data.no}${r.data.title?` — ${r.data.title}`:""}`:r.data?.kind==="signoff"?`Work completion — ${r.data.project||""}`:`Estimate — ${r.data?.project||""}`}</b><small style={{color:"#C93400"}}>Review and approve</small></span><svg className="invChev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="m9 18 6-6-6-6"/></svg></a>)}
+          </section></>}
+          {active.length>0&&<><h3 className="invCaption">Open invoices</h3><section className="invCard">{active.map((x,i)=>row(x,i,toks[list.indexOf(x)]))}</section></>}
+          {now>0.005&&(card||zelle)&&<><h3 className="invCaption">How to pay {money(now)}</h3>
+            <section className="invCard invPay">
+              {card&&<PayButton token={token} now={now} full={bal}/>}
+              {zelle&&<div className="invZelle"><span className="invRowMain"><small>Zelle</small><b style={{userSelect:"all"}}>{zelle}</b></span><CopyText text={zelle}/></div>}
+              {zelle&&<p>Check or cash is also accepted. {card||noCard?"":CARD_NOTE}</p>}
+            </section></>}
+          {done.length>0&&<><h3 className="invCaption">Paid in full</h3><section className="invCard">{done.map((x,i)=>row(x,i,toks[list.indexOf(x)]))}</section></>}
+          {!list.length&&<p className="invNotes">No invoices yet.</p>}
+          {c.contact&&<p className="invNotes">{c.contact}</p>}
         </div>
       </main>
     );
@@ -135,23 +137,23 @@ export default async function SharedQuotePage({params,searchParams}:{params:Prom
     const sum=list.reduce((a,r)=>a+(r.status==="accepted"?acceptedAmounts(r.data).total:(r.data?.tiers?.length?r.data.tiers[1]?.totals.total||0:r.data?.totals?.total||0)),0);
     return (
       <main className="shared"><ViewPing token={token}/>
-        <div className="sharedCard">
-          <div className="sharedHead"><div>
-            {logo&&<img src={logo} alt="" style={{height:52,maxWidth:200,objectFit:"contain",display:"block",marginBottom:8}}/>}<span className="sharedEyebrow">{b.company}</span>
+        <div className="invPage">
+          <div className="invHead">
+            {logo&&<img src={logo} alt="" style={{height:48,maxWidth:200,objectFit:"contain",display:"block",marginBottom:10}}/>}<span className="sharedEyebrow">{b.company}</span>
             <h1>Your estimates</h1>
-            {b.client&&<p>Prepared for: <strong>{b.client}</strong></p>}
-            {b.contact&&<p>{b.contact}</p>}
-          </div></div>
-          <p style={{fontSize:14,color:"#667085"}}>Each part of the project has its own estimate. Open one to see the details, choose add-ons and accept it — you can accept them separately.</p>
-          <div style={{display:"grid",gap:10}}>
-            {list.map((r:any)=>{const q=r.data;const tot=r.status==="accepted"?acceptedAmounts(q).total:(q?.tiers?.length?q.tiers[1]?.totals.total:q?.totals?.total);
-              return <a key={r.token} href={`/q/${r.token}`} style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,padding:16,borderRadius:14,border:"1px solid #d0d5dd",textDecoration:"none",color:"#101828"}}>
-                <span><b style={{display:"block",fontSize:17}}>{q?.project||"Estimate"}</b>
-                  <small style={{color:r.status==="accepted"?"#067647":"#667085"}}>{r.status==="accepted"?"✓ Accepted":q?.optional?.length?`${q.optional.length} optional add-on${q.optional.length>1?"s":""}`:"Tap to review"}</small></span>
-                <span style={{textAlign:"right",whiteSpace:"nowrap"}}><b style={{fontSize:18}}>{q?.tiers?.length&&r.status!=="accepted"?"from ":""}{money(q?.tiers?.length&&r.status!=="accepted"?Math.min(...q.tiers.map((x:any)=>x.totals.total)):tot)}</b><br/><span style={{color:"#2f6df6"}}>Open ›</span></span>
-              </a>})}
+            {b.client&&<p>Prepared for <strong>{b.client}</strong></p>}
           </div>
-          {list.length>1&&<div className="sharedTotals" style={{marginTop:16}}><div className="grand"><span>All estimates together</span><span>{money(sum)}</span></div></div>}
+          {list.length>1&&<section className="invFin" aria-label="All estimates"><span className="invFinLabel">All estimates together</span><b className="invFinBig">{money(sum)}</b></section>}
+          <p className="invNotes">Each part of the project has its own estimate. Open one to see the details, choose add-ons and accept it — you can accept them separately.</p>
+          <section className="invCard">
+            {list.map((r:any)=>{const q=r.data;const tot=r.status==="accepted"?acceptedAmounts(q).total:(q?.tiers?.length?q.tiers[1]?.totals.total:q?.totals?.total);
+              return <a key={r.token} href={`/q/${r.token}`} className="invRow invPlain invLink">
+                <span className="invRowMain"><b>{q?.project||"Estimate"}</b>
+                  <small style={{color:r.status==="accepted"?"#1B7A34":"#636366"}}>{r.status==="accepted"?"Accepted":q?.optional?.length?`${q.optional.length} optional add-on${q.optional.length>1?"s":""}`:"Tap to review"}</small></span>
+                <span className="invNum">{q?.tiers?.length&&r.status!=="accepted"?"from ":""}{money(q?.tiers?.length&&r.status!=="accepted"?Math.min(...q.tiers.map((x:any)=>x.totals.total)):tot)}</span><svg className="invChev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="m9 18 6-6-6-6"/></svg>
+              </a>})}
+          </section>
+          {b.contact&&<p className="invNotes">{b.contact}</p>}
         </div>
       </main>
     );
@@ -160,25 +162,21 @@ export default async function SharedQuotePage({params,searchParams}:{params:Prom
     const c=data.data as ChangeSnapshot;
     return (
       <main className="shared"><ViewPing token={token}/>
-        <div className="sharedCard">
-          <div className="sharedHead">
+        <div className="invPage">
+          <div className="invHead invHeadRow">
             <div>
-              {logo&&<img src={logo} alt="" style={{height:52,maxWidth:200,objectFit:"contain",display:"block",marginBottom:8}}/>}<span className="sharedEyebrow">{c.company}</span>
+              {logo&&<img src={logo} alt="" style={{height:48,maxWidth:200,objectFit:"contain",display:"block",marginBottom:10}}/>}<span className="sharedEyebrow">{c.company}</span>
               <h1>Change Order #{c.no}{c.title?` — ${c.title}`:""}</h1>
-              {c.client&&<p>Client: <strong>{c.client}</strong></p>}
-              {c.project&&<p>Project: {c.project}</p>}
-              <p>Date: {c.date}</p>
-              {c.contact&&<p>{c.contact}</p>}
+              <p>{c.client?<><strong>{c.client}</strong> · </>:null}{c.project?<>{c.project} · </>:null}{c.date}</p>
             </div>
             <PrintButton/>
           </div>
-          <table className="sharedTable">
-            <thead><tr><th>Additional work</th><th style={{textAlign:"right"}}>Amount</th></tr></thead>
-            <tbody>{c.lines.map((l,i)=><tr key={i}><td>{l.description}</td><td style={{textAlign:"right"}}>{money(l.amount)}</td></tr>)}</tbody>
-          </table>
-          <div className="sharedTotals"><div className="grand"><span>Change order total</span><span>{money(c.total)}</span></div></div>
-          {c.notes&&<p style={{whiteSpace:"pre-wrap",fontSize:14,color:"#344054",marginTop:16}}>{c.notes}</p>}
-          <AcceptBox token={token} change accepted={data.status==="accepted"} acceptedName={data.accepted_name||""} acceptedAt={data.accepted_at||""} acceptedSig={String((c as any).sig||"")}/>
+          <section className="invFin" aria-label="Change order total"><span className="invFinLabel">Change order total</span><b className="invFinBig">{money(c.total)}</b></section>
+          <h3 className="invCaption">Additional work</h3>
+          <section className="invCard"><div className="invBody">{c.lines.map((l,i)=><div key={i} className="invLine"><div className="invRecTop"><span>{l.description}</span><span className="invNum">{money(l.amount)}</span></div></div>)}</div></section>
+          {c.notes&&<p className="invNotes" style={{fontSize:14,color:"#1D1D1F"}}>{c.notes}</p>}
+          <div className="sharedCard invAccept"><AcceptBox token={token} change accepted={data.status==="accepted"} acceptedName={data.accepted_name||""} acceptedAt={data.accepted_at||""} acceptedSig={String((c as any).sig||"")}/></div>
+          {c.contact&&<p className="invNotes">{c.contact}</p>}
         </div>
       </main>
     );
@@ -189,46 +187,40 @@ export default async function SharedQuotePage({params,searchParams}:{params:Prom
   const m0=(n:number)=>n>0?money(n):"—";
   return (
     <main className="shared"><ViewPing token={token}/>
-      <div className="sharedCard">
-        <div className="sharedHead">
+      <div className="invPage">
+        <div className="invHead invHeadRow">
           <div>
-            {logo&&<img src={logo} alt="" style={{height:52,maxWidth:200,objectFit:"contain",display:"block",marginBottom:8}}/>}<span className="sharedEyebrow">{q.company}</span>
+            {logo&&<img src={logo} alt="" style={{height:48,maxWidth:200,objectFit:"contain",display:"block",marginBottom:10}}/>}<span className="sharedEyebrow">{q.company}</span>
             <h1>{q.project||"Estimate"}</h1>
-            {q.client&&<p>Prepared for: <strong>{q.client}</strong></p>}
-            <p>Date: {q.date}</p>
-            {q.contact&&<p>{q.contact}</p>}
+            <p>Estimate{q.client?<> for <strong>{q.client}</strong></>:null} · {q.date}</p>
           </div>
           <PrintButton/>
         </div>
-        {q.measurementNotes&&<div style={{margin:"0 0 16px",padding:12,borderRadius:12,background:"#fffaeb",fontSize:14}}><strong>{PRELIMINARY_NOTE}</strong><p style={{whiteSpace:"pre-wrap",margin:"8px 0 0",color:"#667085"}}>Approximate dimensions: {q.measurementNotes}</p></div>}
+        {!q.tiers?.length&&<section className="invFin" aria-label="Estimate total">
+          <span className="invFinLabel">Estimate total</span><b className="invFinBig">{money(t.total)}</b>
+          {(t.deposit||0)>0&&<div className="invFinGrid"><div><span className="invFinLabel">Required deposit ({t.depositPct}%)</span><b>{money(t.deposit||0)}</b></div></div>}
+        </section>}
+        {q.measurementNotes&&<div style={{margin:"12px 0 0",padding:12,borderRadius:12,background:"rgba(255,149,0,0.14)",fontSize:14}}><strong>{PRELIMINARY_NOTE}</strong><p style={{whiteSpace:"pre-wrap",margin:"8px 0 0",color:"#636366"}}>Approximate dimensions: {q.measurementNotes}</p></div>}
 
-        {q.tiers?.length?<TierAccept token={token} tiers={q.tiers} chosen={q.chosenTier} zelle={zelle} accepted={data.status==="accepted"} acceptedName={data.accepted_name||""} acceptedAt={data.accepted_at||""} acceptedSig={String((q as any).sig||"")}/>:<>
-        <div style={{overflowX:"auto"}}>
-        <table className="sharedTable">
-          <thead><tr><th>Description</th><th>Qty</th><th style={{textAlign:"right"}}>Labor</th><th style={{textAlign:"right"}}>Materials</th>{showFinish&&<th style={{textAlign:"right"}}>Finish</th>}<th style={{textAlign:"right"}}>Total</th></tr></thead>
-          <tbody>
-            {q.lines.map((l,i)=><tr key={i}>
-              <td><strong>{l.name}</strong>{l.note&&<div className="sharedNote">{l.note}</div>}</td>
-              <td style={{whiteSpace:"nowrap"}}>{l.qty} {l.unit}</td>
-              <td style={{textAlign:"right"}}>{m0(l.labor)}</td>
-              <td style={{textAlign:"right"}}>{m0(l.materials)}</td>
-              {showFinish&&<td style={{textAlign:"right"}}>{m0(l.finish)}</td>}
-              <td style={{textAlign:"right"}}><strong>{money(l.total)}</strong></td>
-            </tr>)}
-          </tbody>
-        </table>
-        </div>
-
-        <div className="sharedTotals">
-          <div><span>Labor</span><span>{money(t.labor)}</span></div>
-          <div><span>Materials</span><span>{money(t.materials)}</span></div>
-          {t.finish>0&&<div><span>Finish allowance (basic grade)</span><span>{money(t.finish)}</span></div>}
-          {t.discount>0&&<><div><span>Subtotal</span><span>{money(t.subtotal)}</span></div><div><span>{t.discountLabel}</span><span>−{money(t.discount)}</span></div></>}
-          <div className="grand"><span>Total</span><span>{money(t.total)}</span></div>
-          {(t.deposit||0)>0&&<div><span>Required deposit ({t.depositPct}%)</span><strong>{money(t.deposit||0)}</strong></div>}
-        </div>
+        {q.tiers?.length?<div className="sharedCard invAccept"><TierAccept token={token} tiers={q.tiers} chosen={q.chosenTier} zelle={zelle} accepted={data.status==="accepted"} acceptedName={data.accepted_name||""} acceptedAt={data.accepted_at||""} acceptedSig={String((q as any).sig||"")}/></div>:<>
+        <h3 className="invCaption">Scope of work</h3>
+        <section className="invCard"><div className="invBody">
+          {q.lines.map((l,i)=><div key={i} className="invLine">
+            <div className="invRecTop"><span><b>{l.name}</b><small>{l.qty} {l.unit}</small></span><span className="invNum"><b>{money(l.total)}</b></span></div>
+            {l.note&&<p className="invLineNote">{l.note}</p>}
+            <p className="invLineNote">Labor {m0(l.labor)} · Materials {m0(l.materials)}{showFinish?<> · Finish {m0(l.finish)}</>:null}</p>
+          </div>)}
+        </div></section>
+        <section className="invCard">
+          <div className="invRow invPlain"><span className="invRowMain"><b>Labor</b></span><span className="invNum">{money(t.labor)}</span></div>
+          <div className="invRow invPlain"><span className="invRowMain"><b>Materials</b></span><span className="invNum">{money(t.materials)}</span></div>
+          {t.finish>0&&<div className="invRow invPlain"><span className="invRowMain"><b>Finish allowance</b><small>basic grade</small></span><span className="invNum">{money(t.finish)}</span></div>}
+          {t.discount>0&&<><div className="invRow invPlain"><span className="invRowMain"><b>Subtotal</b></span><span className="invNum">{money(t.subtotal)}</span></div>
+            <div className="invRow invPlain"><span className="invRowMain"><b>{t.discountLabel}</b></span><span className="invNum">−{money(t.discount)}</span></div></>}
+        </section>
         </>}
 
+        <div className="sharedCard invAccept">
         {q.tiers?.length?(q.optional.length>0&&<>
           <h3 style={{marginTop:24}}>Optional items (not included in the total)</h3>
           <table className="sharedTable"><tbody>
@@ -236,7 +228,9 @@ export default async function SharedQuotePage({params,searchParams}:{params:Prom
           </tbody></table>
         </>):<OptionsAccept token={token} optional={q.optional} baseTotal={t.total} depositPct={t.depositPct||0} accepted={data.status==="accepted"} acceptedName={data.accepted_name||""} acceptedAt={data.accepted_at||""} chosen={q.chosenOptions} zelle={zelle} acceptedSig={String((q as any).sig||"")}/>}
 
-        {q.notes&&<><h3 style={{marginTop:24}}>Notes &amp; exclusions</h3><p style={{whiteSpace:"pre-wrap",fontSize:14,color:"#344054"}}>{q.notes}</p></>}
+        </div>
+        {q.notes&&<><h3 className="invCaption">Notes &amp; exclusions</h3><p className="invNotes" style={{fontSize:14,color:"#1D1D1F",marginTop:0}}>{q.notes}</p></>}
+        {q.contact&&<p className="invNotes">{q.contact}</p>}
 
       </div>
     </main>

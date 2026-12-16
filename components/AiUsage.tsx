@@ -1,4 +1,5 @@
 "use client";
+import {qmConfirm} from "@/components/qm2/dialog";
 import {useEffect,useState} from "react";
 import type {User} from "@supabase/supabase-js";
 
@@ -30,9 +31,9 @@ export default function AiUsage({user}:{user:User|null}){
         {!u.admin&&u.stats?.lastAct&&<small className="muted" style={{display:"block"}}>остання дія {new Date(u.stats.lastAct).toLocaleDateString()}</small>}
         {!u.admin&&u.created&&<small className="muted" style={{display:"block"}}>з {new Date(u.created).toLocaleDateString()}{u.last?` · останній вхід ${new Date(u.last).toLocaleDateString()}`:""}{u.blocked?" · заблоковано":""}</small>}
         {!u.admin&&<div style={{display:"flex",gap:8,alignItems:"center",marginTop:6,flexWrap:"wrap"}}>
-          <label style={{display:"flex",gap:6,alignItems:"center",fontSize:13}}>Ліміт $/міс<input type="number" min={0} step={1} defaultValue={u.limit??""} placeholder="5 (стандарт)" style={{width:110,padding:8}} onBlur={e=>{const v=e.target.value;if(String(u.limit??"")!==v)void setUser(u.id,{limit:v===""?null:Number(v)})}}/></label>
+          <label style={{display:"flex",gap:6,alignItems:"center",fontSize:13}}>Ліміт $/міс<input type="number" inputMode="decimal" min={0} step={1} defaultValue={u.limit??""} placeholder="5 (стандарт)" style={{width:110,padding:8}} onBlur={e=>{const v=e.target.value;if(String(u.limit??"")!==v)void setUser(u.id,{limit:v===""?null:Number(v)})}}/></label>
           <label style={{display:"flex",gap:6,alignItems:"center",fontSize:13}}><input type="checkbox" checked={u.translator} onChange={e=>void setUser(u.id,{translator:e.target.checked})} style={{width:20,height:20}}/>🎧 перекладач</label>
-          <button className="secondary" onClick={()=>{if(u.blocked||confirm(`Заблокувати ${u.email}? Він(вона) не зможе входити в програму. Дані не видаляються, можна розблокувати.`))void setUser(u.id,{blocked:!u.blocked})}} style={{padding:"6px 10px",fontSize:13,color:u.blocked?"#067647":"#b42318"}}>{u.blocked?"✓ Розблокувати":"🚫 Заблокувати"}</button>
+          <button className="secondary" onClick={async ()=>{if(u.blocked||await qmConfirm(`Заблокувати ${u.email}? Він(вона) не зможе входити в програму. Дані не видаляються, можна розблокувати.`))void setUser(u.id,{blocked:!u.blocked})}} style={{padding:"6px 10px",fontSize:13,color:u.blocked?"#067647":"#b42318"}}>{u.blocked?"✓ Розблокувати":"🚫 Заблокувати"}</button>
         </div>}
       </div>)}
       <small className="muted" style={{display:"block",marginBottom:6}}>Порожнє поле = стандартні $5/міс. Щоб зняти ліміт — впишіть 1000.</small>

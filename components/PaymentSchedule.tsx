@@ -1,4 +1,5 @@
 "use client";
+import {qmConfirm} from "@/components/qm2/dialog";
 import type {Statement,ScheduleStep} from "@/lib/statement";
 import {statementTotals} from "@/lib/statement";
 import {normDate} from "@/lib/receiptBatch";
@@ -31,9 +32,9 @@ export default function PaymentSchedule({st,contractTotal,depositPct,onPatch}:{s
   const sum=r2(steps.reduce((a,s)=>a+(Number(s.amount)||0),0));
   const next=rows.find(r=>!r.done);
   const set=(id:string,patch:Partial<ScheduleStep>)=>onPatch({schedule:steps.map(s=>s.id===id?{...s,...patch}:s)});
-  function fromTemplate(i:number){
+  async function fromTemplate(i:number){
     const tpl=TEMPLATES[i];
-    if(steps.length&&!confirm("Замінити поточний графік?"))return;
+    if(steps.length&&!await qmConfirm("Замінити поточний графік?"))return;
     const base=r2(contractTotal);
     let pcts=tpl.steps.map(s=>s[1]);
     if(i===0){const d=depositPct||25;pcts=[d,Math.round((100-d)/2),100-d-Math.round((100-d)/2)]}
@@ -55,7 +56,7 @@ export default function PaymentSchedule({st,contractTotal,depositPct,onPatch}:{s
       <span title={r.done?"оплачено":r.got>0?"частково":""}>{r.done?"✅":r.got>0?"◐":r.overdue?"⚠️":"○"}</span>
       <input placeholder="Deposit / Progress / Final" value={r.label} onChange={e=>set(r.id,{label:e.target.value})}/>
       <DateInput value={r.due||""} onChange={v=>set(r.id,{due:v||undefined})}/>
-      <input type="number" step="0.01" value={r.amount} onChange={e=>set(r.id,{amount:Number(e.target.value)||0})}/>
+      <input type="number" inputMode="decimal" step="0.01" value={r.amount} onChange={e=>set(r.id,{amount:Number(e.target.value)||0})}/>
       <button className="remove" onClick={()=>onPatch({schedule:steps.filter(s=>s.id!==r.id)})}>×</button>
     </div>)}
     {steps.length>0&&<small className="muted" style={{display:"block",marginTop:8}}>Разом за графіком {money(sum)}{Math.abs(sum-contractTotal)>0.01?` · договір ${money(contractTotal)} (різниця ${money(r2(contractTotal-sum))})`:""}. Графік іде в PDF для клієнта.</small>}

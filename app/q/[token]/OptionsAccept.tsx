@@ -35,11 +35,11 @@ export default function OptionsAccept({token,optional,baseTotal,depositPct,accep
   return <>
     {optional.length>0&&<>
       <h3 style={{marginTop:24}}>Optional add-ons</h3>
-      <p style={{fontSize:14,color:"#667085",margin:"0 0 8px"}}>{done?"Add-ons you selected:":"Check the items you'd like to add — the total updates automatically."}</p>
+      <p style={{fontSize:14,color:"#636366",margin:"0 0 8px"}}>{done?"Add-ons you selected:":"Check the items you'd like to add — the total updates automatically."}</p>
       <div style={{display:"grid",gap:8}}>
-        {optional.map((l,i)=>{const on=sel.includes(i);return <label key={i} style={{display:"flex",gap:12,alignItems:"flex-start",padding:12,borderRadius:12,border:`2px solid ${on?"#2f6df6":"#e4e7ec"}`,background:on?"#eff4ff":"#fff",cursor:done?"default":"pointer",opacity:done&&!on?.55:1}}>
+        {optional.map((l,i)=>{const on=sel.includes(i);return <label key={i} style={{display:"flex",gap:12,alignItems:"flex-start",padding:12,borderRadius:12,border:`2px solid ${on?"#0071E3":"rgba(60,60,67,0.14)"}`,background:on?"#eff4ff":"#fff",cursor:done?"default":"pointer",opacity:done&&!on?.55:1}}>
           <input type="checkbox" checked={on} disabled={!!done} onChange={()=>toggle(i)} style={{width:22,height:22,marginTop:2,flex:"none"}}/>
-          <span style={{flex:1}}><strong>{l.name}</strong>{l.note&&<span className="sharedNote" style={{display:"block"}}>{l.note}</span>}<small style={{color:"#667085"}}>{l.qty} {l.unit}</small></span>
+          <span style={{flex:1}}><strong>{l.name}</strong>{l.note&&<span className="sharedNote" style={{display:"block"}}>{l.note}</span>}<small style={{color:"#636366"}}>{l.qty} {l.unit}</small></span>
           <b style={{whiteSpace:"nowrap"}}>+{money(l.total)}</b>
         </label>})}
       </div>
@@ -50,19 +50,19 @@ export default function OptionsAccept({token,optional,baseTotal,depositPct,accep
       {deposit>0&&<div><span>Required deposit ({depositPct}%)</span><strong>{money(deposit)}</strong></div>}
     </div>}
     {done?<>
-      <div className="noPrint" style={{marginTop:24,padding:16,borderRadius:14,background:"#ecfdf3",color:"#067647"}}>
+      <div className="noPrint" style={{marginTop:24,padding:16,borderRadius:14,background:"rgba(52,199,89,0.14)",color:"#1B7A34"}}>
         ✓ Estimate accepted{done.name?` by ${done.name}`:""}{done.at?` on ${new Date(done.at).toLocaleDateString("en-US")}`:""} — {money(total)}. Thank you — we will contact you to schedule the work.<SigImg src={done.sig}/>
       </div>
       <ZelleBox zelle={zelle} amount={deposit}/>
-    </>:<div className="noPrint" style={{marginTop:24,padding:16,borderRadius:14,border:"1px solid #d0d5dd"}}>
+    </>:<div className="noPrint" style={{marginTop:24,padding:16,borderRadius:14,border:"1px solid #D1D1D6"}}>
       <h3 style={{marginTop:0}}>Accept this estimate — {money(total)}</h3>
-      <p style={{fontSize:14,color:"#667085"}}>Type your name, sign below and press Accept. This does not charge anything — we will contact you to confirm the schedule and deposit.</p>
+      <p style={{fontSize:14,color:"#636366"}}>Type your name, sign below and press Accept. This does not charge anything — we will contact you to confirm the schedule and deposit.</p>
       <SignaturePad ref={pad}/>
       <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
-        <input value={name} onChange={e=>setName(e.target.value)} placeholder="Your full name" style={{flex:"1 1 200px",padding:10,borderRadius:10,border:"1px solid #d0d5dd"}}/>
+        <input value={name} onChange={e=>setName(e.target.value)} placeholder="Your full name" style={{flex:"1 1 200px",padding:10,borderRadius:10,border:"1px solid #D1D1D6"}}/>
         <button className="primary" disabled={busy} onClick={accept}>{busy?"Sending…":"Accept estimate"}</button>
       </div>
-      {err&&<p style={{color:"#b42318",fontSize:14}}>{err}</p>}
+      {err&&<p style={{color:"#C5221F",fontSize:14}}>{err}</p>}
     </div>}
   </>;
 }
