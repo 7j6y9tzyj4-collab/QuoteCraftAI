@@ -235,22 +235,36 @@ export function checkRateChange(list:PriceRule[],c:RateChange):RateCheck{
   if(next===list||!n||!validRule(n)||next.some(x=>!validRule(x)))return {ok:false,reason:"bad"};
   return {ok:true,next};
 }
-/** What the saver needs from storage. `write` must change the row ONLY if it is still the version that was read
- *  (compare-and-swap on `version`) and report whether the server confirmed it. */
+/** What the saver needs from storage. `read` returns the rows exactly as stored. `write` must change the row ONLY if
+ *  it is still the version that was read (compare-and-swap on `version`) and report whether the server confirmed it. */
 export type PricePort={
   read():Promise<{list:PriceRule[];version:string|null}>;
   write(next:PriceRule[],version:string|null):Promise<boolean>;
 };
-export type SaveRateResult={ok:true;list:PriceRule[]}|{ok:false;reason:"bad"|"missing"|"unit"|"stale"|"conflict"|"error";list?:PriceRule[];detail?:string};
+export type SaveRateResult={ok:true;list:PriceRule[];stored:PriceRule[]}|{ok:false;reason:"bad"|"missing"|"unit"|"stale"|"conflict"|"error";list?:PriceRule[];detail?:string};
 /** Read the latest price list, re-check the change against it, change that one rate, write only if nobody saved
- *  in between. Every other price is taken from the fresh list, so a parallel edit of another job is never overwritten.
- *  Success is reported only when the server confirmed the write. */
-export async function saveRate(port:PricePort,c:RateChange):Promise<SaveRateResult>{
+ *  in between. Success is reported only when the server confirmed the write.
+ *  `view` is how the app presents stored rows (catalog defaults merged in). The change is CHECKED against the view —
+ *  what the owner sees — but WRITTEN into the stored rows themselves: every other row goes back byte for byte
+ *  (a category, a material price or any field another device saved is not normalised away), and the changed row keeps
+ *  all its own fields. A job that exists only as a catalog default gets its row added. */
+export async function saveRate(port:PricePort,c:RateChange,view:(stored:PriceRule[])=>PriceRule[]=x=>x):Promise<SaveRateResult>{
   let cur:{list:PriceRule[];version:string|null};
   try{cur=await port.read()}catch(e){return {ok:false,reason:"error",detail:e instanceof Error?e.message:String(e)}}
-  const chk=checkRateChange(cur.list,c);
-  if(!chk.ok)return {ok:false,reason:chk.reason,list:cur.list};
+  const stored=Array.isArray(cur.list)?cur.list:[];
+  const seen=view(stored);
+  const chk=checkRateChange(seen,c);
+  if(!chk.ok)return {ok:false,reason:chk.reason,list:seen};
+  const has=stored.some(p=>p&&p.id===c.taskId);
+  const next=has?applyRate(stored,c.taskId,c.rate):[...stored,chk.next.find(p=>p.id===c.taskId)!];
+  const row=next.find(p=>p&&p.id===c.taskId);
+  if(next===stored||!row||!validRule(row))return {ok:false,reason:"bad",list:seen};
   let done=false;
-  try{done=await port.write(chk.next,cur.version)}catch(e){return {ok:false,reason:"error",detail:e instanceof Error?e.message:String(e)}}
-  return done===true?{ok:true,list:chk.next}:{ok:false,reason:"conflict"};
+  try{done=await port.write(next,cur.version)}catch(e){return {ok:false,reason:"error",detail:e instanceof Error?e.message:String(e)}}
+  return done===true?{ok:true,list:view(next),stored:next}:{ok:false,reason:"conflict"};
+}
+
+/** Copy provenance belongs to the saved estimate: carry it from the stored version into every re-save. */
+export function copyProvenance(prev:{copyOf?:string}|null|undefined):{copyOf?:string}{
+  return prev&&typeof prev.copyOf==="string"&&prev.copyOf?{copyOf:prev.copyOf}:{};
 }

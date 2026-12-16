@@ -48,7 +48,7 @@ import {Plus,Search,Copy,Trash2,Archive,Link2,Send,FileDown,ShoppingCart,Printer
 import BeforeAfterTool from "@/components/BeforeAfterTool";
 import {Row,BackBar,Badge} from "@/components/qm2/ui";
 import PriceHistory from "@/components/PriceHistory";
-import {rateObservations,rateIntel,rateProposals,rateKey,belowUsual,saveRate,loadDismissed,saveDismissed,type RateProposal,type PricePort} from "@/lib/priceIntel";
+import {rateObservations,rateIntel,rateProposals,rateKey,belowUsual,saveRate,copyProvenance,loadDismissed,saveDismissed,type RateProposal,type PricePort} from "@/lib/priceIntel";
 import {RateHistorySheet,RateProposalCard} from "@/components/PriceIntel";
 import {validPrice,bounds,categoryOf} from "@/lib/priceCatalog";
 import {estimateTotals,itemTotal,itemMaterialRate,itemFinishRate} from "@/lib/estimateTotals";
@@ -753,7 +753,8 @@ export default function QuoteCraftApp(){
  }
  function storeCalcList(next:SavedCalc[]){setCalcSaved(next);try{localStorage.setItem(CSK,JSON.stringify(next))}catch{}}
  function currentCalc(id:string):SavedCalc{
-   return {id,updatedAt:new Date().toISOString(),total:Math.round(calcGrandTotal*100)/100,items:calcItems,client:calcClient,clientId:calcClientId||undefined,project:calcProject,locationMultiplier:calcLocationMultiplier,notes:calcNotes,discountType:calcDiscountType,discountValue:calcDiscountValue,includeFinish:calcIncludeFinish,shareToken:calcShareToken||undefined,depositPct:calcDepositPct,matFeePct:calcMatFeePct,measurementNotes:calcMeasurementNotes||undefined,tiers:calcTiers};
+   // copy provenance is a fact about the saved estimate, not an editable field: it survives every later save
+   return {...copyProvenance(calcSaved.find(x=>x.id===id)),id,updatedAt:new Date().toISOString(),total:Math.round(calcGrandTotal*100)/100,items:calcItems,client:calcClient,clientId:calcClientId||undefined,project:calcProject,locationMultiplier:calcLocationMultiplier,notes:calcNotes,discountType:calcDiscountType,discountValue:calcDiscountValue,includeFinish:calcIncludeFinish,shareToken:calcShareToken||undefined,depositPct:calcDepositPct,matFeePct:calcMatFeePct,measurementNotes:calcMeasurementNotes||undefined,tiers:calcTiers};
  }
  function saveCalc(silent=false):string|undefined{
    if(!calcItems.length){if(!silent)setCalcMessage("Спочатку додай позиції.");return}
@@ -1334,7 +1335,8 @@ export default function QuoteCraftApp(){
      read:async()=>{
        const {data,error}=await supabase.from("user_prices").select("prices_data,updated_at").eq("user_id",uid).abortSignal(AbortSignal.timeout(15000)).maybeSingle();
        if(error)throw new Error(error.message);
-       return {list:mergeSavedPrices((data?.prices_data as PriceRule[]|undefined)??null),version:data?(data.updated_at as string):null};
+       // the rows exactly as stored: the write changes one rate in THEM, so nothing another device saved is normalised away
+       return {list:Array.isArray(data?.prices_data)?(data!.prices_data as PriceRule[]):[],version:data?(data.updated_at as string):null};
      },
      write:async(next,version)=>{
        const row={prices_data:next,updated_at:new Date().toISOString()};
@@ -1347,7 +1349,7 @@ export default function QuoteCraftApp(){
    };
    setPiBusy(true);
    try{
-     const r=await saveRate(port,{taskId:x.taskId,unit:x.unit,expected:x.current,rate});
+     const r=await saveRate(port,{taskId:x.taskId,unit:x.unit,expected:x.current,rate},mergeSavedPrices);
      if(r.ok){
        setPrices(r.list);try{localStorage.setItem(PK,JSON.stringify(r.list))}catch{}
        piReject(x);

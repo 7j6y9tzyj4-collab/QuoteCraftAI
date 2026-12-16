@@ -1,6 +1,6 @@
 // tsx tests/unit/price_intel.test.mjs — Personal Price Intelligence: observations, history stats, price-list suggestions.
 import assert from "node:assert/strict";
-const { rateObservations, rateIntel, rateProposals, applyRate, loadDismissed, saveDismissed, belowUsual, checkRateChange, saveRate, ENOUGH } = await import("../../lib/priceIntel.ts");
+const { rateObservations, rateIntel, rateProposals, applyRate, loadDismissed, saveDismissed, belowUsual, checkRateChange, saveRate, copyProvenance, ENOUGH } = await import("../../lib/priceIntel.ts");
 const { validPrice } = await import("../../lib/priceCatalog.ts");
 const { computeCalcTotals } = await import("../../lib/calcEngine.ts");
 const { PI_TEXT } = await import("../../components/PriceIntel.tsx");
@@ -150,6 +150,29 @@ pt = port(prices, { readFails: true }); sr = await saveRate(pt, chg); t(!sr.ok &
 pt = port(prices, { writeFails: true }); sr = await saveRate(pt, chg); t(!sr.ok && sr.reason === "error" && !pt.st.writes.length, "write failure is not a success");
 pt = port(prices, { silent: true }); sr = await saveRate(pt, chg); t(!sr.ok && sr.reason === "conflict", "no confirmation from the server is not a success");
 pt = port(prices); sr = await saveRate(pt, { ...chg, rate: -5 }); t(!sr.ok && sr.reason === "bad" && !pt.st.writes.length, "a bad number never reaches the server");
+
+// stored rows are written back as they are: a field another device saved is never normalised away
+const catalog = [{ id: "tile", name: "Tile floor", aliases: [], unit: "sqft", rate: 10, category: "Плитка" }, { id: "bench", name: "Bench", aliases: [], unit: "each", rate: 300, category: "Ванна: обладнання" }, { id: "paint", name: "Paint", aliases: [], unit: "sqft", rate: 2, category: "Фарбування" }];
+const viewFn = stored => catalog.map(d => { const own = stored.find(x => x.id === d.id); return own ? { ...d, rate: own.rate, rateMin: own.rateMin, rateMax: own.rateMax } : d; });   // drops category on purpose, like the app's presentation merge
+const storedRows = [{ id: "tile", name: "Tile floor", aliases: ["floor tile"], unit: "sqft", rate: 10, rateMin: 8, rateMax: 12, note: "mine" }, { id: "bench", name: "Bench", aliases: [], unit: "each", rate: 300, category: "Інші роботи", extra: { a: 1 } }];
+const benchBefore = JSON.stringify(storedRows[1]);
+pt = port(storedRows); sr = await saveRate(pt, chg, viewFn);
+t(sr.ok && JSON.stringify(pt.st.list[1]) === benchBefore && pt.st.list[1].category === "Інші роботи", "another job's saved category and extra fields go back untouched");
+t(pt.st.list[0].rate === 13.5 && pt.st.list[0].note === "mine" && pt.st.list[0].aliases[0] === "floor tile" && pt.st.list[0].rateMax === 13.5 && pt.st.list.length === 2, "the changed row keeps its own fields; no rows are added or dropped");
+t(sr.list.length === 3 && sr.list[0].rate === 13.5 && sr.stored === pt.st.list, "the screen gets the presentation list, the server got the stored rows");
+pt = port(storedRows); sr = await saveRate(pt, { taskId: "paint", unit: "sqft", expected: 2, rate: 2.5 }, viewFn);
+t(sr.ok && pt.st.list.length === 3 && pt.st.list[2].id === "paint" && pt.st.list[2].rate === 2.5 && JSON.stringify(pt.st.list.slice(0, 2)) === JSON.stringify(storedRows), "a job that was only a catalog default gets its own row; the rest is untouched");
+pt = port(storedRows); sr = await saveRate(pt, { ...chg, expected: 9 }, viewFn);
+t(!sr.ok && sr.reason === "stale" && !pt.st.writes.length, "the re-check runs on what the owner sees");
+pt = port(null); sr = await saveRate(pt, { taskId: "paint", unit: "sqft", expected: 2, rate: 2.5 }, viewFn);
+t(sr.ok && pt.st.list.length === 1, "an empty or missing stored list is handled");
+
+// copy provenance survives editing and re-saving
+t(copyProvenance({ copyOf: "o1", project: "x" }).copyOf === "o1" && !("copyOf" in copyProvenance({})) && !("copyOf" in copyProvenance(undefined)) && !("copyOf" in copyProvenance({ copyOf: "" })), "copyOf is carried from the stored estimate, and only when it exists");
+const resave = (prev, edit) => ({ ...copyProvenance(prev), id: prev.id, client: prev.client, items: prev.items, updatedAt: "2026-12-16", ...edit });   // what currentCalc does
+const c1 = { ...src, id: "c1", project: "Deck (copy)", copyOf: "o1" }, c2 = { ...src, id: "c2", project: "Deck (copy)", copyOf: "o1" };
+const renamed = [src, resave(c1, { project: "Front porch" }), resave(c2, { project: "Back stairs" })];
+t(renamed[1].copyOf === "o1" && rateObservations(renamed).length === 1 && !rateProposals(rateObservations(renamed), prices).length, "two copies renamed and re-saved are still one observation, no suggestion");
 
 // --- old estimates after a price-list update
 const frozen = JSON.stringify(saved), totals = saved.map(e => JSON.stringify(computeCalcTotals(e.items, 1, true)));
