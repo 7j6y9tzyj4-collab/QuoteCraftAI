@@ -16,7 +16,7 @@ export default function GhostCamera({ghostUrl,title,onSave,onClose}:{ghostUrl?:s
   const [err,setErr]=useState("");const [ready,setReady]=useState(false);
   const [zoom,setZoom]=useState<{min:number;max:number;v:number}|null>(null);
   const [shot,setShot]=useState<{blob:Blob;url:string}|null>(null);const [busy,setBusy]=useState(false);
-  const [box,setBox]=useState({w:0,h:0});
+  const [box,setBox]=useState({w:0,h:0});const [res,setRes]=useState("");
 
   useEffect(()=>{ // frame size: as large as fits between the top bar and the controls
     const fit=()=>{const W=window.innerWidth,H=Math.max(200,window.innerHeight-270);let w=W,h=W/aspect;if(h>H){h=H;w=H*aspect}setBox({w:Math.round(w),h:Math.round(h)})};
@@ -28,14 +28,23 @@ export default function GhostCamera({ghostUrl,title,onSave,onClose}:{ghostUrl?:s
     (async()=>{
       try{
         if(!navigator.mediaDevices?.getUserMedia)throw new Error("no camera api");
-        let s:MediaStream;
-        try{s=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:"environment"},width:{ideal:4032},height:{ideal:3024}}})}
-        catch{s=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:"environment"}}})}
+        // Phones answer differently to the same request, so ask for the two largest modes (4K video and the 4:3 photo size)
+        // and keep whichever stream really has more pixels.
+        const px=(m:MediaStream)=>{const z=m.getVideoTracks()[0]?.getSettings()||{};return (Number(z.width)||0)*(Number(z.height)||0)};
+        const open=async(w:number,h:number)=>{try{return await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:"environment"},width:{ideal:w},height:{ideal:h}}})}catch{return null}};
+        let best=await open(3840,2160);
+        if(!best||px(best)<8_000_000){
+          best?.getTracks().forEach(t=>t.stop());
+          const alt=await open(4032,3024);const again=alt&&px(alt)>=8_000_000?null:await open(3840,2160);
+          if(alt&&again){if(px(alt)>=px(again)){again.getTracks().forEach(t=>t.stop());best=alt}else{alt.getTracks().forEach(t=>t.stop());best=again}}
+          else best=alt||again;
+        }
+        const s=best||await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:"environment"}}});
         if(dead){s.getTracks().forEach(t=>t.stop());return}
         stream.current=s;const v=video.current;if(v){v.srcObject=s;await v.play().catch(()=>{})}
         const tr=s.getVideoTracks()[0];const caps=(tr.getCapabilities?.()||{}) as {zoom?:{min:number;max:number}};
         if(caps.zoom&&caps.zoom.max>caps.zoom.min)setZoom({min:caps.zoom.min,max:Math.min(caps.zoom.max,5),v:Number((tr.getSettings() as {zoom?:number}).zoom)||caps.zoom.min});
-        setReady(true);
+        setReady(true);const z=tr.getSettings();if(z.width&&z.height)setRes(`${z.width}×${z.height} · ${(z.width*z.height/1e6).toFixed(1)} МП`);
       }catch{if(!dead)setErr("Камера недоступна. Дозволь доступ до камери в налаштуваннях телефона або зніми звичайною камерою.")}
     })();
     return()=>{dead=true;stream.current?.getTracks().forEach(t=>t.stop());stream.current=null};
@@ -57,7 +66,7 @@ export default function GhostCamera({ghostUrl,title,onSave,onClose}:{ghostUrl?:s
 
   // drawn on <body>, above the app shell and its bottom menu (inside the scrolling page the menu would cover the buttons)
   return createPortal(<div role="dialog" aria-label={title} style={{position:"fixed",inset:0,zIndex:2147483000,background:"#000",display:"flex",flexDirection:"column",paddingTop:"env(safe-area-inset-top)",paddingBottom:"env(safe-area-inset-bottom)",touchAction:"none"}}>
-    <div style={bar}><button type="button" aria-label="Закрити" style={round} onClick={onClose}><X size={22}/></button><b style={{fontSize:17,fontWeight:600}}>{title}</b><span style={{width:44}}/></div>
+    <div style={bar}><button type="button" aria-label="Закрити" style={round} onClick={onClose}><X size={22}/></button><span style={{textAlign:"center"}}><b style={{display:"block",fontSize:17,fontWeight:600}}>{title}</b>{res&&<small style={{fontSize:12,color:"rgba(255,255,255,.6)"}}>камера {res}</small>}</span><span style={{width:44}}/></div>
     <div style={{flex:1,display:"grid",placeItems:"center",minHeight:0}}>
       <div style={{position:"relative",width:box.w,height:box.h,overflow:"hidden",background:"#111",borderRadius:6}}>
         <video ref={video} playsInline muted autoPlay style={{position:"absolute",inset:0,width:"100%",height:"100%",objectFit:"cover",display:shot?"none":"block"}}/>
