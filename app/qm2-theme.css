@@ -344,3 +344,34 @@ main.shared .invCard > .invBody > :first-child { border-top: 0; }
   main.shared details::details-content { content-visibility: visible; display: block; }
   main.shared .invChev, main.shared .invCopy { display: none; }
 }
+
+/* ---- Work schedule (JobsSchedule, Apple layout) ---- */
+.shell.app.apple .qmSched .qm2-seg { margin-bottom: 12px; }
+.shell.app.apple .qmSched .qm2-seg button { justify-content: center; text-align: center; }
+.shell.app.apple .qmSchedEdit { padding: 16px; margin-bottom: 14px; }
+.shell.app.apple .qmSchedEdit label { display: grid; gap: 4px; min-width: 0; font-size: 13px; color: var(--text-2); }
+.shell.app.apple .qmSchedEdit label:has(input[type="checkbox"]) { display: flex; font-size: 15px; color: var(--text); }
+.shell.app.apple .qmSchedEdit input:not([type="checkbox"]) { width: 100%; min-width: 0; box-sizing: border-box; }
+.shell.app.apple .qmSchedEdit .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.shell.app.apple .qmSchedFree { display: flex; align-items: center; gap: 8px; margin: 0 2px 12px; }
+.shell.app.apple .qmSchedDot { width: 10px; height: 10px; border-radius: 50%; flex: none; display: inline-block; }
+.shell.app.apple .qmSchedCal { padding: 10px 10px 12px; }
+.shell.app.apple .qmSchedNav { display: flex; align-items: center; justify-content: space-between; }
+.shell.app.apple .qmSchedNav b { font-size: 17px; font-weight: 600; }
+.shell.app.apple .qmSchedNav button { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; color: var(--accent-text); }
+.shell.app.apple .qmSchedGrid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.shell.app.apple .qmSchedWd { text-align: center; font-size: 12px; color: var(--text-3); padding: 4px 0; }
+.shell.app.apple .qmSchedCell { min-height: 46px; border-radius: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 4px 0; }
+.shell.app.apple .qmSchedCell .n { font-size: 16px; font-variant-numeric: tabular-nums; width: 30px; height: 30px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; }
+.shell.app.apple .qmSchedCell.off .n { color: var(--text-3); }
+.shell.app.apple .qmSchedCell.today .n { color: var(--accent-text); font-weight: 700; }
+.shell.app.apple .qmSchedCell.sel .n { background: var(--accent-fill); color: #fff; font-weight: 600; }
+.shell.app.apple .qmSchedCell .dots { display: flex; gap: 3px; height: 6px; }
+.shell.app.apple .qmSchedCell .dots i, .shell.app.apple .qmSchedLegend i { width: 6px; height: 6px; border-radius: 50%; display: inline-block; }
+.shell.app.apple .qmSchedLegend { display: flex; flex-wrap: wrap; gap: 4px 14px; justify-content: center; margin-top: 10px; font-size: 12px; color: var(--text-3); }
+.shell.app.apple .qmSchedLegend span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.shell.app.apple .qmSchedJob { position: relative; }
+.shell.app.apple .qmSchedJob + .qmSchedJob::before, .shell.app.apple .qmSchedJob + .qm2-row::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; border-top: 1px solid var(--sep); }
+.shell.app.apple .qmSchedMore { padding: 0 16px 10px 38px; }
+.shell.app.apple .qmSchedMore p { margin: 0 0 6px; font-size: 15px; overflow-wrap: anywhere; }
+.shell.app.apple .qmSchedMore .qm2-ghost { padding: 0; }

@@ -925,7 +925,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
  const catOf=(r:Receipt)=>r.category||guessOwnCategory(r.items);
  function ownTotal(m:string){return Math.round((ownSt?.receipts||[]).filter(r=>inMonth(r,m)).reduce((a,r)=>a+recAmt(r),0)*100)/100}
 
- if(!cur&&jobsCal)return <JobsSchedule user={user} list={list} onClose={()=>setJobsCal(false)}/>;
+ if(!cur&&jobsCal)return <JobsSchedule user={user} list={list} apple={apple} onClose={()=>setJobsCal(false)}/>;
  if(!cur&&hoursCal)return <HoursCalendar list={list} onPatch={patchStatement} onClose={()=>setHoursCal(false)}/>;
  if(!cur&&report)return <YearReport list={list} calcs={calcs} onClose={()=>setReport(false)}/>;
  if(!cur){
