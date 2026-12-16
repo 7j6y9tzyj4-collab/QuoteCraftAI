@@ -78,6 +78,8 @@ export type Statement={
   reviewAsked?:string;
   /** як зайти на об’єкт: код гаража/воріт, де ключ, кого набрати — бачу я і помічник, клієнт не бачить */
   access?:string;
+  /** the owner switched online card payment off for this project: the client invoice shows no "Pay by card" button */
+  noCard?:boolean;
   /** бюджет годин на всю бригаду, заданий вручну; нема — рахується з роботи за цільовою ціною години */
   hoursPlan?:number;
   /** «Сплатити зараз»: скільки просимо зараз (amount); base — скільки вже було оплачено в момент запиту (наступні оплати зменшують цю суму) */

@@ -338,3 +338,9 @@ main.shared .invCard > .invBody > :first-child { border-top: 0; }
 /* ---- "More" sub-pages (Apple theme): back bar sits on the page, the form in one card ---- */
 .shell.app.apple .qmMore > :first-child, .shell.app.apple .qmMore > div > :first-child { margin-top: 0 !important; }
 .shell.app.apple .qmMore h2 { font-size: 20px; }
+
+/* ---- Client pages: collapsed sections print open (PrintOpen.tsx opens them; this covers browsers that skip beforeprint) ---- */
+@media print {
+  main.shared details::details-content { content-visibility: visible; display: block; }
+  main.shared .invChev, main.shared .invCopy { display: none; }
+}

@@ -76,7 +76,7 @@ export default async function SharedQuotePage({params,searchParams}:{params:Prom
       pending:(st.changes||[]).filter(c=>c.status==="sent"||c.status==="viewed").map(c=>({no:c.no,title:c.title,total:c.lines.reduce((a,x)=>a+(Number(x.amount)||0),0),lines:c.lines.filter(x=>Number(x.amount)).map(x=>({description:x.description,amount:Number(x.amount)||0}))})),
       receipts:[...st.receipts].filter(r=>Number(r.amount)&&r.kind!=="deposit").map(r=>({date:r.date,store:r.store,items:r.items,amount:Number(r.amount)||0,photo:r.photoPath?signed.get(r.photoPath):undefined})),
       payments:st.payments.map(p=>({date:p.date,amount:Number(p.amount)||0,method:p.method})),totals:t,zelle:settings?.zelle||"",notes:st.notes||"",logo,
-      due:dueNowOf(st,t),payToken:stripeOn()?token:undefined,paid:sp?.paid==="1"};
+      due:dueNowOf(st,t),payToken:stripeOn()&&!st.noCard?token:undefined,noCard:!!st.noCard,paid:sp?.paid==="1"};
     return <main className="shared"><ViewPing token={token}/><div className="invPage"><InvoiceView d={d}/></div></main>;
   }
   if((data.data as any)?.kind==="client"){
@@ -89,6 +89,8 @@ export default async function SharedQuotePage({params,searchParams}:{params:Prom
     const {data:open}=await supabaseAdmin.from("shared_quotes").select("token,data,status").eq("user_id",data.user_id).in("status",["sent","viewed"]);
     const waiting=((open||[]) as any[]).filter(r=>{const k=r.data?.kind;return k!=="invoice"&&k!=="client"&&k!=="bundle"&&k!=="room3d"&&belongs(r.data||{},who,c.client||"")});
     const bal=list.reduce((a,x)=>a+Math.max(0,x.t.balance),0);const now=list.reduce((a,x)=>a+x.due.now,0);
+    // card payment is offered only when the owner has not switched it off for any of the open projects
+    const noCard=list.some(x=>x.s.noCard&&x.t.balance>0.005);const card=stripeOn()&&!noCard;
     const active=list.filter(x=>x.t.balance>0.005);const done=list.filter(x=>x.t.balance<=0.005);
     const row=(x:typeof list[number],i:number,tok:string)=><a key={i} href={`/q/${tok}`} className="invRow invPlain invLink">
       <span className="invRowMain"><b>{x.s.project||"Project"}</b><small>Total {money(x.t.total)} · Paid {money(x.t.paid)}</small></span>
@@ -114,11 +116,11 @@ export default async function SharedQuotePage({params,searchParams}:{params:Prom
               <span className="invRowMain"><b>{r.data?.kind==="change"?`Change order #${r.data.no}${r.data.title?` — ${r.data.title}`:""}`:r.data?.kind==="signoff"?`Work completion — ${r.data.project||""}`:`Estimate — ${r.data?.project||""}`}</b><small style={{color:"#C93400"}}>Review and approve</small></span><svg className="invChev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="m9 18 6-6-6-6"/></svg></a>)}
           </section></>}
           {active.length>0&&<><h3 className="invCaption">Open invoices</h3><section className="invCard">{active.map((x,i)=>row(x,i,toks[list.indexOf(x)]))}</section></>}
-          {now>0.005&&(stripeOn()||zelle)&&<><h3 className="invCaption">How to pay {money(now)}</h3>
+          {now>0.005&&(card||zelle)&&<><h3 className="invCaption">How to pay {money(now)}</h3>
             <section className="invCard invPay">
-              {stripeOn()&&<PayButton token={token} now={now} full={bal}/>}
+              {card&&<PayButton token={token} now={now} full={bal}/>}
               {zelle&&<div className="invZelle"><span className="invRowMain"><small>Zelle</small><b style={{userSelect:"all"}}>{zelle}</b></span><CopyText text={zelle}/></div>}
-              {zelle&&<p>Check or cash is also accepted. {stripeOn()?"":CARD_NOTE}</p>}
+              {zelle&&<p>Check or cash is also accepted. {card||noCard?"":CARD_NOTE}</p>}
             </section></>}
           {done.length>0&&<><h3 className="invCaption">Paid in full</h3><section className="invCard">{done.map((x,i)=>row(x,i,toks[list.indexOf(x)]))}</section></>}
           {!list.length&&<p className="invNotes">No invoices yet.</p>}

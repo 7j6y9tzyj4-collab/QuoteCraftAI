@@ -1,5 +1,6 @@
 import PayButton from "./PayButton";
 import CopyText from "./CopyText";
+import PrintOpen from "./PrintOpen";
 /** без підключеного Stripe: картка — за окремим посиланням, з комісією Stripe */
 export const CARD_NOTE="You can also pay by credit/debit card through a secure payment link (a 2.9% + $0.30 card processing fee applies) — just ask and we'll send it.";
 const money=(n:number)=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(n||0);
@@ -9,7 +10,7 @@ export type InvoiceData={logo?:string;company:string;contact:string;client:strin
   /** change orders, надіслані клієнту, але ще не погоджені — в суму не входять */pending?:{no:number;title:string;total:number;lines:{description:string;amount:number}[]}[];receipts:{date:string;store:string;items:string;amount:number;photo?:string}[];
   payments:{date:string;amount:number;method:string}[];totals:{labor:number;materials:number;total:number;paid:number;balance:number;matFee?:number;matFeePct?:number;fixed?:boolean;included?:boolean;matPlan?:number;matOver?:number};zelle:string;notes:string;
   /** «Сплатити зараз»: now — скільки просимо зараз; partial — частина залишку */due?:{now:number;partial:boolean};
-  /** онлайн-оплата Stripe увімкнена — токен цього рахунку */payToken?:string;paid?:boolean};
+  /** онлайн-оплата Stripe увімкнена — токен цього рахунку */payToken?:string;paid?:boolean;/** the owner switched card payment off for this project: no card button and no card note */noCard?:boolean};
 
 // Рахунок для клієнта: робота + матеріали за чеками − оплати = залишок. Цифри завжди свіжі з Оплат.
 /** рядок без ціни: «no charge» → Included, інакше «—» (ціна буде пізніше) */
@@ -32,6 +33,7 @@ export default function InvoiceView({d}:{d:InvoiceData}){
     {r.photo&&<a href={r.photo} target="_blank" rel="noreferrer">View receipt photo</a>}
   </div>)}</div>;
   return <>
+    <PrintOpen/>
     <div className="invHead">
       {d.logo&&<img src={d.logo} alt="" style={{height:48,maxWidth:200,objectFit:"contain",display:"block",marginBottom:10}}/>}
       <span className="sharedEyebrow">{d.company}</span>
@@ -85,7 +87,7 @@ export default function InvoiceView({d}:{d:InvoiceData}){
       <section className="invCard invPay">
         {d.payToken&&<PayButton token={d.payToken} now={pay} full={Math.max(0,t.balance)}/>}
         {d.zelle&&<div className="invZelle"><span className="invRowMain"><small>Zelle</small><b style={{userSelect:"all"}}>{d.zelle}</b></span><CopyText text={d.zelle}/></div>}
-        {d.zelle&&<p>Check or cash is also accepted. {d.payToken?"":CARD_NOTE}</p>}
+        {d.zelle&&<p>Check or cash is also accepted. {d.payToken||d.noCard?"":CARD_NOTE}</p>}
       </section></>}
     {d.notes&&<p className="invNotes">{d.notes}</p>}
     {d.contact&&<p className="invNotes">{d.contact}</p>}
