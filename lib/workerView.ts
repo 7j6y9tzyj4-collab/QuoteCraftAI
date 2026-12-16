@@ -13,7 +13,7 @@ export type WorkerProject={sid:string;client:string;project:string;address:strin
   days:WorkerDay[];hours:number;receipts:number;photos:number;
   /** гроші по цьому об'єкту: ставка, заробив, чеки з його картки, виплачено, винні */
   rate:number;earned:number;paid:number;owed:number;payouts:{date:string;amount:number;method:string}[]};
-export type WorkerView={company:string;worker:string;rate:number;projects:WorkerProject[];hours:number;earned:number;paid:number;reimb:number;owed:number;
+export type WorkerView={company:string;worker:string;rate:number;projects:WorkerProject[];hours:number;earned:number;paid:number;reimb:number;/** receipts from his card that are still unpaid (a project paid in full has none) */reimbOwed:number;owed:number;
   /** головна помічника: цей тиждень, де сьогодні, найближчі роботи, остання виплата */
   week:{hours:number;earned:number};today:{sid:string;client:string;title:string;address:string;phone:string;access?:string;time?:string}[];
   soon:{client:string;title:string;start:string;time?:string}[];lastPaid:{date:string;amount:number;method?:string}|null;
@@ -47,7 +47,7 @@ export async function workerView(link:WorkerLink):Promise<WorkerView>{
   const list=((st?.statements||[]) as Statement[]);
   const saved=((calcs||[]) as {id:string;data:SavedCalc}[]).map(r=>({...r.data,id:r.id}));
   const cl=((clients||[]) as {data:any}[]).map(r=>r.data||{});
-  let hours=0,earned=0,paid=0,reimbAll=0;
+  let hours=0,earned=0,paid=0,reimbAll=0,reimbOwed=0;
   const projects:WorkerProject[]=[];
   for(const sid of link.projects){
     const s=list.find(x=>x.id===sid);if(!s)continue;
@@ -65,6 +65,8 @@ export async function workerView(link:WorkerLink):Promise<WorkerView>{
     // чеки, оплачені його карткою (прийняті власником) — їх треба повернути
     const rb=s.receipts.filter(r=>n(r.paidBy||"")===n(link.worker)).reduce((a,r)=>a+(Number(r.amount)||0),0);
     hours+=h;earned+=h*rate+ex;paid+=p;reimbAll+=rb;
+    // for the "work + receipts" caption only: payouts cover the work first, so receipts count as owed only while the project is not paid in full
+    reimbOwed+=Math.min(rb,Math.max(0,h*rate+ex+rb-p));
     if(me)for(const w of s.workLog||[])if(w.workerId===me.id&&Number(w.amount)){const dt=normDate(w.date);if(dt>=weekFrom&&dt<=tISO)wkE+=Number(w.amount)||0}
     for(const d of days)if(d.date>=weekFrom&&d.date<=tISO){wkH+=d.hours;wkE+=d.hours*rate}
     if(me)for(const x of s.payouts||[])if(x.workerId===me.id){const dt=normDate(x.date);if(!lastPaid||dt>lastPaid.date)lastPaid={date:dt,amount:Number(x.amount)||0,method:x.method}}
@@ -103,5 +105,5 @@ export async function workerView(link:WorkerLink):Promise<WorkerView>{
   let gaps:WorkerView["gaps"]=[];
   try{const {data:gr}=await supabaseAdmin.from("worker_gaps").select("id,sid,from_at,to_at").eq("token",link.token).is("answer",null).gte("from_at",new Date(Date.now()-3*86400e3).toISOString()).order("from_at");
     gaps=((gr||[]) as any[]).filter(g=>link.projects.includes(g.sid)).map(g=>({id:g.id,sid:g.sid,client:projects.find(p=>p.sid===g.sid)?.client||"",from:g.from_at,to:g.to_at,min:Math.round((new Date(g.to_at).getTime()-new Date(g.from_at).getTime())/60e3)}))}catch{}
-  return {gaps,shift:shiftRow?{id:shiftRow.id,sid:shiftRow.sid,start:shiftRow.start_at,dist:shiftRow.start_dist_m??null}:null,weekFrom,week:{hours:r2(wkH),earned:r2(wkE)},today,soon,lastPaid,company:String((set as any)?.company?.name||""),worker:link.worker,rate:link.rate,projects,hours:r2(hours),earned:r2(earned),paid:r2(paid),reimb:r2(reimbAll),owed:r2(earned+reimbAll-paid)};
+  return {gaps,shift:shiftRow?{id:shiftRow.id,sid:shiftRow.sid,start:shiftRow.start_at,dist:shiftRow.start_dist_m??null}:null,weekFrom,week:{hours:r2(wkH),earned:r2(wkE)},today,soon,lastPaid,company:String((set as any)?.company?.name||""),worker:link.worker,rate:link.rate,projects,hours:r2(hours),earned:r2(earned),paid:r2(paid),reimb:r2(reimbAll),reimbOwed:r2(reimbOwed),owed:r2(earned+reimbAll-paid)};
 }
