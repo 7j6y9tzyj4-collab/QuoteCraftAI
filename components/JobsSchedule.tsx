@@ -75,6 +75,11 @@ export default function JobsSchedule({user,list,onClose,apple=false}:{user:User|
   const worked=useMemo(()=>{const m=new Map<string,{client:string;hours:number}[]>();
     for(const s of list){if(s.own)continue;for(const w of s.workLog||[]){const d=normDate(w.date);if(!d)continue;const a=m.get(d)||[];const x=a.find(y=>y.client===s.client);if(x)x.hours+=Number(w.hours)||0;else a.push({client:s.client,hours:Number(w.hours)||0});m.set(d,a)}}
     return m},[list]);
+  // Apple layout: the same hours, limited to the chosen people (me = the crew member marked as self)
+  const workedShown=useMemo(()=>{if(who==="all")return worked;const m=new Map<string,{client:string;hours:number}[]>();
+    for(const s of list){if(s.own)continue;const self=new Set((s.crew||[]).filter(c=>c.self).map(c=>c.id));
+      for(const w of s.workLog||[]){if((who==="me")!==self.has(w.workerId))continue;const d=normDate(w.date);if(!d)continue;const a=m.get(d)||[];const x=a.find(y=>y.client===s.client);if(x)x.hours+=Number(w.hours)||0;else a.push({client:s.client,hours:Number(w.hours)||0});m.set(d,a)}}
+    return m},[list,who,worked]);
   const todayIso=iso(new Date());
   const nextFree=useMemo(()=>{const d=new Date();for(let i=0;i<120;i++){const k=iso(d);if(d.getDay()!==0&&d.getDay()!==6&&!mine.has(k)&&k>=todayIso)return d;d.setDate(d.getDate()+1)}return null},[mine,todayIso]);
   const upcoming=jobs.filter(j=>{const ds=jobDays(j);return ds[ds.length-1]>=todayIso}).sort((a,b)=>a.start.localeCompare(b.start));
@@ -115,7 +120,7 @@ export default function JobsSchedule({user,list,onClose,apple=false}:{user:User|
     const isFree=(d:string)=>{const wd=parse(d).getDay();return !mine.has(d)&&wd!==0&&wd!==6&&d>=todayIso};
     const newJob=(start:string)=>{setEdit({id:crypto.randomUUID(),client:"",title:"",start,days:3,sat:false});try{document.querySelector(".shell.app>main")?.scrollTo(0,0)}catch{}};
     const openEdit=(j:Job)=>{setEdit(j);try{document.querySelector(".shell.app>main")?.scrollTo(0,0)}catch{}};
-    const dayJobs=day?(planned.get(day)||[]).filter(show):[];const dayWorked=day?worked.get(day)||[]:[];
+    const dayJobs=day?(planned.get(day)||[]).filter(show):[];const dayWorked=day?workedShown.get(day)||[]:[];
     const up=upcoming.filter(show);
     const jobRow=(j:Job,scope:string)=>{const ds=jobDays(j);const k=scope+j.id;const open=openJob===k;return <div key={j.id} className="qmSchedJob">
       <button className="qm2-row noicon" aria-expanded={open} onClick={()=>setOpenJob(open?null:k)}>
@@ -148,7 +153,7 @@ export default function JobsSchedule({user,list,onClose,apple=false}:{user:User|
           <div className="qmSchedGrid">
             {["Пн","Вт","Ср","Чт","Пт","Сб","Нд"].map(d=><div key={d} className="qmSchedWd">{d}</div>)}
             {cells.map((d,i)=>{if(!d)return <div key={i}/>;
-              const p=(planned.get(d)||[]).filter(show);const w=worked.get(d)||[];const free=who!=="crew"&&isFree(d);
+              const p=(planned.get(d)||[]).filter(show);const w=workedShown.get(d)||[];const free=who!=="crew"&&isFree(d);
               return <button key={d} className={"qmSchedCell"+(d===todayIso?" today":"")+(d===day?" sel":"")+(parse(d).getDay()===0?" off":"")} aria-pressed={d===day} onClick={()=>setDay(d===day?null:d)}>
                 <span className="n">{Number(d.slice(8))}</span>
                 <span className="dots">
