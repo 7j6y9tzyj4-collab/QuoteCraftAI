@@ -390,3 +390,25 @@ main.shared .invCard > .invBody > :first-child { border-top: 0; }
 .shell.app.apple .qmProjClient { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; min-height: 56px; padding: 6px 2px; }
 .shell.app.apple .qmProjClient b { display: block; font-size: 20px; font-weight: 700; letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .shell.app.apple .qmProjAv { width: 40px; height: 40px; border-radius: 50%; flex: none; display: inline-flex; align-items: center; justify-content: center; background: var(--cl); color: #fff; font-weight: 600; font-size: 15px; }
+
+/* ---- Estimate screen (Apple layout): sticky bar with Save, summary card, quick actions, fold sections, AI window ---- */
+.shell.app.apple .qmCalc { display: flex; flex-direction: column; }
+.shell.app.apple .qmCalc > * { order: 100; }
+.shell.app.apple .qmCalc > .qmO0 { order: 0; } .shell.app.apple .qmCalc > .qmO1 { order: 1; } .shell.app.apple .qmCalc > .qmO10 { order: 10; } .shell.app.apple .qmCalc > .qmO11 { order: 11; }
+.shell.app.apple .qmCalc > .qmO20 { order: 20; } .shell.app.apple .qmCalc > .qmO30 { order: 30; } .shell.app.apple .qmCalc > .qmO40 { order: 40; } .shell.app.apple .qmCalc > .qmO41 { order: 41; }
+.shell.app.apple .qmCalc > .qmO50 { order: 50; } .shell.app.apple .qmCalc > .qmO51 { order: 51; } .shell.app.apple .qmCalc > .qmO52 { order: 52; } .shell.app.apple .qmCalc > .qmO60 { order: 60; } .shell.app.apple .qmCalc > .qmO61 { order: 61; }
+.shell.app.apple .qmCalc > .qmO70 { order: 70; } .shell.app.apple .qmCalc > .qmO71 { order: 71; } .shell.app.apple .qmCalc > .qmO72 { order: 72; } .shell.app.apple .qmCalc > .qmO80 { order: 80; } .shell.app.apple .qmCalc > .qmO81 { order: 81; }
+.shell.app.apple .qmCalc > .qmO82 { order: 82; } .shell.app.apple .qmCalc > .qmO90 { order: 90; }
+.shell.app.apple .qmCalc [data-shut] { display: none !important; }
+.shell.app.apple .qmCalc > .screenbar { position: sticky; top: 0; z-index: 20; background: var(--qbg); }
+.shell.app.apple .qmCalc > .screenbar .qmCalcSave { background: var(--accent-fill); color: #fff; font-weight: 600; font-size: 15px; border-radius: 999px; padding: 0 16px; min-height: 36px; }
+.shell.app.apple .qmCalc > .qmO10 { margin-bottom: 14px; }
+.shell.app.apple .qmCalc > .qmSecRow { margin-bottom: 8px; }
+.shell.app.apple .qmCalc > .qmSecRow[data-open] .qm2-chev { transform: rotate(90deg); }
+.shell.app.apple .qmCalc > .qmO81 { margin-bottom: 8px; }
+.shell.app.apple .qmCalc section[data-part="opts"] > label, .shell.app.apple .qmCalc section[data-part="client"] > .qmCalcOpts { display: none; }
+.shell.app.apple .qmAiSheet { display: none; }
+.shell.app.apple .qmAiSheet[data-open] { display: block; position: fixed; inset: 0; z-index: 80; background: var(--qbg); overflow-y: auto; -webkit-overflow-scrolling: touch; padding: calc(env(safe-area-inset-top) + 4px) 16px calc(env(safe-area-inset-bottom) + 24px); }
+.shell.app.apple .qmAiBar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; min-height: 52px; background: var(--qbg); margin: 0 -16px 6px; padding: 0 16px; }
+.shell.app.apple .qmAiBar b { font-size: 17px; font-weight: 600; }
+.shell.app.apple .qmAiBar button { color: var(--accent-text); font-size: 17px; font-weight: 600; min-height: 44px; background: none; border: 0; }
