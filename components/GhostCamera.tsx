@@ -1,5 +1,6 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
+import {createPortal} from "react-dom";
 import {X,RotateCcw,Check} from "lucide-react";
 
 /**
@@ -18,7 +19,7 @@ export default function GhostCamera({ghostUrl,title,onSave,onClose}:{ghostUrl?:s
   const [box,setBox]=useState({w:0,h:0});
 
   useEffect(()=>{ // frame size: as large as fits between the top bar and the controls
-    const fit=()=>{const W=window.innerWidth,H=Math.max(200,window.innerHeight-230);let w=W,h=W/aspect;if(h>H){h=H;w=H*aspect}setBox({w:Math.round(w),h:Math.round(h)})};
+    const fit=()=>{const W=window.innerWidth,H=Math.max(200,window.innerHeight-270);let w=W,h=W/aspect;if(h>H){h=H;w=H*aspect}setBox({w:Math.round(w),h:Math.round(h)})};
     fit();window.addEventListener("resize",fit);return()=>window.removeEventListener("resize",fit);
   },[aspect]);
 
@@ -54,7 +55,8 @@ export default function GhostCamera({ghostUrl,title,onSave,onClose}:{ghostUrl?:s
   const bar:React.CSSProperties={display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,padding:"10px 16px",color:"#fff"};
   const round:React.CSSProperties={width:44,height:44,borderRadius:22,background:"rgba(255,255,255,.16)",color:"#fff",border:0,display:"grid",placeItems:"center",padding:0};
 
-  return <div role="dialog" aria-label={title} style={{position:"fixed",inset:0,zIndex:2147483000,background:"#000",display:"flex",flexDirection:"column",paddingTop:"env(safe-area-inset-top)",paddingBottom:"env(safe-area-inset-bottom)",touchAction:"none"}}>
+  // drawn on <body>, above the app shell and its bottom menu (inside the scrolling page the menu would cover the buttons)
+  return createPortal(<div role="dialog" aria-label={title} style={{position:"fixed",inset:0,zIndex:2147483000,background:"#000",display:"flex",flexDirection:"column",paddingTop:"env(safe-area-inset-top)",paddingBottom:"env(safe-area-inset-bottom)",touchAction:"none"}}>
     <div style={bar}><button type="button" aria-label="Закрити" style={round} onClick={onClose}><X size={22}/></button><b style={{fontSize:17,fontWeight:600}}>{title}</b><span style={{width:44}}/></div>
     <div style={{flex:1,display:"grid",placeItems:"center",minHeight:0}}>
       <div style={{position:"relative",width:box.w,height:box.h,overflow:"hidden",background:"#111",borderRadius:6}}>
@@ -80,5 +82,5 @@ export default function GhostCamera({ghostUrl,title,onSave,onClose}:{ghostUrl?:s
         <button type="button" style={{...round,width:"auto",padding:"0 22px",fontSize:16,background:"#0A84FF"}} disabled={busy} onClick={()=>file.current?.click()}>{busy?"Зберігаю…":"Зняти звичайною камерою"}</button>
       </>:<button type="button" aria-label="Зняти" disabled={!ready} onClick={take} style={{width:74,height:74,borderRadius:37,background:"#fff",border:"5px solid rgba(255,255,255,.35)",backgroundClip:"padding-box",opacity:ready?1:.4,padding:0}}/>}
     </div>
-  </div>;
+  </div>,document.body);
 }

@@ -1,5 +1,6 @@
 "use client";
 import {useEffect,useMemo,useRef,useState} from "react";
+import {createPortal} from "react-dom";
 import {Camera,Images,X,Trash2,Share,Download} from "lucide-react";
 import {qmConfirm,qmAlert} from "@/components/qm2/dialog";
 import GhostCamera from "@/components/GhostCamera";
@@ -92,7 +93,7 @@ export default function BeforeAfterTool(){
     </div></>}
     {pairs&&pairs.length===0&&<p className="qm2-sub" style={{marginTop:16}}>Пар ще немає.</p>}
 
-    {cur&&<div role="dialog" aria-label="До і після" style={{position:"fixed",inset:0,zIndex:2147482000,background:"#000",display:"flex",flexDirection:"column",paddingTop:"env(safe-area-inset-top)",paddingBottom:"env(safe-area-inset-bottom)"}}>
+    {cur&&createPortal(<div role="dialog" aria-label="До і після" style={{position:"fixed",inset:0,zIndex:2147482000,background:"#000",display:"flex",flexDirection:"column",paddingTop:"env(safe-area-inset-top)",paddingBottom:"env(safe-area-inset-bottom)"}}>
       <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"10px 16px",color:"#fff"}}>
         <button type="button" aria-label="Закрити" onClick={()=>setView(null)} style={round}><X size={22}/></button>
         <b style={{fontSize:17,fontWeight:600}}>{cur.after?"До і після":"Фото «до»"}</b>
@@ -114,7 +115,7 @@ export default function BeforeAfterTool(){
         {cur.after&&<button type="button" disabled={busy} style={{...wide,background:"rgba(255,255,255,.16)"}} onClick={()=>void toGallery(cur,[asFile(cur.before,`before-${stamp(cur.at)}`),asFile(cur.after!,`after-${stamp(cur.at)}`)],false)}><Share size={20}/>Експорт обох фото</button>}
         <button type="button" style={{...wide,background:cur.after?"rgba(255,255,255,.16)":"#0A84FF"}} onClick={()=>{setNote("");setCam(cur.id)}}><Camera size={20}/>{cur.after?"Перезняти «після»":"Зняти «після» з цього місця"}</button>
       </div>
-    </div>}
+    </div>,document.body)}
     {camPair&&<GhostCamera title="Фото «після»" ghostUrl={urls[camPair.id]?.b} onSave={saveShot} onClose={()=>setCam(null)}/>}
   </div>;
 }
