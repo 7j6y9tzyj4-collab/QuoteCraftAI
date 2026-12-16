@@ -3,6 +3,7 @@ import { ActivityIndicator, Image, Modal, PanResponder, Pressable, SafeAreaView,
 import { CameraView, useCameraPermissions } from "expo-camera";
 import * as ImagePicker from "expo-image-picker";
 import { requestPermissionsAsync, saveToLibraryAsync } from "expo-media-library/legacy";
+import { manipulateAsync, SaveFormat } from "expo-image-manipulator";
 
 // "Before & After" in full camera quality. The owner picks the "before" photo from the gallery, the camera shows it
 // half-transparent on top of the live picture, and the "after" photo is taken with the phone's photo sensor (not a
@@ -43,6 +44,8 @@ export default function BeforeAfter({ visible, onClose }: { visible: boolean; on
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
   const [note, setNote] = useState("");
+  // 16:9 fills the phone screen and is the default; 4:3 is the full sensor frame
+  const [wide, setWide] = useState(true);
 
   const close = () => { setStage("start"); setBefore(null); setAfter(null); setSaved(false); setNote(""); setZoom(0); setOpacity(0.5); onClose(); };
 
@@ -65,8 +68,16 @@ export default function BeforeAfter({ visible, onClose }: { visible: boolean; on
     try {
       // quality 1 and the default "Photo" size: the full photo the phone's camera can take
       const p = await cam.current?.takePictureAsync({ quality: 1, exif: false, shutterSound: false });
-      if (p?.uri) { setAfter({ uri: p.uri, width: p.width, height: p.height }); setSaved(false); setStage("review"); }
-      else setNote("Камера не віддала фото. Спробуй ще раз.");
+      if (!p?.uri) { setNote("Камера не віддала фото. Спробуй ще раз."); return; }
+      let shot: Shot = { uri: p.uri, width: p.width, height: p.height };
+      if (wide) {
+        // the sensor photo is 4:3; 16:9 is its centre part — the same part the full-screen preview shows
+        const a = 9 / 16; let w = shot.width, h = shot.height, x = 0, y = 0;
+        if (w / h > a) { w = Math.round(h * a); x = Math.round((shot.width - w) / 2); } else { h = Math.round(w / a); y = Math.round((shot.height - h) / 2); }
+        try { const c = await manipulateAsync(shot.uri, [{ crop: { originX: x, originY: y, width: w, height: h } }], { compress: 1, format: SaveFormat.JPEG }); shot = { uri: c.uri, width: c.width, height: c.height }; }
+        catch { setNote("Не вдалося обрізати до 16:9 — збережено повний кадр 4:3."); }
+      }
+      setAfter(shot); setSaved(false); setStage("review");
     } catch { setNote("Не вдалося зробити фото. Спробуй ще раз."); }
     finally { setBusy(false); }
   };
@@ -85,10 +96,11 @@ export default function BeforeAfter({ visible, onClose }: { visible: boolean; on
   };
   const share = async () => { if (!after) return; try { await Share.share({ url: after.uri }); } catch { /* closed */ } };
 
-  // frame: the camera photo is 3:4 in portrait, so a 3:4 box shows exactly what will be in the photo
-  const maxH = H - 330; let fw = W, fh = W * 4 / 3; if (fh > maxH) { fh = maxH; fw = fh * 3 / 4; }
+  // frame: 9:16 by default (fills the screen; the saved photo is the same centre part of the sensor), or the full 3:4 sensor frame
+  const fr = wide ? 16 / 9 : 4 / 3; const maxH = H - 130; let fw = W, fh = W * fr; if (fh > maxH) { fh = maxH; fw = fh / fr; }
+  const rr = after ? after.height / Math.max(1, after.width) : fr; const rMax = H - 330; let rw = W, rh = W * rr; if (rh > rMax) { rh = rMax; rw = rh / rr; }
   // compare box: the "before" photo's own proportions
-  const ar = before ? before.width / Math.max(1, before.height) : 3 / 4; let cw = W, ch = W / ar; const cMax = H - 360; if (ch > cMax) { ch = cMax; cw = ch * ar; }
+  const ar = after ? after.width / Math.max(1, after.height) : 9 / 16; let cw = W, ch = W / ar; const cMax = H - 360; if (ch > cMax) { ch = cMax; cw = ch * ar; }
 
   return <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={close}>
     <SafeAreaView style={st.wrap}>
@@ -106,23 +118,25 @@ export default function BeforeAfter({ visible, onClose }: { visible: boolean; on
 
       {stage === "camera" && before && <>
         <View style={st.stageBox}>
-          <View style={{ width: fw, height: fh, overflow: "hidden", borderRadius: 6, backgroundColor: "#111" }}>
+          <View style={{ width: fw, height: fh, overflow: "hidden", backgroundColor: "#111" }}>
             <CameraView ref={cam} style={StyleSheet.absoluteFill} facing="back" mode="picture" zoom={zoom} animateShutter={false} />
-            <Image source={{ uri: before.uri }} resizeMode="contain" style={[StyleSheet.absoluteFill, { opacity }]} pointerEvents="none" />
+            <Image source={{ uri: before.uri }} resizeMode="cover" style={[StyleSheet.absoluteFill, { opacity }]} pointerEvents="none" />
           </View>
         </View>
-        <View style={st.controls}>
+        <View style={[st.controls, st.over]}>
           <Slider value={opacity} onChange={setOpacity} label={`Фото «до» ${Math.round(opacity * 100)}%`} />
           <Slider value={zoom} onChange={setZoom} label="Зум" />
           {!!note && <Text style={st.note}>{note}</Text>}
           <View style={st.shutterRow}>
+            <Pressable onPress={() => setWide(v => !v)} disabled={busy} style={st.ratio} accessibilityLabel="Формат кадру"><Text style={st.ratioT}>{wide ? "16:9" : "4:3"}</Text></Pressable>
             <Pressable onPress={shoot} disabled={busy} style={[st.shutter, busy && { opacity: 0.4 }]} accessibilityLabel="Зняти">{busy && <ActivityIndicator />}</Pressable>
+            <View style={{ width: 64 }} />
           </View>
         </View>
       </>}
 
       {stage === "review" && after && <>
-        <View style={st.stageBox}><Image source={{ uri: after.uri }} resizeMode="contain" style={{ width: fw, height: fh }} /></View>
+        <View style={st.stageBox}><Image source={{ uri: after.uri }} resizeMode="contain" style={{ width: rw, height: rh }} /></View>
         <View style={st.controls}>
           <Text style={st.meta}>{after.width} × {after.height} · {(after.width * after.height / 1e6).toFixed(1)} МП</Text>
           {!!note && <Text style={st.note}>{note}</Text>}
@@ -137,9 +151,9 @@ export default function BeforeAfter({ visible, onClose }: { visible: boolean; on
       {stage === "compare" && before && after && <>
         <View style={st.stageBox}>
           <View style={{ width: cw, height: ch, overflow: "hidden", backgroundColor: "#111" }}>
-            <Image source={{ uri: before.uri }} resizeMode="contain" style={StyleSheet.absoluteFill} />
+            <Image source={{ uri: before.uri }} resizeMode="cover" style={StyleSheet.absoluteFill} />
             <View style={{ position: "absolute", top: 0, bottom: 0, right: 0, width: cw * (1 - split), overflow: "hidden" }}>
-              <Image source={{ uri: after.uri }} resizeMode="contain" style={{ position: "absolute", top: 0, right: 0, width: cw, height: ch }} />
+              <Image source={{ uri: after.uri }} resizeMode="cover" style={{ position: "absolute", top: 0, right: 0, width: cw, height: ch }} />
             </View>
             <View style={{ position: "absolute", top: 0, bottom: 0, left: cw * split - 1, width: 2, backgroundColor: "#fff" }} />
             <Text style={[st.tag, { left: 8 }]}>ДО</Text><Text style={[st.tag, { right: 8 }]}>ПІСЛЯ</Text>
@@ -176,7 +190,10 @@ const st = StyleSheet.create({
   row2: { flexDirection: "row", gap: 10 },
   note: { color: "#EBEBF5", fontSize: 14, lineHeight: 19 },
   meta: { color: "rgba(255,255,255,0.6)", fontSize: 13, textAlign: "center" },
-  shutterRow: { alignItems: "center", paddingTop: 4 },
+  shutterRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingTop: 4 },
+  over: { position: "absolute", left: 0, right: 0, bottom: 0, paddingTop: 12, paddingBottom: 30, backgroundColor: "rgba(0,0,0,0.45)" },
+  ratio: { width: 64, height: 40, borderRadius: 20, backgroundColor: "rgba(255,255,255,0.2)", alignItems: "center", justifyContent: "center" },
+  ratioT: { color: "#fff", fontSize: 15, fontWeight: "600" },
   shutter: { width: 74, height: 74, borderRadius: 37, backgroundColor: "#fff", borderWidth: 5, borderColor: "rgba(255,255,255,0.35)", alignItems: "center", justifyContent: "center" },
   sliderRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   sliderLabel: { color: "#fff", fontSize: 14, width: 124 },
