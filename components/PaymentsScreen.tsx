@@ -963,7 +963,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
      const n=(k:"all"|"active"|"planned"|"done")=>clients.filter(s=>inTab(s,k)).length;
      const qq=pq.trim().toLowerCase();
      const m0=(x:number)=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:0}).format(Math.round(x||0));
-     const shown=[...clients].filter(s=>inTab(s,statusFilter)).filter(s=>!qq||[s.client,s.project,findClient(clientBook,s.client,s.clientId)?.address||""].some(x=>String(x||"").toLowerCase().includes(qq))).sort((a,b)=>ORDER[stOf(a)]-ORDER[stOf(b)]);
+     const shown=[...clients].filter(s=>inTab(s,statusFilter)).filter(s=>!qq||[s.client,s.project,findClient(clientBook,s.client,s.clientId)?.name||"",findClient(clientBook,s.client,s.clientId)?.address||""].some(x=>String(x||"").toLowerCase().includes(qq))).sort((a,b)=>ORDER[stOf(a)]-ORDER[stOf(b)]);
      return <>{batchView}<div className="qmh"><div className="qmh-page" {...dropProps(null)} style={dragOn?{outline:"2px dashed var(--accent)",borderRadius:18}:undefined}>
        <div className="qm2-top"><span/><div className="qm2-top-actions">
          {topExtra}
