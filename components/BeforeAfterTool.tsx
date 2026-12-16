@@ -34,8 +34,8 @@ export default function BeforeAfterTool(){
   const [split,setSplit]=useState(50);const [note,setNote]=useState("");const [busy,setBusy]=useState(false);
   const pick=useRef<HTMLInputElement>(null);
   // inside the iOS app the camera is native: the photo comes from the phone's photo sensor, in full quality
-  const [native,setNative]=useState(false);
-  useEffect(()=>{setNative(!!(window as unknown as {__QC_NATIVE_BA?:boolean;ReactNativeWebView?:unknown}).__QC_NATIVE_BA&&!!(window as unknown as {ReactNativeWebView?:unknown}).ReactNativeWebView)},[]);
+  const [native,setNative]=useState(false);const [oldApp,setOldApp]=useState(false); // oldApp: an app build without the native camera
+  useEffect(()=>{const w=window as unknown as {__QC_NATIVE_BA?:boolean;ReactNativeWebView?:unknown};setNative(!!w.__QC_NATIVE_BA&&!!w.ReactNativeWebView);setOldApp(!w.__QC_NATIVE_BA&&!!w.ReactNativeWebView)},[]);
   const openNative=()=>{try{(window as unknown as {ReactNativeWebView?:{postMessage:(m:string)=>void}}).ReactNativeWebView?.postMessage("qc:ba")}catch{}};
   const load=()=>allPairs().then(l=>setPairs(l.sort((a,b)=>b.at.localeCompare(a.at)))).catch(()=>setPairs([]));
   useEffect(()=>{void load()},[]);
@@ -53,7 +53,7 @@ export default function BeforeAfterTool(){
     setBusy(true);
     try{
       const r=await shareFiles(files);
-      if(r==="ok"){if(markSaved){await putPair({...p,saved:true});await load()}setNote("Готово. У меню, що відкрилось, «Зберегти зображення» кладе фото в галерею.")}
+      if(r==="ok"){if(markSaved){await putPair({...p,saved:true});await load()}setNote("Меню закрито. Фото потрапляє в галерею, лише якщо ти вибрав «Зберегти зображення» — перевір у «Фото».")}
       else if(r==="cancel")setNote("Збереження скасовано. Фото лишилось тут, у програмі — можна зберегти ще раз.")
       else if(r==="unsupported"){files.forEach(download);setNote("Цей пристрій не показує меню «Поділитися» для фото. Фото завантажено файлом; воно також лишилось тут, у програмі.")}
       else setNote("Не вдалося зберегти. Фото не втрачено — воно тут, у програмі. Спробуй ще раз.");
@@ -68,7 +68,7 @@ export default function BeforeAfterTool(){
     await toGallery(next,[asFile(blob,`after-${stamp(new Date().toISOString())}`)],true);
   };
   const remove=async(p:Pair)=>{
-    if(!await qmConfirm(p.after?"Видалити цю пару з програми? У галереї телефона фото залишаться.":"Видалити це фото з програми? У галереї телефона воно залишиться."))return;
+    if(!await qmConfirm(p.after?"Видалити цю пару з програми? Спершу перевір, що фото «після» є в галереї телефона — тут воно зникне.":"Видалити це фото з програми? У галереї телефона воно залишиться."))return;
     await delPair(p.id);setView(null);await load();
   };
 
@@ -81,7 +81,8 @@ export default function BeforeAfterTool(){
     <p className="qm2-sub" style={{margin:"0 0 14px"}}>Вибери фото «до» з галереї, зніми «після» з того самого місця і збережи в галерею. Фото лишаються тільки на цьому телефоні.</p>
     {native&&<><button className="qm2-primary" onClick={openNative}><Camera size={22}/>Відкрити камеру «До і після»</button>
       <p className="qm2-sub" style={{margin:"10px 0 18px"}}>Камера застосунку знімає в повній якості iPhone і зберігає фото одразу в галерею.</p></>}
-    {!native&&<button className="qm2-primary" onClick={()=>pick.current?.click()}><Images size={22}/>Вибрати фото «до» з галереї</button>}
+    {oldApp&&<p className="qm2-sub" style={{margin:"0 0 14px",color:"#C93400"}}>Щоб знімати й зберігати фото в галерею, онови застосунок у TestFlight.</p>}
+    {!native&&!oldApp&&<button className="qm2-primary" onClick={()=>pick.current?.click()}><Images size={22}/>Вибрати фото «до» з галереї</button>}
     <input ref={pick} type="file" accept="image/*" hidden onChange={e=>void addBefore(e.target.files)}/>
 
     {pairs&&pairs.length>0&&<><div className="qm2-caption">Мої пари</div>
@@ -93,7 +94,7 @@ export default function BeforeAfterTool(){
         </span>
         <span style={{display:"block",padding:"8px 10px 10px",fontSize:14}}>
           <b style={{display:"block",fontWeight:600}}>{new Date(p.at).toLocaleDateString("uk-UA",{day:"numeric",month:"short",year:"numeric"})}</b>
-          <span style={{color:p.after?(p.saved?"#248A3D":"#C93400"):"#636366"}}>{p.after?(p.saved?"до і після":"«після» ще не в галереї"):"зніми «після»"}</span>
+          <span style={{color:p.after?(p.saved?"#248A3D":"#C93400"):"#636366"}}>{p.after?(p.saved?"до і після · передано":"«після» ще не збережено"):"зніми «після»"}</span>
         </span>
       </button>)}
     </div></>}

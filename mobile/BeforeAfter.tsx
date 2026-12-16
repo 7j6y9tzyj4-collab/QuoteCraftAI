@@ -47,7 +47,9 @@ export default function BeforeAfter({ visible, onClose }: { visible: boolean; on
   // 16:9 fills the phone screen and is the default; 4:3 is the full sensor frame
   const [wide, setWide] = useState(true);
 
-  const close = () => { setStage("start"); setBefore(null); setAfter(null); setSaved(false); setNote(""); setZoom(0); setOpacity(0.5); onClose(); };
+  // closing the tool invalidates anything still in flight (a capture or a save that finishes later is ignored)
+  const run = useRef(0);
+  const close = () => { run.current++; setBusy(false); setStage("start"); setBefore(null); setAfter(null); setSaved(false); setNote(""); setZoom(0); setOpacity(0.5); onClose(); };
 
   const pick = async () => {
     setNote("");
@@ -64,10 +66,11 @@ export default function BeforeAfter({ visible, onClose }: { visible: boolean; on
 
   const shoot = async () => {
     if (busy) return;
-    setBusy(true); setNote("");
+    setBusy(true); setNote(""); const id = run.current;
     try {
       // quality 1 and the default "Photo" size: the full photo the phone's camera can take
       const p = await cam.current?.takePictureAsync({ quality: 1, exif: false, shutterSound: false });
+      if (id !== run.current) return;
       if (!p?.uri) { setNote("Камера не віддала фото. Спробуй ще раз."); return; }
       let shot: Shot = { uri: p.uri, width: p.width, height: p.height };
       if (wide) {
@@ -77,22 +80,25 @@ export default function BeforeAfter({ visible, onClose }: { visible: boolean; on
         try { const c = await manipulateAsync(shot.uri, [{ crop: { originX: x, originY: y, width: w, height: h } }], { compress: 1, format: SaveFormat.JPEG }); shot = { uri: c.uri, width: c.width, height: c.height }; }
         catch { setNote("Не вдалося обрізати до 16:9 — збережено повний кадр 4:3."); }
       }
+      if (id !== run.current) return;
       setAfter(shot); setSaved(false); setStage("review");
-    } catch { setNote("Не вдалося зробити фото. Спробуй ще раз."); }
-    finally { setBusy(false); }
+    } catch { if (id === run.current) setNote("Не вдалося зробити фото. Спробуй ще раз."); }
+    finally { if (id === run.current) setBusy(false); }
   };
 
   // The photo file stays in the app until it is in the gallery, so a failed save can simply be repeated.
   const save = async () => {
     if (!after || busy) return;
-    setBusy(true); setNote("");
+    setBusy(true); setNote(""); const id = run.current;
     try {
       const p = await requestPermissionsAsync(true);
+      if (id !== run.current) return;
       if (!p.granted) { setNote("Немає дозволу додавати фото в галерею. Дозволь у Параметрах → QuoteMaister → Фото, потім натисни «Зберегти» ще раз. Фото не втрачено."); return; }
       await saveToLibraryAsync(after.uri);
+      if (id !== run.current) return;
       setSaved(true); setNote("Збережено в галерею."); setStage("compare");
-    } catch { setNote("Не вдалося зберегти. Фото не втрачено — натисни «Зберегти» ще раз або «Поділитися»."); }
-    finally { setBusy(false); }
+    } catch { if (id === run.current) setNote("Не вдалося зберегти. Фото не втрачено — натисни «Зберегти» ще раз або «Поділитися»."); }
+    finally { if (id === run.current) setBusy(false); }
   };
   const share = async () => { if (!after) return; try { await Share.share({ url: after.uri }); } catch { /* closed */ } };
 
