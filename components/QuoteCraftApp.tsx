@@ -48,6 +48,7 @@ import {Plus,Search,Copy,Trash2,Archive,Link2,Send,FileDown,ShoppingCart,Printer
 import BeforeAfterTool from "@/components/BeforeAfterTool";
 import {Row,BackBar,Badge} from "@/components/qm2/ui";
 import PriceHistory from "@/components/PriceHistory";
+import {usualRates} from "@/lib/priceHistory";
 import {validPrice,bounds,categoryOf} from "@/lib/priceCatalog";
 import {estimateTotals,itemTotal,itemMaterialRate,itemFinishRate} from "@/lib/estimateTotals";
 import ServicePicker from "@/components/ServicePicker";
@@ -380,6 +381,8 @@ export default function QuoteCraftApp(){
  const calcGrandTotal=Math.max(0,calcTotalsValue.lineTotal-calcDiscount);
  const calcDeposit=Math.round(calcGrandTotal*(Number(calcDepositPct)||0))/100;
  const calcDiscountLabel=calcDiscountType==="percent"?`Package discount (${calcDiscountValue}% of labor)`:"Package discount";
+ // your own usual labor price per unit for each job, from your other saved estimates (a hint only — nothing is changed)
+ const calcUsual=useMemo(()=>usualRates(calcSaved,calcSavedId),[calcSaved,calcSavedId]);
  const calcSanity=useMemo(()=>sanityCheck({id:calcSavedId,project:calcProject,items:calcItems,loc:calcLocationMultiplier},calcSaved),[calcSavedId,calcProject,calcItems,calcLocationMultiplier,calcSaved]);
  const calcTime=useMemo(()=>timeHint(Math.max(0,calcTotalsValue.labor-calcDiscount),calcProject,calcItems.filter(i=>!i.optional),payStatements),[calcTotalsValue.labor,calcDiscount,calcProject,calcItems,payStatements]);
  const calcMinShort=ownerPrefs.min_job_price>0&&calcGrandTotal>0&&!calcItems.some(i=>i.taskId==="min_job")?Math.round((ownerPrefs.min_job_price-calcGrandTotal)*100)/100:0;
@@ -2137,11 +2140,14 @@ export default function QuoteCraftApp(){
       {calcItems.length===0?<p className="empty">AI-позиції з'являться тут.</p>:calcItems.map(li=>{
         const c=computeCalcLine(li,calcLocationMultiplier,calcIncludeFinish);
         const shut=apple&&openItem!==li.id;
+        // hint: this line's labor per unit against your own usual price for the same job
+        const usual=li.taskId?calcUsual.get(li.taskId+"|"+String(li.unit||"")):undefined;const perUnit=Number(li.quantity)>0?c.labor/Number(li.quantity):0;
+        const below=usual&&perUnit>0&&perUnit<usual.median*0.85?Math.round((1-perUnit/usual.median)*100):0;
         return <article className="item" key={li.id} data-collapsed={shut||undefined}>
          {/* Apple theme: a compact row (name, quantity, total); a tap opens the full editor below. Print always shows the full item. */}
          {apple&&<button type="button" className="qmItemHead noPrint" aria-expanded={!shut} onClick={()=>setOpenItem(shut?li.id:null)}>
           <span className="qmItemMain"><b>{li.name||calcTasks.find(t=>t.id===li.taskId)?.name||"Нова позиція"}</b>
-           <small>{li.quantity} {unitLabel(li.unit)}{li.optional?" · опційно, не в сумі":""}{li.laborOwn?" · своя ставка":""}{typeof li.confidence==="number"&&li.confidence<.7?<span style={{color:"#C93400"}}> · перевір позицію</span>:null}</small></span>
+           <small>{li.quantity} {unitLabel(li.unit)}{li.optional?" · опційно, не в сумі":""}{li.laborOwn?" · своя ставка":""}{typeof li.confidence==="number"&&li.confidence<.7?<span style={{color:"#C93400"}}> · перевір позицію</span>:null}{below>0?<span style={{color:"#C93400"}}> · нижче за твою звичайну</span>:null}</small></span>
           <span className="qmItemSum">{money(c.lineTotal)}</span><span className="qmItemChev">›</span>
          </button>}
          <div className="itemtop">
@@ -2173,6 +2179,7 @@ export default function QuoteCraftApp(){
           {calcTiers?.enabled&&<TierToggles li={li} onChange={tiers=>updateCalcItem(li.id,{tiers})}/>}
          </div>
          <small>{li.optional&&"◇ опційно, не в сумі · "}{li.laborOwn&&"✎ своя ставка · "}Праця {money(c.labor)} · Матеріали {money(c.materials)}{c.finish>0?<> · Оздоблення {money(c.finish)}</>:null}{c.supplies>0?<> · Витратні {money(c.supplies)}</>:null} · Діапазон {money(c.low)}–{money(c.high)}</small>
+         {usual&&<small className="noPrint" style={{display:"block",marginTop:4,color:below>0?"#C93400":undefined}}>Твоя звичайна ціна праці: {money(usual.median)}/{unitLabel(li.unit)} (від {money(usual.min)} до {money(usual.max)}, {usual.count} {usual.count<5?"естімейти":"естімейтів"}{usual.last?`, останній ${new Date(usual.last).toLocaleDateString("uk-UA",{month:"2-digit",year:"numeric"})}`:""}). Зараз {money(perUnit)}{below>0?` — на ${below}% нижче`:""}.</small>}
         </article>;
       })}
     </section>
