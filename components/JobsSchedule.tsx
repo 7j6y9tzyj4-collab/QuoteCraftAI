@@ -6,6 +6,8 @@ import {supabase} from "@/lib/supabase";
 import type {Statement} from "@/lib/statement";
 import {normDate} from "@/lib/receiptBatch";
 import {merge3} from "@/lib/merge3";
+import {ChevronLeft,ChevronRight,Plus} from "lucide-react";
+import {Segmented,Badge} from "@/components/qm2/ui";
 
 // 📅 Графік робіт: заплановані роботи (клієнт, з якого дня, скільки робочих днів) + де вже працював (години) + вільні дні.
 export type Job={id:string;client:string;title:string;start:string;days:number;sat:boolean;sid?:string;
@@ -24,7 +26,11 @@ export function jobDays(j:Job):string[]{
   return out;
 }
 
-export default function JobsSchedule({user,list,onClose}:{user:User|null;list:Statement[];onClose:()=>void}){
+export default function JobsSchedule({user,list,onClose,apple=false}:{user:User|null;list:Statement[];onClose:()=>void;apple?:boolean}){
+  // Apple layout only: who is shown, the selected day, the opened card
+  const [who,setWho]=useState<"all"|"me"|"crew">("all");
+  const [day,setDay]=useState<string|null>(null);
+  const [openJob,setOpenJob]=useState<string|null>(null);
   const [jobs,setJobs]=useState<Job[]>([]);
   const jobsNow=useRef(jobs);jobsNow.current=jobs; // after an in-app question, save from the current list
   const [month,setMonth]=useState(()=>{const d=new Date();return new Date(d.getFullYear(),d.getMonth(),1)});
@@ -78,11 +84,7 @@ export default function JobsSchedule({user,list,onClose}:{user:User|null;list:St
   const clients=Array.from(new Set(list.filter(s=>!s.own).map(s=>s.client).filter(Boolean)));
   const workers=Array.from(new Set(["Я","Андрій",...list.flatMap(s=>(s.crew||[]).filter(c=>!c.self).map(c=>c.name.trim())).filter(Boolean),...jobs.map(j=>j.worker||"").filter(Boolean)]));
   const fmt=(s:string)=>parse(s).toLocaleDateString("uk-UA",{weekday:"short",day:"numeric",month:"short"});
-  return <>
-    <div className="screenbar noPrint"><button onClick={onClose}>← Список</button><b>📅 Графік робіт</b><button onClick={()=>setEdit({id:crypto.randomUUID(),client:"",title:"",start:nextFree?iso(nextFree):todayIso,days:3,sat:false})}>＋ Робота</button></div>
-    <section className="panel">
-    {nextFree&&<div style={{padding:10,borderRadius:12,background:"#ecfdf3",color:"#067647",fontWeight:700}}>Я найближче вільний: {fmt(iso(nextFree))}</div>}
-    {edit&&<div style={{marginTop:10,padding:12,borderRadius:12,border:"2px solid #2563eb",display:"grid",gap:8}}>
+  const formEl=edit&&<div className={apple?"qmSchedForm":undefined} style={apple?{display:"grid",gap:8}:{marginTop:10,padding:12,borderRadius:12,border:"2px solid #2563eb",display:"grid",gap:8}}>
       <label>Клієнт<input list="qc-sched-clients" value={edit.client} onChange={e=>setEdit({...edit,client:e.target.value})} placeholder="Ім'я клієнта"/></label>
       <datalist id="qc-sched-clients">{clients.map(c=><option key={c} value={c}/>)}</datalist>
       <label>Хто робить<input list="qc-sched-workers" value={edit.worker||"Я"} onChange={e=>setEdit({...edit,worker:e.target.value})} placeholder="Я"/></label>
@@ -105,7 +107,77 @@ export default function JobsSchedule({user,list,onClose}:{user:User|null;list:St
         {jobs.some(x=>x.id===edit.id)&&<button className="secondary" style={{color:"#b42318"}} onClick={async ()=>{if(await qmConfirm("Видалити цю роботу з графіка?")){void save(jobsNow.current.filter(x=>x.id!==edit.id));setEdit(null)}}}>Видалити</button>}
         <button className="secondary" onClick={()=>setEdit(null)}>Скасувати</button>
       </div>
-    </div>}
+    </div>;
+  if(apple){
+    const show=(j:Job)=>who==="all"||(who==="me")===isMe(j.worker);
+    const dm=(x:string)=>parse(x).toLocaleDateString("uk-UA",{day:"numeric",month:"short"});
+    const range=(ds:string[])=>{const a=ds[0],b=ds[ds.length-1];if(a===b)return dm(a);return a.slice(0,7)===b.slice(0,7)?`${Number(a.slice(8))}–${dm(b)}`:`${dm(a)} – ${dm(b)}`};
+    const isFree=(d:string)=>{const wd=parse(d).getDay();return !mine.has(d)&&wd!==0&&wd!==6&&d>=todayIso};
+    const newJob=(start:string)=>{setEdit({id:crypto.randomUUID(),client:"",title:"",start,days:3,sat:false});try{document.querySelector(".shell.app>main")?.scrollTo(0,0)}catch{}};
+    const openEdit=(j:Job)=>{setEdit(j);try{document.querySelector(".shell.app>main")?.scrollTo(0,0)}catch{}};
+    const dayJobs=day?(planned.get(day)||[]).filter(show):[];const dayWorked=day?worked.get(day)||[]:[];
+    const up=upcoming.filter(show);
+    const jobRow=(j:Job,scope:string)=>{const ds=jobDays(j);const k=scope+j.id;const open=openJob===k;return <div key={j.id} className="qmSchedJob">
+      <button className="qm2-row noicon" aria-expanded={open} onClick={()=>setOpenJob(open?null:k)}>
+        <span className="qmSchedDot" style={{background:colorOf(j.client)}}/>
+        <span className="qm2-row-main"><span className="qm2-row-title" style={{display:"block"}}>{j.client}</span>
+          <span className="qm2-row-sub" style={{display:"block"}}>{isMe(j.worker)?"Я":j.worker} · {range(ds)}{j.time?` · ${j.time}`:""}</span></span>
+        <span className="qm2-row-end" style={{whiteSpace:"nowrap"}}>{ds.length} дн.</span>
+        <ChevronRight size={18} className="qm2-chev" style={{transform:open?"rotate(90deg)":undefined}}/>
+      </button>
+      {open&&<div className="qmSchedMore">
+        <p>{j.title||"Робота без опису"}</p>
+        <p className="qm2-sub">{fmt(ds[0])} — {fmt(ds[ds.length-1])}{j.sat?" · із суботами":""}</p>
+        {(j.depAmount||0)>0&&<p><Badge tone={j.depGot?"green":"orange"}>{j.depGot?"Завдаток отримано":`Чекаємо завдаток $${j.depAmount}${j.depDue?` до ${dm(j.depDue)}`:""}`}</Badge></p>}
+        <button className="qm2-ghost" onClick={()=>openEdit(j)}>Редагувати</button>
+      </div>}
+    </div>};
+    return <>
+      <div className="screenbar noPrint"><button onClick={onClose}>← Список</button><b>Графік робіт</b><button aria-label="Додати роботу" onClick={()=>newJob(nextFree?iso(nextFree):todayIso)}><Plus size={22}/></button></div>
+      <div className="qmh"><div className="qmSched">
+        {edit&&<div className="qm2-card qmh-legacy qmSchedEdit">{formEl}</div>}
+        {msg&&<p className="qm2-sub" style={{color:"#C93400",margin:"0 0 10px"}}>{msg}</p>}
+        <Segmented label="Кого показувати" value={who} onChange={setWho} options={[{value:"all",label:"Усі"},{value:"me",label:"Я"},{value:"crew",label:"Працівники"}]}/>
+        {nextFree&&who!=="crew"&&<p className="qm2-sub qmSchedFree"><span className="qmSchedDot" style={{background:"var(--green)"}}/>Найближчий вільний день: {fmt(iso(nextFree))}</p>}
+        <div className="qm2-card qmSchedCal">
+          <div className="qmSchedNav">
+            <button aria-label="Попередній місяць" onClick={()=>setMonth(new Date(month.getFullYear(),month.getMonth()-1,1))}><ChevronLeft size={22}/></button>
+            <b>{month.toLocaleDateString("uk-UA",{month:"long"}).replace(/^./,c=>c.toUpperCase())} {month.getFullYear()}</b>
+            <button aria-label="Наступний місяць" onClick={()=>setMonth(new Date(month.getFullYear(),month.getMonth()+1,1))}><ChevronRight size={22}/></button>
+          </div>
+          <div className="qmSchedGrid">
+            {["Пн","Вт","Ср","Чт","Пт","Сб","Нд"].map(d=><div key={d} className="qmSchedWd">{d}</div>)}
+            {cells.map((d,i)=>{if(!d)return <div key={i}/>;
+              const p=(planned.get(d)||[]).filter(show);const w=worked.get(d)||[];const free=who!=="crew"&&isFree(d);
+              return <button key={d} className={"qmSchedCell"+(d===todayIso?" today":"")+(d===day?" sel":"")+(parse(d).getDay()===0?" off":"")} aria-pressed={d===day} onClick={()=>setDay(d===day?null:d)}>
+                <span className="n">{Number(d.slice(8))}</span>
+                <span className="dots">
+                  {p.slice(0,3).map(j=><i key={j.id} style={isMe(j.worker)?{background:colorOf(j.client)}:{background:"transparent",boxShadow:`inset 0 0 0 1.5px ${colorOf(j.client)}`}}/>)}
+                  {!p.length&&w.length>0&&<i style={{background:"var(--text-3)"}}/>}
+                  {!p.length&&!w.length&&free&&<i style={{background:"var(--green)",opacity:.55}}/>}
+                </span>
+              </button>})}
+          </div>
+          <div className="qmSchedLegend"><span><i style={{background:"var(--accent-text)"}}/>моя робота</span><span><i style={{boxShadow:"inset 0 0 0 1.5px var(--accent-text)"}}/>працівник</span><span><i style={{background:"var(--text-3)"}}/>відпрацьовано</span><span><i style={{background:"var(--green)",opacity:.55}}/>вільний</span></div>
+        </div>
+        {day&&<>
+          <h2 className="qm2-h2">{fmt(day)}<button onClick={()=>newJob(day)}>Додати</button></h2>
+          <div className="qm2-list">
+            {dayJobs.map(j=>jobRow(j,"d"))}
+            {dayWorked.map(x=><div key={x.client} className="qm2-row noicon"><span className="qmSchedDot" style={{background:"var(--text-3)"}}/><span className="qm2-row-main"><span className="qm2-row-title" style={{display:"block"}}>{x.client}</span><span className="qm2-row-sub" style={{display:"block"}}>Відпрацьовано</span></span><span className="qm2-row-end">{x.hours} год</span></div>)}
+            {!dayJobs.length&&!dayWorked.length&&<div className="qm2-row noicon"><span className="qm2-row-main"><span className="qm2-row-sub" style={{display:"block"}}>{who!=="crew"&&isFree(day)?"Нічого не заплановано — я вільний.":"Нічого не заплановано."}</span></span></div>}
+          </div>
+        </>}
+        <h2 className="qm2-h2">Попереду</h2>
+        {!up.length?<p className="qm2-sub">Ще нічого не заплановано. Натисни «+» угорі, щоб додати роботу.</p>:<div className="qm2-list">{up.map(j=>jobRow(j,"u"))}</div>}
+      </div></div>
+    </>;
+  }
+  return <>
+    <div className="screenbar noPrint"><button onClick={onClose}>← Список</button><b>📅 Графік робіт</b><button onClick={()=>setEdit({id:crypto.randomUUID(),client:"",title:"",start:nextFree?iso(nextFree):todayIso,days:3,sat:false})}>＋ Робота</button></div>
+    <section className="panel">
+    {nextFree&&<div style={{padding:10,borderRadius:12,background:"#ecfdf3",color:"#067647",fontWeight:700}}>Я найближче вільний: {fmt(iso(nextFree))}</div>}
+    {formEl}
     <div style={{display:"flex",alignItems:"center",gap:8,marginTop:12}}>
       <button className="secondary" onClick={()=>setMonth(new Date(month.getFullYear(),month.getMonth()-1,1))}>‹</button>
       <b style={{flex:1,textAlign:"center"}}>{month.toLocaleDateString("uk-UA",{month:"long",year:"numeric"})}</b>
