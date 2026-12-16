@@ -33,6 +33,10 @@ export default function BeforeAfterTool(){
   const [view,setView]=useState<string|null>(null);const [cam,setCam]=useState<string|null>(null);
   const [split,setSplit]=useState(50);const [note,setNote]=useState("");const [busy,setBusy]=useState(false);
   const pick=useRef<HTMLInputElement>(null);
+  // inside the iOS app the camera is native: the photo comes from the phone's photo sensor, in full quality
+  const [native,setNative]=useState(false);
+  useEffect(()=>{setNative(!!(window as unknown as {__QC_NATIVE_BA?:boolean;ReactNativeWebView?:unknown}).__QC_NATIVE_BA&&!!(window as unknown as {ReactNativeWebView?:unknown}).ReactNativeWebView)},[]);
+  const openNative=()=>{try{(window as unknown as {ReactNativeWebView?:{postMessage:(m:string)=>void}}).ReactNativeWebView?.postMessage("qc:ba")}catch{}};
   const load=()=>allPairs().then(l=>setPairs(l.sort((a,b)=>b.at.localeCompare(a.at)))).catch(()=>setPairs([]));
   useEffect(()=>{void load()},[]);
   // object URLs for what is on screen; released when the list changes or the tool closes
@@ -75,7 +79,9 @@ export default function BeforeAfterTool(){
   return <div className="qmh">
     <h1 style={{fontSize:30,fontWeight:700,letterSpacing:"-0.02em",margin:"4px 0 6px"}}>До і після</h1>
     <p className="qm2-sub" style={{margin:"0 0 14px"}}>Вибери фото «до» з галереї, зніми «після» з того самого місця і збережи в галерею. Фото лишаються тільки на цьому телефоні.</p>
-    <button className="qm2-primary" onClick={()=>pick.current?.click()}><Images size={22}/>Вибрати фото «до» з галереї</button>
+    {native&&<><button className="qm2-primary" onClick={openNative}><Camera size={22}/>Відкрити камеру «До і після»</button>
+      <p className="qm2-sub" style={{margin:"10px 0 18px"}}>Камера застосунку знімає в повній якості iPhone і зберігає фото одразу в галерею.</p></>}
+    {!native&&<button className="qm2-primary" onClick={()=>pick.current?.click()}><Images size={22}/>Вибрати фото «до» з галереї</button>}
     <input ref={pick} type="file" accept="image/*" hidden onChange={e=>void addBefore(e.target.files)}/>
 
     {pairs&&pairs.length>0&&<><div className="qm2-caption">Мої пари</div>
@@ -91,7 +97,7 @@ export default function BeforeAfterTool(){
         </span>
       </button>)}
     </div></>}
-    {pairs&&pairs.length===0&&<p className="qm2-sub" style={{marginTop:16}}>Пар ще немає.</p>}
+    {!native&&pairs&&pairs.length===0&&<p className="qm2-sub" style={{marginTop:16}}>Пар ще немає.</p>}
 
     {cur&&createPortal(<div role="dialog" aria-label="До і після" style={{position:"fixed",inset:0,zIndex:2147482000,background:"#000",display:"flex",flexDirection:"column",paddingTop:"env(safe-area-inset-top)",paddingBottom:"env(safe-area-inset-bottom)"}}>
       <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"10px 16px",color:"#fff"}}>
