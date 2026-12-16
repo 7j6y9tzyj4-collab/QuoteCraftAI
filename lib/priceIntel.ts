@@ -39,8 +39,10 @@ const baseProject=(x:unknown)=>norm(x).replace(/(\s*\((copy|копія)\))+$/g,"
 
 /** One observation per job per INDEPENDENT estimate.
  *  The same estimate saved again is the same estimate (same id). A copy is recognised precisely where the data allows:
- *   • `copyOf` — written by the app's "duplicate" from now on (same client only: a copy re-used for another client is a new deal);
- *   • the « (copy)» suffix the app's "duplicate" has always added (older copies).
+ *   • `copyOf` — the id of the estimate a chain of copies started from, written by the app's "duplicate" and inherited
+ *     by a copy of a copy. It survives renaming and the deletion of the original. Same client only: a copy re-used
+ *     for another client is a new deal;
+ *   • the « (copy)» suffix the app's "duplicate" has always added (older copies, no `copyOf`).
  *  Estimates with the very same client and project but no copy mark are separate jobs when each became its own project
  *  (linked to different statements); otherwise they are treated as versions of one job — the careful side: a missed
  *  observation only delays a suggestion, a double-counted one would invent a habit.
@@ -57,13 +59,22 @@ export function rateObservations(saved:SavedCalc[],opt:{excludeId?:string|null;s
     const v:RateStage=st.status==="done"?"done":"project";
     if(RANK[v]>RANK[stage.get(c.id)||"draft"])stage.set(c.id,v);
   }
-  const keyOf=(s:SavedCalc,depth=0):string=>{
-    const src=s.copyOf&&depth<20?byId.get(s.copyOf):undefined;
-    if(src&&src.id!==s.id&&norm(src.client)===norm(s.client))return keyOf(src,depth+1);
-    return norm(s.client)&&baseProject(s.project)?"cp:"+norm(s.client)+"|"+baseProject(s.project):"id:"+s.id;
-  };
+  // Copy group: `copyOf` names the estimate the chain of copies started from. It is an id only — the group stays
+  // together when that estimate is deleted or when any member is renamed. Older data may point at the direct
+  // parent instead; the chain is then followed as far as it still exists.
+  const groupId=(s:SavedCalc)=>{let r=s.copyOf||s.id;for(let i=0;i<20;i++){const up=byId.get(r);if(!up||!up.copyOf||up.copyOf===r)break;r=up.copyOf}return r};
+  // Estimates are one job when (same client) and (same copy group OR same project name, « (copy)» suffix aside).
+  const parent=new Map<string,string>();
+  const find=(x:string):string=>{let r=x;while(parent.get(r)!==r)r=parent.get(r)!;parent.set(x,r);return r};
+  const owner=new Map<string,string>();
+  for(const s of all)parent.set(s.id,s.id);
+  for(const s of all){
+    const keys=["g:"+norm(s.client)+"|"+groupId(s)];
+    if(norm(s.client)&&baseProject(s.project))keys.push("cp:"+norm(s.client)+"|"+baseProject(s.project));
+    for(const k of keys){const o=owner.get(k);if(o===undefined)owner.set(k,s.id);else parent.set(find(s.id),find(o))}
+  }
   const groups=new Map<string,SavedCalc[]>();
-  for(const s of all){const k=keyOf(s);const g=groups.get(k)||[];g.push(s);groups.set(k,g)}
+  for(const s of all){const k=find(s.id);const g=groups.get(k)||[];g.push(s);groups.set(k,g)}
   const better=(a:SavedCalc,b:SavedCalc)=>{const x=RANK[stage.get(a.id)||"draft"],y=RANK[stage.get(b.id)||"draft"];return x>y||(x===y&&String(a.updatedAt||"")>String(b.updatedAt||""))};
   const picked:SavedCalc[]=[];
   for(const g of groups.values()){

@@ -786,7 +786,7 @@ export default function QuoteCraftApp(){
    setScreen("calc");
  }
  function duplicateCalc(s:SavedCalc){
-   const copy:SavedCalc={...s,id:crypto.randomUUID(),updatedAt:new Date().toISOString(),shareToken:undefined,project:(s.project||"Estimate")+" (copy)",copyOf:s.id};
+   const copy:SavedCalc={...s,id:crypto.randomUUID(),updatedAt:new Date().toISOString(),shareToken:undefined,project:(s.project||"Estimate")+" (copy)",copyOf:s.copyOf||s.id};
    storeCalcList([copy,...calcSaved]);pushCalc(copy);
  }
  async function deleteCalc(id:string){

@@ -174,6 +174,27 @@ const c1 = { ...src, id: "c1", project: "Deck (copy)", copyOf: "o1" }, c2 = { ..
 const renamed = [src, resave(c1, { project: "Front porch" }), resave(c2, { project: "Back stairs" })];
 t(renamed[1].copyOf === "o1" && rateObservations(renamed).length === 1 && !rateProposals(rateObservations(renamed), prices).length, "two copies renamed and re-saved are still one observation, no suggestion");
 
+// --- copy groups (round 4): a stable group id that survives deletion, renaming and copy-of-copy
+const dup = (from, id, x = {}) => ({ ...from, id, project: (from.project || "Estimate") + " (copy)", shareToken: undefined, copyOf: from.copyOf || from.id, updatedAt: "2026-12-16", ...x });   // what duplicateCalc does
+const g0 = { ...saved[0], id: "g0", client: "grp", project: "Hall bath", updatedAt: "2026-05-01" };
+const g1 = { ...dup(g0, "g1"), project: "Upstairs" }, g2 = { ...dup(g0, "g2"), project: "Powder room" }, g3 = { ...dup(g0, "g3"), project: "Basement" };
+t(rateObservations([g0, g1, g2, g3]).length === 1, "three renamed copies and the original: one observation");
+t(rateObservations([g1, g2, g3]).length === 1 && !rateProposals(rateObservations([g1, g2, g3]), prices).length, "1. original deleted, three renamed copies: still one observation, no suggestion");
+const gg = dup(g1, "gg", { project: "Attic" }), ggg = dup(gg, "ggg", { project: "Garage" });
+t(gg.copyOf === "g0" && ggg.copyOf === "g0", "a copy of a copy inherits the group of the first original");
+t(rateObservations([g0, g1, gg, ggg]).length === 1 && rateObservations([gg, ggg]).length === 1 && rateObservations([g1, ggg]).length === 1, "2. copy of a copy: one observation, with or without the links in between");
+t(rateObservations([{ ...g1, copyOf: "g0" }, { ...g2, id: "h2", copyOf: "g1" }, { ...g3, id: "h3", copyOf: "h2" }]).length === 1, "older parent-to-parent links are followed as far as they exist");
+const ind = [est("i1", [own("tile", 10, 13)]), est("i2", [own("tile", 10, 13.5)]), est("i3", [own("tile", 10, 14)])];
+t(rateObservations(ind).length === 3 && rateProposals(rateObservations(ind), prices).length === 1, "3. three truly independent estimates: three observations");
+const sameClient = ["Kitchen", "Deck", "Garage"].map((pr, i) => ({ ...saved[0], id: "sc" + i, client: "one client", project: pr, updatedAt: "2026-0" + (i + 1) + "-01" }));
+t(rateObservations(sameClient).length === 3, "independent jobs of one client are not merged");
+t(rateObservations([g0, dup(g0, "gx", { client: "someone else" })]).length === 2, "a copy made for another client is its own job");
+const again = [...ind, { ...ind[0], updatedAt: "2026-12-16" }, { ...ind[0], updatedAt: "2026-12-17", project: "renamed later" }];
+t(rateObservations(again).filter(x => x.client === ind[0].client).length === 1 && rateObservations(again).length === 3, "4. saving the same estimate again (even renamed) does not add an observation");
+const legacy = [{ ...saved[0], id: "l1", client: "old", project: "Tub" }, { ...saved[0], id: "l2", client: "old", project: "Tub (copy)" }, { ...saved[0], id: "l3", client: "old", project: "Shower" }, { ...saved[0], id: "l4", client: "", project: "" }];
+t(rateObservations(legacy).length === 3 && legacy.every(e => !("copyOf" in e)), "5. old estimates without a group id still work: suffix copies merge, the rest stay separate");
+t(rateObservations([...legacy, dup(legacy[0], "l5", { project: "Tub v2" })]).length === 3, "old and new copy marks of one job land in one group");
+
 // --- old estimates after a price-list update
 const frozen = JSON.stringify(saved), totals = saved.map(e => JSON.stringify(computeCalcTotals(e.items, 1, true)));
 pt = port(prices); await saveRate(pt, chg);
