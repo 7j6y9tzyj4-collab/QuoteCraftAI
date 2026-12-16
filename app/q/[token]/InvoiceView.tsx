@@ -9,7 +9,7 @@ export type InvoiceData={logo?:string;company:string;contact:string;client:strin
   /** change orders, надіслані клієнту, але ще не погоджені — в суму не входять */pending?:{no:number;title:string;total:number;lines:{description:string;amount:number}[]}[];receipts:{date:string;store:string;items:string;amount:number;photo?:string}[];
   payments:{date:string;amount:number;method:string}[];totals:{labor:number;materials:number;total:number;paid:number;balance:number;matFee?:number;matFeePct?:number;fixed?:boolean;included?:boolean;matPlan?:number;matOver?:number};zelle:string;notes:string;
   /** «Сплатити зараз»: now — скільки просимо зараз; partial — частина залишку */due?:{now:number;partial:boolean};
-  /** онлайн-оплата Stripe увімкнена — токен цього рахунку */payToken?:string;paid?:boolean};
+  /** онлайн-оплата Stripe увімкнена — токен цього рахунку */payToken?:string;paid?:boolean;/** the owner switched card payment off for this project: no card button and no card note */noCard?:boolean};
 
 // Рахунок для клієнта: робота + матеріали за чеками − оплати = залишок. Цифри завжди свіжі з Оплат.
 /** рядок без ціни: «no charge» → Included, інакше «—» (ціна буде пізніше) */
@@ -85,7 +85,7 @@ export default function InvoiceView({d}:{d:InvoiceData}){
       <section className="invCard invPay">
         {d.payToken&&<PayButton token={d.payToken} now={pay} full={Math.max(0,t.balance)}/>}
         {d.zelle&&<div className="invZelle"><span className="invRowMain"><small>Zelle</small><b style={{userSelect:"all"}}>{d.zelle}</b></span><CopyText text={d.zelle}/></div>}
-        {d.zelle&&<p>Check or cash is also accepted. {d.payToken?"":CARD_NOTE}</p>}
+        {d.zelle&&<p>Check or cash is also accepted. {d.payToken||d.noCard?"":CARD_NOTE}</p>}
       </section></>}
     {d.notes&&<p className="invNotes">{d.notes}</p>}
     {d.contact&&<p className="invNotes">{d.contact}</p>}

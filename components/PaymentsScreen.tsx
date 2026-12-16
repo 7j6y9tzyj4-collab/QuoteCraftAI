@@ -1192,6 +1192,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
  const cmpEl=<MaterialsCompare st={cur} calc={linked} planMat={plan?plan.materials:null} onPatch={update}/>;
  const hasPh=cur.receipts.some(r=>r.photoPath||r.photoData);
  const docsAppleEl=<>
+         {!cur.own&&<label className="qm2-row noicon" style={{background:"var(--card)",borderRadius:18,marginBottom:10,boxShadow:"var(--shadow)"}}><span className="qm2-row-main"><span className="qm2-row-title" style={{display:"block"}}>Без оплати карткою</span><span className="qm2-row-sub" style={{display:"block"}}>У рахунку клієнта лишаються чек, Zelle, готівка</span></span><input type="checkbox" className="qm2-switch" checked={!!cur.noCard} onChange={e=>update({noCard:e.target.checked||undefined})}/></label>}
          {hasPh&&<label className="qm2-row noicon" style={{background:"var(--card)",borderRadius:18,marginBottom:10,boxShadow:"var(--shadow)"}}><span className="qm2-row-main"><span className="qm2-row-title" style={{display:"block"}}>Додати фото чеків у PDF</span></span><input type="checkbox" className="qm2-switch" checked={withPhotos} onChange={e=>setWithPhotos(e.target.checked)}/></label>}
          <div className="qm2-list">
            <Row icon={<FileDown size={18}/>} iconBg="#FF3B30" title="Завантажити PDF" onClick={busy?undefined:()=>pdf(false)}/>
@@ -1213,6 +1214,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
      <div className="grand"><span>{t.balance>=0?"Залишок до оплати":"Переплата"}</span><b>{money(Math.abs(t.balance))}</b></div>
    </section>;
  const docsEl=<>
+   {!cur.own&&<label className="noPrint" style={{display:"flex",gap:8,alignItems:"center",margin:"0 4px 10px"}}><input type="checkbox" style={{width:"auto"}} checked={!!cur.noCard} onChange={e=>update({noCard:e.target.checked||undefined})}/>Без оплати карткою в рахунку клієнта (чек, Zelle, готівка)</label>}
    {cur.receipts.some(r=>r.photoPath||r.photoData)&&<label className="noPrint" style={{display:"flex",gap:8,alignItems:"center",margin:"0 4px 10px"}}><input type="checkbox" style={{width:"auto"}} checked={withPhotos} onChange={e=>setWithPhotos(e.target.checked)}/>Додати фото чеків у PDF</label>}
    <div className="actions noPrint"><button className="primary" disabled={busy} onClick={()=>pdf(false)}>Завантажити PDF</button><button className="secondary" disabled={busy} onClick={()=>pdf(true)}>Надіслати PDF</button></div>
    {user&&<div className="actions noPrint" style={{marginTop:8}}><button className="secondary" disabled={busy} onClick={shareInvoice}>🔗 Рахунок клієнту (посилання, завжди свіжі цифри)</button></div>}
