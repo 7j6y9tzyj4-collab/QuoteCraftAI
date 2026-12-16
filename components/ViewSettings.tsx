@@ -25,6 +25,14 @@ export default function ViewSettings({ui,onSave,isAdmin}:{ui:UiPrefs;onSave:(u:U
       <button onClick={()=>onSave({...ui,theme:"apple"})} style={pill(ui.theme==="apple")}>Apple<small style={{display:"block",fontWeight:500,opacity:.8}}>простий, як iPhone</small></button>
     </div>
 
+    {ui.theme==="apple"&&<>
+    <h2 style={{marginTop:20}}>Оформлення</h2>
+    <div style={{display:"flex",gap:6}}>
+      {([["system","Як на iPhone","автоматично"],["light","Світла","завжди"],["dark","Темна","завжди"]] as const).map(([k,t,d])=><button key={k} aria-pressed={(ui.appearance||"system")===k} onClick={()=>onSave({...ui,appearance:k})} style={pill((ui.appearance||"system")===k)}>{t}<small style={{display:"block",fontWeight:500,opacity:.8}}>{d}</small></button>)}
+    </div>
+    <p className="muted" style={{fontSize:13,marginTop:6}}>«Як на iPhone» — програма сама темніє ввечері й світлішає вранці разом із телефоном.</p>
+    </>}
+
     {/* presets, home blocks and bottom-menu order only drive the classic / business layouts; the Apple layout is fixed */}
     {ui.theme!=="apple"&&<>
     <h2 style={{marginTop:20}}>🎨 Вигляд програми</h2>
