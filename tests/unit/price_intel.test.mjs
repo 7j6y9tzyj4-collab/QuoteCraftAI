@@ -1,6 +1,9 @@
 // tsx tests/unit/price_intel.test.mjs — Personal Price Intelligence: observations, history stats, price-list suggestions.
 import assert from "node:assert/strict";
-const { rateObservations, rateIntel, rateProposals, applyRate, loadDismissed, saveDismissed } = await import("../../lib/priceIntel.ts");
+const { rateObservations, rateIntel, rateProposals, applyRate, loadDismissed, saveDismissed, belowUsual, checkRateChange, saveRate, ENOUGH } = await import("../../lib/priceIntel.ts");
+const { validPrice } = await import("../../lib/priceCatalog.ts");
+const { computeCalcTotals } = await import("../../lib/calcEngine.ts");
+const { PI_TEXT } = await import("../../components/PriceIntel.tsx");
 let n = 0; const t = (c, m) => { assert.ok(c, m); n++; };
 const li = (taskId, quantity, laborRate, extra = {}) => ({ id: taskId + quantity + laborRate, taskId, name: taskId, unit: "sqft", quantity, laborRate, materialRate: 2, difficulty: "standard", difficultyMultipliers: { basic: 0.9, standard: 1, difficult: 1.2 }, ...extra });
 const own = (taskId, q, r, extra = {}) => li(taskId, q, r, { laborOwn: true, ...extra });
@@ -38,8 +41,9 @@ t(rateObservations([saved[0]], { statements: [stm({ calcId: "a", status: "done" 
 const twinA = { ...saved[0], id: "tw-a", client: "twin", project: "same job", updatedAt: "2026-03-01T00:00:00Z" }, twinB = { ...twinA, id: "tw-b", updatedAt: "2026-06-01T00:00:00Z" };
 let tw = rateObservations([twinA, twinB], { statements: [{ id: "s9", client: "twin", project: "same job", calcId: "tw-a", status: "done" }] });
 t(tw.length === 1 && tw[0].estimateId === "tw-a" && tw[0].stage === "done", "of two versions of one job the one that became the project is kept, with its own stage");
-tw = rateObservations([twinA, twinB], { excludeId: "tw-a", statements: [{ id: "s9", client: "twin", project: "same job", calcId: "tw-a", status: "done" }] });
-t(tw.length === 1 && tw[0].stage === "draft", "a project linked to estimate A does not mark draft B");
+tw = rateObservations([twinA, { ...twinB, project: "other job" }], { statements: [{ id: "s9", client: "twin", project: "other job", calcId: "tw-a", status: "done" }] });
+t(tw.length === 2 && tw.find(x => x.estimateId === "tw-b").stage === "draft" && tw.find(x => x.estimateId === "tw-a").stage === "done", "a project linked to estimate A does not mark draft B, whatever its name says");
+t(!rateObservations([twinA, twinB], { excludeId: "tw-b" }).length, "other versions of the open estimate are not «other estimates»");
 tw = rateObservations([twinA, twinB], { statements: [{ id: "s9", client: "twin", project: "same job", status: "done" }] });
 t(tw[0].stage === "draft", "an ambiguous name-only match marks nothing");
 
@@ -47,6 +51,17 @@ t(tw[0].stage === "draft", "an ambiguous name-only match marks nothing");
 const cp = (id, project, d) => ({ ...saved[0], id, client: "dup", project, updatedAt: d });
 t(rateObservations([cp("k1", "Kitchen", "2026-01-01"), cp("k2", "Kitchen (copy)", "2026-01-02"), cp("k3", "Kitchen (copy) (copy)", "2026-01-03")]).length === 1, "duplicates named «… (copy)» count once");
 t(!rateProposals(rateObservations([cp("k1", "Kitchen", "2026-01-01"), cp("k2", "Kitchen (copy)", "2026-01-02"), cp("k3", "Kitchen (copy) (copy)", "2026-01-03")]), prices).length, "…so duplicating one estimate twice is not three observations");
+
+// same client and project, no copy mark: separate jobs only when each became its own project
+const rep1 = { ...saved[0], id: "r1", client: "repeat", project: "Bathroom", updatedAt: "2026-02-01" }, rep2 = { ...rep1, id: "r2", updatedAt: "2026-08-01" };
+t(rateObservations([rep1, rep2]).length === 1, "same client and project, nothing else known: treated as versions of one job");
+t(rateObservations([rep1, rep2], { statements: [{ id: "p1", client: "repeat", project: "Bathroom", calcId: "r1", status: "done" }, { id: "p2", client: "repeat", project: "Bathroom", calcId: "r2", status: "active" }] }).length === 2, "…but two that each became a project are two independent jobs");
+// exact copy provenance (written by "duplicate" from now on)
+const src = { ...saved[0], id: "o1", client: "prov", project: "Deck", updatedAt: "2026-02-01" };
+t(rateObservations([src, { ...src, id: "o2", project: "Deck — second option", copyOf: "o1", updatedAt: "2026-02-02" }]).length === 1, "a renamed copy for the same client is still a copy");
+t(rateObservations([src, { ...src, id: "o2", copyOf: "o1" }, { ...src, id: "o3", project: "Z", copyOf: "o2" }]).length === 1, "a copy of a copy leads back to the same job");
+t(rateObservations([src, { ...src, id: "o2", client: "another client", copyOf: "o1" }]).length === 2, "a copy re-used for another client is a new deal");
+t(rateObservations([{ ...src, id: "o2", copyOf: "o2" }, { ...src, id: "o4", project: "Q", copyOf: "gone" }]).length === 2, "a broken copy link is ignored safely");
 
 // a job with both an automatic and a hand-typed line: only the hand-typed rate is evidence
 const mixed = ["m1", "m2", "m3"].map(id => est(id, [li("tile", 10, 10), own("tile", 10, 20)]));
@@ -97,6 +112,55 @@ t(next[1] === prices[1] && JSON.stringify(prices) === before, "other jobs untouc
 t(JSON.stringify(saved) === savedBefore, "saved estimates are not touched");
 t(applyRate(prices, "nope", 5) === prices && applyRate(prices, "tile", 0) === prices && applyRate(prices, "tile", NaN) === prices && applyRate(prices, "tile", -3) === prices, "unknown job or a bad number changes nothing");
 t(!rateProposals(rateObservations(saved), next).length, "after accepting, the suggestion is gone");
+
+// --- "below my usual": one rule, base rates, the same threshold as everything else
+const three = rateIntel(rateObservations([est("u1", [li("tile", 10, 20)]), est("u2", [li("tile", 10, 20)]), est("u3", [li("tile", 10, 22)])]), prices).get("tile|sqft");
+t(ENOUGH === 3 && belowUsual(three, 16) === 20 && belowUsual(three, 18) === 0 && belowUsual(three, 20) === 0, "flags a base rate more than 15% under the median of 3+ estimates");
+const two = rateIntel(rateObservations([est("u1", [li("tile", 10, 20)]), est("u2", [li("tile", 10, 20)])]), prices).get("tile|sqft");
+t(belowUsual(two, 5) === 0 && belowUsual(undefined, 5) === 0, "two estimates are not enough for a warning either");
+const hard = rateIntel(rateObservations([est("h1", [li("tile", 10, 20, { difficulty: "difficult" })], { locationMultiplier: 1.5 }), est("h2", [li("tile", 10, 20, { difficulty: "difficult" })], { locationMultiplier: 1.5 }), est("h3", [li("tile", 10, 20, { difficulty: "difficult" })], { locationMultiplier: 1.5 })]), prices).get("tile|sqft");
+t(hard.median === 20 && belowUsual(hard, 20) === 0, "difficulty and region in past estimates do not raise the bar: same base rate, no warning");
+const mins = rateIntel(rateObservations([est("n1", [li("tile", 1, 20, { minPrice: 900 })]), est("n2", [li("tile", 1, 20, { minPrice: 900 })]), est("n3", [li("tile", 1, 20, { minPrice: 900 })])]), prices).get("tile|sqft");
+t(!mins.enough && belowUsual(mins, 1) === 0, "estimates decided by a minimum price give no warning");
+
+// --- re-check before saving
+const chg = { taskId: "tile", unit: "sqft", expected: 10, rate: 13.5 };
+let ck = checkRateChange(prices, chg);
+t(ck.ok && ck.next[0].rate === 13.5 && ck.next.every(validPrice), "a valid change passes and the result satisfies validPrice");
+t(validPrice(applyRate(prices, "tile", 20)[0]) && !validPrice({ ...prices[0], rate: 20 }), "the range has to widen with the rate: validPrice refuses a rate outside its own range");
+t(applyRate(prices, "tile", 9)[0].rateMin === 8 && applyRate(prices, "tile", 9)[0].rateMax === 12, "a rate inside the range leaves the range alone");
+t(checkRateChange(prices, { ...chg, taskId: "gone" }).reason === "missing", "job no longer in the price list");
+t(checkRateChange(prices, { ...chg, unit: "each" }).reason === "unit", "unit changed since the suggestion");
+t(checkRateChange(prices, { ...chg, expected: 9 }).reason === "stale", "price-list rate changed since the suggestion");
+for (const bad of [0, -1, NaN, Infinity, 1e9, "abc"]) t(checkRateChange(prices, { ...chg, rate: bad }).reason === "bad", "bad number refused: " + bad);
+
+// --- saving: fresh list, compare-and-swap, success only when the server confirmed
+const port = (list, o = {}) => { const st = { list, version: "v1", writes: [] }; return { st, read: async () => { if (o.readFails) throw new Error("offline"); return { list: st.list, version: st.version }; }, write: async (next, version) => { if (o.writeFails) throw new Error("timeout"); if (o.conflict || version !== st.version) return false; if (o.silent) return undefined; st.writes.push(next); st.list = next; st.version = "v2"; return true; } }; };
+let pt = port(prices); let sr = await saveRate(pt, chg);
+t(sr.ok && pt.st.writes.length === 1 && pt.st.list[0].rate === 13.5, "success: one write, confirmed");
+// another device changed a different job meanwhile: the fresh list is the base, that change survives
+const other = prices.map(p => p.id === "paint" ? { ...p, rate: 2.75 } : p);
+pt = port(other); sr = await saveRate(pt, chg);
+t(sr.ok && sr.list.find(p => p.id === "paint").rate === 2.75 && sr.list[0].rate === 13.5, "a parallel change of another price is not overwritten");
+pt = port(prices.map(p => p.id === "tile" ? { ...p, rate: 11 } : p)); sr = await saveRate(pt, chg);
+t(!sr.ok && sr.reason === "stale" && !pt.st.writes.length && sr.list[0].rate === 11, "the same rate was changed elsewhere: nothing written, fresh list returned");
+pt = port(prices, { conflict: true }); sr = await saveRate(pt, chg);
+t(!sr.ok && sr.reason === "conflict" && !pt.st.writes.length, "saved by someone else between read and write: refused");
+pt = port(prices, { readFails: true }); sr = await saveRate(pt, chg); t(!sr.ok && sr.reason === "error" && sr.detail === "offline", "read failure is not a success");
+pt = port(prices, { writeFails: true }); sr = await saveRate(pt, chg); t(!sr.ok && sr.reason === "error" && !pt.st.writes.length, "write failure is not a success");
+pt = port(prices, { silent: true }); sr = await saveRate(pt, chg); t(!sr.ok && sr.reason === "conflict", "no confirmation from the server is not a success");
+pt = port(prices); sr = await saveRate(pt, { ...chg, rate: -5 }); t(!sr.ok && sr.reason === "bad" && !pt.st.writes.length, "a bad number never reaches the server");
+
+// --- old estimates after a price-list update
+const frozen = JSON.stringify(saved), totals = saved.map(e => JSON.stringify(computeCalcTotals(e.items, 1, true)));
+pt = port(prices); await saveRate(pt, chg);
+t(JSON.stringify(saved) === frozen && saved.every((e, i) => JSON.stringify(computeCalcTotals(e.items, 1, true)) === totals[i]), "saved estimates and their totals are identical after the price list changed");
+
+// --- both interface languages are complete
+const flat = (o, pre = "") => Object.entries(o).flatMap(([k, v]) => v && typeof v === "object" ? flat(v, pre + k + ".") : [pre + k]);
+t(JSON.stringify(flat(PI_TEXT.uk).sort()) === JSON.stringify(flat(PI_TEXT.en).sort()), "Ukrainian and English have the same set of texts");
+t(flat(PI_TEXT.en).every(k => { const v = k.split(".").reduce((o, x) => o[x], PI_TEXT.en); const txt = typeof v === "function" ? v("x", 3, "y", "z", "w") : v; return txt && !/[А-Яа-яІіЇїЄєҐґ]/.test(txt); }), "no Ukrainian left in the English texts");
+t(flat(PI_TEXT.uk).every(k => { const v = k.split(".").reduce((o, x) => o[x], PI_TEXT.uk); return typeof v === "function" ? !!v("x", 3, "y", "z", "w") : !!v; }), "no empty Ukrainian text");
 
 // --- rejected suggestions are kept per account
 const store = {}; globalThis.localStorage = { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; } };

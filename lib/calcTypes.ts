@@ -64,6 +64,8 @@ export type CalcDraft={/** id явно вибраного клієнта */clien
   /** id збереженого естімейту калькулятора (якщо збережений) */
   savedId?:string;
   shareToken?:string;
+  /** id of the estimate this one was duplicated from (kept in the saved JSON; used to count copies once) */
+  copyOf?:string;
   items:CalcItem[];
   client:string;
   project:string;

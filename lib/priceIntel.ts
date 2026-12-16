@@ -38,30 +38,44 @@ const RANK:Record<RateStage,number>={draft:0,sent:1,project:2,done:3};
 const baseProject=(x:unknown)=>norm(x).replace(/(\s*\((copy|копія)\))+$/g,"").trim();
 
 /** One observation per job per INDEPENDENT estimate.
- *  Saving the same estimate again is the same estimate (same id). Copies made for the same client and project
- *  (including the app's «… (copy)» duplicates) count once: the version that went furthest (project > sent > draft),
- *  then the latest. Custom and optional lines are left out.
- *  Stages come from statements resolved against the WHOLE saved list, so a project linked to estimate A never
- *  marks its look-alike B. */
+ *  The same estimate saved again is the same estimate (same id). A copy is recognised precisely where the data allows:
+ *   • `copyOf` — written by the app's "duplicate" from now on (same client only: a copy re-used for another client is a new deal);
+ *   • the « (copy)» suffix the app's "duplicate" has always added (older copies).
+ *  Estimates with the very same client and project but no copy mark are separate jobs when each became its own project
+ *  (linked to different statements); otherwise they are treated as versions of one job — the careful side: a missed
+ *  observation only delays a suggestion, a double-counted one would invent a habit.
+ *  Of several versions the one that became the project is kept, else the one that went furthest, else the latest.
+ *  Stages come from statements resolved against the WHOLE saved list, so a project linked to estimate A never marks B. */
 export function rateObservations(saved:SavedCalc[],opt:{excludeId?:string|null;statements?:Statement[]}={}):RateObs[]{
   const all=(saved||[]).filter(s=>s&&s.id);
-  const stage=new Map<string,RateStage>();
+  const byId=new Map(all.map(s=>[s.id,s]));
+  const stage=new Map<string,RateStage>();const linked=new Set<string>();
   for(const s of all)stage.set(s.id,s.shareToken?"sent":"draft");
   for(const st of opt.statements||[]){
     const c=findCalcFor(st,all);if(!c)continue;
+    linked.add(c.id);
     const v:RateStage=st.status==="done"?"done":"project";
     if(RANK[v]>RANK[stage.get(c.id)||"draft"])stage.set(c.id,v);
   }
-  const pick=new Map<string,SavedCalc>();
-  for(const s of all){
-    if(opt.excludeId&&s.id===opt.excludeId)continue;
-    const k=norm(s.client)&&baseProject(s.project)?"cp:"+norm(s.client)+"|"+baseProject(s.project):"id:"+s.id;
-    const cur=pick.get(k);
-    const a=RANK[stage.get(s.id)||"draft"],b=cur?RANK[stage.get(cur.id)||"draft"]:-1;
-    if(!cur||a>b||(a===b&&String(s.updatedAt||"")>String(cur.updatedAt||"")))pick.set(k,s);
+  const keyOf=(s:SavedCalc,depth=0):string=>{
+    const src=s.copyOf&&depth<20?byId.get(s.copyOf):undefined;
+    if(src&&src.id!==s.id&&norm(src.client)===norm(s.client))return keyOf(src,depth+1);
+    return norm(s.client)&&baseProject(s.project)?"cp:"+norm(s.client)+"|"+baseProject(s.project):"id:"+s.id;
+  };
+  const groups=new Map<string,SavedCalc[]>();
+  for(const s of all){const k=keyOf(s);const g=groups.get(k)||[];g.push(s);groups.set(k,g)}
+  const better=(a:SavedCalc,b:SavedCalc)=>{const x=RANK[stage.get(a.id)||"draft"],y=RANK[stage.get(b.id)||"draft"];return x>y||(x===y&&String(a.updatedAt||"")>String(b.updatedAt||""))};
+  const picked:SavedCalc[]=[];
+  for(const g of groups.values()){
+    const own=g.filter(s=>linked.has(s.id));
+    // each one that became its own project is its own job; with none linked, one version stands for the job
+    const open=!!opt.excludeId&&g.some(s=>s.id===opt.excludeId);
+    if(own.length){for(const s of own)if(s.id!==opt.excludeId)picked.push(s)}
+    // versions of one job: one stands for it — and none, when the open estimate itself is one of them
+    else if(!open)picked.push(g.reduce((a,b)=>better(b,a)?b:a));
   }
   const out:RateObs[]=[];
-  for(const s of pick.values()){
+  for(const s of picked){
     const loc=s.locationMultiplier??1,fin=s.includeFinish!==false;
     const agg=new Map<string,{qty:number;base:number;labor:number;own:boolean;min:boolean;oq:number;ob:number;name:string;taskId:string;unit:string}>();
     for(const li of s.items||[]){
@@ -165,7 +179,10 @@ export function rateProposals(obs:RateObs[],prices:PriceRule[],dismissed:Record<
   return out.sort((x,y)=>y.basis[0].date.localeCompare(x.basis[0].date));
 }
 
-/** The price list with one accepted rate. Only that job's labor rate changes (its range is widened to hold it);
+/** The price list with one accepted rate. Only that job's labor rate changes. Its low–high range is widened just
+ *  enough to hold the new rate: `validPrice` (lib/priceCatalog.ts) refuses a rate outside its own range, so without
+ *  this the save would be rejected — the same rule the app already uses when it migrates rates (QuoteCraftApp,
+ *  `rateMin:Math.min(…)`, `rateMax:Math.max(…)`). The range is never narrowed and no other field is touched;
  *  materials, other jobs and every saved estimate stay as they are. Returns the same array when nothing applies. */
 export function applyRate(prices:PriceRule[],taskId:string,rate:number):PriceRule[]{
   const v=r2(rate);
@@ -189,4 +206,51 @@ export function loadDismissed(uid:string|null|undefined):Record<string,string>{
 export function saveDismissed(uid:string|null|undefined,d:Record<string,string>){
   if(!uid||typeof localStorage==="undefined")return;
   try{const e=Object.entries(d).sort((a,b)=>String(b[1]).localeCompare(String(a[1]))).slice(0,200);localStorage.setItem(DKEY(uid),JSON.stringify(Object.fromEntries(e)))}catch{}
+}
+
+/** "Is this line priced under my usual?" — one rule for the hint, same data as the history sheet.
+ *  Compares BASE rates (before difficulty and region), needs ENOUGH independent estimates, ignores estimates where a
+ *  minimum price decided the line. Returns the percent below the median (0 = nothing to flag). */
+export const BELOW_USUAL=0.15;
+export function belowUsual(intel:RateIntel|undefined,lineBaseRate:number):number{
+  if(!intel||!intel.enough||!(intel.median!>0)||!(lineBaseRate>0))return 0;
+  return lineBaseRate<intel.median!*(1-BELOW_USUAL)?Math.round((1-lineBaseRate/intel.median!)*100):0;
+}
+
+// ── Saving one accepted rate, safely ─────────────────────────────────────────────────────────────────────────
+export type RateChange={taskId:string;unit:string;/** the price-list rate the suggestion was computed against */expected:number;rate:number};
+export type RateCheck={ok:true;next:PriceRule[]}|{ok:false;reason:"bad"|"missing"|"unit"|"stale"};
+const validRule=(p:PriceRule)=>{const lo=p.rateMin??p.rate,hi=p.rateMax??p.rate;return [p.rate,lo,hi].every(n=>Number.isFinite(n)&&n>=0)&&lo<=p.rate&&p.rate<=hi};
+/** Re-check a change against a price list (the fresh one from the server): the job still exists, in the same unit,
+ *  at the rate the owner was shown, and the result is a valid price. */
+export function checkRateChange(list:PriceRule[],c:RateChange):RateCheck{
+  const v=Number(c.rate);
+  if(!Number.isFinite(v)||v<=0||v>1e6)return {ok:false,reason:"bad"};
+  const p=list.find(x=>x.id===c.taskId);
+  if(!p)return {ok:false,reason:"missing"};
+  if(String(p.unit)!==String(c.unit))return {ok:false,reason:"unit"};
+  if(Math.abs((Number(p.rate)||0)-c.expected)>0.005)return {ok:false,reason:"stale"};
+  const next=applyRate(list,c.taskId,v);
+  const n=next.find(x=>x.id===c.taskId);
+  if(next===list||!n||!validRule(n)||next.some(x=>!validRule(x)))return {ok:false,reason:"bad"};
+  return {ok:true,next};
+}
+/** What the saver needs from storage. `write` must change the row ONLY if it is still the version that was read
+ *  (compare-and-swap on `version`) and report whether the server confirmed it. */
+export type PricePort={
+  read():Promise<{list:PriceRule[];version:string|null}>;
+  write(next:PriceRule[],version:string|null):Promise<boolean>;
+};
+export type SaveRateResult={ok:true;list:PriceRule[]}|{ok:false;reason:"bad"|"missing"|"unit"|"stale"|"conflict"|"error";list?:PriceRule[];detail?:string};
+/** Read the latest price list, re-check the change against it, change that one rate, write only if nobody saved
+ *  in between. Every other price is taken from the fresh list, so a parallel edit of another job is never overwritten.
+ *  Success is reported only when the server confirmed the write. */
+export async function saveRate(port:PricePort,c:RateChange):Promise<SaveRateResult>{
+  let cur:{list:PriceRule[];version:string|null};
+  try{cur=await port.read()}catch(e){return {ok:false,reason:"error",detail:e instanceof Error?e.message:String(e)}}
+  const chk=checkRateChange(cur.list,c);
+  if(!chk.ok)return {ok:false,reason:chk.reason,list:cur.list};
+  let done=false;
+  try{done=await port.write(chk.next,cur.version)}catch(e){return {ok:false,reason:"error",detail:e instanceof Error?e.message:String(e)}}
+  return done===true?{ok:true,list:chk.next}:{ok:false,reason:"conflict"};
 }

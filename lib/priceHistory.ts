@@ -5,7 +5,6 @@ import type {Statement} from "./statement";
 import {computeCalcLine,computeCalcTotals} from "./calcEngine";
 import {legacyIdMap} from "./catalog";
 import {tierSummary} from "./tiers";
-import {rateObservations,type RateObs} from "./priceIntel";
 
 export type PriceRec={taskId:string;name:string;unit:string;date:string;client:string;project:string;qty:number;rate:number;labor:number;source:"calc"|"old"};
 const r2=(n:number)=>Math.round((Number(n)||0)*100)/100;
@@ -33,20 +32,6 @@ export function historyRecords(saved:SavedCalc[],old:Estimate[]):PriceRec[]{
 
 /** Your own usual labor price per unit for each catalog job, from earlier saved estimates (the one being edited is left out).
  *  One value per estimate (qty-weighted when a job appears twice); needs at least two estimates, otherwise no hint. */
-export type UsualRate={median:number;min:number;max:number;count:number;last:string;unit:string};
-export function usualRates(saved:SavedCalc[],excludeId?:string|null):Map<string,UsualRate>{
-  // same observations as the rate history and the price-list suggestions (lib/priceIntel.ts) — one mechanism
-  const per=new Map<string,RateObs[]>();
-  for(const o of rateObservations(saved,{excludeId})){const a=per.get(o.key)||[];a.push(o);per.set(o.key,a)}
-  const out=new Map<string,UsualRate>();
-  for(const [k,a] of per){
-    if(a.length<2)continue;
-    const r=a.map(x=>x.charged).sort((x,y)=>x-y);const m=r.length>>1;
-    out.set(k,{median:r2(r.length%2?r[m]:(r[m-1]+r[m])/2),min:r2(r[0]),max:r2(r[r.length-1]),count:r.length,last:a.map(x=>x.date).sort().slice(-1)[0]||"",unit:a[0].unit});
-  }
-  return out;
-}
-
 // середня ставка по роках (зважена на кількість) і зміна рік до року
 export function yearStats(recs:PriceRec[]){
   const by:Record<string,{qty:number;labor:number;n:number}>={};
