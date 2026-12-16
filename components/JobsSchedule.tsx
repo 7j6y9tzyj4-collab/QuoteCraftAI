@@ -78,8 +78,9 @@ export default function JobsSchedule({user,list,onClose}:{user:User|null;list:St
   const clients=Array.from(new Set(list.filter(s=>!s.own).map(s=>s.client).filter(Boolean)));
   const workers=Array.from(new Set(["Я","Андрій",...list.flatMap(s=>(s.crew||[]).filter(c=>!c.self).map(c=>c.name.trim())).filter(Boolean),...jobs.map(j=>j.worker||"").filter(Boolean)]));
   const fmt=(s:string)=>parse(s).toLocaleDateString("uk-UA",{weekday:"short",day:"numeric",month:"short"});
-  return <section className="panel">
-    <div className="screenbar noPrint" style={{margin:"-4px 0 8px"}}><button onClick={onClose}>← Список</button><b>📅 Графік робіт</b><button onClick={()=>setEdit({id:crypto.randomUUID(),client:"",title:"",start:nextFree?iso(nextFree):todayIso,days:3,sat:false})}>＋ Робота</button></div>
+  return <>
+    <div className="screenbar noPrint"><button onClick={onClose}>← Список</button><b>📅 Графік робіт</b><button onClick={()=>setEdit({id:crypto.randomUUID(),client:"",title:"",start:nextFree?iso(nextFree):todayIso,days:3,sat:false})}>＋ Робота</button></div>
+    <section className="panel">
     {nextFree&&<div style={{padding:10,borderRadius:12,background:"#ecfdf3",color:"#067647",fontWeight:700}}>Я найближче вільний: {fmt(iso(nextFree))}</div>}
     {edit&&<div style={{marginTop:10,padding:12,borderRadius:12,border:"2px solid #2563eb",display:"grid",gap:8}}>
       <label>Клієнт<input list="qc-sched-clients" value={edit.client} onChange={e=>setEdit({...edit,client:e.target.value})} placeholder="Ім'я клієнта"/></label>
@@ -128,5 +129,5 @@ export default function JobsSchedule({user,list,onClose}:{user:User|null;list:St
       <span style={{textAlign:"right"}}><small>{fmt(ds[0])}</small><small className="muted">до {fmt(ds[ds.length-1])}</small></span>
     </button>})}
     {msg&&<p className="muted">{msg}</p>}
-  </section>;
+  </section></>;
 }

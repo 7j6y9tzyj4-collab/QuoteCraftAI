@@ -1,5 +1,6 @@
 import PayButton from "./PayButton";
 import CopyText from "./CopyText";
+import PrintOpen from "./PrintOpen";
 /** без підключеного Stripe: картка — за окремим посиланням, з комісією Stripe */
 export const CARD_NOTE="You can also pay by credit/debit card through a secure payment link (a 2.9% + $0.30 card processing fee applies) — just ask and we'll send it.";
 const money=(n:number)=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(n||0);
@@ -32,6 +33,7 @@ export default function InvoiceView({d}:{d:InvoiceData}){
     {r.photo&&<a href={r.photo} target="_blank" rel="noreferrer">View receipt photo</a>}
   </div>)}</div>;
   return <>
+    <PrintOpen/>
     <div className="invHead">
       {d.logo&&<img src={d.logo} alt="" style={{height:48,maxWidth:200,objectFit:"contain",display:"block",marginBottom:10}}/>}
       <span className="sharedEyebrow">{d.company}</span>

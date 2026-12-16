@@ -31,20 +31,28 @@ const DANGER=/^(Видалити|Прибрати|Забути|Заблокув�
 
 export default function QmDialogHost(){
   const [queue,setQueue]=useState<Ask[]>([]);
-  const okRef=useRef<HTMLButtonElement>(null);
+  const okRef=useRef<HTMLButtonElement>(null);const boxRef=useRef<HTMLDivElement>(null);
   useEffect(()=>{show=a=>setQueue(q=>[...q,a]);return()=>{show=null}},[]);
   const cur=queue[0];
   const close=(ok:boolean)=>{if(!cur)return;if(cur.kind==="choose")cur.pick(null);else cur.done(ok);setQueue(q=>q.slice(1))};
   const pick=(i:number)=>{if(!cur||cur.kind!=="choose")return;cur.pick(i);setQueue(q=>q.slice(1))};
-  useEffect(()=>{if(!cur)return;okRef.current?.focus();
-    const onKey=(e:KeyboardEvent)=>{if(e.key==="Escape"){e.preventDefault();close(false)}};
-    document.addEventListener("keydown",onKey);return()=>document.removeEventListener("keydown",onKey);
+  useEffect(()=>{if(!cur)return;
+    const before=document.activeElement as HTMLElement|null;okRef.current?.focus();
+    const onKey=(e:KeyboardEvent)=>{
+      if(e.key==="Escape"){e.preventDefault();close(false);return}
+      if(e.key!=="Tab")return; // keep Tab inside the dialog
+      const b=Array.from(boxRef.current?.querySelectorAll<HTMLElement>("button")||[]);if(!b.length)return;
+      const i=b.indexOf(document.activeElement as HTMLElement);e.preventDefault();
+      b[(i+(e.shiftKey?-1:1)+b.length)%b.length].focus();
+    };
+    document.addEventListener("keydown",onKey);
+    return()=>{document.removeEventListener("keydown",onKey);try{before?.focus?.()}catch{}};
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[cur]);
   if(!cur)return null;
   const danger=cur.kind==="confirm"&&DANGER.test(cur.text);
   return <div className="qmDlgBack" role="presentation">
-    <div className="qmDlg" role="alertdialog" aria-modal="true" aria-label={cur.text.slice(0,80)}>
+    <div ref={boxRef} className="qmDlg" role="alertdialog" aria-modal="true" aria-label={cur.text.slice(0,80)}>
       <p>{cur.text}</p>
       {cur.kind==="choose"?<div className="qmDlgList">
         {cur.options.map((o,i)=><button key={i} ref={i===0?okRef:undefined} onClick={()=>pick(i)}>{o}</button>)}

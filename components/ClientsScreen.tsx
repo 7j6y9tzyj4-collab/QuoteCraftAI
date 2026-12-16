@@ -107,7 +107,8 @@ export default function ClientsScreen({apple=false,topExtra,clients,calcs,statem
         {cur.address&&<a className="secondary" style={{textAlign:"center",textDecoration:"none",padding:12,borderRadius:13,fontWeight:800,flex:1}} href={mapHref(cur.address)} target="_blank" rel="noreferrer">📍 Карта</a>}
         <button className="primary" style={{flex:1}} onClick={()=>onNewEstimate(cur)}>＋ Новий естімейт</button>
       </div>}
-      {(!apple||sec==="meet")&&<div className="qmSub"><MeetingRecorder key={"m"+cur.id} client={cur} onSave={onSave} onEstimate={m=>onMeetingToEstimate?.(cur,m)}/></div>}
+      {/* stays mounted while hidden, so switching sections does not cut a recording in progress */}
+      <div className="qmSub" hidden={apple&&sec!=="meet"}><MeetingRecorder key={"m"+cur.id} client={cur} onSave={onSave} onEstimate={m=>onMeetingToEstimate?.(cur,m)}/></div>
       {(!apple||sec==="survey")&&<div className="qmSub"><section className="panel"><div className="head"><h2>📋 Огляди об'єкта</h2><button className="add" onClick={()=>{const s=newSurvey(cur.address);onSave({...cur,surveys:[s,...(cur.surveys||[])],updatedAt:new Date().toISOString()});setSurveyId(s.id)}}>＋ Огляд</button></div>
         {!(cur.surveys||[]).length&&<p className="muted" style={{fontSize:14}}>Приїхав на об'єкт → «＋ Огляд»: кімнати, розміри в дюймах, фото, що треба зробити → AI складе план → одним натиском в естімейт.</p>}
         {(cur.surveys||[]).map(s=><div key={s.id} style={{display:"flex",gap:6,alignItems:"stretch"}}>

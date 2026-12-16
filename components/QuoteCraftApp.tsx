@@ -296,6 +296,7 @@ export default function QuoteCraftApp(){
  const [calcPhotoBusy,setCalcPhotoBusy]=useState(false);
  const calcPhotoInput=useRef<HTMLInputElement|null>(null);
  const [calcSaved,setCalcSaved]=useState<SavedCalc[]>([]);
+ const calcSavedNow=useRef(calcSaved);calcSavedNow.current=calcSaved;
  const [calcSavedAt,setCalcSavedAt]=useState("");
  const [noteTemplates,setNoteTemplates]=useState<NoteTemplate[]>(DEFAULT_NOTE_TEMPLATES);
  const [noteTplName,setNoteTplName]=useState("");
@@ -764,7 +765,7 @@ export default function QuoteCraftApp(){
  async function deleteCalc(id:string){
    const s=calcSaved.find(x=>x.id===id);
    if(!await qmConfirm(`Видалити естімейт «${s?.client||s?.project||"без імені"}»?`))return;
-   storeCalcList(calcSaved.filter(x=>x.id!==id));
+   storeCalcList(calcSavedNow.current.filter(x=>x.id!==id)); // the list may have synced while the question was open
    if(user)supabase.from("user_calc_estimates").delete().eq("id",id).then(()=>{});
    if(id===calcSavedId){setCalcSavedId("");setCalcSavedAt("")}
  }

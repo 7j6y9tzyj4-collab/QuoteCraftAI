@@ -101,6 +101,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
  const [flash,setFlash]=useState<string|null>(null);
  useEffect(()=>{
    if(!flash)return;let n=0;
+   setOpenRec(flash); // a receipt row stays open after the highlight ends
    const t=setInterval(()=>{
      const el=document.querySelector(`[data-rid="${CSS.escape(flash)}"]`) as HTMLElement|null;
      if(el){clearInterval(t);el.scrollIntoView({behavior:"smooth",block:"center"});
@@ -1361,7 +1362,8 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
      </>}
    </section>}
 
-   {sub("co")&&<div className="qmSub"><ChangeOrders key={cur.id} apple={apple} st={cur} user={user} onPatch={update} setMsg={setMsg}/></div>}
+   {/* always mounted: it is ChangeOrders that turns a change order the client accepted into a labor line, whichever page is open */}
+   <div className="qmSub" hidden={!sub("co")}><ChangeOrders key={cur.id} apple={apple} st={cur} user={user} onPatch={update} setMsg={setMsg}/></div>
    {sub("dec")&&!cur.own&&<div className="qmSub"><ClientDecisions key={"d"+cur.id} st={cur} onPatch={update}/></div>}
 
    {!apple&&!cur.own&&shopEl}
