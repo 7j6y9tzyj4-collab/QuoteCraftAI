@@ -44,11 +44,13 @@ import TiersPanel,{TierToggles} from "@/components/TiersPanel";
 import {tierSummary,type Tiers} from "@/lib/tiers";
 import UpdateButton from "@/components/UpdateButton";
 import HelpPanel from "@/components/HelpPanel";
-import {Plus,Search,Copy,Trash2,Archive,Link2,Send,FileDown,ShoppingCart,Printer,Calculator,Inbox,Brain,Languages,Building2,Wallet,SunMoon,Bell,CreditCard,Sparkles,DatabaseBackup,ShieldCheck,SplitSquareHorizontal,User as UserIcon,SlidersHorizontal,StickyNote,Lightbulb,FileText,SearchCheck,FilePlus2,ChevronRight} from "lucide-react";
+import {Plus,Search,Copy,Trash2,Archive,Link2,Send,FileDown,ShoppingCart,Printer,Calculator,Inbox,Brain,Languages,Building2,Wallet,SunMoon,Bell,CreditCard,Sparkles,DatabaseBackup,ShieldCheck,SplitSquareHorizontal,User as UserIcon,SlidersHorizontal,StickyNote,Lightbulb,FileText,SearchCheck,FilePlus2,ChevronRight,History} from "lucide-react";
 import BeforeAfterTool from "@/components/BeforeAfterTool";
 import {Row,BackBar,Badge} from "@/components/qm2/ui";
 import PriceHistory from "@/components/PriceHistory";
 import {usualRates} from "@/lib/priceHistory";
+import {rateObservations,rateIntel,rateProposals,rateKey,applyRate,loadDismissed,saveDismissed,type RateProposal} from "@/lib/priceIntel";
+import {RateHistorySheet,RateProposalCard} from "@/components/PriceIntel";
 import {validPrice,bounds,categoryOf} from "@/lib/priceCatalog";
 import {estimateTotals,itemTotal,itemMaterialRate,itemFinishRate} from "@/lib/estimateTotals";
 import ServicePicker from "@/components/ServicePicker";
@@ -383,6 +385,16 @@ export default function QuoteCraftApp(){
  const calcDiscountLabel=calcDiscountType==="percent"?`Package discount (${calcDiscountValue}% of labor)`:"Package discount";
  // your own usual labor price per unit for each job, from your other saved estimates (a hint only — nothing is changed)
  const calcUsual=useMemo(()=>usualRates(calcSaved,calcSavedId),[calcSaved,calcSavedId]);
+ // Personal Price Intelligence (lib/priceIntel.ts): history is "the other estimates" (the open one left out);
+ // price-list suggestions rest on everything saved. Rejections are kept per account on this device.
+ const [piDismissed,setPiDismissed]=useState<Record<string,string>>({});
+ const [piOpen,setPiOpen]=useState<{key:string;name:string;unit:string}|null>(null);
+ const [piBusy,setPiBusy]=useState(false);
+ const piUid=user?.id||null;
+ useEffect(()=>{setPiDismissed(loadDismissed(piUid));setPiOpen(null)},[piUid]);
+ const piIntel=useMemo(()=>rateIntel(rateObservations(calcSaved,{excludeId:calcSavedId,statements:payStatements}),prices),[calcSaved,calcSavedId,payStatements,prices]);
+ const piAll=useMemo(()=>piUid?rateProposals(rateObservations(calcSaved,{statements:payStatements}),prices,piDismissed):[],[piUid,calcSaved,payStatements,prices,piDismissed]);
+ const piHere=useMemo(()=>{const keys=new Set(calcItems.map(i=>rateKey(i.taskId,i.unit)));return piAll.filter(x=>keys.has(x.key))},[piAll,calcItems]);
  const calcSanity=useMemo(()=>sanityCheck({id:calcSavedId,project:calcProject,items:calcItems,loc:calcLocationMultiplier},calcSaved),[calcSavedId,calcProject,calcItems,calcLocationMultiplier,calcSaved]);
  const calcTime=useMemo(()=>timeHint(Math.max(0,calcTotalsValue.labor-calcDiscount),calcProject,calcItems.filter(i=>!i.optional),payStatements),[calcTotalsValue.labor,calcDiscount,calcProject,calcItems,payStatements]);
  const calcMinShort=ownerPrefs.min_job_price>0&&calcGrandTotal>0&&!calcItems.some(i=>i.taskId==="min_job")?Math.round((ownerPrefs.min_job_price-calcGrandTotal)*100)/100:0;
@@ -1310,6 +1322,17 @@ export default function QuoteCraftApp(){
    catch{return "Ціни збережено в акаунті. Локальна копія недоступна."}
    return "Ціни збережено в акаунті.";
  };
+ // Price-list suggestion: only the owner's tap changes the list, and only that one labor rate. Saved estimates keep their own rates.
+ const piReject=(x:RateProposal)=>{const d={...piDismissed,[x.sig]:new Date().toISOString()};setPiDismissed(d);saveDismissed(piUid,d)};
+ const piAccept=async(x:RateProposal,rate:number)=>{
+   if(piBusy)return;
+   const next=applyRate(prices,x.taskId,rate);
+   if(next===prices){setCalcMessage("Ставку не змінено: введи число більше нуля.");return}
+   setPiBusy(true);
+   try{await savePrices(next);piReject(x);setCalcMessage(`Прайс оновлено: «${x.name}» — ${money(Math.round(rate*100)/100)} за одиницю. Збережені естімейти не змінено.`)}
+   catch(e){setCalcMessage(e instanceof Error?e.message:"Не вдалося оновити прайс.")}
+   finally{setPiBusy(false)}
+ };
  const value=(e:Estimate)=>estimateTotals(e.items,e.includeFinish!==false).subtotal;
 
 
@@ -1993,10 +2016,11 @@ export default function QuoteCraftApp(){
  // one CalcEditBox instance: in the page for the classic layouts, inside the AI window for the Apple layout
  const calcEditEl=<CalcEditBox checkTick={reviewTick} items={calcItems} tasks={calcTasks} loc={calcLocationMultiplier} includeFinish={calcIncludeFinish} project={calcProject} discountType={calcDiscountType} discountValue={calcDiscountValue} depositPct={calcDepositPct} notes={calcNotes} measurements={calcMeasurementNotes} applyTask={applyCalcTask}
       onChange={x=>{setCalcItems(x.items);setCalcDiscountType(x.discountType);setCalcDiscountValue(x.discountValue);setCalcDepositPct(x.depositPct);setCalcNotes(x.notes)}}/>;
- const calcHints=(calcMeasurementNotes?1:0)+(calcMinShort>0?1:0)+(calcTime&&calcItems.length>0?1:0)+calcSanity.length;
+ const calcHints=(calcMeasurementNotes?1:0)+(calcMinShort>0?1:0)+(calcTime&&calcItems.length>0?1:0)+calcSanity.length+piHere.length;
  const calcRow=(k:string,order:number,icon:React.ReactNode,bg:string,title:string,sub?:string)=><div className={"qmh noPrint qmSecRow qmO"+order} data-open={calcSec===k||undefined}><div className="qm2-list"><Row icon={icon} iconBg={bg} title={title} sub={sub} onClick={()=>setCalcSec(calcSec===k?null:k)}/></div></div>;
  return <div className={`shell app${ui.text==="large"?" large":""}${biz?" biz":""}${apple?" apple":""}`}><AutoTranslate on={ui.lang==="en"} strip={biz||apple}/>{needSetup&&!ui.onboarded&&user&&<Onboarding user={user} ui={ui} saveUi={saveUi} onDone={()=>{setNeedSetup(false);setCompanyTick(t=>t+1)}} onTry={p=>{clearCalcFields();setCalcItems([]);setCalcPrompt(p);setScreen("calc");void generateCalc(undefined,p)}}/>}
   {!apple&&<header><div><strong>{(biz||apple)&&companyName()!=="Your Company"?companyName():"QuoteMaister"}</strong><small>{biz?"Estimates · Jobs · Payments":"Real AI estimate parsing"}</small></div><div style={{display:"flex",gap:8,alignItems:"center"}}><HelpPanel screen={screen}/><UpdateButton/></div></header>}
+  {piOpen&&screen==="calc"&&<RateHistorySheet name={piOpen.name} unit={piOpen.unit} intel={piIntel.get(piOpen.key)} proposal={piAll.find(x=>x.key===piOpen.key)} busy={piBusy} onClose={()=>setPiOpen(null)} onAccept={(x,r)=>void piAccept(x,r)} onReject={piReject}/>}
   <main onClick={apple?openHint:undefined}>
    {(screen==="pay"||(screen==="home"&&!apple))&&onSiteEl}
    {screen==="home"&&apple&&<AppleHome user={user} statements={payStatements} inbox={inbox} clients={clients} onStatements={setPayStatements} awaitingSlot={<AwaitingReplies user={user} clients={clients} calcs={calcSaved} onOpenCalc={openCalc}/>}
@@ -2175,6 +2199,7 @@ export default function QuoteCraftApp(){
           <label>Матеріали, $/од<input type="number" inputMode="decimal" min="0" step="0.01" value={li.materialRate} onChange={e=>updateCalcItem(li.id,{materialRate:Math.max(0,Number(e.target.value)||0),minPrice:0})}/></label>
           <label>Оздоблення, $/од<input type="number" inputMode="decimal" min="0" step="0.01" value={li.finishRate||0} onChange={e=>updateCalcItem(li.id,{finishRate:Math.max(0,Number(e.target.value)||0),finishOwn:true,minPrice:0})}/></label>
           <div className="linetotal"><span>{li.optional?"Опційно":"Разом"}</span><b>{money(c.lineTotal)}</b></div>
+          {li.taskId&&li.taskId!=="CUSTOM"&&<button type="button" className="qmPI-open noPrint" data-flag={piHere.some(x=>x.key===rateKey(li.taskId,li.unit))||undefined} onClick={()=>setPiOpen({key:rateKey(li.taskId,li.unit),name:li.name||calcTasks.find(t=>t.id===li.taskId)?.name||"",unit:String(li.unit||"")})}><History size={15}/>Історія ставки{piHere.some(x=>x.key===rateKey(li.taskId,li.unit))?" · є пропозиція":""}</button>}
           <label className="noPrint" style={{display:"flex",gap:6,alignItems:"center",gridColumn:"1/-1",fontWeight:600}}><input type="checkbox" style={{width:"auto"}} checked={!!li.optional} onChange={e=>updateCalcItem(li.id,{optional:e.target.checked})}/>Опційно — показати окремо, не додавати в суму</label>
           {calcTiers?.enabled&&<TierToggles li={li} onChange={tiers=>updateCalcItem(li.id,{tiers})}/>}
          </div>
@@ -2223,6 +2248,7 @@ export default function QuoteCraftApp(){
     {calcMinShort>0&&<div className="noPrint" style={{margin:"0 0 10px",padding:12,borderRadius:12,background:"#fffaeb",fontSize:14}}>📏 Сума {money(calcGrandTotal)} менша за твій мінімум {money(ownerPrefs.min_job_price)}. <button className="secondary" style={{marginTop:8}} onClick={addMinJobLine}>＋ Доплата за малу роботу {money(calcMinShort)}</button></div>}
     {calcTime&&calcItems.length>0&&<div className="noPrint" style={{margin:"0 0 10px",padding:12,borderRadius:12,background:calcTime.low?"#fff4ed":"#f0fdf4",fontSize:14}}>⏱ Робота {money(Math.max(0,calcTotalsValue.labor-calcDiscount))} — при твоїх середніх {money(calcTime.avg)}/год ({calcTime.count} завершених робіт) це ≈ <b>{calcTime.hours} год</b> (~{calcTime.days} дн. по 9 год). Якщо по факту піде більше — ціна замала.{calcTime.low&&<><br/>⚠️ Схожа робота «{calcTime.low.name}» вийшла лише <b>{money(calcTime.low.rate)}/год</b> ({calcTime.low.hours} год за {money(calcTime.low.labor)}). Якщо ця така ж — перевір, чи вистачає ціни.</>}</div>}
     {calcSanity.map((n,i)=><div key={i} className="noPrint" style={{margin:"0 0 10px",padding:12,borderRadius:12,background:n.level==="warn"?"#fff4ed":"#eff6ff",fontSize:14}}>{n.level==="warn"?"⚠️":"ℹ️"} {n.text}</div>)}
+    {piHere.map(x=><RateProposalCard key={x.sig} p={x} busy={piBusy} onAccept={r=>void piAccept(x,r)} onReject={()=>piReject(x)}/>)}
     </div>
     {apple?<>
       {calcRow("client",40,<UserIcon size={18}/>,"#8E8E93","Інформація клієнта",[calcClient.trim(),calcProject.trim()].filter(Boolean).join(" · ")||"не вказано")}

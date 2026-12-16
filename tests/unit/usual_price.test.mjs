@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 const { usualRates } = await import("../../lib/priceHistory.ts");
 let n = 0; const t = (c, m) => { assert.ok(c, m); n++; };
 const li = (taskId, quantity, laborRate, extra = {}) => ({ id: taskId + quantity, taskId, name: taskId, unit: "sqft", quantity, laborRate, materialRate: 2, difficulty: "standard", ...extra });
-const est = (id, items, updatedAt = "2026-10-01T00:00:00Z") => ({ id, client: "c", project: "p", items, updatedAt, locationMultiplier: 1 });
+const est = (id, items, updatedAt = "2026-10-01T00:00:00Z") => ({ id, client: "c", project: "p-" + id, items, updatedAt, locationMultiplier: 1 });
 const saved = [est("a", [li("tile", 100, 10)]), est("b", [li("tile", 50, 14)], "2026-11-01T00:00:00Z"), est("c", [li("tile", 10, 12), li("tile", 30, 16)]), est("d", [li("paint", 200, 2)])];
 let u = usualRates(saved);
 t(u.get("tile|sqft").count === 3, "one value per estimate");

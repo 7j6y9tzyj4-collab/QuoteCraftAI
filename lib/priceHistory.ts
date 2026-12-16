@@ -5,6 +5,7 @@ import type {Statement} from "./statement";
 import {computeCalcLine,computeCalcTotals} from "./calcEngine";
 import {legacyIdMap} from "./catalog";
 import {tierSummary} from "./tiers";
+import {rateObservations,type RateObs} from "./priceIntel";
 
 export type PriceRec={taskId:string;name:string;unit:string;date:string;client:string;project:string;qty:number;rate:number;labor:number;source:"calc"|"old"};
 const r2=(n:number)=>Math.round((Number(n)||0)*100)/100;
@@ -34,24 +35,13 @@ export function historyRecords(saved:SavedCalc[],old:Estimate[]):PriceRec[]{
  *  One value per estimate (qty-weighted when a job appears twice); needs at least two estimates, otherwise no hint. */
 export type UsualRate={median:number;min:number;max:number;count:number;last:string;unit:string};
 export function usualRates(saved:SavedCalc[],excludeId?:string|null):Map<string,UsualRate>{
-  const per=new Map<string,{rate:number;date:string;unit:string}[]>();
-  for(const s of saved||[]){
-    if(excludeId&&s.id===excludeId)continue;
-    const agg=new Map<string,{qty:number;labor:number;unit:string}>();
-    for(const li of s.items||[]){
-      const qty=Number(li.quantity)||0;
-      if(!li.taskId||li.taskId==="CUSTOM"||qty<=0||li.optional)continue;
-      const c=computeCalcLine(li,s.locationMultiplier??1,s.includeFinish!==false);
-      if(!(c.labor>0))continue;
-      const k=li.taskId+"|"+String(li.unit||"");const x=agg.get(k)||{qty:0,labor:0,unit:String(li.unit||"")};
-      x.qty+=qty;x.labor+=c.labor;agg.set(k,x);
-    }
-    for(const [k,x] of agg){const a=per.get(k)||[];a.push({rate:x.labor/x.qty,date:String(s.updatedAt||""),unit:x.unit});per.set(k,a)}
-  }
+  // same observations as the rate history and the price-list suggestions (lib/priceIntel.ts) — one mechanism
+  const per=new Map<string,RateObs[]>();
+  for(const o of rateObservations(saved,{excludeId})){const a=per.get(o.key)||[];a.push(o);per.set(o.key,a)}
   const out=new Map<string,UsualRate>();
   for(const [k,a] of per){
     if(a.length<2)continue;
-    const r=a.map(x=>x.rate).sort((x,y)=>x-y);const m=r.length>>1;
+    const r=a.map(x=>x.charged).sort((x,y)=>x-y);const m=r.length>>1;
     out.set(k,{median:r2(r.length%2?r[m]:(r[m-1]+r[m])/2),min:r2(r[0]),max:r2(r[r.length-1]),count:r.length,last:a.map(x=>x.date).sort().slice(-1)[0]||"",unit:a[0].unit});
   }
   return out;
