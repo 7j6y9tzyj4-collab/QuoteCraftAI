@@ -3,8 +3,9 @@
    (prefers-color-scheme — the iOS system setting and schedule). Token values are the approved demo's dark set
    (redesign-v2, app/v2/v2.css). Client pages, the helper cabinet and the classic theme never get the attribute. */
 html[data-qm-dark] { color-scheme: dark; background: #000; }
-html[data-qm-dark] body { background: #000; }
-html[data-qm-dark] .shell.app.apple, html[data-qm-dark] .shell.app.apple .qmh, html[data-qm-dark] .qmDarkScope {
+html[data-qm-dark] body { background: #000; color: #F5F5F7; }
+/* the tokens also sit on <html>, so sheets rendered at the end of body (Help, room drawing, camera) get them */
+html[data-qm-dark], html[data-qm-dark] .shell.app.apple, html[data-qm-dark] .shell.app.apple .qmh, html[data-qm-dark] .qmh {
   --qbg: #000000; --bg: #000000; --card: #1C1C1E; --card-2: #2C2C2E; --fin: #111827;
   --text: #F5F5F7; --text-2: #A1A1A6; --text-3: #98989D; --icon-3: #8E8E93;
   --accent-text: #409CFF; --accent-fill: #0A6FE0;
