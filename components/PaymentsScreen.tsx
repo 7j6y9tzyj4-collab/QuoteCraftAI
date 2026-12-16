@@ -2,7 +2,7 @@
 import {qmConfirm} from "@/components/qm2/dialog";
 import {useEffect,useRef,useState,type DragEvent} from "react";
 import {createPortal} from "react-dom";
-import {Camera,Files,Plus,Search,MapPin,ClipboardPaste,CalendarDays,Clock,BarChart3,Wrench,Phone,MessageCircle,Navigation,Share,DollarSign,Package,HardHat,Image as ImageIcon,ListTodo,Receipt as ReceiptIcon,Trash2,ChevronRight,ShoppingCart,Scale,Truck,ClipboardCheck,FilePlus2,TrendingUp,CheckSquare,Info,KeyRound,Store,Star,Settings,Wallet,FileText,FileDown,Send,Link2,Globe} from "lucide-react";
+import {Camera,Files,Plus,Search,MapPin,ClipboardPaste,CalendarDays,Clock,BarChart3,Wrench,Phone,MessageCircle,Navigation,Share,DollarSign,Package,HardHat,Image as ImageIcon,ListTodo,Receipt as ReceiptIcon,Trash2,ChevronRight,Pin,ShoppingCart,Scale,Truck,ClipboardCheck,FilePlus2,TrendingUp,CheckSquare,Info,KeyRound,Store,Star,Settings,Wallet,FileText,FileDown,Send,Link2,Globe} from "lucide-react";
 import {Badge,Segmented,Row,BackBar} from "@/components/qm2/ui";
 import {nativeDocScan} from "@/lib/nativeApp";
 import {isMatFeeLine,matFeePctOfLine} from "@/lib/matFee";
@@ -14,7 +14,7 @@ import ReceiptBatch,{type Draft} from "@/components/ReceiptBatch";
 import DateInput from "@/components/DateInput";
 import ClientPicker from "@/components/ClientPicker";
 import StoreLinks from "@/components/StoreLinks";
-import {findClient,type Client} from "@/lib/clients";
+import {normName,findClient,type Client} from "@/lib/clients";
 import {findCalcFor,planFromCalc} from "@/lib/priceHistory";
 import {acceptedAmounts,type QuoteSnapshot} from "@/lib/sharedQuote";
 import {invoiceLink} from "@/lib/invoiceLink";
@@ -129,6 +129,10 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
  const [withPhotos,setWithPhotos]=useState(true);
  const [statusFilter,setStatusFilter]=useState<"all"|"active"|"planned"|"done">("all");
  const [pq,setPq]=useState("");
+ // Projects list view (this device only): grouped by client or flat, collapsed groups, pinned projects
+ const [pview,setPview]=useState<{mode:"client"|"all";fold:Record<string,boolean>;pins:string[]}>({mode:"client",fold:{},pins:[]});
+ useEffect(()=>{try{const v=JSON.parse(localStorage.getItem("qc-projects-view")||"null");if(v&&typeof v==="object")setPview({mode:v.mode==="all"?"all":"client",fold:v.fold&&typeof v.fold==="object"?v.fold:{},pins:Array.isArray(v.pins)?v.pins.filter((x:unknown)=>typeof x==="string"):[]})}catch{}},[]);
+ const savePview=(v:typeof pview)=>{setPview(v);try{localStorage.setItem("qc-projects-view",JSON.stringify(v))}catch{}};
  const [addOpen,setAddOpen]=useState(false);
  const [openRec,setOpenRec]=useState<string|null>(null);
  const [openPay,setOpenPay]=useState<string|null>(null);
@@ -959,7 +963,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
      const n=(k:"all"|"active"|"planned"|"done")=>clients.filter(s=>inTab(s,k)).length;
      const qq=pq.trim().toLowerCase();
      const m0=(x:number)=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:0}).format(Math.round(x||0));
-     const shown=[...clients].filter(s=>inTab(s,statusFilter)).filter(s=>!qq||[s.client,s.project,findClient(clientBook,s.client,s.clientId)?.address||""].some(x=>String(x||"").toLowerCase().includes(qq))).sort((a,b)=>ORDER[stOf(a)]-ORDER[stOf(b)]);
+     const shown=[...clients].filter(s=>inTab(s,statusFilter)).filter(s=>!qq||[s.client,s.project,findClient(clientBook,s.client,s.clientId)?.name||"",findClient(clientBook,s.client,s.clientId)?.address||""].some(x=>String(x||"").toLowerCase().includes(qq))).sort((a,b)=>ORDER[stOf(a)]-ORDER[stOf(b)]);
      return <>{batchView}<div className="qmh"><div className="qmh-page" {...dropProps(null)} style={dragOn?{outline:"2px dashed var(--accent)",borderRadius:18}:undefined}>
        <div className="qm2-top"><span/><div className="qm2-top-actions">
          {topExtra}
@@ -969,7 +973,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
        </div></div>
        <h1 className="qm2-large">Проєкти</h1>
        <div className="qm2-toolbar">
-         <label className="qm2-search"><Search size={18}/><input placeholder="Пошук проєктів" value={pq} onChange={e=>setPq(e.target.value)} aria-label="Пошук проєктів"/></label>
+         <label className="qm2-search"><Search size={18}/><input placeholder="Клієнт, проєкт або адреса" value={pq} onChange={e=>setPq(e.target.value)} aria-label="Пошук проєктів"/></label>
        </div>
        <div className="qm2-stats" style={{marginBottom:14}}>
          <div className="qm2-stat"><b>{n("active")}</b><span>В роботі</span></div>
@@ -1007,27 +1011,59 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
        <div className="qm2-space"/>
        {clients.length===0&&<div className="qm2-empty">Ще немає проєктів.</div>}
        {clients.length>0&&shown.length===0&&<div className="qm2-empty">Нічого не знайдено.</div>}
-       {shown.map(s=>{const t=statementTotals(s);const st=stOf(s);const m=STATUS_META[st];const start=startOf(s);const addr=findClient(clientBook,s.client,s.clientId)?.address;const pr=profitOf(s);const jr=jobRate(s);
-         const pct=t.total>0?Math.min(100,Math.round(t.paid/t.total*100)):null;
-         return <button key={s.id} className="qm2-pcard" onClick={()=>{setOpenId(s.id);setMsg("")}}>
-           <div className="qm2-pcard-top">
-             <div style={{minWidth:0,flex:1}}>
-               <h3>{s.project||"Проєкт"}</h3>
-               <div className="qm2-row-sub">{s.client||"Без імені"}</div>
-               {addr&&<div className="qm2-row-sub" style={{display:"flex",alignItems:"center",gap:4,minWidth:0}}><MapPin size={13} style={{flex:"none"}}/><span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{String(addr).trim()}</span></div>}
-             </div>
-             <Badge tone={TONE[st]}>{m.label}{st==="planned"&&start?` · з ${shortDate(start)}`:""}</Badge>
-           </div>
-           <div className="qm2-money3">
-             <div><span>Контракт</span><b>{m0(t.total)}</b></div>
-             <div><span>Отримано</span><b>{m0(t.paid)}</b></div>
-             <div><span>Залишок</span><b>{m0(t.balance)}</b></div>
-           </div>
-           {pct!==null&&<div style={{marginTop:12}}>
-             <div className="qm2-row-sub" style={{display:"flex",justifyContent:"space-between",gap:8}}><span>Оплачено{pr.cost>0&&pr.margin!==null?` · прибуток ${money0(pr.profit)} · ${pr.margin}%`:""}{st==="done"&&jr.hours>0?` · ${money0(jr.rate)}/год`:""}</span><span className="qm2-num">{pct}%</span></div>
-             <div className="qm2-progress" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}><i style={{width:`${pct}%`,background:pr.low?"var(--red)":undefined}}/></div>
-           </div>}
-         </button>})}
+       {(()=>{
+         // one stable key and colour per client: the client record's id; old records without an id fall back to the name
+         const keyOf=(x:Statement)=>{const c=findClient(clientBook,x.client,x.clientId);return c?"id:"+c.id:x.clientId?"id:"+x.clientId:"name:"+normName(x.client)};
+         const PAL=["#007AFF","#34C759","#FF9500","#AF52DE","#FF2D55","#00A3B4","#5856D6","#A2845E","#30B0C7","#D4572A"];
+         const colorOf=(k:string)=>{let h=0;for(const ch of k)h=(h*31+ch.charCodeAt(0))>>>0;return PAL[h%PAL.length]};
+         const nameOf=(x:Statement)=>findClient(clientBook,x.client,x.clientId)?.name||x.client||"Без імені";
+         const ini=(nm:string)=>nm.split(/[\s&]+/).filter(Boolean).slice(0,2).map(w=>w[0]!.toUpperCase()).join("")||"?";
+         const pins=new Set(pview.pins);
+         const togglePin=(id:string)=>savePview({...pview,pins:pins.has(id)?pview.pins.filter(x=>x!==id):[...pview.pins,id]});
+         const card=(s:Statement,withClient:boolean)=>{const t=statementTotals(s);const st=stOf(s);const m=STATUS_META[st];const start=startOf(s);const addr=findClient(clientBook,s.client,s.clientId)?.address;const pr=profitOf(s);const jr=jobRate(s);
+           const pct=t.total>0?Math.min(100,Math.round(t.paid/t.total*100)):null;const pinned=pins.has(s.id);
+           return <div key={s.id} className="qmProj" style={{["--cl" as string]:colorOf(keyOf(s))}}>
+             <button className="qm2-pcard" onClick={()=>{setOpenId(s.id);setMsg("")}}>
+               <div className="qm2-pcard-top">
+                 <div style={{minWidth:0,flex:1}}>
+                   <h3>{s.project||"Проєкт"}</h3>
+                   {withClient&&<div className="qm2-row-sub">{nameOf(s)}</div>}
+                   {addr&&<div className="qm2-row-sub" style={{display:"flex",alignItems:"center",gap:4,minWidth:0}}><MapPin size={13} style={{flex:"none"}}/><span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{String(addr).trim()}</span></div>}
+                 </div>
+                 <Badge tone={TONE[st]}>{m.label}{st==="planned"&&start?` · з ${shortDate(start)}`:""}</Badge>
+               </div>
+               <div className="qm2-money3">
+                 <div><span>Контракт</span><b>{m0(t.total)}</b></div>
+                 <div><span>Отримано</span><b>{m0(t.paid)}</b></div>
+                 <div><span>Залишок</span><b>{m0(t.balance)}</b></div>
+               </div>
+               {pct!==null&&<div style={{marginTop:8}}>
+                 <div className="qm2-row-sub" style={{display:"flex",justifyContent:"space-between",gap:8}}><span>Оплачено{pr.cost>0&&pr.margin!==null?` · прибуток ${money0(pr.profit)} · ${pr.margin}%`:""}{st==="done"&&jr.hours>0?` · ${money0(jr.rate)}/год`:""}</span><span className="qm2-num">{pct}%</span></div>
+                 <div className="qm2-progress" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}><i style={{width:`${pct}%`,background:pr.low?"var(--red)":undefined}}/></div>
+               </div>}
+             </button>
+             <button className={"qmProjPin"+(pinned?" on":"")} aria-pressed={pinned} aria-label={pinned?"Відкріпити проєкт":"Закріпити проєкт зверху"} onClick={()=>togglePin(s.id)}><Pin size={17}/></button>
+           </div>};
+         const top=shown.filter(x=>pins.has(x.id));const rest=shown.filter(x=>!pins.has(x.id));
+         const groups:{key:string;name:string;items:Statement[]}[]=[];
+         for(const x of rest){const k=keyOf(x);const g=groups.find(y=>y.key===k);if(g)g.items.push(x);else groups.push({key:k,name:nameOf(x),items:[x]})}
+         groups.sort((a,b)=>ORDER[stOf(a.items[0])]-ORDER[stOf(b.items[0])]||a.name.localeCompare(b.name));
+         return <>
+           {clients.length>0&&<div style={{marginBottom:12}}><Segmented label="Вигляд списку" value={pview.mode} onChange={v=>savePview({...pview,mode:v})} options={[{value:"client",label:"За клієнтами"},{value:"all",label:"Усі проєкти"}]}/></div>}
+           {top.length>0&&<><div className="qmProjHead"><Pin size={15}/>Закріплені</div>{top.map(x=>card(x,true))}</>}
+           {pview.mode==="all"?<>{top.length>0&&rest.length>0&&<div className="qmProjHead">Решта проєктів</div>}{rest.map(x=>card(x,true))}</>
+           :groups.map(g=>{const allOf=clients.filter(x=>keyOf(x)===g.key);const owed=allOf.reduce((a,x)=>{const bal=statementTotals(x).balance;return a+(bal>0.005?bal:0)},0);
+             // open unless folded by hand; a client whose listed projects are all finished starts folded; a search opens everything
+             const folded=qq?false:(g.key in pview.fold?pview.fold[g.key]:g.items.every(x=>stOf(x)==="done"));const cnt=g.items.length;
+             return <div key={g.key} className="qmProjGroup" style={{["--cl" as string]:colorOf(g.key)}}>
+               <button className="qmProjClient" aria-expanded={!folded} onClick={()=>savePview({...pview,fold:{...pview.fold,[g.key]:!folded}})}>
+                 <span className="qmProjAv" aria-hidden>{ini(g.name)}</span>
+                 <span style={{flex:1,minWidth:0}}><b>{g.name}</b><span className="qm2-row-sub" style={{display:"block"}}>{cnt} {cnt===1?"проєкт":cnt<5?"проєкти":"проєктів"} · {owed>0.005?`залишок ${m0(owed)}`:"усе оплачено"}</span></span>
+                 <ChevronRight size={20} className="qm2-chev" style={{transform:folded?undefined:"rotate(90deg)"}}/>
+               </button>
+               {!folded&&g.items.map(x=>card(x,false))}
+             </div>})}
+         </>})()}
 
        <h2 className="qm2-h2">Інструменти</h2>
        {list.some(x=>!x.own)&&<div className="qmh-legacy"><VoiceLog list={list} onApply={applyVoice}/></div>}

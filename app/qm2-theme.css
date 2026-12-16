@@ -375,3 +375,18 @@ main.shared .invCard > .invBody > :first-child { border-top: 0; }
 .shell.app.apple .qmSchedMore { padding: 0 16px 10px 38px; }
 .shell.app.apple .qmSchedMore p { margin: 0 0 6px; font-size: 15px; overflow-wrap: anywhere; }
 .shell.app.apple .qmSchedMore .qm2-ghost { padding: 0; }
+
+/* ---- Projects list: client groups, client colour, pin ---- */
+.shell.app.apple .qmProj { position: relative; }
+.shell.app.apple .qmProj .qm2-pcard { width: 100%; text-align: left; padding: 12px 14px 12px 18px; margin-bottom: 8px; position: relative; overflow: hidden; }
+.shell.app.apple .qmProj .qm2-pcard::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--cl); }
+.shell.app.apple .qmProj .qm2-pcard-top { padding-right: 34px; }
+.shell.app.apple .qmProj .qm2-money3 { margin-top: 8px; }
+.shell.app.apple .qmProjPin { position: absolute; top: 2px; right: 2px; width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; color: var(--text-3); opacity: .55; }
+.shell.app.apple .qmProjPin.on { color: var(--accent-text); opacity: 1; }
+.shell.app.apple .qmProjPin.on svg { fill: currentColor; }
+.shell.app.apple .qmProjHead { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--text-2); text-transform: uppercase; letter-spacing: .04em; margin: 6px 4px 8px; }
+.shell.app.apple .qmProjGroup { margin-bottom: 6px; }
+.shell.app.apple .qmProjClient { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; min-height: 56px; padding: 6px 2px; }
+.shell.app.apple .qmProjClient b { display: block; font-size: 20px; font-weight: 700; letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shell.app.apple .qmProjAv { width: 40px; height: 40px; border-radius: 50%; flex: none; display: inline-flex; align-items: center; justify-content: center; background: var(--cl); color: #fff; font-weight: 600; font-size: 15px; }
