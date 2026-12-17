@@ -6,7 +6,7 @@
 // so it compares directly with the price list; `charged` is what the client's line really carried per unit.
 import type {SavedCalc} from "./calcTypes";
 import type {PriceRule} from "./types";
-import type {Statement} from "./statement";
+import {statementStatus,type Statement} from "./statement";
 import {computeCalcLine,computeCalcTotals} from "./calcEngine";
 import {findCalcFor} from "./priceHistory";
 
@@ -33,6 +33,12 @@ const r2=(n:number)=>Math.round((Number(n)||0)*100)/100;
 const norm=(x:unknown)=>String(x||"").trim().toLowerCase();
 export const rateKey=(taskId:string,unit:unknown)=>taskId+"|"+String(unit||"");
 
+/** Finished by the app's own rule (lib/statement.ts). Older or partial records may lack some lists: they are read as empty,
+ *  and a record that still cannot be totalled counts as finished only when it says so itself. */
+function isDone(st:Statement):boolean{
+  try{return statementStatus({...st,labor:st.labor||[],receipts:st.receipts||[],payments:st.payments||[]} as Statement)==="done"}
+  catch{return st.status==="done"}
+}
 const RANK:Record<RateStage,number>={draft:0,sent:1,project:2,done:3};
 /** «Kitchen (copy) (copy)» is the same job as «Kitchen»: the app's own "duplicate" adds that suffix. */
 const baseProject=(x:unknown)=>norm(x).replace(/(\s*\((copy|копія)\))+$/g,"").trim();
@@ -56,7 +62,8 @@ export function rateObservations(saved:SavedCalc[],opt:{excludeId?:string|null;s
   for(const st of opt.statements||[]){
     const c=findCalcFor(st,all);if(!c)continue;
     linked.add(c.id);
-    const v:RateStage=st.status==="done"?"done":"project";
+    // the same status the rest of the app shows: explicit "done", or automatic when the project is fully paid
+    const v:RateStage=isDone(st)?"done":"project";
     if(RANK[v]>RANK[stage.get(c.id)||"draft"])stage.set(c.id,v);
   }
   // Copy group: `copyOf` names the estimate the chain of copies started from. It is an id only — the group stays

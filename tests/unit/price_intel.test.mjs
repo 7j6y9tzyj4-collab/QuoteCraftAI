@@ -71,6 +71,14 @@ pr = rateProposals(rateObservations(mixed), prices);
 t(pr.length === 1 && pr[0].suggested === 20, "the suggestion is the rate he typed (20), never the blend (15)");
 t(rateObservations([est("n", [li("tile", 10, 10)])])[0].ownBase === null, "no hand-typed line: no evidence");
 
+// "done" follows the app's effective status: a fully paid project with no manual status is finished too
+const paid = { id: "sp", client: "client a", project: "job a", calcId: "a", labor: [{ id: "l1", name: "x", amount: 1000 }], payments: [{ id: "p1", date: "12/01/2026", amount: 1000 }] };
+t(rateObservations([saved[0]], { statements: [paid] })[0].stage === "done", "fully paid project without a manual status: done");
+t(rateObservations([saved[0]], { statements: [{ ...paid, payments: [{ id: "p1", date: "12/01/2026", amount: 400 }] }] })[0].stage === "project", "partly paid project: still a project");
+t(rateObservations([saved[0]], { statements: [{ ...paid, status: "active" }] })[0].stage === "project", "an explicit status wins over the automatic one");
+const pv1 = { ...saved[0], id: "pv1", client: "ver", project: "Same", updatedAt: "2026-03-01" }, pv2 = { ...pv1, id: "pv2", shareToken: "tok", updatedAt: "2026-09-01" };
+t(rateObservations([pv1, pv2], { statements: [{ ...paid, id: "sv", client: "ver", project: "Same", calcId: "pv1" }] })[0].estimateId === "pv1", "of two versions the one whose project is finished and paid is the one kept");
+
 // --- history stats
 let intel = rateIntel(obs, prices).get("tile|sqft");
 t(intel.current === 10 && intel.count === 3 && intel.median === 13.5 && intel.min === 13 && intel.max === 14 && intel.enough, "current, median, range, count");
