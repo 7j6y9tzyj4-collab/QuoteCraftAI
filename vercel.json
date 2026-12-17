@@ -1,4 +1,12 @@
 {
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "git": {
+    "deploymentEnabled": {
+      "**": false,
+      "main": true,
+      "redesign-v2": true
+    }
+  },
   "crons": [
     {
       "path": "/api/cron/backup",
