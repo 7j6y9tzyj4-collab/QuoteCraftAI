@@ -79,6 +79,19 @@ t(rateObservations([saved[0]], { statements: [{ ...paid, status: "active" }] })[
 const pv1 = { ...saved[0], id: "pv1", client: "ver", project: "Same", updatedAt: "2026-03-01" }, pv2 = { ...pv1, id: "pv2", shareToken: "tok", updatedAt: "2026-09-01" };
 t(rateObservations([pv1, pv2], { statements: [{ ...paid, id: "sv", client: "ver", project: "Same", calcId: "pv1" }] })[0].estimateId === "pv1", "of two versions the one whose project is finished and paid is the one kept");
 
+// what the status changes downstream: only WHICH version of a job is counted — never the numbers of other jobs
+const mk = (id, client, project, rate, d, x = {}) => ({ id, client, project, items: [own("tile", 10, rate)], updatedAt: d, locationMultiplier: 1, ...x });
+const base3 = [mk("m1", "c1", "p1", 13, "2026-01-01"), mk("m2", "c2", "p2", 14, "2026-02-01")];
+const vOld = mk("v-old", "c3", "p3", 13.5, "2026-03-01"), vNew = mk("v-new", "c3", "p3", 30, "2026-09-01");   // same job: the agreed version and a later draft
+const paidFor = id => ({ ...paid, id: "s-" + id, client: "c3", project: "p3", calcId: id });
+const noSt = rateIntel(rateObservations([...base3, vOld, vNew]), prices).get("tile|sqft");
+const withSt = rateIntel(rateObservations([...base3, vOld, vNew], { statements: [paidFor("v-old")] }), prices).get("tile|sqft");
+t(noSt.count === 3 && withSt.count === 3, "the status never changes how many jobs are counted");
+t(noSt.max === 30 && withSt.max === 14 && withSt.median === 13.5 && withSt.byStage.done === 1, "the finished, paid version supplies the rate: median and range come from what was really charged");
+t(!rateProposals(rateObservations([...base3, vOld, vNew]), prices).length && rateProposals(rateObservations([...base3, vOld, vNew], { statements: [paidFor("v-old")] }), prices)[0].suggested === 13.5, "…and the suggestion follows: the later unpaid draft at 30 no longer blocks or distorts it");
+const single = [...base3, vOld];
+t(JSON.stringify(rateProposals(rateObservations(single), prices).map(x => x.suggested)) === JSON.stringify(rateProposals(rateObservations(single, { statements: [paidFor("v-old")] }), prices).map(x => x.suggested)) && rateIntel(rateObservations(single), prices).get("tile|sqft").median === rateIntel(rateObservations(single, { statements: [paidFor("v-old")] }), prices).get("tile|sqft").median, "with one version per job the status changes only the label, not the median or the suggestion");
+
 // --- history stats
 let intel = rateIntel(obs, prices).get("tile|sqft");
 t(intel.current === 10 && intel.count === 3 && intel.median === 13.5 && intel.min === 13 && intel.max === 14 && intel.enough, "current, median, range, count");
