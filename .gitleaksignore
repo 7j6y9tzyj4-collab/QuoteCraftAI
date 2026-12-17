@@ -1,0 +1,8 @@
+# Known test fixtures only (verified 2026-12-11): fake Stripe key and a dummy JWT in a redaction test, and a
+# self-signed TLS test key that was removed from the tree. One line = one gitleaks fingerprint.
+# Never add a real secret here: rotate it and remove it from history instead.
+3c3da639e2d1e019b3133640a5ecbac18b1839cb:tests/unit/redact_merge.test.mjs:jwt:3
+3c3da639e2d1e019b3133640a5ecbac18b1839cb:tests/unit/redact_merge.test.mjs:stripe-access-token:3
+65482841890325f853f6a23514c6a16b8d86de60:tests/fixtures/test.key:private-key:1
+d5de7744315feaaefba8e24c51fc2409a488f423:tests/unit/redact_merge.test.mjs:jwt:3
+d5de7744315feaaefba8e24c51fc2409a488f423:tests/unit/redact_merge.test.mjs:stripe-access-token:3

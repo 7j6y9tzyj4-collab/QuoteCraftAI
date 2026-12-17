@@ -45,14 +45,14 @@ export default function VoiceLog({list,onApply}:{list:Statement[];onApply:(acts:
       const res=await fetch("/api/voice-log",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:t,today,projects})});
       const j=await res.json();if(!res.ok)throw new Error(j?.error||"AI error");
       const a=(j.actions||[]).filter((x:VoiceAction)=>x.type==="hours"?x.hours>0:x.amount!==0).map((x:VoiceAction)=>({...x,on:true}));
-      if(!a.length){setMsg("Не знайшов, що записати. Скажи, наприклад: «Uzma камін, 8 годин сьогодні».");setActs(null)}else setActs(a);
+      if(!a.length){setMsg("Не знайшов, що записати. Скажи, наприклад: «Emma камін, 8 годин сьогодні».");setActs(null)}else setActs(a);
     }catch(e){setMsg(e instanceof Error?e.message:String(e))}finally{setBusy("")}
   }
   const patch=(i:number,p:Partial<VoiceAction>)=>setActs(a=>a&&a.map((x,k)=>k===i?{...x,...p}:x));
   const label=(id:string)=>projects.find(p=>p.id===id)?.label||"?";
   return <div style={{marginTop:12,padding:12,borderRadius:16,background:"#f5f8ff",border:"1px solid #c7d7fe"}}>
     <b>🎤 Записати голосом</b>
-    <small className="muted" style={{display:"block",margin:"2px 0 8px"}}>«Uzma камін 8 годин сьогодні» · «чек Menards 63 долари на камін» · «Kalin заплатив 2200 зелле»</small>
+    <small className="muted" style={{display:"block",margin:"2px 0 8px"}}>«Emma камін 8 годин сьогодні» · «чек Menards 63 долари на камін» · «Liam заплатив 2200 зелле»</small>
     <div style={{display:"flex",gap:6}}>
       <button className={rec?"primary":"secondary"} style={{flex:"none",minWidth:96,background:rec?"#d92d20":undefined}} disabled={!!busy} onClick={()=>rec?mr.current?.stop():start()}>{rec?"⏹ Стоп":"🎤 Говорити"}</button>
       <input value={text} onChange={e=>setText(e.target.value)} placeholder="або напиши тут" onKeyDown={e=>{if(e.key==="Enter")void parse()}} style={{flex:1}}/>
