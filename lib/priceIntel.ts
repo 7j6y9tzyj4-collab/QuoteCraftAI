@@ -9,6 +9,7 @@ import type {PriceRule} from "./types";
 import {statementStatus,type Statement} from "./statement";
 import {computeCalcLine,computeCalcTotals} from "./calcEngine";
 import {findCalcFor} from "./priceHistory";
+import {tierItems,inTier} from "./tiers";
 
 export type RateStage="draft"|"sent"|"project"|"done";
 export type RateObs={
@@ -42,6 +43,18 @@ export const rateKey=(taskId:string,unit:unknown)=>taskId+"|"+String(unit||"");
 function isDone(st:Statement):boolean{
   try{return statementStatus({...st,labor:st.labor||[],receipts:st.receipts||[],payments:st.payments||[]} as Statement)==="done"}
   catch{return st.status==="done"}
+}
+/** The lines that really stand for the job's price in an estimate with Good / Better / Best.
+ *  • a variant is chosen → that variant's lines, through the app's own `tierItems` (lib/tiers.ts);
+ *  • no variant chosen yet → only the lines present in all three: lines that belong to some variants are mutually
+ *    exclusive alternatives, and an alternative nobody picked is not a pricing habit;
+ *  • no variants → all lines. */
+export function evidenceItems(s:SavedCalc){
+  const items=s.items||[];const t=s.tiers;
+  if(!t||!t.enabled)return items;
+  const c=t.chosen;
+  if(typeof c==="number"&&c>=0&&c<=2)return tierItems(items,t,c);
+  return items.filter(li=>inTier(li,0)&&inTier(li,1)&&inTier(li,2));
 }
 const RANK:Record<RateStage,number>={draft:0,sent:1,project:2,done:3};
 /** «Kitchen (copy) (copy)» is the same job as «Kitchen»: the app's own "duplicate" adds that suffix. */
@@ -100,7 +113,8 @@ export function rateObservations(saved:SavedCalc[],opt:{excludeId?:string|null;s
   for(const s of picked){
     const loc=s.locationMultiplier??1,fin=s.includeFinish!==false;
     const agg=new Map<string,{qty:number;base:number;labor:number;own:boolean;min:boolean;uq:number;ub:number;oq:number;ob:number;name:string;taskId:string;unit:string}>();
-    for(const li of s.items||[]){
+    const items=evidenceItems(s);
+    for(const li of items){
       const qty=Number(li.quantity)||0;
       if(!li.taskId||li.taskId==="CUSTOM"||qty<=0||li.optional)continue;
       const c=computeCalcLine(li,loc,fin);
@@ -115,7 +129,7 @@ export function rateObservations(saved:SavedCalc[],opt:{excludeId?:string|null;s
       agg.set(k,x);
     }
     if(!agg.size)continue;
-    const t=computeCalcTotals(s.items||[],loc,fin);const v=Math.max(0,Number(s.discountValue)||0);
+    const t=computeCalcTotals(items,loc,fin);const v=Math.max(0,Number(s.discountValue)||0);
     const disc=t.labor>0?Math.min(s.discountType==="amount"?v:t.labor*v/100,t.labor)/t.labor:0;
     for(const [key,x] of agg)out.push({key,taskId:x.taskId,unit:x.unit,name:x.name,estimateId:s.id,date:String(s.updatedAt||""),client:s.client||"",project:s.project||"",
       base:r2(x.uq>0?x.ub/x.uq:x.base/x.qty),charged:r2(x.labor/x.qty),own:x.own,ownBase:x.oq>0?r2(x.ob/x.oq):null,minTopUp:x.uq===0,minPartial:x.min&&x.uq>0,discount:Math.round(disc*1000)/1000,stage:stage.get(s.id)||"draft"});

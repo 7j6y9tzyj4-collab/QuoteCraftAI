@@ -101,6 +101,27 @@ const allMin = ["y1", "y2", "y3"].map(id => est(id, [own("tile", 1, 13, { minPri
 t(rateObservations(allMin).every(x => x.minTopUp && !x.minPartial) && !rateIntel(rateObservations(allMin), prices).get("tile|sqft").enough && !rateProposals(rateObservations(allMin), prices).length, "when every line was decided by a minimum price: no median and no suggestion — again the same answer in both places");
 for (const set of [mixMin, allMin, mixed, saved]) { const ob = rateObservations(set), it = rateIntel(ob, prices).get("tile|sqft"); t(!rateProposals(ob, prices).length || (it.enough && it.median !== null), "a suggestion never appears where the history says there is not enough data"); }
 
+// --- Good / Better / Best: only the variant the client chose is evidence
+const T = (chosen) => ({ enabled: true, names: ["Good", "Better", "Best"], mult: [1, 1.4, 2], ...(chosen === undefined ? {} : { chosen }) });
+const tiered = (id, chosen) => est(id, [own("tile", 10, 10, { tiers: [0] }), own("tile", 10, 15, { tiers: [1] }), own("tile", 10, 20, { tiers: [2] }), own("paint", 100, 3)], { tiers: T(chosen) });
+const pricesT = [{ id: "tile", name: "Tile floor", aliases: [], unit: "sqft", rate: 12 }, { id: "paint", name: "Paint", aliases: [], unit: "sqft", rate: 2 }];
+for (const [c, rate] of [[0, 10], [1, 15], [2, 20]]) {
+  const ob = rateObservations(["t1", "t2", "t3"].map(id => tiered(id + c, c)));
+  const it = rateIntel(ob, pricesT).get("tile|sqft"), pp = rateProposals(ob, pricesT).find(x => x.taskId === "tile");
+  t(it.count === 3 && it.median === rate && it.min === rate && it.max === rate, `variant ${c} chosen: history shows only its rate (${rate}), not a blend`);
+  t(pp && pp.suggested === rate, `variant ${c} chosen: the suggestion is ${rate}`);
+}
+const noPick = rateObservations(["n1", "n2", "n3"].map(id => tiered(id, undefined)));
+t(!noPick.some(x => x.taskId === "tile") && !rateProposals(noPick, pricesT).some(x => x.taskId === "tile"), "no variant chosen: mutually exclusive rates are not used at all — no history entry, no suggestion");
+t(noPick.filter(x => x.taskId === "paint").length === 3 && rateProposals(noPick, pricesT).find(x => x.taskId === "paint").suggested === 3, "…while a line present in all three variants still counts");
+const offT = rateObservations(["o1", "o2", "o3"].map(id => ({ ...tiered(id, 1), tiers: { ...T(1), enabled: false } })));
+t(rateIntel(offT, pricesT).get("tile|sqft").median === 15 && rateIntel(offT, pricesT).get("tile|sqft").count === 3, "variants switched off: the estimate is read as an ordinary one (all lines)");
+t(rateObservations([{ ...tiered("bad", 7) }]).every(x => x.taskId !== "tile"), "an invalid chosen index is treated as «not chosen»");
+const disc = rateObservations([est("d1", [own("tile", 10, 10, { tiers: [0] }), own("tile", 10, 30, { tiers: [2] })], { tiers: T(0), discountType: "amount", discountValue: 50 })])[0];
+t(disc.base === 10 && disc.discount === 0.5, "the discount share is taken against the chosen variant's labor, not all variants together");
+const matOnly = rateObservations([est("mm", [own("tile", 10, 10, { materialRate: 5 })], { tiers: T(2) })])[0];
+t(matOnly.base === 10 && matOnly.charged === 10, "the variant multiplier touches materials only; the labor rate is unchanged");
+
 // --- history stats
 let intel = rateIntel(obs, prices).get("tile|sqft");
 t(intel.current === 10 && intel.count === 3 && intel.median === 13.5 && intel.min === 13 && intel.max === 14 && intel.enough, "current, median, range, count");
