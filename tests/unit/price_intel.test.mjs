@@ -92,6 +92,15 @@ t(!rateProposals(rateObservations([...base3, vOld, vNew]), prices).length && rat
 const single = [...base3, vOld];
 t(JSON.stringify(rateProposals(rateObservations(single), prices).map(x => x.suggested)) === JSON.stringify(rateProposals(rateObservations(single, { statements: [paidFor("v-old")] }), prices).map(x => x.suggested)) && rateIntel(rateObservations(single), prices).get("tile|sqft").median === rateIntel(rateObservations(single, { statements: [paidFor("v-old")] }), prices).get("tile|sqft").median, "with one version per job the status changes only the label, not the median or the suggestion");
 
+// history and suggestions read the same evidence: a job with one line priced by its rate and one decided by a minimum price
+const mixMin = ["x1", "x2", "x3"].map(id => est(id, [own("tile", 10, 13), li("tile", 1, 10, { minPrice: 900 })]));
+const mmObs = rateObservations(mixMin), mmIntel = rateIntel(mmObs, prices).get("tile|sqft"), mmProp = rateProposals(mmObs, prices);
+t(mmObs.every(x => x.base === 13 && x.ownBase === 13 && !x.minTopUp && x.minPartial), "the line decided by a minimum price is left out of the rate; the other line still counts");
+t(mmIntel.enough && mmIntel.median === 13 && mmIntel.minTopUps === 0 && mmProp.length === 1 && mmProp[0].suggested === 13, "history shows a median of 13 from three estimates and the suggestion says 13: no contradiction");
+const allMin = ["y1", "y2", "y3"].map(id => est(id, [own("tile", 1, 13, { minPrice: 900 }), li("tile", 1, 10, { minPrice: 900 })]));
+t(rateObservations(allMin).every(x => x.minTopUp && !x.minPartial) && !rateIntel(rateObservations(allMin), prices).get("tile|sqft").enough && !rateProposals(rateObservations(allMin), prices).length, "when every line was decided by a minimum price: no median and no suggestion — again the same answer in both places");
+for (const set of [mixMin, allMin, mixed, saved]) { const ob = rateObservations(set), it = rateIntel(ob, prices).get("tile|sqft"); t(!rateProposals(ob, prices).length || (it.enough && it.median !== null), "a suggestion never appears where the history says there is not enough data"); }
+
 // --- history stats
 let intel = rateIntel(obs, prices).get("tile|sqft");
 t(intel.current === 10 && intel.count === 3 && intel.median === 13.5 && intel.min === 13 && intel.max === 14 && intel.enough, "current, median, range, count");

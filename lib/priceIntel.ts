@@ -14,7 +14,9 @@ export type RateStage="draft"|"sent"|"project"|"done";
 export type RateObs={
   key:string;taskId:string;unit:string;name:string;
   estimateId:string;date:string;client:string;project:string;
-  /** labor rate per unit before difficulty and region (qty-weighted inside one estimate) */
+  /** labor rate per unit before difficulty and region, qty-weighted inside one estimate. Lines where a minimum
+   *  price decided the total are left out of it whenever the job also has a line priced by its rate; when every
+   *  line was decided by a minimum price the plain average is kept and `minTopUp` is set. */
   base:number;
   /** labor the line carried per unit: difficulty, region and minimum-price top-up included, discount not */
   charged:number;
@@ -23,8 +25,10 @@ export type RateObs={
   /** the hand-typed rate itself (lines typed by hand only, qty-weighted; lines decided by a minimum price left out);
    *  null when no line of this job was typed by hand. Suggestions rest on this, never on a mix with automatic lines. */
   ownBase:number|null;
-  /** a minimum job price topped the line up, so the rate did not decide the price */
+  /** every line of this job was decided by a minimum price, so there is no rate to learn from here */
   minTopUp:boolean;
+  /** some lines (not all) were decided by a minimum price; they are left out of `base` */
+  minPartial:boolean;
   /** estimate-level discount on labor, 0..1 */
   discount:number;
   stage:RateStage;
@@ -95,7 +99,7 @@ export function rateObservations(saved:SavedCalc[],opt:{excludeId?:string|null;s
   const out:RateObs[]=[];
   for(const s of picked){
     const loc=s.locationMultiplier??1,fin=s.includeFinish!==false;
-    const agg=new Map<string,{qty:number;base:number;labor:number;own:boolean;min:boolean;oq:number;ob:number;name:string;taskId:string;unit:string}>();
+    const agg=new Map<string,{qty:number;base:number;labor:number;own:boolean;min:boolean;uq:number;ub:number;oq:number;ob:number;name:string;taskId:string;unit:string}>();
     for(const li of s.items||[]){
       const qty=Number(li.quantity)||0;
       if(!li.taskId||li.taskId==="CUSTOM"||qty<=0||li.optional)continue;
@@ -104,8 +108,9 @@ export function rateObservations(saved:SavedCalc[],opt:{excludeId?:string|null;s
       const diff=(li.difficultyMultipliers&&li.difficultyMultipliers[li.difficulty])||1;
       const plain=qty*(Number(li.laborRate)||0)*diff*(Number(loc)||1);const topped=c.labor>plain+0.005;
       const k=rateKey(li.taskId,li.unit);
-      const x=agg.get(k)||{qty:0,base:0,labor:0,own:false,min:false,oq:0,ob:0,name:li.name||"",taskId:li.taskId,unit:String(li.unit||"")};
+      const x=agg.get(k)||{qty:0,base:0,labor:0,own:false,min:false,uq:0,ub:0,oq:0,ob:0,name:li.name||"",taskId:li.taskId,unit:String(li.unit||"")};
       x.qty+=qty;x.base+=qty*(Number(li.laborRate)||0);x.labor+=c.labor;x.own=x.own||!!li.laborOwn;x.min=x.min||topped;
+      if(!topped&&Number(li.laborRate)>0){x.uq+=qty;x.ub+=qty*Number(li.laborRate)}
       if(li.laborOwn&&!topped&&Number(li.laborRate)>0){x.oq+=qty;x.ob+=qty*Number(li.laborRate)}
       agg.set(k,x);
     }
@@ -113,7 +118,7 @@ export function rateObservations(saved:SavedCalc[],opt:{excludeId?:string|null;s
     const t=computeCalcTotals(s.items||[],loc,fin);const v=Math.max(0,Number(s.discountValue)||0);
     const disc=t.labor>0?Math.min(s.discountType==="amount"?v:t.labor*v/100,t.labor)/t.labor:0;
     for(const [key,x] of agg)out.push({key,taskId:x.taskId,unit:x.unit,name:x.name,estimateId:s.id,date:String(s.updatedAt||""),client:s.client||"",project:s.project||"",
-      base:r2(x.base/x.qty),charged:r2(x.labor/x.qty),own:x.own,ownBase:x.oq>0?r2(x.ob/x.oq):null,minTopUp:x.min,discount:Math.round(disc*1000)/1000,stage:stage.get(s.id)||"draft"});
+      base:r2(x.uq>0?x.ub/x.uq:x.base/x.qty),charged:r2(x.labor/x.qty),own:x.own,ownBase:x.oq>0?r2(x.ob/x.oq):null,minTopUp:x.uq===0,minPartial:x.min&&x.uq>0,discount:Math.round(disc*1000)/1000,stage:stage.get(s.id)||"draft"});
   }
   return out.sort((a,b)=>b.date.localeCompare(a.date));
 }

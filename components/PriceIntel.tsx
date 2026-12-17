@@ -73,7 +73,7 @@ export function RateProposalCard({p,en,busy,onAccept,onReject}:{p:RateProposal;e
 
 function ObsRow({o,en}:{o:RateObs;en?:boolean}){
   const T=PI_TEXT[en?"en":"uk"];
-  const tags=[o.own?T.own:"",o.charged!==o.base&&!o.minTopUp?T.inLine(usd(o.charged)):"",o.minTopUp?T.minPrice:"",o.discount>0?T.discount(Math.round(o.discount*100)):"",T.stage[o.stage]].filter(Boolean);
+  const tags=[o.own?T.own:"",o.charged!==o.base&&!o.minTopUp&&!o.minPartial?T.inLine(usd(o.charged)):"",o.minTopUp||o.minPartial?T.minPrice:"",o.discount>0?T.discount(Math.round(o.discount*100)):"",T.stage[o.stage]].filter(Boolean);
   return <li><span><b>{[o.client,o.project].filter(Boolean).join(" — ")||T.untitled}</b><small>{day(o.date)} · {tags.join(" · ")}</small></span><em>{usd(o.base)}</em></li>;
 }
 
