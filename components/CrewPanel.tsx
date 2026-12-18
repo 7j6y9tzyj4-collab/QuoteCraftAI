@@ -7,6 +7,7 @@ import DateInput from "@/components/DateInput";
 import {useState} from "react";
 import {Clock,Banknote,CirclePlus,UserPlus,ChevronRight} from "lucide-react";
 import {Row,Badge,Avatar,Segmented} from "@/components/qm2/ui";
+import {teamLink} from "@/lib/laborPlan";
 
 const money=(n:number)=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(n||0);
 const today=()=>new Date().toLocaleDateString("en-US",{month:"2-digit",day:"2-digit",year:"numeric"});
@@ -16,7 +17,7 @@ const uid=()=>crypto.randomUUID();
 export default function CrewPanel({st,all,onPatch,forceOpen=false,apple=false,team=[]}:{st:Statement;all:Statement[];onPatch:(p:Partial<Statement>)=>void;forceOpen?:boolean;apple?:boolean;/** planning crew from settings (unique ids) */team?:{id:string;name:string;self:boolean;rate:number}[]}){
   const crew=st.crew||[];const log=st.workLog||[];const pay=st.payouts||[];
   const [open,toggle]=useFold("crew",false);
-  const [openId,setOpenId]=useState("");const [who,setWho]=useState<string>("all");
+  const [openId,setOpenId]=useState("");const [teamMsg,setTeamMsg]=useState("");const [who,setWho]=useState<string>("all");
   const sm=crewSummary(st);
   // ставка: беремо з інших проєктів, де вже є людина з таким ім'ям
   const knownRate=(name:string)=>{
@@ -31,10 +32,12 @@ export default function CrewPanel({st,all,onPatch,forceOpen=false,apple=false,te
   };
   // a person from the planning crew: linked by its id (teamId), so plan vs fact can match him even when names repeat
   const addFromTeam=(m:{id:string;name:string;self:boolean;rate:number})=>{
-    if(crew.some(c=>c.teamId===m.id))return;
-    const same=crew.find(c=>!c.teamId&&(m.self?c.self:c.name.trim().toLowerCase()===m.name.trim().toLowerCase()));
-    if(same){onPatch({crew:crew.map(c=>c.id===same.id?{...c,teamId:m.id}:c)});return}
-    onPatch({crew:[...crew,{id:uid(),name:m.name,rate:m.self?0:(m.rate||knownRate(m.name)),self:m.self,teamId:m.id}]});
+    const r=teamLink(crew,m);
+    // two or more unlinked people match: never guess — the owner links the right one in that person's card
+    if(r.kind==="ambiguous"){setTeamMsg(`Кілька людей з ім'ям «${m.name}». Відкрий потрібну людину і вибери «Бригада».`);return}
+    setTeamMsg("");
+    if(r.kind==="link")onPatch({crew:crew.map(c=>c.id===r.id?{...c,teamId:m.id}:c)});
+    else if(r.kind==="add")onPatch({crew:[...crew,{id:uid(),name:m.name,rate:r.rate,self:m.self,teamId:m.id}]});
   };
   const teamToAdd=team.filter(m=>m.name.trim()&&!crew.some(c=>c.teamId===m.id));
   const setCrew=(id:string,p:Partial<CrewMember>)=>onPatch({crew:crew.map(c=>c.id===id?{...c,...p}:c)});
@@ -102,6 +105,11 @@ export default function CrewPanel({st,all,onPatch,forceOpen=false,apple=false,te
           </button>
           {on&&<div className="qmPayForm qmh-legacy">
             <input placeholder={c.self?"Я":"Ім'я помічника"} value={c.name} onChange={e=>setCrew(c.id,{name:e.target.value})}/>
+            {team.length>0&&<label style={{gridColumn:"1 / -1",display:"grid",gap:4,fontSize:13,color:"#636366"}}>Бригада (для плану й факту)
+              <select value={c.teamId||""} onChange={e=>{const v=e.target.value;if(v&&crew.some(x=>x.id!==c.id&&x.teamId===v))return;setCrew(c.id,{teamId:v||undefined});setTeamMsg("")}}>
+                <option value="">— не пов'язано —</option>
+                {team.filter(m=>!!m.self===!!c.self).map(m=><option key={m.id} value={m.id} disabled={crew.some(x=>x.id!==c.id&&x.teamId===m.id)}>{m.name||"?"}{m.self?" (я)":m.rate?` · $${m.rate}/год`:""}</option>)}
+              </select></label>}
             <input type="number" inputMode="decimal" min="0" step="0.5" placeholder="$/год" value={c.rate||""} onChange={e=>setCrew(c.id,{rate:Math.max(0,Number(e.target.value)||0)})}/>
             {!r.self&&<small style={{gridColumn:"1 / -1",color:"#636366",fontSize:14,lineHeight:1.4}}>За роботу {money(r.accrued)}{r.reimb>0?` + за чеки з його картки ${money(r.reimb)}`:""}{r.paid>0?` − виплачено ${money(r.paid)}`:""} = {r.owed<-0.005?"переплачено":"винен"} {money(Math.abs(r.owed))}</small>}
             {usedIds.has(c.id)?<small style={{gridColumn:"1 / -1",color:"#8E8E93",fontSize:13}}>Є записи годин або виплат — спершу видали їх, тоді можна прибрати людину.</small>
@@ -110,6 +118,7 @@ export default function CrewPanel({st,all,onPatch,forceOpen=false,apple=false,te
         </div>})}
         {crew.length===0&&<Row icon={<UserPlus size={18}/>} iconBg="#007AFF" title="Додати себе" onClick={()=>addPerson("Я",true)} chevron={false}/>}
         <Row icon={<UserPlus size={18}/>} iconBg="#34C759" title="Додати людину" onClick={()=>{const id=uid();onPatch({crew:[...crew,{id,name:"",rate:0}]});setOpenId(id)}} chevron={false}/>
+        {teamMsg&&<small style={{display:"block",color:"#9A5700",padding:"4px 16px"}}>{teamMsg}</small>}
         {teamToAdd.map(m=><Row key={"t"+m.id} icon={<UserPlus size={18}/>} iconBg="#34C759" title={`З бригади: ${m.name}`} sub={m.self?"це я":m.rate?`$${m.rate}/год`:undefined} onClick={()=>addFromTeam(m)} chevron={false}/>)}
         {suggest.map(n=><Row key={n} icon={<UserPlus size={18}/>} iconBg="#8E8E93" title={`Додати: ${n}`} sub={knownRate(n)?`$${knownRate(n)}/год, як на інших проєктах`:undefined} onClick={()=>addPerson(n)} chevron={false}/>)}
       </div>

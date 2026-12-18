@@ -76,4 +76,13 @@ eq(L.cleanTeam([{id:"a",name:"X",rate:30},{id:"a",name:"dup"},{name:"no id"}]).l
     locationMultiplier:1,hoursPlan:L.makeCrewPlan([me(10,10),andriy(10,8)])},{prefs:P,finished:{median:null,n:0,from:"",to:""}}).find(x=>x.code==="owner-below-target");
   eq([c.v.perHour,c.v.perDay,c.v.targetDay],[32,320,600],"day target uses my 10 h (not the 9 h crew average)");
 }
+// Codex round 2: linking project crew to the planning crew
+{
+  const A={id:"andriy",name:"Андрій",self:false,rate:35},Z={id:"z",name:"Zero",self:false,rate:0};
+  eq(L.teamLink([{id:"1",name:"Андрій"},{id:"2",name:"Андрій"}],A),{kind:"ambiguous"},"two unlinked «Андрій» → owner chooses");
+  eq(L.teamLink([{id:"1",name:"Андрій"}],A),{kind:"link",id:"1"},"one match → link it");
+  eq(L.teamLink([{id:"1",name:"Андрій",teamId:"andriy"}],A),{kind:"exists"},"already linked");
+  eq(L.teamLink([],Z),{kind:"add",rate:0},"a zero planning rate stays 0");
+  eq(L.teamLink([{id:"m",name:"Vasyl",self:true}],{id:"me",name:"Я",self:true,rate:0}),{kind:"link",id:"m"},"the owner by the self flag, whatever the name");
+}
 console.log(`crew plan: ${n} checks passed`);

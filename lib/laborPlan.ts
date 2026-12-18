@@ -185,3 +185,14 @@ export function planVsFact(s:Statement,estimatePlan:HoursPlan|null|undefined,pre
   }
   return {plan,source:own?"project":"estimate",beforeWork,used,pct,left:r2(plan-used),level,workers,hoursPerDay,finished,forecast,actualOwnerPerHour,actualRevenuePerManHour,people};
 }
+
+/** adding a planning-crew person to a project crew: already linked / link an existing unlinked person (exactly one match by
+ *  owner flag or name) / ambiguous (two or more — the owner chooses) / add a new person with the planning rate as set */
+export function teamLink(crew:{id:string;name:string;self?:boolean;teamId?:string}[],m:TeamMember):
+  {kind:"exists"}|{kind:"ambiguous"}|{kind:"link";id:string}|{kind:"add";rate:number}{
+  if(crew.some(c=>c.teamId===m.id))return {kind:"exists"};
+  const same=crew.filter(c=>!c.teamId&&(m.self?!!c.self:!c.self&&c.name.trim().toLowerCase()===m.name.trim().toLowerCase()));
+  if(same.length>1)return {kind:"ambiguous"};
+  if(same.length===1)return {kind:"link",id:same[0].id};
+  return {kind:"add",rate:m.self?0:Math.max(0,Number(m.rate)||0)};
+}
