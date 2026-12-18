@@ -253,7 +253,8 @@ export function estimateChecks(d:CheckDraft,ctx:CheckContext):Finding[]{
       const yTask=c.yk.split("|")[0];if(done.has(yTask))continue;done.add(yTask);if(done.size>MAX_COMPANIONS)break;
       const withY=similar.filter(h=>h.jobs.has(c.yk)).sort((a,b)=>String(b.s.updatedAt).localeCompare(String(a.s.updatedAt)));
       const yIntel=intel.get(c.yk);
-      const usual=yIntel&&yIntel.median!=null&&yIntel.median>0?yIntel.median:null;
+      // a usual rate only on the same evidence as the rate checks (3+ estimates priced by rate, not by a minimum)
+      const usual=yIntel&&yIntel.enough&&yIntel.median!=null&&yIntel.median>0?yIntel.median:null;
       // the quantity can be told only when, every time, it was the same
       const qs=withY.map(h=>h.jobs.get(c.yk)!.qty);const sameQty=qs.every(q=>Math.abs(q-qs[0])<1e-9)?qs[0]:0;
       // the saved line itself, not the variant-scaled copy (the destination applies its own variant multiplier)

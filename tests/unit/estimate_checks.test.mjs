@@ -266,4 +266,12 @@ const hist=(rates,extra={})=>rates.map(r=>est([line({laborRate:r,quantity:extra.
   const off={...noMat,matFeePct:0};
   eq(estimateTotal(applyCheckAction(off,{type:"add-line",item}))-estimateTotal(off),200,"fee off: 200");
 }
+// ---- 14. Codex round 3: a companion's rate needs the same evidence as the rate checks ----
+{
+  const acc=(rate,min)=>line({taskId:"demo_each",name:"Accessories",unit:"each",quantity:1,laborRate:rate,minPrice:min});
+  const saved=[est([line({quantity:80}),acc(50,250)]),est([line({quantity:90}),acc(50,250)]),est([line({quantity:100}),acc(250,0)])];
+  const f=by(estimateChecks(draft([line({id:"x",quantity:60})]),{saved,prices}),"companion-missing")[0];
+  ok(f&&f.v.co===3,"still flagged: it was in 3 of 3 similar estimates");
+  ok(f.action.type==="none"&&f.delta===null&&f.v.usual===0,"two minimum-priced, one rated — no usual rate, no priced line");
+}
 console.log(`estimate checks: ${n} checks passed`);
