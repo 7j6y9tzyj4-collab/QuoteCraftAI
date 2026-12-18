@@ -85,4 +85,12 @@ eq(L.cleanTeam([{id:"a",name:"X",rate:30},{id:"a",name:"dup"},{name:"no id"}]).l
   eq(L.teamLink([],Z),{kind:"add",rate:0},"a zero planning rate stays 0");
   eq(L.teamLink([{id:"m",name:"Vasyl",self:true}],{id:"me",name:"Я",self:true,rate:0}),{kind:"link",id:"m"},"the owner by the self flag, whatever the name");
 }
+// Codex round 4: a helper linked to someone else is not taken by the fallback
+{
+  const plan=L.makeCrewPlan([{id:"alice",name:"Alice",self:false,rate:30,days:5,hoursPerDay:8}],"2026-12-01T00:00:00Z");
+  const st={id:"s",client:"C",project:"P",notes:"",updatedAt:"",labor:[{id:"l",description:"w",amount:2000}],receipts:[],payments:[],
+    crew:[{id:"pb",name:"Bob",rate:30,teamId:"bob"}],workLog:[{id:"1",date:"12/02/2026",workerId:"pb",hours:8}]};
+  eq(L.planVsFact(st,plan,P).people[0].used,null,"Bob (linked to bob) is not counted as Alice");
+  eq(L.planVsFact({...st,crew:[{id:"pb",name:"Bob",rate:30}]},plan,P).people[0].used,8,"an unlinked only helper still matches");
+}
 console.log(`crew plan: ${n} checks passed`);

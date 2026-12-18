@@ -165,7 +165,8 @@ export function planVsFact(s:Statement,estimatePlan:HoursPlan|null|undefined,pre
   const people:PlanVsFact["people"]=[];
   if(!own&&est?.crew?.length){
     const crew=s.crew||[];const helpersPlan=est.crew.filter(m=>!m.self&&(Number(m.days)||0)*(Number(m.hoursPerDay)||0)>0);
-    const helpersReal=crew.filter(c=>!c.self);
+    // the «only helper on each side» fallback never overrides a known identity: a helper linked to someone else stays unmatched
+    const helpersReal=crew.filter(c=>!c.self&&!c.teamId);
     for(const m of est.crew){
       const h=r2((Number(m.days)||0)*(Number(m.hoursPerDay)||0));if(!(h>0))continue;
       // a helper: his team id, or — for a crew repeated from a project — that project member's own id
