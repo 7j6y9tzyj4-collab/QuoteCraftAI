@@ -32,6 +32,8 @@ const now=Date.parse("2026-12-18T21:32:24Z");
   ok(!G.exitInsideSite({...at40m,fixAt:at-5*60e3},site,120,at).inside,"stale fix never keeps a shift open");
   ok(!G.exitInsideSite({...at40m,fixAt:at-90e3},site,120,at).inside,"cached on-site fix from 90 s BEFORE the exit (last-known fallback) never keeps a shift open");
   ok(G.exitInsideSite({...at40m,fixAt:at-1000},site,120,at).inside,"1 s clock jitter is fine");
+  ok(G.exitInsideSite({...at40m,fixAt:at-7000},site,120,at).inside,"fix taken during the app's 8 s lookup (before `at` was stamped) counts");
+  ok(!G.exitInsideSite({...at40m,fixAt:at-30e3},site,120,at).inside,"30 s before the stamp — cached, does not count");
   ok(!G.exitInsideSite({...at40m,fixAt:at+3*60e3},site,120,at).inside,"fix taken minutes after the exit does not count");
   ok(!G.exitInsideSite({...at40m,fixAt:null},site,120,at).inside,"fix without time never keeps a shift open");
   const at115={lat:41.8+115/111320,lng:-87.9,acc:10,fixAt:at};

@@ -103,13 +103,15 @@ export const isLate=(e:{lateMin:number})=>e.lateMin>LATE_MIN;
 
 /** "Exit" while the phone's own fresh, accurate position is clearly inside the site zone — GPS drift, not a departure.
  *  Strict on purpose (dist + accuracy within the zone radius) so a real departure is never kept open by this. */
-export const EXIT_FIX_MAX_ACC_M=65, EXIT_FIX_MAX_AGE_MS=2*60e3, EXIT_FIX_CLOCK_SLACK_MS=2000;
+export const EXIT_FIX_MAX_ACC_M=65, EXIT_FIX_MAX_AGE_MS=2*60e3, EXIT_FIX_CLOCK_SLACK_MS=10_000;
 export type ExitPlace={inside:boolean;dist:number|null;reason:string};
 export function exitInsideSite(fix:Fix|null,site:{lat:number;lng:number}|null,radius:number,eventAt:number):ExitPlace{
   if(!fix)return {inside:false,dist:null,reason:"no fix"};
   if(!site)return {inside:false,dist:null,reason:"site not geocoded"};
   const dist=Math.round(distM(fix,site));
-  // only a position measured AFTER the exit fired counts: a cached on-site fix from before a real departure must never keep the shift open
+  // only a position measured AFTER the exit fired counts: a cached on-site fix from before a real departure must never keep the shift open.
+  // The current app stamps `at` only after its location lookup (up to 8 s), so a fix up to 10 s before `at` is still post-exit.
+  // GPS-1 (new app build) will send the exact firing time and this slack can shrink.
   if(fix.fixAt==null||fix.fixAt<eventAt-EXIT_FIX_CLOCK_SLACK_MS||fix.fixAt-eventAt>EXIT_FIX_MAX_AGE_MS)return {inside:false,dist,reason:"fix not taken after the exit"};
   if(fix.acc>EXIT_FIX_MAX_ACC_M)return {inside:false,dist,reason:"inaccurate fix"};
   if(dist+fix.acc<=radius)return {inside:true,dist,reason:"phone inside the site zone"};
