@@ -6,6 +6,8 @@ const {estimateChecks,estimateTotal,applyCheckAction,checkText,CHECK_LABELS}=M;
 const {BELOW_USUAL}=await import("../../lib/priceIntel.ts");
 const {tierSummary}=await import("../../lib/tiers.ts");
 const {computeCalcTotals}=await import("../../lib/calcEngine.ts");
+const {rateObservations}=await import("../../lib/priceIntel.ts");
+const {syncMatFee,matFeeName}=await import("../../lib/matFee.ts");
 
 let n=0;const ok=(c,m)=>{assert.ok(c,m);n++};const eq=(a,b,m)=>{assert.deepEqual(a,b,m);n++};
 const line=(o)=>({id:o.id||"l"+Math.random().toString(36).slice(2,8),taskId:o.taskId??"floor_tile_sqft",name:o.name||"Floor tile",category:o.category||"Tile",
@@ -208,5 +210,36 @@ const hist=(rates,extra={})=>rates.map(r=>est([line({laborRate:r,quantity:extra.
   ok(fs.every(f=>f.code!=="potential-total"||f.kind==="forecast"),"forecast is never labelled fact");
   eq(Object.keys(CHECK_LABELS.uk).sort(),Object.keys(CHECK_LABELS.en).sort(),"labels uk/en parity");
   ok(estimateChecks(draft([]),{saved,prices}).length===0,"empty estimate — nothing");
+}
+// ---- 12. Codex round 1: Good / Better / Best alternatives, unscaled companion line, material purchasing fee ----
+{
+  const tiers={enabled:true,names:["G","B","Be"],mult:[1,1.4,2]};
+  const saved=[1,1,1].map(()=>est([line({taskId:"demo_each",unit:"each",quantity:1,laborRate:150})]));
+  const alts=[0,1,2].map(i=>line({id:"t"+i,taskId:"demo_each",name:"Vanity "+i,unit:"each",quantity:1,laborRate:150,tiers:[i]}));
+  ok(!by(estimateChecks(draft(alts,{tiers}),{saved,prices}),"qty-unusual").length,"alternatives with no choice are not added up");
+  ok(!by(estimateChecks(draft(alts,{tiers:{...tiers,chosen:1}}),{saved,prices}),"qty-unusual").length,"chosen variant: quantity 1, as usual");
+  ok(by(estimateChecks(draft(alts.map(l=>({...l,tiers:undefined}))),{saved,prices}),"qty-unusual").length===1,"same three lines without variants do add up");
+  // companion copied from a saved Best estimate keeps its own (unscaled) material rate
+  const best={...tiers,chosen:2};
+  const mk=(q)=>est([line({quantity:q}),line({taskId:"demo_each",name:"Accessories",unit:"each",quantity:1,laborRate:135,materialRate:20})],{tiers:best});
+  const d=draft([line({id:"x",quantity:60})],{tiers:best});
+  const f=by(estimateChecks(d,{saved:[mk(80),mk(90),mk(100)],prices}),"companion-missing")[0];
+  ok(f&&f.action.type==="add-line"&&f.action.item.materialRate===20,"material rate unscaled (20, not 40)");
+  eq(f.delta,135+40,"Best ×2 applied once: 135 + 20×2");
+  // generated material purchasing fee is not a labor rate
+  const feeLine=(rate)=>({...line({taskId:"mat_fee",name:matFeeName(15),unit:"each",quantity:1,laborRate:rate}),category:"Materials"});
+  const fees=[1,2,3].map(()=>est([line({materialRate:10}),feeLine(150)]));
+  ok(!rateObservations(fees).some(o=>o.taskId==="mat_fee"),"price history ignores the fee line");
+  const cur=draft([line({id:"m",materialRate:1}),feeLine(15)]);
+  const fs=estimateChecks(cur,{saved:fees,prices});
+  ok(!fs.some(x=>x.lineId&&cur.items.find(l=>l.id===x.lineId)?.taskId==="mat_fee"),"no finding on the fee line");
+  ok(!by(fs,"potential-total").length,"fee not in the potential total");
+  // accepting a change keeps the fee in step with materials, as the screen does
+  const its=syncMatFee([line({id:"m",materialRate:2,laborRate:5})],15,1,true);
+  const withFee=draft(its);
+  const add=line({id:"new",taskId:"",name:"Extra",unit:"each",quantity:1,laborRate:0,materialRate:100});
+  const after=applyCheckAction(withFee,{type:"add-line",item:add});
+  const fee=after.items.find(l=>l.taskId==="mat_fee");
+  ok(fee&&fee.laborRate===Math.round((200+100)*0.15*100)/100,"fee follows materials after accepting (300 × 15%)");
 }
 console.log(`estimate checks: ${n} checks passed`);

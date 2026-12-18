@@ -10,6 +10,7 @@ import {statementStatus,type Statement} from "./statement";
 import {computeCalcLine,computeCalcTotals} from "./calcEngine";
 import {findCalcFor} from "./priceHistory";
 import {tierItems,inTier} from "./tiers";
+import {isMatFeeItem} from "./matFee";
 
 export type RateStage="draft"|"sent"|"project"|"done";
 export type RateObs={
@@ -120,7 +121,8 @@ export function rateObservations(saved:SavedCalc[],opt:{excludeId?:string|null;s
     const items=evidenceItems(s);
     for(const li of items){
       const qty=Number(li.quantity)||0;
-      if(!li.taskId||li.taskId==="CUSTOM"||qty<=0||li.optional)continue;
+      // the generated material purchasing fee follows the materials subtotal — it is not a labor rate
+      if(!li.taskId||li.taskId==="CUSTOM"||isMatFeeItem(li)||qty<=0||li.optional)continue;
       const c=computeCalcLine(li,loc,fin);
       if(!(c.labor>0))continue;
       const diff=(li.difficultyMultipliers&&li.difficultyMultipliers[li.difficulty])||1;

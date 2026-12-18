@@ -12,6 +12,7 @@ import {computeCalcLine,computeCalcTotals} from "./calcEngine";
 import {independentEstimates,rateObservations,rateIntel,rateKey,evidenceItems,BELOW_USUAL,ENOUGH,type RateIntel} from "./priceIntel";
 import {tierItems,type Tiers} from "./tiers";
 import {sanityCheck} from "./sanity";
+import {isMatFeeItem,matFeePctOfLine,syncMatFee} from "./matFee";
 
 /** a rate this much above the usual one is mentioned (information only) */
 export const ABOVE_USUAL=0.25;
@@ -60,7 +61,8 @@ export type CheckContext={saved:SavedCalc[];prices:PriceRule[];statements?:State
 const r2=(n:number)=>Math.round((Number(n)||0)*100)/100;
 const norm=(x:unknown)=>String(x||"").trim().toLowerCase().replace(/\s+/g," ");
 const median=(a:number[])=>{const r=[...a].sort((x,y)=>x-y);const m=r.length>>1;return r.length?(r.length%2?r[m]:(r[m-1]+r[m])/2):0};
-const isCatalog=(li:CalcItem)=>!!li.taskId&&li.taskId!=="CUSTOM";
+/** a job from the catalog; the generated material purchasing fee is not a job (it follows the materials subtotal) */
+const isCatalog=(li:CalcItem)=>!!li.taskId&&li.taskId!=="CUSTOM"&&!isMatFeeItem(li);
 const qtyOf=(li:CalcItem)=>Number(li.quantity)||0;
 /** a line the owner marked as free on purpose: rate typed as 0 by hand, or the note says so */
 const FREE=/\b(free|no charge|n\/c|complimentary|included)\b|безкошт|без оплати|в подарунок|у подарунок|включено/i;
@@ -86,13 +88,18 @@ export function estimateTotal(d:CheckDraft):number{
 }
 /** what "Accept" does to the open estimate (a new draft; the input is not changed) */
 export function applyCheckAction(d:CheckDraft,a:CheckAction):CheckDraft{
+  let next:CheckDraft;
   switch(a.type){
-    case "set-rate":return {...d,items:d.items.map(li=>li.id===a.lineId?{...li,laborRate:a.rate,laborOwn:true}:li)};
-    case "add-line":return {...d,items:[...d.items,a.item]};
-    case "remove-line":return {...d,items:d.items.filter(li=>li.id!==a.lineId)};
+    case "set-rate":next={...d,items:d.items.map(li=>li.id===a.lineId?{...li,laborRate:a.rate,laborOwn:true}:li)};break;
+    case "add-line":next={...d,items:[...d.items,a.item]};break;
+    case "remove-line":next={...d,items:d.items.filter(li=>li.id!==a.lineId)};break;
     case "set-discount":return {...d,discountType:a.discountType,discountValue:a.value};
     default:return d;
   }
+  // the material purchasing fee line follows the materials subtotal, as the estimate screen keeps it (lib/matFee.ts)
+  const fee=next.items.find(isMatFeeItem);
+  const pct=fee?matFeePctOfLine(fee.name):0;
+  return pct>0?{...next,items:syncMatFee(next.items,pct,next.locationMultiplier,next.includeFinish!==false)}:next;
 }
 const deltaOf=(d:CheckDraft,a:CheckAction):number|null=>{
   if(a.type==="none")return null;
@@ -129,7 +136,7 @@ const LEVEL:Record<CheckLevel,number>={important:0,check:1,info:2};
 export function estimateChecks(d:CheckDraft,ctx:CheckContext):Finding[]{
   const out:Finding[]=[];
   const items=(d.items||[]).filter(li=>li&&li.id);
-  const live=items.filter(li=>!li.optional&&qtyOf(li)>0);
+  const live=items.filter(li=>!li.optional&&qtyOf(li)>0&&!isMatFeeItem(li));
   if(!live.length)return out;
   const loc=d.locationMultiplier,fin=d.includeFinish!==false;
   const {picked,intel}=history(d,ctx);
@@ -211,7 +218,9 @@ export function estimateChecks(d:CheckDraft,ctx:CheckContext):Finding[]{
   // quantity far from the usual one (totals per job across lines, so a job split by rooms is compared whole)
   const hist=picked.map(s=>({s,jobs:jobsOf(s)}));
   const curQty=new Map<string,{qty:number;lines:CalcItem[]}>();
-  for(const li of live){if(!isCatalog(li))continue;const k=rateKey(li.taskId,li.unit);const x=curQty.get(k)||{qty:0,lines:[]};x.qty+=qtyOf(li);x.lines.push(li);curQty.set(k,x)}
+  // with Good / Better / Best the same variant rule as history (alternatives are not added up)
+  const curEvidence=evidenceItems({...d,id:d.id||"__current__",updatedAt:"",total:0} as SavedCalc).filter(li=>!li.optional&&qtyOf(li)>0);
+  for(const li of curEvidence){if(!isCatalog(li))continue;const k=rateKey(li.taskId,li.unit);const x=curQty.get(k)||{qty:0,lines:[]};x.qty+=qtyOf(li);x.lines.push(li);curQty.set(k,x)}
   for(const [k,x] of curQty){
     const past=hist.filter(h=>h.jobs.has(k));
     if(past.length<ENOUGH)continue;
@@ -241,7 +250,8 @@ export function estimateChecks(d:CheckDraft,ctx:CheckContext):Finding[]{
       const usual=yIntel&&yIntel.median!=null&&yIntel.median>0?yIntel.median:null;
       // the quantity can be told only when, every time, it was the same
       const qs=withY.map(h=>h.jobs.get(c.yk)!.qty);const sameQty=qs.every(q=>Math.abs(q-qs[0])<1e-9)?qs[0]:0;
-      const last=withY[0].jobs.get(c.yk)!.line;
+      // the saved line itself, not the variant-scaled copy (the destination applies its own variant multiplier)
+      const seen0=withY[0].jobs.get(c.yk)!.line;const last=(withY[0].s.items||[]).find(li=>li.id===seen0.id)||seen0;
       const action:CheckAction=sameQty&&usual!=null
         ?{type:"add-line",item:{...last,id:`chk-${c.yk.replace(/[^a-z0-9_]/gi,"_")}`,quantity:sameQty,laborRate:usual,laborOwn:true,optional:false,tiers:undefined,note:""}}
         :{type:"none"};
