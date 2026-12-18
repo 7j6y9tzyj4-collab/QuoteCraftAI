@@ -13,7 +13,7 @@ const today=()=>new Date().toLocaleDateString("en-US",{month:"2-digit",day:"2-di
 const uid=()=>crypto.randomUUID();
 
 // Команда проєкту: я і помічники, години по днях, нараховано / виплачено / винен.
-export default function CrewPanel({st,all,onPatch,forceOpen=false,apple=false}:{st:Statement;all:Statement[];onPatch:(p:Partial<Statement>)=>void;forceOpen?:boolean;apple?:boolean}){
+export default function CrewPanel({st,all,onPatch,forceOpen=false,apple=false,team=[]}:{st:Statement;all:Statement[];onPatch:(p:Partial<Statement>)=>void;forceOpen?:boolean;apple?:boolean;/** planning crew from settings (unique ids) */team?:{id:string;name:string;self:boolean;rate:number}[]}){
   const crew=st.crew||[];const log=st.workLog||[];const pay=st.payouts||[];
   const [open,toggle]=useFold("crew",false);
   const [openId,setOpenId]=useState("");const [who,setWho]=useState<string>("all");
@@ -29,6 +29,14 @@ export default function CrewPanel({st,all,onPatch,forceOpen=false,apple=false}:{
     if(crew.some(c=>c.name.trim().toLowerCase()===name.trim().toLowerCase()))return;
     onPatch({crew:[...crew,{id:uid(),name,rate:self?0:knownRate(name),self}]});
   };
+  // a person from the planning crew: linked by its id (teamId), so plan vs fact can match him even when names repeat
+  const addFromTeam=(m:{id:string;name:string;self:boolean;rate:number})=>{
+    if(crew.some(c=>c.teamId===m.id))return;
+    const same=crew.find(c=>!c.teamId&&(m.self?c.self:c.name.trim().toLowerCase()===m.name.trim().toLowerCase()));
+    if(same){onPatch({crew:crew.map(c=>c.id===same.id?{...c,teamId:m.id}:c)});return}
+    onPatch({crew:[...crew,{id:uid(),name:m.name,rate:m.self?0:(m.rate||knownRate(m.name)),self:m.self,teamId:m.id}]});
+  };
+  const teamToAdd=team.filter(m=>m.name.trim()&&!crew.some(c=>c.teamId===m.id));
   const setCrew=(id:string,p:Partial<CrewMember>)=>onPatch({crew:crew.map(c=>c.id===id?{...c,...p}:c)});
   const delCrew=(id:string)=>onPatch({crew:crew.filter(c=>c.id!==id)});
   const setLog=(id:string,p:Partial<WorkEntry>)=>onPatch({workLog:log.map(w=>w.id===id?{...w,...p}:w)});
@@ -102,6 +110,7 @@ export default function CrewPanel({st,all,onPatch,forceOpen=false,apple=false}:{
         </div>})}
         {crew.length===0&&<Row icon={<UserPlus size={18}/>} iconBg="#007AFF" title="Додати себе" onClick={()=>addPerson("Я",true)} chevron={false}/>}
         <Row icon={<UserPlus size={18}/>} iconBg="#34C759" title="Додати людину" onClick={()=>{const id=uid();onPatch({crew:[...crew,{id,name:"",rate:0}]});setOpenId(id)}} chevron={false}/>
+        {teamToAdd.map(m=><Row key={"t"+m.id} icon={<UserPlus size={18}/>} iconBg="#34C759" title={`З бригади: ${m.name}`} sub={m.self?"це я":m.rate?`$${m.rate}/год`:undefined} onClick={()=>addFromTeam(m)} chevron={false}/>)}
         {suggest.map(n=><Row key={n} icon={<UserPlus size={18}/>} iconBg="#8E8E93" title={`Додати: ${n}`} sub={knownRate(n)?`$${knownRate(n)}/год, як на інших проєктах`:undefined} onClick={()=>addPerson(n)} chevron={false}/>)}
       </div>
 
@@ -144,6 +153,7 @@ export default function CrewPanel({st,all,onPatch,forceOpen=false,apple=false}:{
     <div style={{display:"flex",gap:6,flexWrap:"wrap",marginTop:10}}>
       {crew.length===0&&<button className="add" onClick={()=>addPerson("Я",true)}>＋ Я</button>}
       <button className="add" onClick={()=>onPatch({crew:[...crew,{id:uid(),name:"",rate:0}]})}>＋ Людина</button>
+      {teamToAdd.map(m=><button key={"t"+m.id} className="secondary" style={{padding:"8px 12px",fontSize:13}} onClick={()=>addFromTeam(m)}>＋ {m.name} (бригада)</button>)}
       {suggest.map(n=><button key={n} className="secondary" style={{padding:"8px 12px",fontSize:13}} onClick={()=>addPerson(n)}>＋ {n}</button>)}
     </div>
 

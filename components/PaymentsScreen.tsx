@@ -1,7 +1,7 @@
 "use client";
 import ProjectDiscount from "@/components/ProjectDiscount";
 import {PlanVsFactBox} from "@/components/LaborPlan";
-import {DEFAULT_LABOR,planVsFact,type LaborPrefs} from "@/lib/laborPlan";
+import {DEFAULT_LABOR,planVsFact,teamOf,type LaborPrefs} from "@/lib/laborPlan";
 import {qmConfirm} from "@/components/qm2/dialog";
 import {useEffect,useRef,useState,type DragEvent} from "react";
 import {createPortal} from "react-dom";
@@ -1548,7 +1548,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
    {!apple&&show("pay")&&!cur.own&&t.balance>0.005&&<DueNowPanel st={cur} t={t} onPatch={update}/>}
    {!apple&&show("pay")&&scheduleEl}
 
-   {show("crew")&&<div id="crew-panel"><CrewPanel st={cur} all={list} onPatch={update} forceOpen={apple} apple={apple}/></div>}
+   {show("crew")&&<div id="crew-panel"><CrewPanel st={cur} all={list} onPatch={update} forceOpen={apple} apple={apple} team={teamOf(laborPrefs)}/></div>}
    {show("crew")&&(apple?<div className="qmh"><div className="qm2-caption">Доступ працівників</div></div>:null)}
    {show("crew")&&<div className="qmSub qmLinks"><WorkerLinks user={user} st={cur}/></div>}
    {(apple?ptab==="punch":true)&&<section className="panel"><ShopList key={"p"+cur.id} kind="punch" call={shopCall}/><SignoffBox user={user} st={cur} phone={findClient(clientBook,cur.client,cur.clientId)?.phone}/></section>}

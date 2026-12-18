@@ -65,4 +65,15 @@ eq(L.cleanTeam([{id:"a",name:"X",rate:30},{id:"a",name:"dup"},{name:"no id"}]).l
   }
   const k=o=>Object.keys(o).sort();eq(k(C.LP_TEXT.uk),k(C.LP_TEXT.en),"texts uk/en parity");
 }
+// Codex round 1
+{
+  const plan=L.makeCrewPlan([me(5,10),andriy(5,8),{id:"p2",name:"B",self:false,rate:25,days:5,hoursPerDay:8}],"2026-12-01T00:00:00Z");
+  const st={id:"s",client:"C",project:"P",notes:"",updatedAt:"",labor:[{id:"l",description:"w",amount:5000}],receipts:[],payments:[],
+    crew:[{id:"pm",name:"Я",rate:0,self:true},{id:"andriy",name:"Андрій",rate:35},{id:"p2",name:"B",rate:25}],
+    workLog:[{id:"1",date:"12/02/2026",workerId:"andriy",hours:20},{id:"2",date:"12/02/2026",workerId:"p2",hours:10}]};
+  eq(L.planVsFact(st,plan,P).people.map(p=>p.used),[0,20,10],"crew repeated from a project: matched by that project's member ids");
+  const c=E.laborPlanChecks({client:"",project:"",items:[{id:"l",taskId:"",name:"W",category:"x",unit:"each",quantity:1,difficulty:"standard",laborRate:6000,materialRate:0,suppliesPct:0,suppliesFixed:0,minPrice:0,difficultyMultipliers:{basic:1,standard:1,difficult:1},lowMult:1,highMult:1,notes:""}],
+    locationMultiplier:1,hoursPlan:L.makeCrewPlan([me(10,10),andriy(10,8)])},{prefs:P,finished:{median:null,n:0,from:"",to:""}}).find(x=>x.code==="owner-below-target");
+  eq([c.v.perHour,c.v.perDay,c.v.targetDay],[32,320,600],"day target uses my 10 h (not the 9 h crew average)");
+}
 console.log(`crew plan: ${n} checks passed`);

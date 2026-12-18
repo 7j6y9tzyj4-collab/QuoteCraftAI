@@ -343,7 +343,7 @@ export function laborPlanChecks(d:CheckDraft&{hoursPlan?:HoursPlan},ctx:{prefs:L
       delta:r2(ctx.prefs.targetPersonHour*plan.manHours-labor),v:{rate:f.revenuePerManHour,target:ctx.prefs.targetPersonHour,hours:plan.manHours,labor,fit:f.fitManHours}});
   if(f.ownerPresent&&f.ownerPerHour<ctx.prefs.ownerTargetHour-0.005)
     out.push({...base,id:"owner-below-target",code:"owner-below-target",level:"check",n:0,period:null,delta:null,
-      v:{perHour:f.ownerPerHour,perDay:f.ownerPerDay,target:ctx.prefs.ownerTargetHour,targetDay:r2(ctx.prefs.ownerTargetHour*plan.hoursPerDay),earn:f.ownerEarnings,helperCost:f.helperCost}});
+      v:{perHour:f.ownerPerHour,perDay:f.ownerPerDay,target:ctx.prefs.ownerTargetHour,targetDay:r2(ctx.prefs.ownerTargetHour*(f.ownerHoursPerDay||plan.hoursPerDay)),earn:f.ownerEarnings,helperCost:f.helperCost}});
   return out;
 }
 
