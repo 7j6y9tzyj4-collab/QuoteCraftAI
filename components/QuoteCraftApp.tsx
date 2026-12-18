@@ -405,10 +405,12 @@ export default function QuoteCraftApp(){
  const ecKey=calcSavedId||null;
  const [ecMemo,setEcMemo]=useState<CheckMemo>({dismissed:{},seen:{}});
  const ecPrevKey=useRef<string|null>(null);const ecMemoRef=useRef(ecMemo);ecMemoRef.current=ecMemo;
+ const ecCarryTo=useRef<string|null>(null); // set only by the first save of the open draft
  useEffect(()=>{
    const prev=ecPrevKey.current;ecPrevKey.current=ecKey;
    if(!ecKey){setEcMemo({dismissed:{},seen:{}});return}
-   const cur=ecMemoRef.current;const carried=prev===null&&(Object.keys(cur.dismissed).length||Object.keys(cur.seen).length);
+   // carried over only when this very draft was just saved; opening another estimate loads that estimate's own memory
+   const cur=ecMemoRef.current;const carried=prev===null&&ecCarryTo.current===ecKey;ecCarryTo.current=null;
    if(carried){saveCheckMemo(piUid,ecKey,cur);return}
    setEcMemo(loadCheckMemo(piUid,ecKey));
  },[piUid,ecKey]);
@@ -811,6 +813,7 @@ export default function QuoteCraftApp(){
  function saveCalc(silent=false):string|undefined{
    if(!calcItems.length){if(!silent)setCalcMessage("Спочатку додай позиції.");return}
    const id=calcSavedId||crypto.randomUUID();
+   if(!calcSavedId)ecCarryTo.current=id; // this draft's checks memory goes with it to its new id
    const s=currentCalc(id);
    storeCalcList([s,...calcSaved.filter(x=>x.id!==id)]);
    pushCalc(s);
