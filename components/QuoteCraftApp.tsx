@@ -69,7 +69,7 @@ import {calcDefaults} from "@/lib/calcPricing";
 import {legacyIdMap} from "@/lib/catalog";
 import {computeCalcLine,computeCalcTotals,computeOptionalTotal,dedupeCategoryMinimums} from "@/lib/calcEngine";
 import {buildQuoteSnapshot,type QuoteStatus} from "@/lib/sharedQuote";
-import {newStatement,type Statement} from "@/lib/statement";
+import {newStatement,currentRate,type Statement} from "@/lib/statement";
 import WorkerPreviewRows from "@/components/WorkerPreviewRows";
 
 const EK="qc-estimates-v1",PK="qc-prices-v1",CK="qc-calc-pricing-v1",CKO="qc-calc-overrides-v1",CDK="qc-calc-draft-v1",CSK="qc-calc-saved-v1";
@@ -408,7 +408,7 @@ export default function QuoteCraftApp(){
  const finished=useMemo(()=>{const f=finishedRates(payStatements);return {...f,n:f.rates.length}},[payStatements]);
  // the crew of the most recently updated project, for «repeat the last project's crew» (team id when known, else its own id)
  const lastCrew=useMemo(()=>{const s=[...payStatements].filter(x=>!x.own&&(x.crew||[]).length).sort((a,b)=>String(b.updatedAt||"").localeCompare(String(a.updatedAt||"")))[0];
-   return (s?.crew||[]).map(c=>({id:c.teamId||c.id,name:c.name,self:!!c.self,rate:Number(c.rate)||0}))},[payStatements]);
+   return (s?.crew||[]).map(c=>({id:c.teamId||c.id,name:c.name,self:!!c.self,rate:currentRate(c)}))},[payStatements]);
  const ecAll=useMemo(()=>ecDeferred.items.length?[...estimateChecks(ecDeferred,{saved:calcSaved,prices,statements:payStatements}),
    ...laborPlanChecks({...ecDeferred,hoursPlan:calcHoursPlan},{prefs:laborPrefs,finished})]:[],[ecDeferred,calcSaved,prices,payStatements,calcHoursPlan,laborPrefs,finished]);
  // memory per saved estimate; an unsaved draft keeps it in memory only and hands it over when first saved

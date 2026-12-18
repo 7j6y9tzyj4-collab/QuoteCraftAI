@@ -1,6 +1,6 @@
 "use client";
 import {useEffect,useState} from "react";
-import type {Statement,WorkEntry,Payout} from "@/lib/statement";
+import {rateOn,type Statement,type WorkEntry,type Payout} from "@/lib/statement";
 import {crewSummary} from "@/lib/statement";
 import {normDate} from "@/lib/receiptBatch";
 
@@ -61,7 +61,7 @@ export default function HoursCalendar({list,onPatch,onClose}:{list:Statement[];o
     for(const w of s.workLog||[]){
       const d=normDate(w.date);if(!d)continue;
       const c=crew.find(x=>x.id===w.workerId);
-      const row:Row={sid:s.id,eid:w.id,client:s.client||"Без імені",project:s.project||"",worker:c?.name||"?",self:!!c?.self,rate:Number(c?.rate)||0,hours:Number(w.hours)||0,note:w.note||""};
+      const row:Row={sid:s.id,eid:w.id,client:s.client||"Без імені",project:s.project||"",worker:c?.name||"?",self:!!c?.self,rate:rateOn(c,w.date,w),hours:Number(w.hours)||0,note:w.note||""};
       byDate.set(d,[...(byDate.get(d)||[]),row]);
     }
   }

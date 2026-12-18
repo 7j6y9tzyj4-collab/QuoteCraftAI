@@ -240,7 +240,7 @@ function MoneyDetail({v,kind,lang,onClose}:{v:WorkerView;kind:Det;lang:Lang;onCl
   if(kind==="week"){
     const to=shift(wk,6);
     const days=v.projects.flatMap(p=>p.days.filter(d=>d.date>=wk&&d.date<=to).map(d=>({...d,p}))).sort((a,b)=>a.date.localeCompare(b.date));
-    const h=days.reduce((a,d)=>a+d.hours,0),e=days.reduce((a,d)=>a+d.hours*d.p.rate,0);
+    const h=days.reduce((a,d)=>a+d.hours,0),e=days.reduce((a,d)=>a+d.hours*(d.rate??d.p.rate),0);
     const fmt=(d:string)=>new Date(d+"T12:00:00").toLocaleDateString(loc,{day:"numeric",month:"short"});
     title=en?"Week":"Тиждень";
     body=<>
@@ -250,13 +250,13 @@ function MoneyDetail({v,kind,lang,onClose}:{v:WorkerView;kind:Det;lang:Lang;onCl
         <button disabled={wk>=v.weekFrom} onClick={()=>setWk(shift(wk,7))} style={{border:"none",background:"#f2f2f7",borderRadius:10,padding:"8px 12px",fontWeight:700,opacity:wk>=v.weekFrom?.3:1}}>›</button>
       </div>
       {!days.length&&<div style={{color:"#8e8e93",padding:"10px 0"}}>{en?"No hours this week.":"Цього тижня годин немає."}</div>}
-      {days.map((d,k)=><div key={k} style={row}><span style={{minWidth:0}}><b>{fmtL(d.date,loc)}</b> · {name(d.p)}{d.pending&&<b style={{color:"#9A5700",fontSize:12}}> · {en?"not confirmed yet":"ще не підтверджено"}</b>}{d.note&&<small style={sub}>{d.note}</small>}</span><span style={{whiteSpace:"nowrap",textAlign:"right"}}>{d.hours} {en?"h":"год"}<small style={sub}>{money(d.hours*d.p.rate)}</small></span></div>)}
+      {days.map((d,k)=><div key={k} style={row}><span style={{minWidth:0}}><b>{fmtL(d.date,loc)}</b> · {name(d.p)}{d.pending&&<b style={{color:"#9A5700",fontSize:12}}> · {en?"not confirmed yet":"ще не підтверджено"}</b>}{d.note&&<small style={sub}>{d.note}</small>}</span><span style={{whiteSpace:"nowrap",textAlign:"right"}}>{d.hours} {en?"h":"год"} × ${d.rate??d.p.rate}<small style={sub}>{money(d.hours*(d.rate??d.p.rate))}</small></span></div>)}
       {days.length>0&&tot(en?`Total: ${h} h`:`Разом: ${h} год`,money(e),"#248A3D")}
     </>;
   }else if(kind==="hours"){
     title=en?"Hours by job":"Години по об'єктах";
     const ps=v.projects.filter(p=>p.hours>0);
-    body=<>{ps.map(p=><div key={p.sid} style={row}><span style={{minWidth:0}}><b>{name(p)}</b><small style={sub}>{p.hours} {en?"h":"год"} × ${p.rate}{p.days.length?` · ${fmtL(p.days[p.days.length-1].date,loc)} – ${fmtL(p.days[0].date,loc)}`:""}</small></span><b style={{whiteSpace:"nowrap"}}>{money(p.earned)}</b></div>)}
+    body=<>{ps.map(p=><div key={p.sid} style={row}><span style={{minWidth:0}}><b>{name(p)}</b><small style={sub}>{p.hours} {en?"h":"год"}{(()=>{const rs=[...new Set(p.days.map((d:any)=>d.rate??p.rate))].sort((a:any,b:any)=>a-b);return rs.length>1?` × $${rs[0]}–$${rs[rs.length-1]}`:` × $${rs[0]??p.rate}`})()}{p.days.length?` · ${fmtL(p.days[p.days.length-1].date,loc)} – ${fmtL(p.days[0].date,loc)}`:""}</small></span><b style={{whiteSpace:"nowrap"}}>{money(p.earned)}</b></div>)}
       {tot(en?`Total: ${v.hours} h`:`Разом: ${v.hours} год`,money(v.earned))}</>;
   }else if(kind==="owed"){
     title=en?"What you are owed":"Що тобі винні";
