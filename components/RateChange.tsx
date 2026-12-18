@@ -16,10 +16,11 @@ export default function RateChange({st,member,onApply}:{st:Statement;member:Crew
   const legacy=!(Number(member.rate)>0)&&!(member.rateHistory||[]).length;
   // the change can be saved only once that rate is known (a failed lookup blocks it rather than seeding $0)
   useEffect(()=>{if(!legacy||!open)return;let live=true;setLook("loading");
-    supabase.from("worker_links").select("worker,rate").then(({data,error}:{data:{worker:string;rate:number}[]|null;error:unknown})=>{if(!live)return;
+    // only a live link that covers THIS project priced his hours here (the helper portal shows only those projects)
+    supabase.from("worker_links").select("worker,rate,projects,revoked").then(({data,error}:{data:{worker:string;rate:number;projects:string[]|null;revoked:boolean|null}[]|null;error:unknown})=>{if(!live)return;
       if(error){setLook("error");return}
-      const l=(data||[]).find(x=>String(x.worker||"").trim().toLowerCase()===String(member.name||"").trim().toLowerCase());setLinkRate(Number(l?.rate)||0);setLook("ok")},()=>{if(live)setLook("error")});
-    return()=>{live=false}},[legacy,open,member.name]);
+      const l=(data||[]).find(x=>!x.revoked&&(x.projects||[]).includes(st.id)&&String(x.worker||"").trim().toLowerCase()===String(member.name||"").trim().toLowerCase());setLinkRate(Number(l?.rate)||0);setLook("ok")},()=>{if(live)setLook("error")});
+    return()=>{live=false}},[legacy,open,member.name,st.id]);
   const ready=!legacy||look==="ok";
   const now=rateOn(member,todayISO());
   const ch=rate===""?null:rateChange(st,member.id,Number(rate),from,legacy?linkRate:undefined);
