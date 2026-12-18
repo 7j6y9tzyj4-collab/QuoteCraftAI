@@ -64,6 +64,9 @@ export type CalcDraft={/** id явно вибраного клієнта */clien
   /** id збереженого естімейту калькулятора (якщо збережений) */
   savedId?:string;
   shareToken?:string;
+  /** copy group: id of the estimate the chain of copies started from (a copy of a copy inherits it). Kept in the saved
+   *  JSON, never edited; lets price history count copies once even after a rename or the deletion of the original. */
+  copyOf?:string;
   items:CalcItem[];
   client:string;
   project:string;

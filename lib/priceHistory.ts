@@ -30,6 +30,8 @@ export function historyRecords(saved:SavedCalc[],old:Estimate[]):PriceRec[]{
   return out.filter(r=>r.date&&!isNaN(new Date(r.date).getTime())).sort((a,b)=>b.date.localeCompare(a.date));
 }
 
+/** Your own usual labor price per unit for each catalog job, from earlier saved estimates (the one being edited is left out).
+ *  One value per estimate (qty-weighted when a job appears twice); needs at least two estimates, otherwise no hint. */
 // середня ставка по роках (зважена на кількість) і зміна рік до року
 export function yearStats(recs:PriceRec[]){
   const by:Record<string,{qty:number;labor:number;n:number}>={};
