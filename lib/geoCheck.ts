@@ -84,3 +84,33 @@ export const SIBLING_EXIT_MS=60e3;
 export function isSiblingExit(at:number,closedEnds:number[]):boolean{
   return closedEnds.some(e=>Number.isFinite(e)&&Math.abs(at-e)<=SIBLING_EXIT_MS);
 }
+
+// ---- GPS-0: event time, late delivery, exit sanity ----
+/** An event may wait in the phone queue (no signal, iOS suspended the app). Late ones are labelled, not alarmed about. */
+export const LATE_MIN=10;
+export const MAX_EVENT_AGE_MS=24*3600e3;
+export type EventTime={at:number;lateMin:number;tooOld:boolean;reason?:string};
+/** The phone's event time. Never silently replaced: a missing/future time uses "now" (marked), an older-than-a-day event is flagged as too old. */
+export function eventTime(raw:unknown,now:number):EventTime{
+  const t=new Date(String(raw??"")).getTime();
+  if(!Number.isFinite(t))return {at:now,lateMin:0,tooOld:false,reason:"no phone time"};
+  if(t>now+60e3)return {at:now,lateMin:0,tooOld:false,reason:"phone time in the future"};
+  const lateMin=Math.max(0,Math.round((now-t)/60e3));
+  if(now-t>MAX_EVENT_AGE_MS)return {at:t,lateMin,tooOld:true,reason:"older than a day"};
+  return {at:t,lateMin,tooOld:false};
+}
+export const isLate=(e:{lateMin:number})=>e.lateMin>LATE_MIN;
+
+/** "Exit" while the phone's own fresh, accurate position is clearly inside the site zone — GPS drift, not a departure.
+ *  Strict on purpose (dist + accuracy within the zone radius) so a real departure is never kept open by this. */
+export const EXIT_FIX_MAX_ACC_M=65, EXIT_FIX_MAX_AGE_MS=2*60e3;
+export type ExitPlace={inside:boolean;dist:number|null;reason:string};
+export function exitInsideSite(fix:Fix|null,site:{lat:number;lng:number}|null,radius:number,eventAt:number):ExitPlace{
+  if(!fix)return {inside:false,dist:null,reason:"no fix"};
+  if(!site)return {inside:false,dist:null,reason:"site not geocoded"};
+  const dist=Math.round(distM(fix,site));
+  if(fix.fixAt==null||Math.abs(eventAt-fix.fixAt)>EXIT_FIX_MAX_AGE_MS)return {inside:false,dist,reason:"stale fix"};
+  if(fix.acc>EXIT_FIX_MAX_ACC_M)return {inside:false,dist,reason:"inaccurate fix"};
+  if(dist+fix.acc<=radius)return {inside:true,dist,reason:"phone inside the site zone"};
+  return {inside:false,dist,reason:"outside or unclear"};
+}
