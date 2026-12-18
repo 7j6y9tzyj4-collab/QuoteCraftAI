@@ -8,7 +8,7 @@ const money=(n:number)=>new Intl.NumberFormat("en-US",{style:"currency",currency
 export type InvoiceData={logo?:string;company:string;contact:string;client:string;project:string;date:string;
   labor:{description:string;amount:number;/** розбивка change order, що стоїть за цим рядком */details?:{description:string;amount:number}[]}[];
   /** change orders, надіслані клієнту, але ще не погоджені — в суму не входять */pending?:{no:number;title:string;total:number;lines:{description:string;amount:number}[]}[];receipts:{date:string;store:string;items:string;amount:number;photo?:string}[];
-  payments:{date:string;amount:number;method:string}[];totals:{labor:number;materials:number;total:number;paid:number;balance:number;matFee?:number;matFeePct?:number;fixed?:boolean;included?:boolean;matPlan?:number;matOver?:number};zelle:string;notes:string;
+  payments:{date:string;amount:number;method:string}[];totals:{labor:number;laborLines?:number;discount?:number;materials:number;total:number;paid:number;balance:number;matFee?:number;matFeePct?:number;fixed?:boolean;included?:boolean;matPlan?:number;matOver?:number};zelle:string;notes:string;
   /** «Сплатити зараз»: now — скільки просимо зараз; partial — частина залишку */due?:{now:number;partial:boolean};
   /** онлайн-оплата Stripe увімкнена — токен цього рахунку */payToken?:string;paid?:boolean;/** the owner switched card payment off for this project: no card button and no card note */noCard?:boolean};
 
@@ -56,7 +56,7 @@ export default function InvoiceView({d}:{d:InvoiceData}){
 
     <section className="invCard">
       <details className="invRow">
-        <summary><span className="invRowMain"><b>Work</b><small>{d.labor.length} {d.labor.length===1?"item":"items"}</small></span><span className="invNum">{money(t.labor)}</span><Chev/></summary>
+        <summary><span className="invRowMain"><b>Work</b><small>{d.labor.length} {d.labor.length===1?"item":"items"}</small></span><span className="invNum">{money(t.laborLines??t.labor)}</span><Chev/></summary>
         <div className="invBody">{d.labor.map((l,i)=><div key={i} className="invLine">
           <div className="invRecTop"><span>{l.description}</span><span className="invNum">{l.amount?<>{l.amount<0?"−":""}{money(Math.abs(l.amount))}</>:amt(l)}</span></div>
           {l.details?.length?<details className="invMore"><summary>View breakdown</summary><Sub rows={l.details}/></details>:null}
@@ -71,6 +71,7 @@ export default function InvoiceView({d}:{d:InvoiceData}){
       :showRec?<details className="invRow"><summary><span className="invRowMain"><b>Materials</b><small>{d.receipts.length} store {d.receipts.length===1?"receipt":"receipts"}</small></span><span className="invNum">{money(t.materials)}</span><Chev/></summary>{recList}</details>
       :<div className="invRow invPlain"><span className="invRowMain"><b>Materials</b></span><span className="invNum">{money(t.materials)}</span></div>}
       {(t.matFee||0)>0&&<div className="invRow invPlain"><span className="invRowMain"><b>Material purchasing &amp; delivery</b><small>{t.matFeePct}% of materials</small></span><span className="invNum">{money(t.matFee||0)}</span></div>}
+      {(t.discount||0)>0&&<div className="invRow invPlain"><span className="invRowMain"><b>Discount</b></span><span className="invNum">−{money(t.discount||0)}</span></div>}
       {d.payments.length>0&&<details className="invRow">
         <summary><span className="invRowMain"><b>Payments received</b><small>{d.payments.length} {d.payments.length===1?"payment":"payments"}</small></span><span className="invNum">−{money(t.paid)}</span><Chev/></summary>
         <div className="invBody">{d.payments.map((p,i)=><div key={i} className="invLine"><div className="invRecTop"><span>{fmtDate(p.date)}<small> · {p.method}</small></span><span className="invNum">−{money(p.amount)}</span></div></div>)}</div>

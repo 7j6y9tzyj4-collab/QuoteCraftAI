@@ -33,6 +33,9 @@ export type Payment={id:string;date:string;amount:number;method:string};
 /** рішення клієнта: питання → відповідь; history — що було до того, як передумав */
 export type Decision={id:string;question:string;answer:string;date:string;history?:{answer:string;date:string}[]};
 export type ScheduleStep={id:string;label:string;amount:number;due?:string};
+/** a discount on the project (not a labor line): reduces labor only, never materials or the purchasing fee.
+ *  kind — how it was set: "balance" closed the remaining balance, "amount" a sum, "percent" a share of labor (pct). */
+export type Discount={id:string;date:string;amount:number;kind:"balance"|"amount"|"percent";pct?:number;/** owner-only note; the client never sees it */reason?:string};
 export type Statement={
   /** незмінний id клієнта з user_clients (ім'я може змінитися) */ clientId?:string;
   /** версія проєкту на сервері (optimistic locking) */ rev?:number;
@@ -57,6 +60,8 @@ export type Statement={
   /** графік оплат: депозит / етапи / фінал */
   schedule?:ScheduleStep[];
   decisions?:Decision[];
+  /** знижки проєкту (окремо від рядків роботи) */
+  discounts?:Discount[];
   /** доплати (change orders) */
   changes?:import("./changeOrder").ChangeOrder[];
   /** статус проєкту, вибраний вручну; нема — рахується автоматично */
@@ -96,7 +101,10 @@ export const newStatement=():Statement=>({
 
 const r2=(n:number)=>Math.round((Number(n)||0)*100)/100;
 export function statementTotals(s:Statement){
-  const labor=r2(s.labor.reduce((a,l)=>a+(Number(l.amount)||0),0));
+  // laborLines — the labor lines as listed; discount — project discounts, never more than that labor; labor — after the discount
+  const laborLines=r2(s.labor.reduce((a,l)=>a+(Number(l.amount)||0),0));
+  const discount=r2(Math.min(Math.max(0,laborLines),Math.max(0,(s.discounts||[]).reduce((a,d)=>a+(Number(d.amount)||0),0))));
+  const labor=r2(laborLines-discount);
   // receipts — реально витрачено за чеками; materials — скільки матеріалів у рахунку клієнту
   const receipts=r2(s.receipts.reduce((a,r)=>a+recAmt(r),0));
   const plan=r2(Number(s.matPlan)||0);const fixed=s.matMode==="estimate"&&plan>0&&!s.own;
@@ -109,7 +117,7 @@ export function statementTotals(s:Statement){
   const paid=r2(s.payments.reduce((a,p)=>a+(Number(p.amount)||0),0));
   // matKeep: на скільки матеріали змінюють мій заробіток (+ дешевше за естімейт; − при «під ключ» усі чеки — мої; + плата за закупівлю)
   const matKeep=r2((included?-receipts:fixed?Math.max(0,plan-receipts):0)+matFee);
-  return {labor,materials,receipts,fixed,included,matPlan:fixed?plan:0,matOver:fixed?r2(Math.max(0,receipts-plan)):0,matKeep,matFee,matFeePct,total,paid,balance:r2(total-paid)};
+  return {labor,laborLines,discount,materials,receipts,fixed,included,matPlan:fixed?plan:0,matOver:fixed?r2(Math.max(0,receipts-plan)):0,matKeep,matFee,matFeePct,total,paid,balance:r2(total-paid)};
 }
 
 // ---- Мої витрати (інструменти й матеріали для себе) ----
@@ -172,7 +180,7 @@ export function normalizeCrew(list:Statement[]):{list:Statement[];changed:boolea
 
 // $/год по роботі: робота (без чеків) ÷ години (облік команди або поле «Годин роботи»)
 export function jobRate(s:Statement){
-  const labor=r2(s.labor.reduce((a,l)=>a+(Number(l.amount)||0),0));
+  const labor=statementTotals(s).labor; // after project discounts
   const logged=r2((s.workLog||[]).reduce((a,w)=>a+(Number(w.hours)||0),0));
   const hours=logged>0?logged:Number(s.hours)||0;
   return {labor,hours,rate:hours>0?r2(labor/hours):0};
@@ -239,4 +247,14 @@ export function dueNowOf(s:Statement,t=statementTotals(s)):{now:number;partial:b
   const left=Math.max(0,Number(s.dueNow.amount)-Math.max(0,t.paid-(Number(s.dueNow.base)||0)));
   const now=r2(Math.min(left,bal));
   return {now,partial:now<bal-0.005};
+}
+
+
+/** the amount a new discount would take, by its kind; never more than the labor still left after earlier discounts.
+ *  "balance" — exactly what is still owed (0 when nothing is owed). */
+export function discountAmount(s:Statement,kind:Discount["kind"],value:number):number{
+  const t=statementTotals(s);
+  const room=Math.max(0,t.labor);
+  const want=kind==="balance"?Math.max(0,t.balance):kind==="percent"?t.laborLines*Math.max(0,Number(value)||0)/100:Math.max(0,Number(value)||0);
+  return r2(Math.min(want,room));
 }

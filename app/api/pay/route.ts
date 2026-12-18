@@ -38,6 +38,9 @@ export async function POST(req:NextRequest){
       mode:"payment",
       payment_method_types:{0:"card",1:"us_bank_account"},
       line_items:{0:{quantity:1,price_data:{currency:"usd",unit_amount:Math.round(total*100),product_data:{name}}}},
+      // the amount is worked out now from the project as it stands; a checkout page left open must not charge an old
+      // amount later (e.g. after a discount), so it lapses after Stripe's minimum of 30 minutes (default would be 24 h)
+      expires_at:Math.floor(Date.now()/1000)+31*60,
       metadata:meta,payment_intent_data:{metadata:meta,description:name},
       success_url:`${origin}/q/${token}?paid=1`,cancel_url:`${origin}/q/${token}`,
     });

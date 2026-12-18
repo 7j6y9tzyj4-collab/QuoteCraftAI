@@ -1,4 +1,5 @@
 "use client";
+import ProjectDiscount from "@/components/ProjectDiscount";
 import {qmConfirm} from "@/components/qm2/dialog";
 import {useEffect,useRef,useState,type DragEvent} from "react";
 import {createPortal} from "react-dom";
@@ -85,7 +86,7 @@ function MsgBox({msg}:{msg:string}){
   return <div role="status" className={"qcMsg"+(warn?" warn":"")} style={{margin:"8px 0 10px",padding:"12px 14px",borderRadius:12,fontSize:15,fontWeight:600,lineHeight:1.35,background:warn?"#fffaeb":"#ecfdf3",border:`1px solid ${warn?"#fec84b":"#abefc6"}`,color:warn?"#93370d":"#067647"}}>{msg}</div>;
 }
 
-export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAddClient,incoming,onIncomingDone,openId:openReq,openTab,openFlash,openCal,onCalOpened,onOpened,apple=false,topExtra}:{apple?:boolean;topExtra?:React.ReactNode;openCal?:boolean;onCalOpened?:()=>void;openTab?:"over"|"rec"|"pay"|"crew"|"photo"|null;openFlash?:string|null;user:User|null;calcs?:SavedCalc[];clients?:Client[];onAddClient?:(c:Client)=>void;incoming?:Statement|null;onIncomingDone?:()=>void;openId?:string|null;onOpened?:()=>void}){
+export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAddClient,incoming,onIncomingDone,openId:openReq,openTab,openFlash,openCal,onCalOpened,onOpened,apple=false,topExtra,en=false}:{en?:boolean;apple?:boolean;topExtra?:React.ReactNode;openCal?:boolean;onCalOpened?:()=>void;openTab?:"over"|"rec"|"pay"|"crew"|"photo"|null;openFlash?:string|null;user:User|null;calcs?:SavedCalc[];clients?:Client[];onAddClient?:(c:Client)=>void;incoming?:Statement|null;onIncomingDone?:()=>void;openId?:string|null;onOpened?:()=>void}){
  const [list,setList]=useState<Statement[]>([]);
  const [openId,setOpenId]=useState<string|null>(null);
  const baseRef=useRef<Map<string,string>>(new Map());const savingRef=useRef(0);
@@ -1241,7 +1242,8 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
  const scheduleEl=<PaymentSchedule st={cur} contractTotal={plan?Math.round((plan.total+(cur.changes||[]).filter(c=>c.status==="accepted").reduce((a,c)=>a+c.lines.reduce((b,l)=>b+(Number(l.amount)||0),0),0))*100)/100:t.total} depositPct={linked?.depositPct} onPatch={update}/>;
  const totalEl=
    <section className="total">
-     <div><span>Робота</span><span>{money(t.labor)}</span></div>
+     <div><span>Робота</span><span>{money(t.laborLines)}</span></div>
+     {t.discount>0&&<div><span>Знижка</span><span>−{money(t.discount)}</span></div>}
      {t.included?<div><span>Матеріали входять у ціну <small className="muted">(чеки {money(t.receipts)} — твої витрати)</small></span><span>—</span></div>
        :t.fixed?<><div><span>Матеріали (за естімейтом)</span><span>{money(t.matPlan)}</span></div>{t.matOver>0&&<div><span>+ Матеріали понад естімейт</span><span>{money(t.matOver)}</span></div>}</>
        :<div><span>Матеріали за чеками</span><span>{money(t.materials)}</span></div>}
@@ -1316,7 +1318,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
        </div>
        <div className="qm2-caption">Робота</div>
        <div className="qm2-list">
-         <Row onClick={()=>setPtab("work")} icon={<ListTodo size={18}/>} iconBg="#007AFF" title="Перелік робіт" sub={`${cur.labor.length} рядк.`} end={money(t.labor)}/>
+         <Row onClick={()=>setPtab("work")} icon={<ListTodo size={18}/>} iconBg="#007AFF" title="Перелік робіт" sub={`${cur.labor.length} рядк.`} end={money(t.laborLines)}/>
          {hb&&<Row onClick={()=>setPtab("hours")} icon={<Clock size={18}/>} iconBg="#FF9500" title="Бюджет годин" sub={`${hb.used} з ${hb.plan} год`} end={hb.level==="ok"?`${hb.pct}%`:<Badge tone={hb.level==="over"?"red":"orange"}>{hb.pct}%</Badge>}/>}
          {!cur.own&&<Row onClick={()=>setPtab("dec")} icon={<CheckSquare size={18}/>} iconBg="#5856D6" title="Рішення клієнта" end={nDec||undefined}/>}
          <Row onClick={()=>setPtab("photo")} icon={<ImageIcon size={18}/>} iconBg="#32ADE6" title="Фото проєкту" end={nu("photo")??((cur.photos||[]).length||undefined)}/>
@@ -1367,7 +1369,8 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
            <button className="remove" aria-label="Видалити рядок" onClick={()=>delLine("labor",l.id)}>×</button>
          </div>}
        </div>})}
-       <div className="qm2-row noicon"><span className="qm2-row-main"><span className="qm2-row-title" style={{display:"block",fontWeight:600}}>Разом робота</span></span><span className="qm2-row-end" style={{fontWeight:600,color:"var(--text)"}}>{money(t.labor)}</span></div>
+       <div className="qm2-row noicon"><span className="qm2-row-main"><span className="qm2-row-title" style={{display:"block",fontWeight:600}}>Разом робота</span></span><span className="qm2-row-end" style={{fontWeight:600,color:"var(--text)"}}>{money(t.laborLines)}</span></div>
+       {t.discount>0&&<div className="qm2-row noicon"><span className="qm2-row-main"><span className="qm2-row-title" style={{display:"block"}}>Знижка</span></span><span className="qm2-row-end">−{money(t.discount)}</span></div>}
      </div>
      <div className="qm2-space"/>
      <button className="qm2-primary" onClick={()=>{const id=uid();setWork(true);update({labor:[...cur.labor,{id,description:"",amount:0}]});setOpenWork(id)}}><Plus size={22} strokeWidth={2.4}/>Додати роботу</button>
@@ -1387,7 +1390,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
    {sub("profit")&&<ProfitCard st={cur}/>}
 
    {!apple&&<section className="panel">
-     <div className="head"><FoldTitle open={fWork||apple} onToggle={tWork} title="Робота" summary={`${cur.labor.length} рядк. · ${money(t.labor)}`}/><button className="add" onClick={()=>{setWork(true);update({labor:[...cur.labor,{id:uid(),description:"",amount:0}]})}}>＋ Рядок</button></div>
+     <div className="head"><FoldTitle open={fWork||apple} onToggle={tWork} title="Робота" summary={`${cur.labor.length} рядк. · ${money(t.laborLines)}`}/><button className="add" onClick={()=>{setWork(true);update({labor:[...cur.labor,{id:uid(),description:"",amount:0}]})}}>＋ Рядок</button></div>
      {(fWork||apple)&&<>
      {cur.labor.map((l:StatementLine)=>{const co=(cur.changes||[]).find(c=>c.status==="accepted"&&c.laborLineId===l.id);return <div key={l.id} style={{display:"grid",gridTemplateColumns:"1fr 120px 42px",gap:8,marginTop:8}}>
        <input placeholder="Опис (напр. Range hood installation)" value={l.description} onChange={e=>setLine<StatementLine>("labor",l.id,{description:e.target.value})}/>
@@ -1511,6 +1514,9 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
          </div>})}
        </div>
 
+       {!cur.own&&<><div className="qm2-caption">{en?"Discount":"Знижка"}</div>
+       <div className="qmh-legacy qmPaySec"><ProjectDiscount st={cur} en={en} onPatch={update}/></div></>}
+
        <div className="qm2-caption">Рахунок і розрахунок</div>
        <div className="qm2-list">
          {!cur.own&&t.balance>0.005&&<button className="qm2-row" onClick={()=>sec("due")} aria-expanded={paySec==="due"}><span className="qm2-row-ico" style={{background:"#FF9500"}}><Wallet size={18}/></span><span className="qm2-row-main"><span className="qm2-row-title" style={{display:"block"}}>До оплати зараз</span><span className="qm2-row-sub" style={{display:"block"}}>{due.partial?"частина, решта після завершення":"весь залишок"}</span></span><span className="qm2-row-end">{money(due.now)}</span><ChevronRight size={18} className="qm2-chev" style={turn("due")}/></button>}
@@ -1535,6 +1541,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
      </>}
    </section>}
 
+   {!apple&&show("pay")&&!cur.own&&<section className="panel"><b>{en?"Discount":"Знижка"}</b><ProjectDiscount st={cur} en={en} onPatch={update}/></section>}
    {!apple&&show("pay")&&!cur.own&&t.balance>0.005&&<DueNowPanel st={cur} t={t} onPatch={update}/>}
    {!apple&&show("pay")&&scheduleEl}
 

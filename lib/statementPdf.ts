@@ -41,7 +41,7 @@ export async function buildStatementPdf(s:Statement,photos:ReceiptPhoto[]=[]):Pr
     y=(doc as any).lastAutoTable.finalY+16;
   };
 
-  section("Labor",["Description","Amount"],s.labor.filter(l=>l.description||l.amount).map(l=>[l.description,money(Number(l.amount)||0)]),"Total labor",t.labor,{});
+  section("Labor",["Description","Amount"],s.labor.filter(l=>l.description||l.amount).map(l=>[l.description,money(Number(l.amount)||0)]),"Total labor",t.laborLines,{});
   const recs=s.receipts.filter(r=>r.kind!=="deposit");
   if(t.included){/* ціна «під ключ»: чеки клієнту не показуємо */}
   else if(t.fixed){
@@ -59,7 +59,8 @@ export async function buildStatementPdf(s:Statement,photos:ReceiptPhoto[]=[]):Pr
     doc.setFont(font,bold?"bold":"normal");doc.setFontSize(big?13:10);
     doc.text(label,W-M-260,y);doc.text(value,W-M,y,{align:"right"});y+=big?20:15;
   };
-  line("Labor",money(t.labor));
+  line("Labor",money(t.laborLines));
+  if(t.discount>0)line("Discount","-"+money(t.discount));
   if(t.included)line("Materials","Included");
   else if(t.fixed){line("Materials (per estimate)",money(t.matPlan));if(t.matOver>0)line("Additional materials (over estimate)",money(t.matOver))}
   else if(t.materials)line("Materials",money(t.materials));
