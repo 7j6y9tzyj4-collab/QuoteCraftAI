@@ -401,18 +401,29 @@ export default function QuoteCraftApp(){
    [calcSavedId,calcSaved,calcClient,calcProject,calcItems,calcLocationMultiplier,calcIncludeFinish,calcDiscountType,calcDiscountValue,calcTiers,calcMatFeePct]);
  const ecDeferred=useDeferredValue(ecDraft);
  const ecAll=useMemo(()=>ecDeferred.items.length?estimateChecks(ecDeferred,{saved:calcSaved,prices,statements:payStatements}):[],[ecDeferred,calcSaved,prices,payStatements]);
- const ecKey=calcSavedId||"new";
+ // memory per saved estimate; an unsaved draft keeps it in memory only and hands it over when first saved
+ const ecKey=calcSavedId||null;
  const [ecMemo,setEcMemo]=useState<CheckMemo>({dismissed:{},seen:{}});
- useEffect(()=>{setEcMemo(loadCheckMemo(piUid,ecKey))},[piUid,ecKey]);
+ const ecPrevKey=useRef<string|null>(null);const ecMemoRef=useRef(ecMemo);ecMemoRef.current=ecMemo;
+ useEffect(()=>{
+   const prev=ecPrevKey.current;ecPrevKey.current=ecKey;
+   if(!ecKey){setEcMemo({dismissed:{},seen:{}});return}
+   const cur=ecMemoRef.current;const carried=prev===null&&(Object.keys(cur.dismissed).length||Object.keys(cur.seen).length);
+   if(carried){saveCheckMemo(piUid,ecKey,cur);return}
+   setEcMemo(loadCheckMemo(piUid,ecKey));
+ },[piUid,ecKey]);
  const ecSplit=useMemo(()=>splitDismissed(ecAll,ecMemo),[ecAll,ecMemo]);
- const [ecUndo,setEcUndo]=useState<{label:string;items:CalcItem[];discountType:"percent"|"amount";discountValue:number}|null>(null);
+ const [ecUndo,setEcUndo]=useState<{label:string;items:CalcItem[];discountType:"percent"|"amount";discountValue:number;after:CalcItem[];afterDisc:string}|null>(null);
  useEffect(()=>{setEcUndo(null)},[ecKey]);
- const ecSetMemo=(m:CheckMemo)=>{setEcMemo(m);saveCheckMemo(piUid,ecKey,m)};
+ // Undo is only for the change just accepted: any other edit afterwards retires it (nothing else is ever overwritten)
+ useEffect(()=>{if(ecUndo&&(calcItems!==ecUndo.after||calcDiscountType+":"+calcDiscountValue!==ecUndo.afterDisc))setEcUndo(null)},[calcItems,calcDiscountType,calcDiscountValue]); // eslint-disable-line react-hooks/exhaustive-deps
+ const ecSetMemo=(m:CheckMemo)=>{setEcMemo(m);if(ecKey)saveCheckMemo(piUid,ecKey,m)};
  function ecAccept(f:Finding){
    const next=applyCheckAction(ecDraft,f.action);
-   setEcUndo({label:ecAcceptLabel(f,ui.lang==="en")||"",items:calcItems,discountType:calcDiscountType,discountValue:calcDiscountValue});
+   const dt=f.action.type==="set-discount"?f.action.discountType:calcDiscountType,dv=f.action.type==="set-discount"?f.action.value:calcDiscountValue;
+   setEcUndo({label:ecAcceptLabel(f,ui.lang==="en")||"",items:calcItems,discountType:calcDiscountType,discountValue:calcDiscountValue,after:next.items,afterDisc:dt+":"+dv});
    setCalcItems(next.items);
-   if(f.action.type==="set-discount"){setCalcDiscountType(f.action.discountType);setCalcDiscountValue(f.action.value)}
+   if(f.action.type==="set-discount"){setCalcDiscountType(dt);setCalcDiscountValue(dv)}
  }
  function ecUndoLast(){if(!ecUndo)return;setCalcItems(ecUndo.items);setCalcDiscountType(ecUndo.discountType);setCalcDiscountValue(ecUndo.discountValue);setEcUndo(null)}
  const ecDismiss=(f:Finding)=>ecSetMemo({...ecMemo,dismissed:{...ecMemo.dismissed,[f.id]:findingSig(f)}});
@@ -423,7 +434,7 @@ export default function QuoteCraftApp(){
  }
  const ecMarkSeen=(fs:Finding[])=>{if(!fs.length)return;const seen={...ecMemo.seen};for(const f of fs)seen[f.id]=findingSig(f);ecSetMemo({...ecMemo,seen})};
  // the checks were on screen: what is shown counts as seen (asked about again before sending only when its numbers change)
- useEffect(()=>{if(calcSec==="ai"){const u=unseenImportant(ecSplit.shown,ecMemo);if(u.length)ecMarkSeen(u)}},[calcSec,ecSplit]); // eslint-disable-line react-hooks/exhaustive-deps
+ useEffect(()=>{if(screen==="calc"&&calcSec==="ai"&&calcItems.length>0){const u=unseenImportant(ecSplit.shown,ecMemo);if(u.length)ecMarkSeen(u)}},[screen,calcSec,ecSplit]); // eslint-disable-line react-hooks/exhaustive-deps
  /** before the estimate goes to the client: unseen important findings are named once; true = go on sending */
  async function ecBeforeSend():Promise<boolean>{
    const u=unseenImportant(ecSplit.shown,ecMemo);if(!u.length)return true;
