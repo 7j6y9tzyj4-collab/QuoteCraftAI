@@ -72,7 +72,7 @@ const hist=(rates,extra={})=>rates.map(r=>est([line({laborRate:r,quantity:extra.
   const c=by(estimateChecks(draft([line({id:"c1",taskId:"",name:"Haul away",unit:"each",quantity:1,laborRate:0})]),ctx),"no-price")[0];
   ok(c&&c.delta===null&&c.action.type==="none","custom line: flagged, no invented price");
   ok(!estimateChecks(draft([line({taskId:"demo_each",unit:"each",quantity:1,laborRate:0,laborOwn:true})]),ctx).some(x=>x.code==="no-price"),"rate typed as 0 by hand = free on purpose");
-  ok(!estimateChecks(draft([line({taskId:"",unit:"each",quantity:1,laborRate:0,note:"free touch-up"})]),ctx).some(x=>x.code==="no-price"),"note says free");
+  ok(!estimateChecks(draft([line({taskId:"",unit:"each",quantity:1,laborRate:0,note:"touch-up, no charge"})]),ctx).some(x=>x.code==="no-price"),"note says no charge");
   ok(!estimateChecks(draft([line({taskId:"",unit:"each",quantity:1,laborRate:0,note:"безкоштовно"})]),ctx).some(x=>x.code==="no-price"),"note says безкоштовно");
   ok(!estimateChecks(draft([line({taskId:"demo_each",unit:"each",quantity:1,laborRate:0,optional:true}),line({})]),ctx).some(x=>x.code==="no-price"),"optional line ignored");
   ok(!estimateChecks(draft([line({taskId:"tile_material",laborRate:0,materialRate:4})]),ctx).some(x=>x.code==="zero-labor"||x.code==="no-price"),"materials-only job (price list labor 0) — silent");
@@ -241,5 +241,29 @@ const hist=(rates,extra={})=>rates.map(r=>est([line({laborRate:r,quantity:extra.
   const after=applyCheckAction(withFee,{type:"add-line",item:add});
   const fee=after.items.find(l=>l.taskId==="mat_fee");
   ok(fee&&fee.laborRate===Math.round((200+100)*0.15*100)/100,"fee follows materials after accepting (300 × 15%)");
+}
+// ---- 13. Codex round 2: free words, variant money, materials share with variants, fee % without a fee line ----
+{
+  const ctx={saved:[],prices};
+  for(const note of ["Materials not included","lead-free","free-standing tub"])
+    ok(estimateChecks(draft([line({taskId:"",name:"Tub",unit:"each",quantity:1,laborRate:0,note})]),ctx).some(x=>x.code==="no-price"),`"${note}" is not a free price`);
+  const best={enabled:true,names:["G","B","Be"],mult:[1,1.4,2],chosen:2};
+  const m=line({id:"m",taskId:"",name:"Vanity",unit:"each",quantity:1,laborRate:100,materialRate:100,minPrice:250});
+  ok(!by(estimateChecks(draft([m],{tiers:best}),ctx),"min-price").length,"Best: 100 + 200 = 300 ≥ 250 — no minimum top-up");
+  ok(by(estimateChecks(draft([m]),ctx),"min-price").length===1,"no variants: 200 < 250 — topped up");
+  // materials share: history normalized to its chosen variant
+  const good={enabled:true,names:["G","B","Be"],mult:[1,1.4,2],chosen:0};
+  const its=()=>[line({taskId:"",name:"A",unit:"each",quantity:1,laborRate:100,materialRate:100}),line({taskId:"",name:"B",unit:"each",quantity:1,laborRate:100,materialRate:100}),
+    line({taskId:"",name:"Lux",unit:"each",quantity:1,laborRate:0,materialRate:10000,tiers:[2]})];
+  const hist3=[1,2,3].map(()=>est(its(),{tiers:good,project:"Bathroom"}));
+  ok(!by(estimateChecks(draft(its(),{tiers:good,project:"Bathroom"}),{saved:hist3,prices}),"materials-share").length,"same chosen variant as history — no materials warning");
+  // fee % set on the screen, no fee line yet (no materials): accepting a line with materials adds the fee
+  const noMat=draft([line({id:"a",taskId:"",name:"Labor only",unit:"each",quantity:1,laborRate:300})]);noMat.matFeePct=15;
+  const item=line({id:"c",taskId:"",name:"With materials",unit:"each",quantity:1,laborRate:100,materialRate:100});
+  const after=applyCheckAction(noMat,{type:"add-line",item});
+  ok(after.items.some(l=>l.taskId==="mat_fee"&&l.laborRate===15),"fee line created at 15%");
+  eq(estimateTotal(after)-estimateTotal(noMat),215,"delta includes the fee: 100 + 100 + 15");
+  const off={...noMat,matFeePct:0};
+  eq(estimateTotal(applyCheckAction(off,{type:"add-line",item}))-estimateTotal(off),200,"fee off: 200");
 }
 console.log(`estimate checks: ${n} checks passed`);

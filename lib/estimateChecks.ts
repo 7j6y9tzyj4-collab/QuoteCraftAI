@@ -55,6 +55,8 @@ export type Finding={
 export type CheckDraft={
   id?:string|null;copyOf?:string;client:string;project:string;items:CalcItem[];
   locationMultiplier:number;includeFinish?:boolean;discountType?:"percent"|"amount";discountValue?:number;tiers?:Tiers;updatedAt?:string;
+  /** material purchasing fee % set on the estimate screen (the fee line follows it) */
+  matFeePct?:number;
 };
 export type CheckContext={saved:SavedCalc[];prices:PriceRule[];statements?:Statement[]};
 
@@ -65,7 +67,8 @@ const median=(a:number[])=>{const r=[...a].sort((x,y)=>x-y);const m=r.length>>1;
 const isCatalog=(li:CalcItem)=>!!li.taskId&&li.taskId!=="CUSTOM"&&!isMatFeeItem(li);
 const qtyOf=(li:CalcItem)=>Number(li.quantity)||0;
 /** a line the owner marked as free on purpose: rate typed as 0 by hand, or the note says so */
-const FREE=/\b(free|no charge|n\/c|complimentary|included)\b|безкошт|без оплати|в подарунок|у подарунок|включено/i;
+/** explicit free-pricing words only («materials not included», «lead-free», «free-standing» are not) */
+const FREE=/\b(free of charge|no charge|n\/c|complimentary|at no cost|for free)\b|безкоштовн|без оплати|в подарунок|у подарунок/i;
 const deliberatelyFree=(li:CalcItem)=>(!!li.laborOwn&&!(Number(li.laborRate)>0))||FREE.test(String(li.note||""));
 
 /** the lines that make the total: with Good / Better / Best — the chosen variant, otherwise the first one */
@@ -97,9 +100,10 @@ export function applyCheckAction(d:CheckDraft,a:CheckAction):CheckDraft{
     default:return d;
   }
   // the material purchasing fee line follows the materials subtotal, as the estimate screen keeps it (lib/matFee.ts)
+  // the screen's own % when known (it also creates the line once materials appear), else the % in the line's name
   const fee=next.items.find(isMatFeeItem);
-  const pct=fee?matFeePctOfLine(fee.name):0;
-  return pct>0?{...next,items:syncMatFee(next.items,pct,next.locationMultiplier,next.includeFinish!==false)}:next;
+  const pct=typeof next.matFeePct==="number"?next.matFeePct:fee?matFeePctOfLine(fee.name):null;
+  return pct!=null?{...next,items:syncMatFee(next.items,pct,next.locationMultiplier,next.includeFinish!==false)}:next;
 }
 const deltaOf=(d:CheckDraft,a:CheckAction):number|null=>{
   if(a.type==="none")return null;
@@ -145,8 +149,10 @@ export function estimateChecks(d:CheckDraft,ctx:CheckContext):Finding[]{
   // fixes that raise the price on facts — one per line — for the "potential increase" total
   const raise=new Map<string,CheckAction>();
 
+  // money of a line as the client sees it: with Good / Better / Best, the variant's materials (ids kept for actions)
+  const shown=new Map(totalItems(d).map(li=>[li.id,li]));
   for(const li of live){
-    const c=computeCalcLine(li,loc,fin);
+    const c=computeCalcLine(shown.get(li.id)||li,loc,fin);
     const p=isCatalog(li)?priceOf(li):undefined;
     const pRate=p&&String(p.unit)===String(li.unit)&&Number(p.rate)>0?Number(p.rate):0;
     const rate=Number(li.laborRate)||0;
@@ -281,7 +287,7 @@ export function estimateChecks(d:CheckDraft,ctx:CheckContext):Finding[]{
   }
 
   // materials share (lib/sanity.ts, unchanged rule), against the independent estimates only
-  for(const s of sanityCheck({id:d.id||"__current__",project:d.project,items:totalItems(d),loc},picked)){
+  for(const s of sanityCheck({id:d.id||"__current__",project:d.project,items:totalItems(d),loc},picked.map(p=>({...p,items:evidenceItems(p)})))){
     add({id:`materials-share:${s.dir||"x"}`,code:"materials-share",level:s.level==="warn"?"check":"info",kind:"fact",source:"estimates",n:s.n||0,
       period:null,lineId:"",action:{type:"none"},delta:null,v:{dir:s.dir||"",pct:Math.round((s.mat||0)*100),usual:Math.round((s.usual||0)*100),pool:s.pool||"other"}});
   }
