@@ -46,7 +46,7 @@ const fin=(median,nn=4)=>({median,n:nn,from:"2026-09-01",to:"2026-12-01"});
   ok(!E.estimateChecks(draft(8000,{hoursPlan:plan}),{saved:[],prices:[]}).some(f=>f.code==="potential-total"),"plan forecasts never enter the potential total");
 }
 // finished-project median: labor after discounts ÷ logged hours, done only, ≥ 8 h, ≥ 3 projects
-const proj=(id,labor,hours,done=true,extra={})=>({id,client:"C"+id,project:"P",notes:"",updatedAt:"",labor:[{id:"l",description:"w",amount:labor}],receipts:[],payments:done?[{id:"p",date:"",amount:labor,method:"Zelle"}]:[],
+const proj=(id,labor,hours,done=true,extra={})=>({id,client:"C"+id,project:"P",notes:"",updatedAt:"",...(done?{status:"done"}:{}),labor:[{id:"l",description:"w",amount:labor}],receipts:[],payments:done?[{id:"p",date:"",amount:labor,method:"Zelle"}]:[],
   workLog:[{id:"w",date:"12/0"+(Number(id)%9+1)+"/2026",workerId:"me",hours}],crew:[{id:"me",name:"Я",rate:50,self:true}],...extra});
 {
   const r=L.finishedRates([proj("1",3100,51),proj("2",14070,292),proj("3",6450,120),proj("4",850,13),proj("5",5000,4),proj("6",9000,100,false)]);
@@ -67,7 +67,9 @@ const proj=(id,labor,hours,done=true,extra={})=>({id,client:"C"+id,project:"P",n
   const own=L.planVsFact(s([10],{hoursPlan:50,hoursPlanAt:"2026-12-05T10:00:00Z"}),est,P);eq([own.source,own.plan,own.beforeWork],["project",50,false],"project plan set after work began → flagged");
   eq(L.planVsFact(s([10],{hoursPlan:50}),null,P).beforeWork,null,"old project plan without a date → unknown");
   ok(a.finished===false&&a.actualOwnerPerHour===null,"unfinished: no final $/h presented as fact");
-  const done=L.planVsFact({...s([50,50]),payments:[{id:"p",date:"",amount:5000,method:"Zelle"}]},est,P);
+  const paidOnly=L.planVsFact({...s([50,50]),payments:[{id:"p",date:"",amount:5000,method:"Zelle"}]},est,P);
+  ok(!paidOnly.finished&&paidOnly.actualOwnerPerHour===null,"paid in full but not marked finished → no final figures");
+  const done=L.planVsFact({...s([50,50]),status:"done",payments:[{id:"p",date:"",amount:5000,method:"Zelle"}]},est,P);
   ok(done.finished&&done.actualRevenuePerManHour===50,"finished: actual 5,000 ÷ 100 h");
 }
 // screen: both languages, owner-only, plan box empty until typed
@@ -112,5 +114,34 @@ const proj=(id,labor,hours,done=true,extra={})=>({id,client:"C"+id,project:"P",n
   eq(L.localDay("2026-12-18T01:00:00Z"),"2026-12-17","7 p.m. CST Dec 17 is Dec 17");
   const st={...proj("9",5000,0,false),hoursPlan:100,hoursPlanAt:"2026-12-18T01:00:00Z",workLog:[{id:"w",date:"12/18/2026",workerId:"me",hours:8}]};
   eq(L.planVsFact(st,null,P).beforeWork,true,"plan set the evening before the first work day → before work");
+}
+// Owner's scenarios (facts from the work log; each worker at his own rate and his own hours)
+{
+  const S=await import("../../lib/statement.ts");
+  const base=(log,crew,extra={})=>({id:"x",client:"C",project:"P",notes:"",updatedAt:"",labor:[{id:"l",description:"w",amount:9500}],receipts:[],
+    payments:[{id:"p",date:"",amount:9500,method:"Zelle"}],status:"done",crew,workLog:log,...extra});
+  const me={id:"me",name:"Я",rate:50,self:true},andriy={id:"a",name:"Андрій",rate:35},third={id:"t",name:"Третій",rate:25};
+  const days=(id,h,n)=>Array.from({length:n},(_,i)=>({id:id+i,date:`12/${String(i+1).padStart(2,"0")}/2026`,workerId:id,hours:h}));
+  const est=L.makeHoursPlan(2,10,10,"2026-11-30T12:00:00Z");
+  // 1. alone
+  const solo=L.planVsFact(base(days("me",10,10),[me]),est,P);
+  eq([solo.used,solo.actualRevenuePerManHour,solo.actualOwnerPerHour],[100,95,95],"alone: 9,500 ÷ 100 h; no helper cost");
+  // 2. me 10 h, Andriy 8 h a day
+  const uneq=L.planVsFact(base([...days("me",10,10),...days("a",8,10)],[me,andriy]),est,P);
+  eq([uneq.used,uneq.actualRevenuePerManHour,uneq.actualOwnerPerHour],[180,52.78,67],"me 100 h + Andriy 80 h: helper 80 × $35 = $2,800; mine (9,500 − 2,800) ÷ 100 = $67");
+  // 3. Andriy alone
+  const helperOnly=L.planVsFact(base(days("a",10,10),[me,andriy]),est,P);
+  eq([helperOnly.actualRevenuePerManHour,helperOnly.actualOwnerPerHour],[95,null],"Andriy alone: no own hours → no 'per my hour' figure");
+  // 4. three people, different rates
+  const three=L.planVsFact(base([...days("me",10,10),...days("a",10,10),...days("t",10,10)],[me,andriy,third]),est,P);
+  eq([three.used,three.actualOwnerPerHour],[300,35],"3 × 100 h: helpers 100 × 35 + 100 × 25 = 6,000; mine 3,500 ÷ 100 = $35");
+  // 5. discount
+  const disc=L.planVsFact(base([...days("me",10,10),...days("a",10,10)],[me,andriy],{discounts:[{id:"d",date:"",amount:500,kind:"amount"}],payments:[{id:"p",date:"",amount:9000,method:"Zelle"}]}),est,P);
+  eq([disc.actualRevenuePerManHour,disc.actualOwnerPerHour,disc.forecast.ownerEarnings],[45,55,5500],"$500 discount: 9,000 ÷ 200; mine (9,000 − 3,500) ÷ 100 = $55");
+}
+// only projects marked finished by hand count in the statistics
+{
+  const paid={...proj("7",9000,100,false),payments:[{id:"p",date:"",amount:9000,method:"Zelle"}]};
+  eq(L.finishedRates([proj("1",3100,51),proj("2",14070,292),proj("3",6450,120),paid]).rates.length,3,"paid in full but not marked finished → left out");
 }
 console.log(`labor plan: ${n} checks passed`);

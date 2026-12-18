@@ -6,7 +6,7 @@
 //   revenue per man-hour — labor (after discounts) ÷ man-hours
 //   helper cost          — helper man-hours × helper rate
 //   owner earnings       — labor − helper cost (before other costs and taxes; not "net profit")
-import {statementTotals,statementStatus,crewSummary,type Statement} from "./statement";
+import {statementTotals,crewSummary,type Statement} from "./statement";
 
 export type LaborPrefs={
   /** working hours in a day */ dayHours:number;
@@ -48,14 +48,14 @@ export function planForecast(labor:number,plan:HoursPlan,prefs:LaborPrefs):PlanF
     fitManHours:Math.round(fit),fitDays:Math.round(fit/(W*plan.hoursPerDay)*10)/10};
 }
 
-/** revenue per man-hour of the owner's FINISHED projects (labor after discounts ÷ all logged man-hours, ≥ 8 h logged) */
+/** revenue per man-hour of the owner's FINISHED projects — marked finished by hand (labor after discounts ÷ all logged man-hours, ≥ 8 h logged) */
 export const MIN_LOGGED=8;
 export function finishedRates(list:Statement[]):{rates:{id:string;name:string;rate:number;hours:number;last:string}[];median:number|null;from:string;to:string}{
   const rates:{id:string;name:string;rate:number;hours:number;last:string}[]=[];
   for(const s of list||[]){
     if(!s||s.own)continue;
-    let done=false;try{done=statementStatus({...s,labor:s.labor||[],receipts:s.receipts||[],payments:s.payments||[]} as Statement)==="done"}catch{done=s.status==="done"}
-    if(!done)continue;
+    // only projects the owner marked finished himself: a fully paid job can still be under way (paid in advance)
+    if(s.status!=="done")continue;
     const log=s.workLog||[];const hours=log.reduce((a,w)=>a+(Number(w.hours)||0),0);
     if(hours<MIN_LOGGED)continue;
     const t=statementTotals({...s,labor:s.labor||[],receipts:s.receipts||[],payments:s.payments||[]} as Statement);
@@ -101,7 +101,8 @@ export function planVsFact(s:Statement,estimatePlan:HoursPlan|null|undefined,pre
   const pct=plan>0?Math.round(used/plan*100):0;
   const level=pct>100?"over":pct>=100?"full":pct>=80?"warn":"ok";
   const t=statementTotals(s);
-  let finished=false;try{finished=statementStatus(s)==="done"}catch{finished=s.status==="done"}
+  // final figures only when the owner marked the project finished (being paid in full is not the same as finished)
+  const finished=s.status==="done";
   const workers=est?est.workers:prefs.crew;const hoursPerDay=est?est.hoursPerDay:prefs.dayHours;
   const p:HoursPlan={workers,days:r2(plan/(workers*hoursPerDay)),hoursPerDay,manHours:plan,at:setAt};
   const forecast=planForecast(t.labor,p,prefs);
