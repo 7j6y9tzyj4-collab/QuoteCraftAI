@@ -37,6 +37,12 @@ export function cleanTeam(x:unknown):TeamMember[]{
   return out.slice(0,20);
 }
 export const teamOf=(p:LaborPrefs)=>p.team&&p.team.length?p.team:DEFAULT_TEAM;
+/** the team plus people added only to this project's estimate plan, so they can be linked on the project too */
+export function teamWithPlan(team:TeamMember[],plan?:{crew?:PlanMember[]}|null):TeamMember[]{
+  const out=[...team];
+  for(const m of plan?.crew||[])if(!m.self&&m.id&&!out.some(t=>t.id===m.id))out.push({id:m.id,name:m.name,self:false,rate:Number(m.rate)||0});
+  return out;
+}
 
 /** planned hours on an estimate: people × days × hours a day = man-hours; `at` — when the plan was set (ISO) */
 export type HoursPlan={workers:number;days:number;hoursPerDay:number;manHours:number;at:string;
@@ -166,7 +172,8 @@ export function planVsFact(s:Statement,estimatePlan:HoursPlan|null|undefined,pre
   if(!own&&est?.crew?.length){
     const crew=s.crew||[];const helpersPlan=est.crew.filter(m=>!m.self&&(Number(m.days)||0)*(Number(m.hoursPerDay)||0)>0);
     // the «only helper on each side» fallback never overrides a known identity: a helper linked to someone else stays unmatched
-    const helpersReal=crew.filter(c=>!c.self&&!c.teamId);
+    // fallback only when the project has exactly one helper in all and he is not linked to anyone
+    const allHelpers=crew.filter(c=>!c.self);const helpersReal=allHelpers.length===1&&!allHelpers[0].teamId?allHelpers:[];
     for(const m of est.crew){
       const h=r2((Number(m.days)||0)*(Number(m.hoursPerDay)||0));if(!(h>0))continue;
       // a helper: his team id, or — for a crew repeated from a project — that project member's own id

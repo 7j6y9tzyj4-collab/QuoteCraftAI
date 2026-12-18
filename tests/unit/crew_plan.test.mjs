@@ -92,5 +92,13 @@ eq(L.cleanTeam([{id:"a",name:"X",rate:30},{id:"a",name:"dup"},{name:"no id"}]).l
     crew:[{id:"pb",name:"Bob",rate:30,teamId:"bob"}],workLog:[{id:"1",date:"12/02/2026",workerId:"pb",hours:8}]};
   eq(L.planVsFact(st,plan,P).people[0].used,null,"Bob (linked to bob) is not counted as Alice");
   eq(L.planVsFact({...st,crew:[{id:"pb",name:"Bob",rate:30}]},plan,P).people[0].used,8,"an unlinked only helper still matches");
+  eq(L.planVsFact({...st,crew:[{id:"pb",name:"Bob",rate:30,teamId:"bob"},{id:"px",name:"X",rate:30}],
+    workLog:[{id:"1",date:"12/02/2026",workerId:"px",hours:6}]},plan,P).people[0].used,null,"two helpers on the project (one linked) → no guessing");
+}
+// people added only in the estimate plan can be linked on the project
+{
+  const t=L.teamWithPlan(L.DEFAULT_TEAM,{crew:[me(),andriy(),{id:"p9",name:"Taras",self:false,rate:30,days:2,hoursPerDay:8}]});
+  eq(t.map(x=>x.id),["me","andriy","p9"],"estimate-only helper added once, owner and Andriy not duplicated");
+  eq(L.teamWithPlan(L.DEFAULT_TEAM,null).length,2,"no plan → just the team");
 }
 console.log(`crew plan: ${n} checks passed`);
