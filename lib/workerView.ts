@@ -1,5 +1,5 @@
 import {supabaseAdmin} from "./supabaseAdmin";
-import {rateOn,type Statement} from "./statement";
+import {helperDayRate,type Statement} from "./statement";
 import type {SavedCalc} from "./calcTypes";
 import {normDate} from "./receiptBatch";
 
@@ -56,8 +56,10 @@ export async function workerView(link:WorkerLink):Promise<WorkerView>{
     const me=(s.crew||[]).find(c=>!c.self&&n(c.name)===n(link.worker));
     const days:WorkerDay[]=[];
     let ex=0;      // фіксовані доплати (трак, бензин, премія) — не години
-    if(me)for(const w of s.workLog||[])if(w.workerId===me.id){const am=Number(w.amount)||0;ex+=am;days.push({date:normDate(w.date),hours:Number(w.hours)||0,rate:rateOn(me,w.date,w),note:[w.note||"",am?`+$${am}`:""].filter(Boolean).join(" · "),pending:false})}
-    for(const i of (inbox||[]) as any[])if(i.sid===sid&&i.kind==="hours"){const dt=normDate(i.payload?.date)||String(i.created_at).slice(0,10);days.push({date:dt,hours:Number(i.payload?.hours)||0,rate:me?rateOn(me,dt):link.rate,note:String(i.payload?.note||""),pending:true})}
+    // a day's rate: the entry's own, else the rate history; with neither, the old fallback (project rate, else the link's)
+    const dayRate=(date:string,w?:{rate?:number})=>helperDayRate(me,link.rate,date,w);
+    if(me)for(const w of s.workLog||[])if(w.workerId===me.id){const am=Number(w.amount)||0;ex+=am;days.push({date:normDate(w.date),hours:Number(w.hours)||0,rate:dayRate(w.date,w),note:[w.note||"",am?`+$${am}`:""].filter(Boolean).join(" · "),pending:false})}
+    for(const i of (inbox||[]) as any[])if(i.sid===sid&&i.kind==="hours"){const dt=normDate(i.payload?.date)||String(i.created_at).slice(0,10);days.push({date:dt,hours:Number(i.payload?.hours)||0,rate:dayRate(dt),note:String(i.payload?.note||""),pending:true})}
     days.sort((a,b)=>b.date.localeCompare(a.date));
     const h=days.reduce((a,d)=>a+d.hours,0);
     const rate=me?Number(me.rate)||link.rate:link.rate;

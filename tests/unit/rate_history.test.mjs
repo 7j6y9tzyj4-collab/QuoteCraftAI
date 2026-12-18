@@ -70,4 +70,13 @@ const acc=(s,id="a")=>S.crewSummary(s).rows.find(r=>r.id===id).accrued;
   const past=S.rateChange(proj(days("2026-11-01",2)),"a",40,"2026-11-02").member;
   eq(S.currentRate({...past,rate:35}),40,"the rate in force is read from history even if the snapshot is stale");
 }
+// Codex round 2: helper portal keeps the link-rate fallback for legacy data
+{
+  eq(S.helperDayRate({id:"a",name:"A",rate:0},35,"12/01/2026"),35,"no project rate, no history → link rate (as before)");
+  eq(S.helperDayRate({id:"a",name:"A",rate:30},35,"12/01/2026"),30,"project rate wins over the link");
+  eq(S.helperDayRate({id:"a",name:"A",rate:0,rateHistory:[{from:"",rate:0}]},35,"12/01/2026"),0,"explicit 0 in history respected");
+  eq(S.helperDayRate({id:"a",name:"A",rate:0},35,"12/01/2026",{rate:0}),0,"explicit 0 on the entry respected");
+  const m=S.rateChange(proj(days("2026-11-01",2)),"a",40,"2026-11-02").member;
+  eq([S.helperDayRate(m,99,"11/01/2026"),S.helperDayRate(m,99,"11/02/2026")],[35,40],"with history: by day");
+}
 console.log(`rate history: ${n} checks passed`);

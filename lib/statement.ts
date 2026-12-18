@@ -302,3 +302,10 @@ export function rateChange(s:Statement,memberId:string,newRate:number,fromDay:st
   }
   return {member,rows,diff:r2(rows.reduce((x,r)=>x+r.diff,0))};
 }
+
+/** the helper portal's rate for a day: entry's own or the rate history when set; otherwise, as before, the project rate
+ *  and, when that is 0, the rate on the helper's link */
+export function helperDayRate(me:CrewMember|undefined,linkRate:number,date:string,entry?:{rate?:number}):number{
+  if(me&&(typeof entry?.rate==="number"||(me.rateHistory||[]).length))return rateOn(me,date,entry);
+  return (me&&Number(me.rate))||Number(linkRate)||0;
+}
