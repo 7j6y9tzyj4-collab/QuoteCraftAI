@@ -107,4 +107,10 @@ const proj=(id,labor,hours,done=true,extra={})=>({id,client:"C"+id,project:"P",n
   eq(S.hoursBudget(st).plan,200,"no estimate plan → as before (from price at $47.50)");
   eq(S.hoursBudget({...st,hoursPlan:150},100).plan,150,"project's own budget wins");
 }
+// Codex round 3: plan time and work dates on the same (Chicago) calendar
+{
+  eq(L.localDay("2026-12-18T01:00:00Z"),"2026-12-17","7 p.m. CST Dec 17 is Dec 17");
+  const st={...proj("9",5000,0,false),hoursPlan:100,hoursPlanAt:"2026-12-18T01:00:00Z",workLog:[{id:"w",date:"12/18/2026",workerId:"me",hours:8}]};
+  eq(L.planVsFact(st,null,P).beforeWork,true,"plan set the evening before the first work day → before work");
+}
 console.log(`labor plan: ${n} checks passed`);

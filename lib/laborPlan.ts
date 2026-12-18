@@ -67,6 +67,11 @@ export function finishedRates(list:Statement[]):{rates:{id:string;name:string;ra
   const all=rates.map(x=>x.last).filter(Boolean).sort();
   return {rates,median:a.length>=3?r2(a.length%2?a[m]:(a[m-1]+a[m])/2):null,from:all[0]||"",to:all[all.length-1]||""};
 }
+/** ISO moment → its calendar day in Chicago (where the work log is kept); "" when missing */
+export function localDay(iso:string|undefined|null):string{
+  const t=new Date(String(iso||""));if(!iso||isNaN(t.getTime()))return "";
+  return t.toLocaleDateString("sv-SE",{timeZone:"America/Chicago"});
+}
 /** "12/16/2026" or "2026-12-16" → "2026-12-16" */
 export function normDate(d:string):string{
   const s=String(d||"").trim();const m=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
@@ -90,7 +95,8 @@ export function planVsFact(s:Statement,estimatePlan:HoursPlan|null|undefined,pre
   const log=s.workLog||[];
   const used=r2(log.reduce((a,w)=>a+(Number(w.hours)||0),0));
   const first=log.map(w=>normDate(w.date)).filter(Boolean).sort()[0]||"";
-  const setAt=own?String(s.hoursPlanAt||"").slice(0,10):String(est!.at||"").slice(0,10);
+  // the plan's moment as a calendar day in the business's time zone — the same convention as the work log dates
+  const setAt=localDay(own?s.hoursPlanAt:est!.at);
   const beforeWork=!first?true:setAt?setAt<=first:null;
   const pct=plan>0?Math.round(used/plan*100):0;
   const level=pct>100?"over":pct>=100?"full":pct>=80?"warn":"ok";
