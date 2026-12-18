@@ -88,4 +88,10 @@ const acc=(s,id="a")=>S.crewSummary(s).rows.find(r=>r.id===id).accrued;
   eq(S.helperDayRate(ch.member,35,"12/01/2026")*8,280,"Dec 1 hours still $280 in the helper's portal");
   eq(S.rateChange(s,"a",40,"2026-12-18").member.rateHistory[0].rate,0,"without a link rate: 0 as in the books");
 }
+// Codex round 4: every date form the app accepts picks the right rate
+{
+  const m=S.rateChange(proj(days("2026-11-01",2)),"a",40,"2026-12-18").member;
+  for(const d of ["12/20/2026","12/20/26","12.20.2026","2026-12-20"])eq(S.rateOn(m,d),40,`${d} → $40`);
+  eq(S.rateOn(m,"12/17/26"),35,"12/17/26 → $35");
+}
 console.log(`rate history: ${n} checks passed`);

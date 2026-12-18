@@ -1,3 +1,4 @@
+import {normDate} from "./receiptBatch";
 // Розрахунок з клієнтом: робота + матеріали за чеками − оплати = залишок.
 export type StatementLine={id:string;description:string;amount:number};
 export type Receipt={id:string;/** id запису помічника (worker_inbox), з якого чек прийшов — ключ ідемпотентності */inbox?:string;date:string;store:string;items:string;amount:number;
@@ -265,12 +266,8 @@ export function discountAmount(s:Statement,kind:Discount["kind"],value:number):n
 
 
 // ---- helper rates by date (PR C1) ----
-/** "12/16/2026" / "2026-12-16" → "2026-12-16" ("" when unknown) */
-export function isoDay(d:string|undefined|null):string{
-  const s=String(d||"").trim();const m=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
-  if(m)return `${m[3]}-${m[1].padStart(2,"0")}-${m[2].padStart(2,"0")}`;
-  return /^\d{4}-\d{2}-\d{2}/.test(s)?s.slice(0,10):"";
-}
+/** any date form the app accepts ("12/16/2026", "12/16/26", "12.16.2026", "2026-12-16") → "2026-12-16"; "" when unknown */
+export function isoDay(d:string|undefined|null):string{return normDate(String(d||""))}
 /** the rate in force today (a scheduled raise counts from its day, whatever the saved snapshot says) */
 export const currentRate=(c:CrewMember|undefined)=>rateOn(c,new Date().toLocaleDateString("sv-SE",{timeZone:"America/Chicago"}));
 /** the rate for hours on a day: the entry's own fixed rate, else the step of the history in force that day, else the member's rate */
