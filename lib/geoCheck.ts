@@ -77,3 +77,10 @@ export function exitDecision(p:{at:number;openStart:number;live:boolean;maxShift
   if(p.at-p.openStart>p.maxShiftMs)return "stale";
   return "close";
 }
+/** A phone leaving one site fires "exit" for every site region at once. If any shift of this worker
+ *  was closed within SIBLING_EXIT_MS of this exit, the exit is a sibling of that real departure —
+ *  not a separate departure from another site. Only orphan exits (no open shift) are checked. */
+export const SIBLING_EXIT_MS=60e3;
+export function isSiblingExit(at:number,closedEnds:number[]):boolean{
+  return closedEnds.some(e=>Number.isFinite(e)&&Math.abs(at-e)<=SIBLING_EXIT_MS);
+}

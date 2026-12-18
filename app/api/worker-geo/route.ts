@@ -4,7 +4,7 @@ import {loadLink,workerView,type WorkerLink,type WorkerView} from "@/lib/workerV
 import {geocode} from "@/lib/geo";
 import {sendPush,sendWorkerPush} from "@/lib/push";
 import {rateCheck} from "@/lib/rateLimit";
-import {deviceHash,parseFix,arrivalCheck,bindOutcome,finishConfirmed,enterDecision,exitDecision} from "@/lib/geoCheck";
+import {deviceHash,parseFix,arrivalCheck,bindOutcome,finishConfirmed,enterDecision,exitDecision,isSiblingExit,SIBLING_EXIT_MS} from "@/lib/geoCheck";
 
 export const runtime="nodejs";
 export const maxDuration=30;
@@ -145,6 +145,11 @@ export async function POST(req:NextRequest){
       if(!open||!sids.includes(open.sid)){
         // пішов, а приїзд телефон не зловив — не мовчимо: власник має знати час виходу, щоб вписати години
         const recent=must(await supabaseAdmin.from("worker_shifts").select("id").eq("token",link.token).in("sid",sids).gte("end_at",new Date(at-30*60e3).toISOString()).limit(1));
+        // the same phone just closed a shift elsewhere (one departure fires exit for every site) — not a second departure
+        const closedNear=async()=>{const r=must(await supabaseAdmin.from("worker_shifts").select("end_at").eq("token",link.token)
+          .gte("end_at",new Date(at-SIBLING_EXIT_MS).toISOString()).lte("end_at",new Date(at+SIBLING_EXIT_MS).toISOString()).limit(5));
+          return isSiblingExit(at,((r||[]) as {end_at:string}[]).map(x=>new Date(x.end_at).getTime()))};
+        if(!open&&await closedNear())return done(NextResponse.json({ok:true,ignored:"sibling exit of a closed shift"}));
         if(b?.live===true&&!open&&!(recent||[]).length){
           // відкриття застосунку дає «пачку» хибних «вийшов» з усіх об'єктів разом із «прийшов» — чекаємо кілька секунд і дивимось, чи це пачка
           const mine=new Date().toISOString();
@@ -157,6 +162,7 @@ export async function POST(req:NextRequest){
           if(lk2?.last_orphan_at&&new Date(lk2.last_orphan_at as string).getTime()>new Date(mine).getTime())return done(NextResponse.json({ok:true,ignored:"orphan burst"}));
           const fresh=must(await supabaseAdmin.from("worker_shifts").select("id").eq("token",link.token).gte("created_at",new Date(Date.now()-180e3).toISOString()).limit(1));
           if((fresh||[]).length)return done(NextResponse.json({ok:true,ignored:"arrival nearby in time"}));
+          if(await closedNear())return done(NextResponse.json({ok:true,ignored:"sibling exit of a closed shift"}));
           const sid=pickSid(v,sids);
           await sendPush(link.user_id,{title:`👷 ${link.worker}${name(sid)?` · ${name(sid)}`:""}`,body:`⏹ Пішов о ${tm(atIso)} · приїзд не зафіксовано — впиши години вручну`,url:`/?screen=pay&sid=${encodeURIComponent(sid)}`,tag:`exit-${link.token}-${sid}`});
           return done(NextResponse.json({ok:true,orphanExit:true}));
