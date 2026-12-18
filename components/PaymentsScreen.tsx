@@ -1,5 +1,7 @@
 "use client";
 import ProjectDiscount from "@/components/ProjectDiscount";
+import {PlanVsFactBox} from "@/components/LaborPlan";
+import {DEFAULT_LABOR,planVsFact,type LaborPrefs} from "@/lib/laborPlan";
 import {qmConfirm} from "@/components/qm2/dialog";
 import {useEffect,useRef,useState,type DragEvent} from "react";
 import {createPortal} from "react-dom";
@@ -86,7 +88,7 @@ function MsgBox({msg}:{msg:string}){
   return <div role="status" className={"qcMsg"+(warn?" warn":"")} style={{margin:"8px 0 10px",padding:"12px 14px",borderRadius:12,fontSize:15,fontWeight:600,lineHeight:1.35,background:warn?"#fffaeb":"#ecfdf3",border:`1px solid ${warn?"#fec84b":"#abefc6"}`,color:warn?"#93370d":"#067647"}}>{msg}</div>;
 }
 
-export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAddClient,incoming,onIncomingDone,openId:openReq,openTab,openFlash,openCal,onCalOpened,onOpened,apple=false,topExtra,en=false}:{en?:boolean;apple?:boolean;topExtra?:React.ReactNode;openCal?:boolean;onCalOpened?:()=>void;openTab?:"over"|"rec"|"pay"|"crew"|"photo"|null;openFlash?:string|null;user:User|null;calcs?:SavedCalc[];clients?:Client[];onAddClient?:(c:Client)=>void;incoming?:Statement|null;onIncomingDone?:()=>void;openId?:string|null;onOpened?:()=>void}){
+export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAddClient,incoming,onIncomingDone,openId:openReq,openTab,openFlash,openCal,onCalOpened,onOpened,apple=false,topExtra,en=false,laborPrefs=DEFAULT_LABOR}:{laborPrefs?:LaborPrefs;en?:boolean;apple?:boolean;topExtra?:React.ReactNode;openCal?:boolean;onCalOpened?:()=>void;openTab?:"over"|"rec"|"pay"|"crew"|"photo"|null;openFlash?:string|null;user:User|null;calcs?:SavedCalc[];clients?:Client[];onAddClient?:(c:Client)=>void;incoming?:Statement|null;onIncomingDone?:()=>void;openId?:string|null;onOpened?:()=>void}){
  const [list,setList]=useState<Statement[]>([]);
  const [openId,setOpenId]=useState<string|null>(null);
  const baseRef=useRef<Map<string,string>>(new Map());const savingRef=useRef(0);
@@ -1270,7 +1272,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
      const nu=(k:string)=>fresh(k)?<Badge tone="orange">НОВЕ</Badge>:undefined;
      const due=dueNowOf(cur,t);
      const TITLES:Record<typeof ptab,string>={over:"",rec:"Матеріали й чеки",pay:"Оплати",crew:"Команда й години",photo:"Фото проєкту",work:"Перелік робіт",co:"Доплати",hours:"Бюджет годин",dec:"Рішення клієнта",info:"Деталі проєкту",access:"Доступ до об’єкта",stores:"Найближчі магазини",docs:"Рахунок і PDF",profit:"Прибуток детально",review:"Відгук клієнта",settings:"Налаштування проєкту",punch:"Доробки та здача"};
-     const nCo=(cur.changes||[]).length,nDec=(cur.decisions||[]).length,hb=cur.own?null:hoursBudget(cur);
+     const nCo=(cur.changes||[]).length,nDec=(cur.decisions||[]).length,hb=cur.own?null:hoursBudget(cur,linked?.hoursPlan?.manHours);
      const share=async()=>{try{if(navigator.share){await navigator.share({title,text:`${title} — ${cur.client||""}`});return}}catch{return}try{await navigator.clipboard.writeText(`${title} — ${cur.client||""}`);setMsg("Скопійовано.")}catch{}};
      if(ptab!=="over")return <div className="qmh"><div className="qmh-page" style={{paddingBottom:0}}>
        <BackBar label={title} onBack={()=>setPtab("over")} right={topExtra}/>
@@ -1386,7 +1388,8 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
     </select></label>
    </section>}
 
-   {sub("hours")&&!cur.own&&<div className="qmSub"><HoursBudget st={cur} onPatch={update}/></div>}
+   {sub("hours")&&!cur.own&&(()=>{const pv=planVsFact(cur,linked?.hoursPlan,laborPrefs);return pv?<div className="qmSub"><PlanVsFactBox pvf={pv} prefs={laborPrefs} en={en}/></div>:null})()}
+   {sub("hours")&&!cur.own&&<div className="qmSub"><HoursBudget st={cur} onPatch={update} estimatePlan={linked?.hoursPlan?.manHours}/></div>}
    {sub("profit")&&<ProfitCard st={cur}/>}
 
    {!apple&&<section className="panel">

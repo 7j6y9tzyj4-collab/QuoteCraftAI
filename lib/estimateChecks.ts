@@ -13,6 +13,7 @@ import {independentEstimates,rateObservations,rateIntel,rateKey,evidenceItems,BE
 import {tierItems,type Tiers} from "./tiers";
 import {sanityCheck} from "./sanity";
 import {isMatFeeItem,matFeePctOfLine,syncMatFee} from "./matFee";
+import {planForecast,validPlan,type HoursPlan,type LaborPrefs} from "./laborPlan";
 
 /** a rate this much above the usual one is mentioned (information only) */
 export const ABOVE_USUAL=0.25;
@@ -31,7 +32,8 @@ export type CheckLevel="important"|"check"|"info";
 export type CheckKind="fact"|"forecast"|"assumption"|"no-data";
 export type CheckSource="estimates"|"price-list"|"this-estimate";
 export type CheckCode="rate-below-usual"|"rate-above-usual"|"rate-below-price-list"|"no-price"|"zero-labor"|"min-price"|
-  "discount-above-usual"|"materials-share"|"duplicate-line"|"qty-unusual"|"unit-mismatch"|"companion-missing"|"potential-total";
+  "discount-above-usual"|"materials-share"|"duplicate-line"|"qty-unusual"|"unit-mismatch"|"companion-missing"|"potential-total"|
+  "plan-below-target"|"plan-below-usual"|"owner-below-target"|"no-hours-plan";
 export type CheckAction=
   |{type:"set-rate";lineId:string;rate:number}
   |{type:"add-line";item:CalcItem}
@@ -309,9 +311,40 @@ export function estimateChecks(d:CheckDraft,ctx:CheckContext):Finding[]{
   }
 
   const order:CheckCode[]=["no-price","unit-mismatch","rate-below-usual","zero-labor","discount-above-usual","companion-missing","qty-unusual",
-    "materials-share","rate-below-price-list","duplicate-line","rate-above-usual","min-price","potential-total"];
+    "materials-share","rate-below-price-list","duplicate-line","rate-above-usual","min-price","potential-total",
+    "plan-below-usual","plan-below-target","owner-below-target","no-hours-plan"];
   const pos=new Map(items.map((li,i)=>[li.id,i]));
   return out.sort((a,b)=>LEVEL[a.level]-LEVEL[b.level]||order.indexOf(a.code)-order.indexOf(b.code)||(pos.get(a.lineId)??-1)-(pos.get(b.lineId)??-1)||a.id.localeCompare(b.id));
+}
+
+/** the estimate's labor the client pays: labor of the lines that make the total, after the discount */
+export function estimateLabor(d:CheckDraft):number{
+  const t=computeCalcTotals(totalItems(d),d.locationMultiplier,d.includeFinish!==false);
+  return r2(Math.max(0,t.labor-discountOf(d,t.labor)));
+}
+/** PR C: what the planned crew hours mean against the owner's targets and finished projects. Forecasts only:
+ *  without a plan typed by the owner nothing is worked out (hours derived from the price would only repeat the price). */
+export function laborPlanChecks(d:CheckDraft&{hoursPlan?:HoursPlan},ctx:{prefs:LaborPrefs;finished:{median:number|null;n:number;from:string;to:string}}):Finding[]{
+  const out:Finding[]=[];
+  if(!(d.items||[]).some(li=>!li.optional&&qtyOf(li)>0))return out;
+  const plan=d.hoursPlan;
+  if(!validPlan(plan)){
+    out.push({id:"no-hours-plan",code:"no-hours-plan",level:"info",kind:"no-data",source:"this-estimate",n:0,period:null,lineId:"",delta:null,action:{type:"none"},v:{}});
+    return out;
+  }
+  const labor=estimateLabor(d);const f=planForecast(labor,plan,ctx.prefs);
+  const per=ctx.finished.from?{from:ctx.finished.from,to:ctx.finished.to}:null;
+  const base={source:"this-estimate" as const,lineId:"",action:{type:"none"} as CheckAction,kind:"forecast" as const};
+  if(ctx.finished.median!=null&&f.revenuePerManHour<ctx.finished.median*(1-BELOW_USUAL))
+    out.push({...base,id:"plan-below-usual",code:"plan-below-usual",level:"check",source:"estimates",n:ctx.finished.n,period:per,
+      delta:r2(ctx.finished.median*plan.manHours-labor),v:{rate:f.revenuePerManHour,usual:ctx.finished.median,hours:plan.manHours,labor}});
+  if(f.revenuePerManHour<ctx.prefs.targetPersonHour-0.005)
+    out.push({...base,id:"plan-below-target",code:"plan-below-target",level:"check",n:0,period:null,
+      delta:r2(ctx.prefs.targetPersonHour*plan.manHours-labor),v:{rate:f.revenuePerManHour,target:ctx.prefs.targetPersonHour,hours:plan.manHours,labor,fit:f.fitManHours}});
+  if(f.ownerPerHour<ctx.prefs.ownerTargetHour-0.005)
+    out.push({...base,id:"owner-below-target",code:"owner-below-target",level:"check",n:0,period:null,delta:null,
+      v:{perHour:f.ownerPerHour,perDay:f.ownerPerDay,target:ctx.prefs.ownerTargetHour,targetDay:r2(ctx.prefs.ownerTargetHour*plan.hoursPerDay),earn:f.ownerEarnings,helperCost:f.helperCost}});
+  return out;
 }
 
 // ---- texts (Ukrainian / English) ----
@@ -366,6 +399,21 @@ export function checkText(f:Finding,en:boolean):CheckText{
       detail:L(`«${v.name}» був у ${v.co} з ${v.nx} твоїх схожих кошторисів${per}. Тут його немає.${v.usual?` Твоя звичайна ставка праці ${money(v.usual)}/${u}${v.mat?`, матеріали ${money(v.mat)}/${u}`:""}.`:""}${f.delta!=null?` Разом з регіоном і мінімумами: ${signed(f.delta)} до кошторису.`:""}${v.qty?"":" Кількість не підставляю — у минулому вона була різна."}`,
         `“${v.name}” was in ${v.co} of ${v.nx} of your similar estimates${per}. It is not here.${v.usual?` Your usual labor rate ${money(v.usual)}/${u}${v.mat?`, materials ${money(v.mat)}/${u}`:""}.`:""}${f.delta!=null?` With region and minimums: ${signed(f.delta)} to the estimate.`:""}${v.qty?"":" Quantity not filled in — it varied before."}`),
       formula:L(`є в ≥${Math.round(COMPANION_SHARE*100)}% схожих кошторисів (спільних робіт ≥${Math.round(SIMILAR*100)}%), щонайменше ${ENOUGH} схожі`,`in ≥${Math.round(COMPANION_SHARE*100)}% of similar estimates (≥${Math.round(SIMILAR*100)}% jobs in common), at least ${ENOUGH} similar`)};
+    case "no-hours-plan":return {title:L(`Планових годин немає`,`No planned hours`),
+      detail:L(`Заробіток за годину не прогнозую: впиши в параметрах кошторису людей, дні й години на день.`,`No earnings-per-hour forecast: enter people, days and hours a day in the estimate options.`),
+      formula:L(`години, виведені з самої ціни, лише повторили б ціну — тому без плану цифр немає`,`hours derived from the price would only repeat the price — so no figures without a plan`)};
+    case "plan-below-usual":return {title:L(`Плановий заробіток за годину нижчий за звичайний`,`Planned revenue per hour below your usual`),
+      detail:L(`${money(v.rate)} за людино-годину (${money(v.labor)} ÷ ${v.hours} год). У ${f.n} завершених проєктах${per} медіана ${money(v.usual)}. Щоб вийти на неї: ${signed(f.delta||0)}.`,
+        `${money(v.rate)} per man-hour (${money(v.labor)} ÷ ${v.hours} h). In ${f.n} finished projects${per} the median is ${money(v.usual)}. To reach it: ${signed(f.delta||0)}.`),
+      formula:L(`робота після знижки ÷ планові людино-години; медіана завершених проєктів (робота ÷ записані години, від ${8} год); поріг ${Math.round(BELOW_USUAL*100)}%`,`labor after discount ÷ planned man-hours; median of finished projects (labor ÷ logged hours, ${8}+ h); threshold ${Math.round(BELOW_USUAL*100)}%`)};
+    case "plan-below-target":return {title:L(`Нижче цільової ставки`,`Below your target rate`),
+      detail:L(`${money(v.rate)} за людино-годину при цілі ${money(v.target)}. За ціллю ціна вміщає ~${v.fit} людино-год, а в плані ${v.hours}. Щоб вийти на ціль: ${signed(f.delta||0)}.`,
+        `${money(v.rate)} per man-hour against a target of ${money(v.target)}. At the target the price holds ~${v.fit} man-hours; the plan has ${v.hours}. To reach the target: ${signed(f.delta||0)}.`),
+      formula:L(`робота після знижки ÷ планові людино-години; ціль — з налаштувань`,`labor after discount ÷ planned man-hours; target from settings`)};
+    case "owner-below-target":return {title:L(`Мій заробіток нижчий за ціль`,`My earnings below target`),
+      detail:L(`За планом ${money(v.perHour)}/год (${money(v.perDay)} за день), ціль ${money(v.target)}/год (${money(v.targetDay)} за день). Мені за проєкт ${money(v.earn)} після оплати помічникам ${money(v.helperCost)}.`,
+        `By the plan ${money(v.perHour)}/h (${money(v.perDay)} a day), target ${money(v.target)}/h (${money(v.targetDay)} a day). Mine for the project ${money(v.earn)} after helpers' pay ${money(v.helperCost)}.`),
+      formula:L(`(робота − години помічників × їхня ставка) ÷ мої години; до інших витрат і податків`,`(labor − helper hours × their rate) ÷ my hours; before other costs and taxes`)};
     case "potential-total":return {title:L(`Потенційне збільшення вартості кошторису`,`Potential increase of the estimate total`),
       detail:L(`${signed(f.delta||0)}: ${money(v.from)} → ${money(v.to)}, якщо прийняти ${v.count} зауваження з цінами за фактами.`,`${signed(f.delta||0)}: ${money(v.from)} → ${money(v.to)} if the ${v.count} fact-based price findings are accepted.`),
       formula:L(`увесь кошторис перераховано один раз з усіма змінами (мінімальні ціни, регіон, знижка); кожен рядок враховано один раз`,`the whole estimate recomputed once with all changes (minimum prices, region, discount); each line counted once`)};

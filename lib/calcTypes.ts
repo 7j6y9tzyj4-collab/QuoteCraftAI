@@ -67,6 +67,8 @@ export type CalcDraft={/** id явно вибраного клієнта */clien
   /** copy group: id of the estimate the chain of copies started from (a copy of a copy inherits it). Kept in the saved
    *  JSON, never edited; lets price history count copies once even after a rename or the deletion of the original. */
   copyOf?:string;
+  /** planned crew hours (people × days × hours a day), owner-only; old estimates have none */
+  hoursPlan?:import("./laborPlan").HoursPlan;
   items:CalcItem[];
   client:string;
   project:string;

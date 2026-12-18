@@ -1,4 +1,5 @@
 "use client";
+import {cleanLabor} from "./laborPlan";
 import {useEffect,useState} from "react";
 import type {User} from "@supabase/supabase-js";
 import {supabase} from "./supabase";
@@ -10,7 +11,8 @@ export type Tab="home"|"calc"|"saved"|"pay"|"clients"|"prices";
 export type Mode="simple"|"standard"|"full";
 export type Theme="classic"|"business"|"apple";
 export type UiPrefs={mode:Mode;home:Record<HomeBlock,boolean>;tabs:Tab[];text:"normal"|"large";lang:"uk"|"en";onboarded?:boolean;theme:Theme;
-  /** light / dark colours of the Apple layout; "system" follows the device (default) */ appearance?:"system"|"light"|"dark"};
+  /** light / dark colours of the Apple layout; "system" follows the device (default) */ appearance?:"system"|"light"|"dark";
+  /** labor planning targets (owner-only): day hours, crew, target $/man-hour, helper rate, owner target $/h */ labor?:import("./laborPlan").LaborPrefs};
 
 export const HOME_BLOCKS:{k:HomeBlock;label:string}[]=[
   {k:"hero",label:"＋ Новий естімейт (великий блок)"},
@@ -42,7 +44,7 @@ function clean(x:any):UiPrefs{
   let tabs=(Array.isArray(x?.tabs)?x.tabs:base.tabs).filter((t:any)=>TABS.some(T=>T.k===t)) as Tab[];
   if(!tabs.includes("prices"))tabs=[...tabs,"prices"]; // там налаштування — прибирати не можна
   if(!tabs.includes("home"))tabs=["home",...tabs];
-  return {mode:base.mode,home,tabs:[...new Set(tabs)],text:x?.text==="large"?"large":"normal",lang:x?.lang==="en"?"en":"uk",onboarded:!!x?.onboarded,theme:x?.theme==="business"?"business":x?.theme==="apple"?"apple":"classic",appearance:x?.appearance==="light"?"light":x?.appearance==="dark"?"dark":"system"};
+  return {mode:base.mode,home,tabs:[...new Set(tabs)],text:x?.text==="large"?"large":"normal",lang:x?.lang==="en"?"en":"uk",onboarded:!!x?.onboarded,theme:x?.theme==="business"?"business":x?.theme==="apple"?"apple":"classic",appearance:x?.appearance==="light"?"light":x?.appearance==="dark"?"dark":"system",...(x?.labor?{labor:cleanLabor(x.labor)}:{})};
 }
 
 export function useUiPrefs(user:User|null){

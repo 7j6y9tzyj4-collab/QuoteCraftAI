@@ -49,8 +49,10 @@ import {Row,BackBar,Badge} from "@/components/qm2/ui";
 import PriceHistory from "@/components/PriceHistory";
 import {rateObservations,rateIntel,rateProposals,rateKey,belowUsual,saveRate,copyProvenance,loadDismissed,saveDismissed,type RateProposal,type PricePort} from "@/lib/priceIntel";
 import {RateHistorySheet,RateProposalCard} from "@/components/PriceIntel";
+import {LaborPlanBox,LaborPrefsEditor} from "@/components/LaborPlan";
+import {DEFAULT_LABOR,finishedRates,validPlan,type HoursPlan} from "@/lib/laborPlan";
 import EstimateChecksPanel,{acceptLabel as ecAcceptLabel} from "@/components/EstimateChecks";
-import {estimateChecks,applyCheckAction,findingSig,loadCheckMemo,saveCheckMemo,splitDismissed,unseenImportant,checkText,type CheckDraft,type CheckMemo,type Finding} from "@/lib/estimateChecks";
+import {estimateChecks,laborPlanChecks,estimateLabor,applyCheckAction,findingSig,loadCheckMemo,saveCheckMemo,splitDismissed,unseenImportant,checkText,type CheckDraft,type CheckMemo,type Finding} from "@/lib/estimateChecks";
 import {validPrice,bounds,categoryOf} from "@/lib/priceCatalog";
 import {estimateTotals,itemTotal,itemMaterialRate,itemFinishRate} from "@/lib/estimateTotals";
 import ServicePicker from "@/components/ServicePicker";
@@ -308,6 +310,7 @@ export default function QuoteCraftApp(){
  const [calcMatFeePct,setCalcMatFeePct]=useState(MAT_FEE_DEFAULT);
  const [calcMeasurementNotes,setCalcMeasurementNotes]=useState("");
  const [calcTiers,setCalcTiers]=useState<Tiers|undefined>(undefined);
+ const [calcHoursPlan,setCalcHoursPlan]=useState<HoursPlan|undefined>(undefined);
  const [calcPhotos,setCalcPhotos]=useState<JobPhoto[]>([]);
  const [calcPhotoBusy,setCalcPhotoBusy]=useState(false);
  const calcPhotoInput=useRef<HTMLInputElement|null>(null);
@@ -356,13 +359,14 @@ export default function QuoteCraftApp(){
    setCalcDepositPct(draft.depositPct??25);
    setCalcMatFeePct(draft.matFeePct??(draft.items?.length?0:MAT_FEE_DEFAULT));
    setCalcMeasurementNotes(draft.measurementNotes||"");
+   setCalcHoursPlan(validPlan(draft.hoursPlan)?draft.hoursPlan:undefined);
    setCalcSaved(load<SavedCalc[]>(CSK,[]));
  },[]);
 
  useEffect(()=>{
-   const draft:CalcDraft={items:calcItems,client:calcClient,...(calcClientId?{clientId:calcClientId}:{}),project:calcProject,locationMultiplier:calcLocationMultiplier,notes:calcNotes,discountType:calcDiscountType,discountValue:calcDiscountValue,includeFinish:calcIncludeFinish,shareToken:calcShareToken||undefined,savedId:calcSavedId||undefined,depositPct:calcDepositPct,matFeePct:calcMatFeePct,measurementNotes:calcMeasurementNotes||undefined};
+   const draft:CalcDraft={items:calcItems,client:calcClient,...(calcClientId?{clientId:calcClientId}:{}),project:calcProject,locationMultiplier:calcLocationMultiplier,notes:calcNotes,discountType:calcDiscountType,discountValue:calcDiscountValue,includeFinish:calcIncludeFinish,shareToken:calcShareToken||undefined,savedId:calcSavedId||undefined,depositPct:calcDepositPct,hoursPlan:calcHoursPlan,matFeePct:calcMatFeePct,measurementNotes:calcMeasurementNotes||undefined};
    localStorage.setItem(CDK,JSON.stringify(draft));
- },[calcItems,calcClient,calcClientId,calcProject,calcLocationMultiplier,calcNotes,calcDiscountType,calcDiscountValue,calcIncludeFinish,calcShareToken,calcSavedId,calcDepositPct,calcMatFeePct,calcMeasurementNotes]);
+ },[calcItems,calcClient,calcClientId,calcProject,calcLocationMultiplier,calcNotes,calcDiscountType,calcDiscountValue,calcIncludeFinish,calcShareToken,calcSavedId,calcDepositPct,calcMatFeePct,calcMeasurementNotes,calcHoursPlan]);
  // рядок «Material purchasing & delivery» завжди дорівнює відсотку від оцінки матеріалів
  useEffect(()=>{const next=syncMatFee(calcItems,calcMatFeePct,calcLocationMultiplier,calcIncludeFinish);if(next!==calcItems)setCalcItems(next)},[calcItems,calcMatFeePct,calcLocationMultiplier,calcIncludeFinish]);
 
@@ -400,7 +404,10 @@ export default function QuoteCraftApp(){
    locationMultiplier:calcLocationMultiplier,includeFinish:calcIncludeFinish,discountType:calcDiscountType,discountValue:calcDiscountValue,tiers:calcTiers,matFeePct:calcMatFeePct}),
    [calcSavedId,calcSaved,calcClient,calcProject,calcItems,calcLocationMultiplier,calcIncludeFinish,calcDiscountType,calcDiscountValue,calcTiers,calcMatFeePct]);
  const ecDeferred=useDeferredValue(ecDraft);
- const ecAll=useMemo(()=>ecDeferred.items.length?estimateChecks(ecDeferred,{saved:calcSaved,prices,statements:payStatements}):[],[ecDeferred,calcSaved,prices,payStatements]);
+ const laborPrefs=ui.labor||DEFAULT_LABOR;
+ const finished=useMemo(()=>{const f=finishedRates(payStatements);return {...f,n:f.rates.length}},[payStatements]);
+ const ecAll=useMemo(()=>ecDeferred.items.length?[...estimateChecks(ecDeferred,{saved:calcSaved,prices,statements:payStatements}),
+   ...laborPlanChecks({...ecDeferred,hoursPlan:calcHoursPlan},{prefs:laborPrefs,finished})]:[],[ecDeferred,calcSaved,prices,payStatements,calcHoursPlan,laborPrefs,finished]);
  // memory per saved estimate; an unsaved draft keeps it in memory only and hands it over when first saved
  const ecKey=calcSavedId||null;
  const [ecMemo,setEcMemo]=useState<CheckMemo>({dismissed:{},seen:{}});
@@ -514,7 +521,7 @@ export default function QuoteCraftApp(){
    resetCalc();
  }
  function clearCalcFields(){
-   setCalcClient("");setCalcClientId("");setCalcProject("");setCalcLocationMultiplier(1);setCalcNotes(DEFAULT_CALC_NOTES);setCalcPrompt("");setCalcMessage("");setCalcShareToken("");setCalcQuote(null);setCalcSavedId("");setCalcSavedAt("");setCalcDepositPct(25);setCalcMatFeePct(MAT_FEE_DEFAULT);setCalcMeasurementNotes("");setCalcPhotos([]);setCalcDiscountValue(0);setCalcTiers(undefined);
+   setCalcClient("");setCalcClientId("");setCalcProject("");setCalcLocationMultiplier(1);setCalcNotes(DEFAULT_CALC_NOTES);setCalcPrompt("");setCalcMessage("");setCalcShareToken("");setCalcQuote(null);setCalcSavedId("");setCalcSavedAt("");setCalcDepositPct(25);setCalcMatFeePct(MAT_FEE_DEFAULT);setCalcMeasurementNotes("");setCalcPhotos([]);setCalcDiscountValue(0);setCalcTiers(undefined);setCalcHoursPlan(undefined);
  }
 
  function needsCalcRecorderFallback(){
@@ -808,7 +815,7 @@ export default function QuoteCraftApp(){
  function storeCalcList(next:SavedCalc[]){setCalcSaved(next);try{localStorage.setItem(CSK,JSON.stringify(next))}catch{}}
  function currentCalc(id:string):SavedCalc{
    // copy provenance is a fact about the saved estimate, not an editable field: it survives every later save
-   return {...copyProvenance(calcSaved.find(x=>x.id===id)),id,updatedAt:new Date().toISOString(),total:Math.round(calcGrandTotal*100)/100,items:calcItems,client:calcClient,clientId:calcClientId||undefined,project:calcProject,locationMultiplier:calcLocationMultiplier,notes:calcNotes,discountType:calcDiscountType,discountValue:calcDiscountValue,includeFinish:calcIncludeFinish,shareToken:calcShareToken||undefined,depositPct:calcDepositPct,matFeePct:calcMatFeePct,measurementNotes:calcMeasurementNotes||undefined,tiers:calcTiers};
+   return {...copyProvenance(calcSaved.find(x=>x.id===id)),id,updatedAt:new Date().toISOString(),total:Math.round(calcGrandTotal*100)/100,items:calcItems,client:calcClient,clientId:calcClientId||undefined,project:calcProject,locationMultiplier:calcLocationMultiplier,notes:calcNotes,discountType:calcDiscountType,discountValue:calcDiscountValue,includeFinish:calcIncludeFinish,shareToken:calcShareToken||undefined,depositPct:calcDepositPct,matFeePct:calcMatFeePct,measurementNotes:calcMeasurementNotes||undefined,tiers:calcTiers,...(validPlan(calcHoursPlan)?{hoursPlan:calcHoursPlan}:{})};
  }
  function saveCalc(silent=false):string|undefined{
    if(!calcItems.length){if(!silent)setCalcMessage("Спочатку додай позиції.");return}
@@ -829,14 +836,14 @@ export default function QuoteCraftApp(){
    const t=setTimeout(()=>saveCalc(true),1500);
    return()=>clearTimeout(t);
  // eslint-disable-next-line react-hooks/exhaustive-deps
- },[calcItems,calcClient,calcProject,calcLocationMultiplier,calcNotes,calcDiscountType,calcDiscountValue,calcIncludeFinish,calcShareToken,calcDepositPct,calcMatFeePct,calcMeasurementNotes,calcTiers]);
+ },[calcItems,calcClient,calcProject,calcLocationMultiplier,calcNotes,calcDiscountType,calcDiscountValue,calcIncludeFinish,calcShareToken,calcDepositPct,calcMatFeePct,calcMeasurementNotes,calcTiers,calcHoursPlan]);
  async function openCalc(s:SavedCalc){
    if(calcItems.length&&!calcSavedId&&!await qmConfirm("Поточний розрахунок у калькуляторі не збережений. Відкрити інший замість нього?"))return;
    calcAutoRef.current=false;
    setCalcItems(s.items||[]);setCalcClient(s.client||"");setCalcClientId(s.clientId||"");setCalcProject(s.project||"");setCalcLocationMultiplier(s.locationMultiplier??1);
    setCalcNotes(s.notes??DEFAULT_CALC_NOTES);setCalcDiscountType(s.discountType??"percent");setCalcDiscountValue(Number(s.discountValue)||0);
    setCalcIncludeFinish(s.includeFinish!==false);setCalcShareToken(s.shareToken||"");setCalcQuote(null);
-   setCalcDepositPct(s.depositPct??25);setCalcMatFeePct(s.matFeePct??0);setCalcMeasurementNotes(s.measurementNotes||"");setCalcPhotos([]);setCalcTiers(s.tiers);
+   setCalcDepositPct(s.depositPct??25);setCalcMatFeePct(s.matFeePct??0);setCalcMeasurementNotes(s.measurementNotes||"");setCalcPhotos([]);setCalcTiers(s.tiers);setCalcHoursPlan(validPlan(s.hoursPlan)?s.hoursPlan:undefined);
    setCalcSavedId(s.id);setCalcSavedAt(s.updatedAt);setCalcPrompt("");setCalcMessage("");
    setScreen("calc");
  }
@@ -2107,7 +2114,7 @@ export default function QuoteCraftApp(){
  // one CalcEditBox instance: in the page for the classic layouts, inside the AI window for the Apple layout
  const calcEditEl=<CalcEditBox checkTick={reviewTick} items={calcItems} tasks={calcTasks} loc={calcLocationMultiplier} includeFinish={calcIncludeFinish} project={calcProject} discountType={calcDiscountType} discountValue={calcDiscountValue} depositPct={calcDepositPct} notes={calcNotes} measurements={calcMeasurementNotes} applyTask={applyCalcTask}
       onChange={x=>{setCalcItems(x.items);setCalcDiscountType(x.discountType);setCalcDiscountValue(x.discountValue);setCalcDepositPct(x.depositPct);setCalcNotes(x.notes)}}/>;
- const calcHints=(calcMeasurementNotes?1:0)+(calcMinShort>0?1:0)+(calcTime&&calcItems.length>0?1:0)+ecSplit.shown.length+piHere.length;
+ const calcHints=(calcMeasurementNotes?1:0)+(calcMinShort>0?1:0)+(calcTime&&calcItems.length>0?1:0)+ecSplit.shown.filter(f=>f.kind!=="no-data").length+piHere.length;
  const calcRow=(k:string,order:number,icon:React.ReactNode,bg:string,title:string,sub?:string)=><div className={"qmh noPrint qmSecRow qmO"+order} data-open={calcSec===k||undefined}><div className="qm2-list"><Row icon={icon} iconBg={bg} title={title} sub={sub} onClick={()=>setCalcSec(calcSec===k?null:k)}/></div></div>;
  return <div className={`shell app${ui.text==="large"?" large":""}${biz?" biz":""}${apple?" apple":""}`}><AutoTranslate on={ui.lang==="en"} strip={biz||apple}/>{needSetup&&!ui.onboarded&&user&&<Onboarding user={user} ui={ui} saveUi={saveUi} onDone={()=>{setNeedSetup(false);setCompanyTick(t=>t+1)}} onTry={p=>{clearCalcFields();setCalcItems([]);setCalcPrompt(p);setScreen("calc");void generateCalc(undefined,p)}}/>}
   {!apple&&<header><div><strong>{(biz||apple)&&companyName()!=="Your Company"?companyName():"QuoteMaister"}</strong><small>{biz?"Estimates · Jobs · Payments":"Real AI estimate parsing"}</small></div><div style={{display:"flex",gap:8,alignItems:"center"}}><HelpPanel screen={screen}/><UpdateButton/></div></header>}
@@ -2324,6 +2331,7 @@ export default function QuoteCraftApp(){
     <div className={apple?"qmO52":undefined} style={apple?undefined:{display:"contents"}} data-shut={(apple&&calcSec!=="opts")||undefined}>
     <label className="noPrint" style={{display:"flex",gap:8,alignItems:"center",margin:"8px 0"}}><input type="checkbox" checked={calcIncludeFinish} onChange={e=>setCalcIncludeFinish(e.target.checked)}/>Включити базове оздоблення (плитка, прилади, світильники за цінами Home Depot / Floor &amp; Decor)</label>
     <TiersPanel tiers={calcTiers} setTiers={setCalcTiers} items={calcItems} loc={calcLocationMultiplier} includeFinish={calcIncludeFinish} discountType={calcDiscountType} discountValue={calcDiscountValue} depositPct={calcDepositPct}/>
+    {calcItems.length>0&&<LaborPlanBox key={calcSavedId||"new"} plan={calcHoursPlan} prefs={laborPrefs} labor={estimateLabor(ecDraft)} median={finished.median} en={ui.lang==="en"} onChange={setCalcHoursPlan}/>}
     </div>
     <section className="total qmO11" data-shut={(apple&&!calcSum)||undefined}>
      <div><span>Робота</span><span>{money(calcTotalsValue.labor)}</span></div>
@@ -2389,7 +2397,7 @@ export default function QuoteCraftApp(){
     {!apple&&<p className="muted noPrint" style={{marginTop:8}}>Ставки праці й матеріалів — у вкладці <b>Prices</b>; калькулятор і кошториси рахують за однією таблицею.</p>}
    </div>}
 
-   {screen==="pay"&&<PaymentsScreen apple={apple} en={ui.lang==="en"} topExtra={apple?topExtra:undefined} user={user} calcs={calcSaved} clients={clients} onAddClient={saveClient} incoming={payIncoming} onIncomingDone={()=>setPayIncoming(null)} openCal={payOpenCal} onCalOpened={()=>setPayOpenCal(false)} openTab={payOpenTab} openFlash={payOpenFlash} openId={payOpenId} onOpened={()=>setPayOpenId(null)}/>}
+   {screen==="pay"&&<PaymentsScreen apple={apple} en={ui.lang==="en"} laborPrefs={laborPrefs} topExtra={apple?topExtra:undefined} user={user} calcs={calcSaved} clients={clients} onAddClient={saveClient} incoming={payIncoming} onIncomingDone={()=>setPayIncoming(null)} openCal={payOpenCal} onCalOpened={()=>setPayOpenCal(false)} openTab={payOpenTab} openFlash={payOpenFlash} openId={payOpenId} onOpened={()=>setPayOpenId(null)}/>}
    {screen==="clients"&&<ClientsScreen apple={apple} topExtra={apple?topExtra:undefined} clients={clients} calcs={calcSaved} statements={payStatements} onSave={saveClient} onDelete={deleteClient} onOpenCalc={openCalc} onOpenStatement={id=>{setPayOpenId(id);setScreen("pay")}} onShareBundle={shareClientBundle} onNewEstimate={async c=>{if(calcItems.length&&!calcSavedId&&!await qmConfirm("Поточний розрахунок у калькуляторі не збережений. Почати новий?"))return;resetCalc();setCalcClient(c.name);setCalcClientId(c.id);setScreen("calc")}}
      user={user} tasks={calcTasks}
      onMeetingToEstimate={async(c,m)=>{
@@ -2474,6 +2482,7 @@ export default function QuoteCraftApp(){
   {ms("company")&&<CompanyProfile user={user} onChange={()=>setCompanyTick(t=>t+1)}/>}
   {ms("backup")&&<BackupPanel user={user}/>}
   <div hidden={!ms("owner")}><OwnerSettings user={user} onChange={setOwnerPrefs}/></div>
+  <div hidden={!ms("owner")}><LaborPrefsEditor prefs={laborPrefs} en={ui.lang==="en"} onChange={p=>saveUi({...ui,labor:p})}/></div>
   {ms("view")&&<ViewSettings ui={ui} onSave={saveUi} isAdmin={user?.id==="239d3941-68b8-4f7d-b058-f1a87f861143"}/>}
   {ms("push")&&<div style={{marginTop:apple?0:20}}><PushSetup user={user}/></div>}
   {ms("mail")&&<MailReceiptsSetup user={user}/>}
