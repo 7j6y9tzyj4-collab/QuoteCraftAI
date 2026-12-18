@@ -94,4 +94,16 @@ const acc=(s,id="a")=>S.crewSummary(s).rows.find(r=>r.id===id).accrued;
   for(const d of ["12/20/2026","12/20/26","12.20.2026","2026-12-20"])eq(S.rateOn(m,d),40,`${d} → $40`);
   eq(S.rateOn(m,"12/17/26"),35,"12/17/26 → $35");
 }
+// owner's monthly earnings on a project still going: a later raise does not change an earlier month
+{
+  const {workEarnings}=await import("../../components/MonthEarnings.tsx");
+  const owner={id:"me",name:"Я",rate:35,self:true};
+  const st=(crew)=>({id:"p",client:"C",project:"P",notes:"",updatedAt:"",labor:[{id:"l",description:"w",amount:10000}],receipts:[],payments:[],crew,
+    workLog:[{id:"n",date:"11/20/2026",workerId:"me",hours:8},{id:"d",date:"12/05/2026",workerId:"me",hours:8}]});
+  const before=workEarnings([st([owner])],"2026-11").earned;
+  eq(before,280,"November: 8 h × $35");
+  const raised=S.rateChange(st([owner]),"me",40,"2026-12-01").member;
+  eq(workEarnings([st([raised])],"2026-11").earned,280,"after a raise from Dec 1, November stays $280");
+  eq(workEarnings([st([raised])],"2026-12").earned,320,"December: 8 h × $40");
+}
 console.log(`rate history: ${n} checks passed`);
