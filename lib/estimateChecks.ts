@@ -375,3 +375,27 @@ export const CHECK_LABELS={
   uk:{important:"Важливо",check:"Перевір",info:"До відома",fact:"Факт",forecast:"Прогноз",assumption:"Припущення","no-data":"Недостатньо даних",accept:"Прийняти",dismiss:"Відхилити"},
   en:{important:"Important",check:"Check",info:"For information",fact:"Fact",forecast:"Forecast",assumption:"Assumption","no-data":"Not enough data",accept:"Accept",dismiss:"Dismiss"},
 } as const;
+
+// ---- what the owner did with a finding (kept per account and estimate on this device) ----
+/** identity of a finding's evidence: when the numbers change, a dismissed or already-seen finding counts as new */
+export const findingSig=(f:Finding)=>JSON.stringify([f.v,f.delta,f.action.type==="set-rate"?f.action.rate:f.action.type==="set-discount"?f.action.value:null]);
+export type CheckMemo={dismissed:Record<string,string>;seen:Record<string,string>};
+const CKEY=(uid:string)=>"qc-est-checks:"+uid;
+const empty=():CheckMemo=>({dismissed:{},seen:{}});
+export function loadCheckMemo(uid:string|null|undefined,estKey:string):CheckMemo{
+  if(!uid||typeof localStorage==="undefined")return empty();
+  try{const all=JSON.parse(localStorage.getItem(CKEY(uid))||"{}");const m=all&&all[estKey];
+    return {dismissed:{...(m?.dismissed||{})},seen:{...(m?.seen||{})}}}catch{return empty()}
+}
+export function saveCheckMemo(uid:string|null|undefined,estKey:string,m:CheckMemo){
+  if(!uid||typeof localStorage==="undefined")return;
+  try{const all=JSON.parse(localStorage.getItem(CKEY(uid))||"{}")||{};all[estKey]=m;localStorage.setItem(CKEY(uid),JSON.stringify(all))}catch{/* storage full or blocked: memory only */}
+}
+/** findings still to show (not dismissed with the same evidence) and the dismissed ones (to bring back) */
+export function splitDismissed(fs:Finding[],m:CheckMemo){
+  const shown:Finding[]=[],hidden:Finding[]=[];
+  for(const f of fs)(m.dismissed[f.id]===findingSig(f)?hidden:shown).push(f);
+  return {shown,hidden};
+}
+/** important findings not yet seen with their current evidence — asked about once before sending */
+export const unseenImportant=(fs:Finding[],m:CheckMemo)=>fs.filter(f=>f.level==="important"&&m.seen[f.id]!==findingSig(f));

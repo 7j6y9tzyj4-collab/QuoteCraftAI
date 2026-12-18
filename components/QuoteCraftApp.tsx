@@ -2,7 +2,7 @@
 import {qmAlert,qmChoose,qmConfirm} from "@/components/qm2/dialog";
 import HelperFresh from "@/components/HelperFresh";
 import {upsertMerged} from "@/lib/upsertMerged";
-import {useEffect,useMemo,useRef,useState} from "react";
+import {useDeferredValue,useEffect,useMemo,useRef,useState} from "react";
 import type {Estimate,EstimateStatus,Item,PriceRule,Unit} from "@/lib/types";
 import {prepareJobPhoto,type JobPhoto} from "@/lib/jobPhotos";
 import PhotoMeasurements from "@/components/PhotoMeasurements";
@@ -34,7 +34,6 @@ import MailReceiptsSetup from "@/components/MailReceiptsSetup";
 import {useWorkerInbox,WorkerInboxBanner} from "@/components/WorkerInbox";
 import RegionPrices from "@/components/RegionPrices";
 import OwnerSettings,{EMPTY_PREFS,type OwnerPrefs} from "@/components/OwnerSettings";
-import {sanityCheck} from "@/lib/sanity";
 import {timeHint} from "@/lib/jobStats";
 import ClientPicker from "@/components/ClientPicker";
 import ClientsScreen from "@/components/ClientsScreen";
@@ -50,6 +49,8 @@ import {Row,BackBar,Badge} from "@/components/qm2/ui";
 import PriceHistory from "@/components/PriceHistory";
 import {rateObservations,rateIntel,rateProposals,rateKey,belowUsual,saveRate,copyProvenance,loadDismissed,saveDismissed,type RateProposal,type PricePort} from "@/lib/priceIntel";
 import {RateHistorySheet,RateProposalCard} from "@/components/PriceIntel";
+import EstimateChecksPanel,{acceptLabel as ecAcceptLabel} from "@/components/EstimateChecks";
+import {estimateChecks,applyCheckAction,findingSig,loadCheckMemo,saveCheckMemo,splitDismissed,unseenImportant,checkText,type CheckDraft,type CheckMemo,type Finding} from "@/lib/estimateChecks";
 import {validPrice,bounds,categoryOf} from "@/lib/priceCatalog";
 import {estimateTotals,itemTotal,itemMaterialRate,itemFinishRate} from "@/lib/estimateTotals";
 import ServicePicker from "@/components/ServicePicker";
@@ -393,7 +394,60 @@ export default function QuoteCraftApp(){
  const piIntel=useMemo(()=>rateIntel(rateObservations(calcSaved,{excludeId:calcSavedId,statements:payStatements}),prices),[calcSaved,calcSavedId,payStatements,prices]);
  const piAll=useMemo(()=>piUid?rateProposals(rateObservations(calcSaved,{statements:payStatements}),prices,piDismissed):[],[piUid,calcSaved,payStatements,prices,piDismissed]);
  const piHere=useMemo(()=>{const keys=new Set(calcItems.map(i=>rateKey(i.taskId,i.unit)));return piAll.filter(x=>keys.has(x.key))},[piAll,calcItems]);
- const calcSanity=useMemo(()=>sanityCheck({id:calcSavedId,project:calcProject,items:calcItems,loc:calcLocationMultiplier},calcSaved),[calcSavedId,calcProject,calcItems,calcLocationMultiplier,calcSaved]);
+ // Smart estimate checks (lib/estimateChecks.ts): the program's own findings from the owner's estimates and price list.
+ // Owner-only; nothing changes until a tap. Dismissed / already-seen findings are kept per account and estimate on this device.
+ const ecDraft=useMemo<CheckDraft>(()=>({id:calcSavedId||null,copyOf:calcSaved.find(x=>x.id===calcSavedId)?.copyOf,client:calcClient,project:calcProject,items:calcItems,
+   locationMultiplier:calcLocationMultiplier,includeFinish:calcIncludeFinish,discountType:calcDiscountType,discountValue:calcDiscountValue,tiers:calcTiers,matFeePct:calcMatFeePct}),
+   [calcSavedId,calcSaved,calcClient,calcProject,calcItems,calcLocationMultiplier,calcIncludeFinish,calcDiscountType,calcDiscountValue,calcTiers,calcMatFeePct]);
+ const ecDeferred=useDeferredValue(ecDraft);
+ const ecAll=useMemo(()=>ecDeferred.items.length?estimateChecks(ecDeferred,{saved:calcSaved,prices,statements:payStatements}):[],[ecDeferred,calcSaved,prices,payStatements]);
+ // memory per saved estimate; an unsaved draft keeps it in memory only and hands it over when first saved
+ const ecKey=calcSavedId||null;
+ const [ecMemo,setEcMemo]=useState<CheckMemo>({dismissed:{},seen:{}});
+ const ecPrevKey=useRef<string|null>(null);const ecMemoRef=useRef(ecMemo);ecMemoRef.current=ecMemo;
+ const ecCarryTo=useRef<string|null>(null); // set only by the first save of the open draft
+ useEffect(()=>{
+   const prev=ecPrevKey.current;ecPrevKey.current=ecKey;
+   if(!ecKey){setEcMemo({dismissed:{},seen:{}});return}
+   // carried over only when this very draft was just saved; opening another estimate loads that estimate's own memory
+   const cur=ecMemoRef.current;const carried=prev===null&&ecCarryTo.current===ecKey;ecCarryTo.current=null;
+   if(carried){saveCheckMemo(piUid,ecKey,cur);return}
+   setEcMemo(loadCheckMemo(piUid,ecKey));
+ },[piUid,ecKey]);
+ const ecSplit=useMemo(()=>splitDismissed(ecAll,ecMemo),[ecAll,ecMemo]);
+ const [ecUndo,setEcUndo]=useState<{label:string;items:CalcItem[];discountType:"percent"|"amount";discountValue:number;after:CalcItem[];afterDisc:string}|null>(null);
+ useEffect(()=>{setEcUndo(null)},[ecKey]);
+ // Undo is only for the change just accepted: any other edit afterwards retires it (nothing else is ever overwritten)
+ useEffect(()=>{if(ecUndo&&(calcItems!==ecUndo.after||calcDiscountType+":"+calcDiscountValue!==ecUndo.afterDisc))setEcUndo(null)},[calcItems,calcDiscountType,calcDiscountValue]); // eslint-disable-line react-hooks/exhaustive-deps
+ const ecSetMemo=(m:CheckMemo)=>{setEcMemo(m);if(ecKey)saveCheckMemo(piUid,ecKey,m)};
+ function ecAccept(f:Finding){
+   const next=applyCheckAction(ecDraft,f.action);
+   const dt=f.action.type==="set-discount"?f.action.discountType:calcDiscountType,dv=f.action.type==="set-discount"?f.action.value:calcDiscountValue;
+   setEcUndo({label:ecAcceptLabel(f,ui.lang==="en")||"",items:calcItems,discountType:calcDiscountType,discountValue:calcDiscountValue,after:next.items,afterDisc:dt+":"+dv});
+   setCalcItems(next.items);
+   if(f.action.type==="set-discount"){setCalcDiscountType(dt);setCalcDiscountValue(dv)}
+ }
+ function ecUndoLast(){if(!ecUndo)return;setCalcItems(ecUndo.items);setCalcDiscountType(ecUndo.discountType);setCalcDiscountValue(ecUndo.discountValue);setEcUndo(null)}
+ const ecDismiss=(f:Finding)=>ecSetMemo({...ecMemo,dismissed:{...ecMemo.dismissed,[f.id]:findingSig(f)}});
+ const ecRestore=(f:Finding)=>{const d={...ecMemo.dismissed};delete d[f.id];ecSetMemo({...ecMemo,dismissed:d})};
+ function ecGoto(lineId:string){
+   setOpenItem(lineId);
+   setTimeout(()=>{const el=document.getElementById("qcli-"+lineId);if(el)el.scrollIntoView({behavior:"smooth",block:"center"})},60);
+ }
+ const ecMarkSeen=(fs:Finding[])=>{if(!fs.length)return;const seen={...ecMemo.seen};for(const f of fs)seen[f.id]=findingSig(f);ecSetMemo({...ecMemo,seen})};
+ // the checks were on screen: what is shown counts as seen (asked about again before sending only when its numbers change)
+ useEffect(()=>{if(screen==="calc"&&calcSec==="ai"&&calcItems.length>0){const u=unseenImportant(ecSplit.shown,ecMemo);if(u.length)ecMarkSeen(u)}},[screen,calcSec,ecSplit]); // eslint-disable-line react-hooks/exhaustive-deps
+ /** before the estimate goes to the client: unseen important findings are named once; true = go on sending */
+ async function ecBeforeSend():Promise<boolean>{
+   const u=unseenImportant(ecSplit.shown,ecMemo);if(!u.length)return true;
+   ecMarkSeen(u);const en=ui.lang==="en";
+   const list=u.slice(0,3).map(f=>"• "+checkText(f,en).title).join("\n");
+   const pick=await qmChoose(en?`${u.length} important finding${u.length>1?"s":""} before sending:\n${list}`:`Перед надсиланням — важливих зауважень: ${u.length}\n${list}`,
+     en?["Review","Send anyway"]:["Переглянути","Надіслати все одно"]);
+   if(pick===1)return true;
+   if(pick===0){setCalcSec("ai");setTimeout(()=>document.querySelector(".qmEC")?.scrollIntoView({behavior:"smooth",block:"start"}),80)}
+   return false;
+ }
  const calcTime=useMemo(()=>timeHint(Math.max(0,calcTotalsValue.labor-calcDiscount),calcProject,calcItems.filter(i=>!i.optional),payStatements),[calcTotalsValue.labor,calcDiscount,calcProject,calcItems,payStatements]);
  const calcMinShort=ownerPrefs.min_job_price>0&&calcGrandTotal>0&&!calcItems.some(i=>i.taskId==="min_job")?Math.round((ownerPrefs.min_job_price-calcGrandTotal)*100)/100:0;
  function addMinJobLine(){
@@ -759,6 +813,7 @@ export default function QuoteCraftApp(){
  function saveCalc(silent=false):string|undefined{
    if(!calcItems.length){if(!silent)setCalcMessage("Спочатку додай позиції.");return}
    const id=calcSavedId||crypto.randomUUID();
+   if(!calcSavedId)ecCarryTo.current=id; // this draft's checks memory goes with it to its new id
    const s=currentCalc(id);
    storeCalcList([s,...calcSaved.filter(x=>x.id!==id)]);
    pushCalc(s);
@@ -810,6 +865,7 @@ export default function QuoteCraftApp(){
  async function shareCalcLink(){
    if(!user){setCalcMessage("Увійди в акаунт, щоб надіслати посилання клієнту.");return}
    if(!calcItems.length){setCalcMessage("Спочатку додай позиції.");return}
+   if(!await ecBeforeSend())return;
    if(calcQuote?.status==="accepted"&&!await qmConfirm("Клієнт уже прийняв цей естімейт. Оновити сторінку за тим самим посиланням новими цифрами?"))return;
    setCalcPdfBusy(true);setCalcMessage("");
    try{
@@ -926,6 +982,7 @@ export default function QuoteCraftApp(){
  }
  async function shareCalcPdf(){
    if(!calcItems.length){setCalcMessage("Спочатку додай позиції.");return}
+   if(!await ecBeforeSend())return;
    setCalcPdfBusy(true);
    try{
      const blob=await makeCalcPdf();
@@ -2050,7 +2107,7 @@ export default function QuoteCraftApp(){
  // one CalcEditBox instance: in the page for the classic layouts, inside the AI window for the Apple layout
  const calcEditEl=<CalcEditBox checkTick={reviewTick} items={calcItems} tasks={calcTasks} loc={calcLocationMultiplier} includeFinish={calcIncludeFinish} project={calcProject} discountType={calcDiscountType} discountValue={calcDiscountValue} depositPct={calcDepositPct} notes={calcNotes} measurements={calcMeasurementNotes} applyTask={applyCalcTask}
       onChange={x=>{setCalcItems(x.items);setCalcDiscountType(x.discountType);setCalcDiscountValue(x.discountValue);setCalcDepositPct(x.depositPct);setCalcNotes(x.notes)}}/>;
- const calcHints=(calcMeasurementNotes?1:0)+(calcMinShort>0?1:0)+(calcTime&&calcItems.length>0?1:0)+calcSanity.length+piHere.length;
+ const calcHints=(calcMeasurementNotes?1:0)+(calcMinShort>0?1:0)+(calcTime&&calcItems.length>0?1:0)+ecSplit.shown.length+piHere.length;
  const calcRow=(k:string,order:number,icon:React.ReactNode,bg:string,title:string,sub?:string)=><div className={"qmh noPrint qmSecRow qmO"+order} data-open={calcSec===k||undefined}><div className="qm2-list"><Row icon={icon} iconBg={bg} title={title} sub={sub} onClick={()=>setCalcSec(calcSec===k?null:k)}/></div></div>;
  return <div className={`shell app${ui.text==="large"?" large":""}${biz?" biz":""}${apple?" apple":""}`}><AutoTranslate on={ui.lang==="en"} strip={biz||apple}/>{needSetup&&!ui.onboarded&&user&&<Onboarding user={user} ui={ui} saveUi={saveUi} onDone={()=>{setNeedSetup(false);setCompanyTick(t=>t+1)}} onTry={p=>{clearCalcFields();setCalcItems([]);setCalcPrompt(p);setScreen("calc");void generateCalc(undefined,p)}}/>}
   {!apple&&<header><div><strong>{(biz||apple)&&companyName()!=="Your Company"?companyName():"QuoteMaister"}</strong><small>{biz?"Estimates · Jobs · Payments":"Real AI estimate parsing"}</small></div><div style={{display:"flex",gap:8,alignItems:"center"}}><HelpPanel screen={screen}/><UpdateButton/></div></header>}
@@ -2202,7 +2259,7 @@ export default function QuoteCraftApp(){
         // "below my usual": base rate against the median base rate of 3+ other estimates (lib/priceIntel.ts) — difficulty, region and minimum price cannot trigger it
         const usual=li.taskId?piIntel.get(rateKey(li.taskId,li.unit)):undefined;const perUnit=Number(li.quantity)>0?c.labor/Number(li.quantity):0;const baseRate=Number(li.laborRate)||0;
         const below=belowUsual(usual,baseRate);const en=ui.lang==="en";
-        return <article className="item" key={li.id} data-collapsed={shut||undefined}>
+        return <article className="item" id={"qcli-"+li.id} key={li.id} data-collapsed={shut||undefined}>
          {/* Apple theme: a compact row (name, quantity, total); a tap opens the full editor below. Print always shows the full item. */}
          {apple&&<button type="button" className="qmItemHead noPrint" aria-expanded={!shut} onClick={()=>setOpenItem(shut?li.id:null)}>
           <span className="qmItemMain"><b>{li.name||calcTasks.find(t=>t.id===li.taskId)?.name||"Нова позиція"}</b>
@@ -2285,7 +2342,7 @@ export default function QuoteCraftApp(){
     {apple&&calcHints===0&&<p className="muted noPrint" style={{margin:"0 4px 10px",fontSize:14}}>Зауважень немає. «Перевірка» вгорі — AI шукає, що забуто або занижено.</p>}
     {calcMinShort>0&&<div className="noPrint" style={{margin:"0 0 10px",padding:12,borderRadius:12,background:"#fffaeb",fontSize:14}}>📏 Сума {money(calcGrandTotal)} менша за твій мінімум {money(ownerPrefs.min_job_price)}. <button className="secondary" style={{marginTop:8}} onClick={addMinJobLine}>＋ Доплата за малу роботу {money(calcMinShort)}</button></div>}
     {calcTime&&calcItems.length>0&&<div className="noPrint" style={{margin:"0 0 10px",padding:12,borderRadius:12,background:calcTime.low?"#fff4ed":"#f0fdf4",fontSize:14}}>⏱ Робота {money(Math.max(0,calcTotalsValue.labor-calcDiscount))} — при твоїх середніх {money(calcTime.avg)}/год ({calcTime.count} завершених робіт) це ≈ <b>{calcTime.hours} год</b> (~{calcTime.days} дн. по 9 год). Якщо по факту піде більше — ціна замала.{calcTime.low&&<><br/>⚠️ Схожа робота «{calcTime.low.name}» вийшла лише <b>{money(calcTime.low.rate)}/год</b> ({calcTime.low.hours} год за {money(calcTime.low.labor)}). Якщо ця така ж — перевір, чи вистачає ціни.</>}</div>}
-    {calcSanity.map((n,i)=><div key={i} className="noPrint" style={{margin:"0 0 10px",padding:12,borderRadius:12,background:n.level==="warn"?"#fff4ed":"#eff6ff",fontSize:14}}>{n.level==="warn"?"⚠️":"ℹ️"} {n.text}</div>)}
+    {calcItems.length>0&&<EstimateChecksPanel findings={ecSplit.shown} dismissed={ecSplit.hidden} en={ui.lang==="en"} onAccept={ecAccept} onDismiss={ecDismiss} onRestore={ecRestore} onGoto={ecGoto} undo={ecUndo?.label??null} onUndo={ecUndoLast}/>}
     {piHere.map(x=><RateProposalCard key={x.sig} en={ui.lang==="en"} p={x} busy={piBusy} onAccept={r=>void piAccept(x,r)} onReject={()=>piReject(x)}/>)}
     </div>
     {apple?<>
