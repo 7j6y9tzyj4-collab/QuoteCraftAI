@@ -89,4 +89,12 @@ const proj=(id,labor,hours,done=true,extra={})=>({id,client:"C"+id,project:"P",n
   const snap=buildQuoteSnapshot({client:"C",project:"P",items:[item({r:100})],locationMultiplier:1,includeFinish:true,totals:{labor:100,materials:0,supplies:0,finish:0,lineTotal:100,low:85,high:125},discount:0,discountLabel:"",grandTotal:100,notes:""});
   ok(!/hoursPlan|manHours|helper|owner/i.test(JSON.stringify(snap)),"client snapshot has no plan, pay or earnings");
 }
+// Codex round 1
+{
+  const solo=L.makeHoursPlan(1,10,10);
+  const fs=E.laborPlanChecks(draft(5000,{hoursPlan:solo}),{prefs:P,finished:fin(null)});
+  eq(fs.map(f=>f.code),["owner-below-target"],"solo: $5,000 / 100 h = $50 < $60 → owner check, revenue target met");
+  const h=renderToStaticMarkup(React.createElement(C.LaborPlanBox,{plan:solo,prefs:P,labor:9500,median:null,en:true,onChange(){}}));
+  ok(h.includes("~20 days"),"days the price holds use the typed crew (1 person × 10 h → 20 days)");
+}
 console.log(`labor plan: ${n} checks passed`);

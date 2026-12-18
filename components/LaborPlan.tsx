@@ -44,7 +44,9 @@ export function LaborPlanBox({plan,prefs,labor,median,en,onChange}:{plan:HoursPl
   const T=LP_TEXT[en?"en":"uk"];
   const [w,setW]=useState<number|"">(plan?.workers??prefs.crew);const [d,setD]=useState<number|"">(plan?.days??"");const [h,setH]=useState<number|"">(plan?.hoursPerDay??prefs.dayHours);
   const [open,setOpen]=useState(!!plan);
-  const fitDays=prefs.targetPersonHour>0?Math.round(labor/prefs.targetPersonHour/(prefs.crew*prefs.dayHours)*10)/10:0;
+  // days the price holds at the target, for the crew being planned (people and hours a day as typed, else the defaults)
+  const cw=Number(w)>=1?Number(w):prefs.crew,ch=Number(h)>0?Number(h):prefs.dayHours;
+  const fitDays=prefs.targetPersonHour>0?Math.round(labor/prefs.targetPersonHour/(cw*ch)*10)/10:0;
   const fitH=prefs.targetPersonHour>0?Math.round(labor/prefs.targetPersonHour):0;
   const set=(nw:number|"",nd:number|"",nh:number|"")=>{setW(nw);setD(nd);setH(nh);const p=makeHoursPlan(Number(nw),Number(nd),Number(nh));onChange(p||undefined)};
   const f=validPlan(plan)?planForecast(labor,plan,prefs):null;

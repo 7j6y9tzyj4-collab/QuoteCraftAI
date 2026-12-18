@@ -836,7 +836,7 @@ export default function QuoteCraftApp(){
    const t=setTimeout(()=>saveCalc(true),1500);
    return()=>clearTimeout(t);
  // eslint-disable-next-line react-hooks/exhaustive-deps
- },[calcItems,calcClient,calcProject,calcLocationMultiplier,calcNotes,calcDiscountType,calcDiscountValue,calcIncludeFinish,calcShareToken,calcDepositPct,calcMatFeePct,calcMeasurementNotes,calcTiers]);
+ },[calcItems,calcClient,calcProject,calcLocationMultiplier,calcNotes,calcDiscountType,calcDiscountValue,calcIncludeFinish,calcShareToken,calcDepositPct,calcMatFeePct,calcMeasurementNotes,calcTiers,calcHoursPlan]);
  async function openCalc(s:SavedCalc){
    if(calcItems.length&&!calcSavedId&&!await qmConfirm("Поточний розрахунок у калькуляторі не збережений. Відкрити інший замість нього?"))return;
    calcAutoRef.current=false;
