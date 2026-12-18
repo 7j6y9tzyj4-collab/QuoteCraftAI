@@ -406,6 +406,9 @@ export default function QuoteCraftApp(){
  const ecDeferred=useDeferredValue(ecDraft);
  const laborPrefs=ui.labor||DEFAULT_LABOR;
  const finished=useMemo(()=>{const f=finishedRates(payStatements);return {...f,n:f.rates.length}},[payStatements]);
+ // the crew of the most recently updated project, for «repeat the last project's crew» (team id when known, else its own id)
+ const lastCrew=useMemo(()=>{const s=[...payStatements].filter(x=>!x.own&&(x.crew||[]).length).sort((a,b)=>String(b.updatedAt||"").localeCompare(String(a.updatedAt||"")))[0];
+   return (s?.crew||[]).map(c=>({id:c.teamId||c.id,name:c.name,self:!!c.self,rate:Number(c.rate)||0}))},[payStatements]);
  const ecAll=useMemo(()=>ecDeferred.items.length?[...estimateChecks(ecDeferred,{saved:calcSaved,prices,statements:payStatements}),
    ...laborPlanChecks({...ecDeferred,hoursPlan:calcHoursPlan},{prefs:laborPrefs,finished})]:[],[ecDeferred,calcSaved,prices,payStatements,calcHoursPlan,laborPrefs,finished]);
  // memory per saved estimate; an unsaved draft keeps it in memory only and hands it over when first saved
@@ -2331,7 +2334,7 @@ export default function QuoteCraftApp(){
     <div className={apple?"qmO52":undefined} style={apple?undefined:{display:"contents"}} data-shut={(apple&&calcSec!=="opts")||undefined}>
     <label className="noPrint" style={{display:"flex",gap:8,alignItems:"center",margin:"8px 0"}}><input type="checkbox" checked={calcIncludeFinish} onChange={e=>setCalcIncludeFinish(e.target.checked)}/>Включити базове оздоблення (плитка, прилади, світильники за цінами Home Depot / Floor &amp; Decor)</label>
     <TiersPanel tiers={calcTiers} setTiers={setCalcTiers} items={calcItems} loc={calcLocationMultiplier} includeFinish={calcIncludeFinish} discountType={calcDiscountType} discountValue={calcDiscountValue} depositPct={calcDepositPct}/>
-    {calcItems.length>0&&<LaborPlanBox key={calcSavedId||"new"} plan={calcHoursPlan} prefs={laborPrefs} labor={estimateLabor(ecDraft)} median={finished.median} en={ui.lang==="en"} onChange={setCalcHoursPlan}/>}
+    {calcItems.length>0&&<LaborPlanBox key={calcSavedId||"new"} plan={calcHoursPlan} prefs={laborPrefs} labor={estimateLabor(ecDraft)} median={finished.median} en={ui.lang==="en"} onChange={setCalcHoursPlan} lastCrew={lastCrew}/>}
     </div>
     <section className="total qmO11" data-shut={(apple&&!calcSum)||undefined}>
      <div><span>Робота</span><span>{money(calcTotalsValue.labor)}</span></div>

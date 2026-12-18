@@ -14,18 +14,35 @@ export type LaborPrefs={
   /** target revenue per man-hour ($95/h for two = $47.50) */ targetPersonHour:number;
   /** helper pay per hour */ helperRate:number;
   /** owner's target earnings per own hour, after helpers' pay, before other costs and taxes */ ownerTargetHour:number;
+  /** the usual crew for planning, each with a unique id (names can repeat) */ team?:TeamMember[];
 };
+export type TeamMember={id:string;name:string;self:boolean;rate:number};
+export const DEFAULT_TEAM:TeamMember[]=[{id:"me",name:"Я",self:true,rate:0},{id:"andriy",name:"Андрій",self:false,rate:35}];
 export const DEFAULT_LABOR:LaborPrefs={dayHours:10,crew:2,targetPersonHour:47.5,helperRate:35,ownerTargetHour:60};
 const num=(v:unknown,lo:number,hi:number,d:number)=>{const n=Number(v);return Number.isFinite(n)&&n>=lo&&n<=hi?n:d};
 export function cleanLabor(x:unknown):LaborPrefs{
   const o=(x&&typeof x==="object"?x:{}) as Record<string,unknown>;
   return {dayHours:num(o.dayHours,1,24,DEFAULT_LABOR.dayHours),crew:Math.round(num(o.crew,1,20,DEFAULT_LABOR.crew)),
     targetPersonHour:num(o.targetPersonHour,1,1000,DEFAULT_LABOR.targetPersonHour),helperRate:num(o.helperRate,0,1000,DEFAULT_LABOR.helperRate),
-    ownerTargetHour:num(o.ownerTargetHour,0,2000,DEFAULT_LABOR.ownerTargetHour)};
+    ownerTargetHour:num(o.ownerTargetHour,0,2000,DEFAULT_LABOR.ownerTargetHour),
+    ...(Array.isArray(o.team)?{team:cleanTeam(o.team)}:{})};
 }
+export function cleanTeam(x:unknown):TeamMember[]{
+  const seen=new Set<string>();const out:TeamMember[]=[];
+  for(const m of Array.isArray(x)?x:[]){
+    const o=(m&&typeof m==="object"?m:{}) as Record<string,unknown>;const id=String(o.id||"").slice(0,64);
+    if(!id||seen.has(id))continue;seen.add(id);
+    out.push({id,name:String(o.name||"").slice(0,60),self:!!o.self,rate:num(o.rate,0,1000,0)});
+  }
+  return out.slice(0,20);
+}
+export const teamOf=(p:LaborPrefs)=>p.team&&p.team.length?p.team:DEFAULT_TEAM;
 
 /** planned hours on an estimate: people × days × hours a day = man-hours; `at` — when the plan was set (ISO) */
-export type HoursPlan={workers:number;days:number;hoursPerDay:number;manHours:number;at:string};
+export type HoursPlan={workers:number;days:number;hoursPerDay:number;manHours:number;at:string;
+  /** per-person mode (PR C2): each person with own rate, days and hours a day; absent = simple mode */ crew?:PlanMember[]};
+/** a person in a per-person plan; id = the team member's id (unique), self = the owner */
+export type PlanMember={id:string;name:string;self:boolean;rate:number;days:number;hoursPerDay:number};
 const r2=(n:number)=>Math.round((Number(n)||0)*100)/100;
 export function makeHoursPlan(workers:number,days:number,hoursPerDay:number,at=new Date().toISOString()):HoursPlan|null{
   const w=Math.round(Number(workers)||0),d=Number(days)||0,h=Number(hoursPerDay)||0;
@@ -33,19 +50,52 @@ export function makeHoursPlan(workers:number,days:number,hoursPerDay:number,at=n
   return {workers:w,days:r2(d),hoursPerDay:r2(h),manHours:r2(w*d*h),at};
 }
 export const validPlan=(p:HoursPlan|undefined|null):p is HoursPlan=>!!p&&Number(p.manHours)>0&&Number(p.workers)>=1;
+const memberHours=(m:PlanMember)=>r2((Number(m.days)||0)*(Number(m.hoursPerDay)||0));
+/** a per-person plan: people with their own days, hours and rates; null when nobody has hours */
+export function makeCrewPlan(crew:PlanMember[],at=new Date().toISOString()):HoursPlan|null{
+  const people=(crew||[]).filter(m=>m&&m.id).map(m=>({id:String(m.id),name:String(m.name||""),self:!!m.self,rate:Math.max(0,Number(m.rate)||0),
+    days:Math.max(0,Number(m.days)||0),hoursPerDay:Math.max(0,Math.min(24,Number(m.hoursPerDay)||0))}));
+  const working=people.filter(m=>memberHours(m)>0);
+  if(!working.length)return null;
+  const manHours=r2(working.reduce((a,m)=>a+memberHours(m),0));
+  const days=Math.max(...working.map(m=>m.days));
+  return {workers:working.length,days:r2(days),hoursPerDay:r2(manHours/(working.length*days)),manHours,at,crew:people};
+}
 
 /** what a plan means in money. The owner is one of the workers: his hours = man-hours ÷ workers; the rest are helpers. */
 export type PlanForecast={labor:number;manHours:number;workers:number;days:number;hoursPerDay:number;
+  /** the owner works on this job (always in the simple mode) */ ownerPresent:boolean;
+  /** labor − helpers' pay: what stays with the business (before other costs and taxes) */ remainder:number;
+  /** remainder ÷ helper man-hours (shown when the owner is not on the job) */ remainderPerHelperHour:number;
+  /** per person (per-person mode) */ people:{id:string;name:string;self:boolean;hours:number;rate:number;pay:number}[];
   revenuePerManHour:number;helperHours:number;helperCost:number;ownerHours:number;ownerEarnings:number;ownerPerHour:number;ownerPerDay:number;
   /** at the target revenue per man-hour, how many man-hours / days the price holds */ fitManHours:number;fitDays:number};
 export function planForecast(labor:number,plan:HoursPlan,prefs:LaborPrefs):PlanForecast{
+  if(plan.crew&&plan.crew.length)return crewForecast(labor,plan,prefs);
   const H=plan.manHours,W=Math.max(1,plan.workers);
   const ownerHours=r2(H/W),helperHours=r2(H-H/W),helperCost=r2(helperHours*prefs.helperRate);
   const ownerEarnings=r2(labor-helperCost);const ownerPerHour=ownerHours>0?r2(ownerEarnings/ownerHours):0;
   const fit=prefs.targetPersonHour>0?labor/prefs.targetPersonHour:0;
   return {labor:r2(labor),manHours:H,workers:W,days:plan.days,hoursPerDay:plan.hoursPerDay,revenuePerManHour:H>0?r2(labor/H):0,
     helperHours,helperCost,ownerHours,ownerEarnings,ownerPerHour,ownerPerDay:r2(ownerPerHour*plan.hoursPerDay),
-    fitManHours:Math.round(fit),fitDays:Math.round(fit/(W*plan.hoursPerDay)*10)/10};
+    fitManHours:Math.round(fit),fitDays:Math.round(fit/(W*plan.hoursPerDay)*10)/10,
+    ownerPresent:true,remainder:ownerEarnings,remainderPerHelperHour:helperHours>0?r2(ownerEarnings/helperHours):0,people:[]};
+}
+/** per-person forecast: each helper at his own rate and hours; the owner's own hours count only if he is on the job */
+function crewForecast(labor:number,plan:HoursPlan,prefs:LaborPrefs):PlanForecast{
+  const people=(plan.crew||[]).map(m=>{const hours=memberHours(m);return {id:m.id,name:m.name,self:m.self,hours,rate:m.self?0:Math.max(0,Number(m.rate)||0),pay:m.self?0:r2(hours*Math.max(0,Number(m.rate)||0))}}).filter(p=>p.hours>0);
+  const H=r2(people.reduce((a,p)=>a+p.hours,0));
+  const ownerHours=r2(people.filter(p=>p.self).reduce((a,p)=>a+p.hours,0));
+  const helperHours=r2(H-ownerHours);const helperCost=r2(people.reduce((a,p)=>a+p.pay,0));
+  const remainder=r2(labor-helperCost);const ownerPresent=ownerHours>0;
+  const ownerPerHour=ownerPresent?r2(remainder/ownerHours):0;
+  const selfDay=(plan.crew||[]).find(m=>m.self&&memberHours(m)>0)?.hoursPerDay||0;
+  const fit=prefs.targetPersonHour>0?labor/prefs.targetPersonHour:0;
+  const dayCap=people.reduce((a,p)=>a+(Number((plan.crew||[]).find(m=>m.id===p.id)?.hoursPerDay)||0),0);
+  return {labor:r2(labor),manHours:H,workers:people.length,days:plan.days,hoursPerDay:plan.hoursPerDay,revenuePerManHour:H>0?r2(labor/H):0,
+    helperHours,helperCost,ownerHours,ownerEarnings:ownerPresent?remainder:0,ownerPerHour,ownerPerDay:r2(ownerPerHour*selfDay),
+    fitManHours:Math.round(fit),fitDays:dayCap>0?Math.round(fit/dayCap*10)/10:0,
+    ownerPresent,remainder,remainderPerHelperHour:helperHours>0?r2(remainder/helperHours):0,people};
 }
 
 /** revenue per man-hour of the owner's FINISHED projects — marked finished by hand (labor after discounts ÷ all logged man-hours, ≥ 8 h logged) */
@@ -85,7 +135,9 @@ export type PlanVsFact={plan:number;source:"project"|"estimate";beforeWork:boole
   level:"ok"|"warn"|"full"|"over";workers:number;hoursPerDay:number;
   finished:boolean;
   /** forecast from the plan */ forecast:PlanForecast|null;
-  /** only for a finished project: real earnings per own hour */ actualOwnerPerHour:number|null;actualRevenuePerManHour:number|null};
+  /** only for a finished project: real earnings per own hour */ actualOwnerPerHour:number|null;actualRevenuePerManHour:number|null;
+  /** per person (per-person estimate plan); used = null when the person cannot be matched by id */
+  people:{id:string;name:string;self:boolean;plan:number;used:number|null;pct:number|null}[]};
 export function planVsFact(s:Statement,estimatePlan:HoursPlan|null|undefined,prefs:LaborPrefs):PlanVsFact|null{
   if(!s||s.own)return null;
   const own=Number(s.hoursPlan)>0;
@@ -104,8 +156,24 @@ export function planVsFact(s:Statement,estimatePlan:HoursPlan|null|undefined,pre
   // final figures only when the owner marked the project finished (being paid in full is not the same as finished)
   const finished=s.status==="done";
   const workers=est?est.workers:prefs.crew;const hoursPerDay=est?est.hoursPerDay:prefs.dayHours;
-  const p:HoursPlan={workers,days:r2(plan/(workers*hoursPerDay)),hoursPerDay,manHours:plan,at:setAt};
+  // a per-person estimate plan is used as it is (each person's hours and rate); otherwise the simple split
+  const p:HoursPlan=!own&&est?.crew?.length?est:{workers,days:r2(plan/(workers*hoursPerDay)),hoursPerDay,manHours:plan,at:setAt};
   const forecast=planForecast(t.labor,p,prefs);
+  // plan vs fact per person: the owner by «self»; a helper by his team id on the project crew, or — with exactly one
+  // helper on each side — that one; names are never used to match
+  const people:PlanVsFact["people"]=[];
+  if(!own&&est?.crew?.length){
+    const crew=s.crew||[];const helpersPlan=est.crew.filter(m=>!m.self&&(Number(m.days)||0)*(Number(m.hoursPerDay)||0)>0);
+    const helpersReal=crew.filter(c=>!c.self);
+    for(const m of est.crew){
+      const h=r2((Number(m.days)||0)*(Number(m.hoursPerDay)||0));if(!(h>0))continue;
+      const match=m.self?crew.filter(c=>c.self):crew.filter(c=>!c.self&&c.teamId===m.id);
+      const pick=match.length?match:(!m.self&&helpersPlan.length===1&&helpersReal.length===1?helpersReal:[]);
+      const ids=new Set(pick.map(c=>c.id));
+      const u=pick.length?r2(log.filter(w=>ids.has(w.workerId)).reduce((a,w)=>a+(Number(w.hours)||0),0)):null;
+      people.push({id:m.id,name:m.name,self:m.self,plan:h,used:u,pct:u==null?null:Math.round(u/h*100)});
+    }
+  }
   let actualOwnerPerHour:number|null=null,actualRevenuePerManHour:number|null=null;
   if(finished&&used>0){
     const crew=crewSummary(s);const my=crew.rows.filter(r=>r.self).reduce((a,r)=>a+r.hours,0);
@@ -113,5 +181,5 @@ export function planVsFact(s:Statement,estimatePlan:HoursPlan|null|undefined,pre
     actualRevenuePerManHour=r2(t.labor/used);
     actualOwnerPerHour=my>0?r2((t.labor+t.matKeep-helperCost)/my):null;
   }
-  return {plan,source:own?"project":"estimate",beforeWork,used,pct,left:r2(plan-used),level,workers,hoursPerDay,finished,forecast,actualOwnerPerHour,actualRevenuePerManHour};
+  return {plan,source:own?"project":"estimate",beforeWork,used,pct,left:r2(plan-used),level,workers,hoursPerDay,finished,forecast,actualOwnerPerHour,actualRevenuePerManHour,people};
 }

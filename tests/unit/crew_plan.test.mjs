@@ -1,0 +1,68 @@
+// PR C2: per-person crew plans — own days, hours and rates; owner on or off the job; matched by id, never by name.
+import assert from "node:assert/strict";
+import React from "react";
+import {renderToStaticMarkup} from "react-dom/server";
+const L=await import("../../lib/laborPlan.ts");
+const E=await import("../../lib/estimateChecks.ts");
+const C=await import("../../components/LaborPlan.tsx");
+let n=0;const ok=(c,m)=>{assert.ok(c,m);n++};const eq=(a,b,m)=>{assert.deepEqual(a,b,m);n++};
+const P=L.DEFAULT_LABOR;
+const me=(d=10,h=10)=>({id:"me",name:"Я",self:true,rate:0,days:d,hoursPerDay:h});
+const andriy=(d=10,h=10,rate=35)=>({id:"andriy",name:"Андрій",self:false,rate,days:d,hoursPerDay:h});
+const f=(labor,crew)=>L.planForecast(labor,L.makeCrewPlan(crew,"2026-12-01T00:00:00Z"),P);
+
+// defaults: me + Andriy $35
+eq(L.teamOf(P).map(m=>[m.id,m.self,m.rate]),[["me",true,0],["andriy",false,35]],"default crew: me and Andriy $35");
+eq(L.cleanTeam([{id:"a",name:"X",rate:30},{id:"a",name:"dup"},{name:"no id"}]).length,1,"unique ids only");
+// me 10 h + Andriy 8 h a day, 10 days
+{
+  const x=f(9500,[me(10,10),andriy(10,8)]);
+  eq([x.manHours,x.helperCost,x.ownerHours,x.ownerEarnings,x.ownerPerHour,x.ownerPerDay],[180,2800,100,6700,67,670],"180 man-h; Andriy 80 × 35; mine 6,700 → $67/h, $670/day");
+  eq(x.revenuePerManHour,52.78,"$52.78 per man-hour");
+}
+// alone
+{const x=f(5000,[me(10,10)]);eq([x.helperCost,x.ownerPerHour,x.ownerPresent],[0,50,true],"alone: $50/h");}
+// Andriy without me — the owner's example: $47.50 × 10 h = $475; Andriy $350; remainder $125 = $12.50/h
+{
+  const x=f(475,[{...me(0,0)},andriy(1,10)]);
+  eq([x.ownerPresent,x.remainder,x.remainderPerHelperHour,x.ownerPerHour],[false,125,12.5,0],"no owner: remainder $125, $12.50 per helper hour");
+  const checks=E.laborPlanChecks({client:"",project:"",items:[{id:"l",taskId:"",name:"W",category:"x",unit:"each",quantity:1,difficulty:"standard",laborRate:475,materialRate:0,suppliesPct:0,suppliesFixed:0,minPrice:0,difficultyMultipliers:{basic:1,standard:1,difficult:1},lowMult:1,highMult:1,notes:""}],
+    locationMultiplier:1,hoursPlan:L.makeCrewPlan([me(0,0),andriy(1,10)])},{prefs:P,finished:{median:null,n:0,from:"",to:""}});
+  ok(!checks.some(c=>c.code==="owner-below-target"),"no 'my earnings' check when I am not on the job");
+}
+// three people, different rates and hours
+{
+  const x=f(9500,[me(10,10),andriy(10,10),{id:"t3",name:"Третій",self:false,rate:25,days:5,hoursPerDay:8}]);
+  eq([x.manHours,x.helperCost,x.ownerPerHour],[240,4500,50],"100 + 100 + 40 man-h; 3,500 + 1,000; mine (9,500 − 4,500) ÷ 100");
+  eq(x.people.map(p=>p.pay),[0,3500,1000],"pay per person");
+}
+// simple mode untouched
+{const x=L.planForecast(9500,L.makeHoursPlan(2,10,10),P);eq([x.ownerPerHour,x.ownerPresent,x.people.length],[60,true,0],"simple mode as before");}
+// plan vs fact per person: by id; one helper each side → matched; names never used
+{
+  const plan=L.makeCrewPlan([me(5,10),andriy(5,8)],"2026-12-01T00:00:00Z");
+  const st=(crew,log)=>({id:"s",client:"C",project:"P",notes:"",updatedAt:"",labor:[{id:"l",description:"w",amount:5000}],receipts:[],payments:[],crew,workLog:log});
+  const log=[{id:"1",date:"12/02/2026",workerId:"pm",hours:40},{id:"2",date:"12/02/2026",workerId:"pa",hours:30}];
+  const a=L.planVsFact(st([{id:"pm",name:"Я",rate:50,self:true},{id:"pa",name:"Andriy K",rate:35,teamId:"andriy"}],log),plan,P);
+  eq(a.people.map(p=>[p.id,p.used,p.pct]),[["me",40,80],["andriy",30,75]],"matched by self and team id");
+  const b=L.planVsFact(st([{id:"pm",name:"Я",rate:50,self:true},{id:"pa",name:"Somebody",rate:35}],log),plan,P);
+  eq(b.people[1].used,30,"one helper on each side → that one");
+  const two=st([{id:"pm",name:"Я",rate:50,self:true},{id:"x1",name:"Андрій",rate:35},{id:"x2",name:"Андрій",rate:35}],[...log,{id:"3",date:"12/03/2026",workerId:"x1",hours:8}]);
+  eq(L.planVsFact(two,plan,P).people[1].used,null,"two helpers named «Андрій», no team id → not matched (names not used)");
+  eq(L.planVsFact(st([{id:"pm",name:"Я",rate:50,self:true},{id:"pa",name:"A",rate:35,teamId:"andriy"}],log),plan,P).forecast.helperCost,1400,"forecast uses the per-person plan (40 h × $35)");
+}
+// screen
+{
+  const crewPlan=L.makeCrewPlan([me(10,10),andriy(10,8)]);
+  for(const en of [false,true]){
+    const h=renderToStaticMarkup(React.createElement(C.LaborPlanBox,{plan:crewPlan,prefs:P,labor:9500,median:null,en,onChange(){},lastCrew:[{id:"andriy",name:"Андрій",self:false,rate:35}]}));
+    ok(h.includes(en?"Per person":"По людях")&&h.includes("$2,800")&&h.includes("$6,700")&&h.includes("$67")&&h.includes("$670"),"per-person box with pay and my earnings");
+    ok(h.includes(en?"Repeat the last project":"Повторити з останнього проєкту"),"repeat last crew button");
+    const no=renderToStaticMarkup(React.createElement(C.LaborPlanBox,{plan:L.makeCrewPlan([me(0,0),andriy(1,10)]),prefs:P,labor:475,median:null,en,onChange(){}}));
+    ok(no.includes(en?"Business remainder":"Залишок бізнесу")&&no.includes("$125")&&no.includes("$12.50"),"without me: business remainder");
+    const s=renderToStaticMarkup(React.createElement(C.LaborPrefsEditor,{prefs:P,en,onChange(){}}));
+    ok(s.includes(en?"My crew for planning":"Моя бригада для планування")&&s.includes("Андрій"),"crew in settings");
+  }
+  const k=o=>Object.keys(o).sort();eq(k(C.LP_TEXT.uk),k(C.LP_TEXT.en),"texts uk/en parity");
+}
+console.log(`crew plan: ${n} checks passed`);
