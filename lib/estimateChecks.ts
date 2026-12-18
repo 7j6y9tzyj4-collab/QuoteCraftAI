@@ -127,14 +127,14 @@ function history(d:CheckDraft,ctx:CheckContext){
 
 /** per independent estimate: total quantity of each job (same unit), and the last line seen for it */
 function jobsOf(s:SavedCalc){
-  const m=new Map<string,{qty:number;line:CalcItem;minPriced:boolean}>();
+  const m=new Map<string,{qty:number;line:CalcItem;minPriced:boolean;lines:number}>();
   const loc=s.locationMultiplier??1,fin=s.includeFinish!==false;
   for(const li of evidenceItems(s)){
     if(!isCatalog(li)||li.optional||!(qtyOf(li)>0))continue;
     // a line priced by its minimum: the quantity did not set the price (often a token «1» for a flat job)
     const c=computeCalcLine(li,loc,fin);const diff=(li.difficultyMultipliers&&li.difficultyMultipliers[li.difficulty])||1;
     const topped=c.labor>qtyOf(li)*(Number(li.laborRate)||0)*diff*(Number(loc)||1)+0.005;
-    const k=rateKey(li.taskId,li.unit);const x=m.get(k)||{qty:0,line:li,minPriced:true};x.qty+=qtyOf(li);x.minPriced=x.minPriced&&topped;m.set(k,x);
+    const k=rateKey(li.taskId,li.unit);const x=m.get(k)||{qty:0,line:li,minPriced:true,lines:0};x.qty+=qtyOf(li);x.lines++;x.minPriced=x.minPriced&&topped;m.set(k,x);
   }
   return m;
 }
@@ -264,7 +264,9 @@ export function estimateChecks(d:CheckDraft,ctx:CheckContext):Finding[]{
       const qs=withY.map(h=>h.jobs.get(c.yk)!.qty);const sameQty=qs.every(q=>Math.abs(q-qs[0])<1e-9)?qs[0]:0;
       // the saved line itself, not the variant-scaled copy (the destination applies its own variant multiplier)
       const seen0=withY[0].jobs.get(c.yk)!.line;const last=(withY[0].s.items||[]).find(li=>li.id===seen0.id)||seen0;
-      const action:CheckAction=sameQty&&usual!=null
+      // one copied line can stand for the job only when it was one line every time (fixed charges are per line)
+      const single=withY.every(h=>h.jobs.get(c.yk)!.lines===1);
+      const action:CheckAction=sameQty&&usual!=null&&single
         ?{type:"add-line",item:{...last,id:`chk-${c.yk.replace(/[^a-z0-9_]/gi,"_")}`,quantity:sameQty,laborRate:usual,laborOwn:true,optional:false,tiers:undefined,note:""}}
         :{type:"none"};
       add({id:`companion-missing:${yTask}`,code:"companion-missing",level:"check",kind:"assumption",source:"estimates",n:similar.length,

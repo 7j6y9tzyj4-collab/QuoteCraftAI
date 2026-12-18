@@ -297,4 +297,11 @@ const hist=(rates,extra={})=>rates.map(r=>est([line({laborRate:r,quantity:extra.
   eq(c.delta,715,"625 labor + 90 materials");
   ok(/625/.test(checkText(c,false).detail)&&/90/.test(checkText(c,false).detail)&&/715/.test(checkText(c,false).detail),"text: labor, materials, total");
 }
+// ---- 16. Codex round 4: a job split into several lines is not copied as one ----
+{
+  const part=()=>({...line({taskId:"demo_each",name:"Acc",unit:"each",quantity:1,laborRate:100}),suppliesFixed:50});
+  const saved=[80,90,100].map(q=>est([line({quantity:q}),part(),part()]));
+  const f=by(estimateChecks(draft([line({id:"x",quantity:60})]),{saved,prices}),"companion-missing")[0];
+  ok(f&&f.action.type==="none"&&f.delta===null,"two lines each time — flagged, no priced line");
+}
 console.log(`estimate checks: ${n} checks passed`);
