@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import React from "react";
 import {renderToStaticMarkup} from "react-dom/server";
+process.env.NEXT_PUBLIC_SUPABASE_URL||="http://127.0.0.1:9";process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY||="test"; // the component imports the client; no network here
 const S=await import("../../lib/statement.ts");
 const {default:RateChange}=await import("../../components/RateChange.tsx");
 let n=0;const ok=(c,m)=>{assert.ok(c,m);n++};const eq=(a,b,m)=>{assert.deepEqual(a,b,m);n++};
@@ -78,5 +79,13 @@ const acc=(s,id="a")=>S.crewSummary(s).rows.find(r=>r.id===id).accrued;
   eq(S.helperDayRate({id:"a",name:"A",rate:0},35,"12/01/2026",{rate:0}),0,"explicit 0 on the entry respected");
   const m=S.rateChange(proj(days("2026-11-01",2)),"a",40,"2026-11-02").member;
   eq([S.helperDayRate(m,99,"11/01/2026"),S.helperDayRate(m,99,"11/02/2026")],[35,40],"with history: by day");
+}
+// Codex round 3: first history of a legacy member keeps the link rate for earlier days
+{
+  const legacy={id:"a",name:"A",rate:0};const s=proj([{id:"x",date:"12/01/2026",workerId:"a",hours:8}],[me,legacy]);
+  const ch=S.rateChange(s,"a",40,"2026-12-18",35);
+  eq(ch.member.rateHistory,[{from:"",rate:35},{from:"2026-12-18",rate:40}],"baseline = link rate");
+  eq(S.helperDayRate(ch.member,35,"12/01/2026")*8,280,"Dec 1 hours still $280 in the helper's portal");
+  eq(S.rateChange(s,"a",40,"2026-12-18").member.rateHistory[0].rate,0,"without a link rate: 0 as in the books");
 }
 console.log(`rate history: ${n} checks passed`);

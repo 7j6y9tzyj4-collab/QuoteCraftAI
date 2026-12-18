@@ -1,7 +1,8 @@
 "use client";
 // Change a worker's rate from a day on (PR C1). Hours before that day keep the rate in force then; before anything that
 // would reprice already recorded hours (a date in the past), the affected entries and amounts are shown and confirmed.
-import {useState} from "react";
+import {useEffect,useState} from "react";
+import {supabase} from "@/lib/supabase";
 import {rateChange,rateOn,isoDay,type Statement,type CrewMember} from "@/lib/statement";
 
 const money=(n:number)=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(n||0);
@@ -10,8 +11,15 @@ const us=(d:string)=>d?`${d.slice(5,7)}/${d.slice(8,10)}/${d.slice(0,4)}`:"";
 
 export default function RateChange({st,member,onApply}:{st:Statement;member:CrewMember;onApply:(m:CrewMember)=>void}){
   const [open,setOpen]=useState(false);const [rate,setRate]=useState<number|"">("");const [from,setFrom]=useState(todayISO());
+  // a worker with no project rate and no history has been paid at his link's rate (helper portal): keep it for earlier days
+  const [linkRate,setLinkRate]=useState(0);
+  const legacy=!(Number(member.rate)>0)&&!(member.rateHistory||[]).length;
+  useEffect(()=>{if(!legacy||!open)return;let live=true;
+    supabase.from("worker_links").select("worker,rate").then(({data}:{data:{worker:string;rate:number}[]|null})=>{if(!live)return;
+      const l=(data||[]).find(x=>String(x.worker||"").trim().toLowerCase()===String(member.name||"").trim().toLowerCase());setLinkRate(Number(l?.rate)||0)});
+    return()=>{live=false}},[legacy,open,member.name]);
   const now=rateOn(member,todayISO());
-  const ch=rate===""?null:rateChange(st,member.id,Number(rate),from);
+  const ch=rate===""?null:rateChange(st,member.id,Number(rate),from,legacy?linkRate:undefined);
   const steps=(member.rateHistory||[]).slice().sort((a,b)=>String(a.from).localeCompare(String(b.from)));
   const reset=()=>{setOpen(false);setRate("");setFrom(todayISO())};
   return <div className="qmRate" style={{gridColumn:"1 / -1"}}>

@@ -286,11 +286,14 @@ export function rateOn(c:CrewMember|undefined,date:string,entry?:{rate?:number})
 export type RateChangeRow={id:string;date:string;hours:number;from:number;to:number;diff:number};
 /** what a rate change from a day would do: the member with the new history, and the entries whose pay would change.
  *  The first change keeps the old rate for everything before the day ("" step), so past hours stay as they were. */
-export function rateChange(s:Statement,memberId:string,newRate:number,fromDay:string):{member:CrewMember;rows:RateChangeRow[];diff:number}|null{
+/** baseline — the rate the worker has effectively been paid so far when the project has none (his link's rate), used to
+ *  seed the history so earlier days keep it */
+export function rateChange(s:Statement,memberId:string,newRate:number,fromDay:string,baseline?:number):{member:CrewMember;rows:RateChangeRow[];diff:number}|null{
   const c=(s.crew||[]).find(x=>x.id===memberId);const day=isoDay(fromDay);
   if(!c||!day||!(Number(newRate)>=0))return null;
   const rate=r2(Number(newRate));
-  const hist=(c.rateHistory&&c.rateHistory.length?c.rateHistory:[{from:"",rate:Number(c.rate)||0}]).filter(x=>x.from!==day);
+  const seed=Number(c.rate)||Number(baseline)||0;
+  const hist=(c.rateHistory&&c.rateHistory.length?c.rateHistory:[{from:"",rate:seed}]).filter(x=>x.from!==day);
   const nextHist=[...hist,{from:day,rate}].sort((a,b)=>String(a.from).localeCompare(String(b.from)));
   const today=new Date().toLocaleDateString("sv-SE",{timeZone:"America/Chicago"});
   const member:CrewMember={...c,rateHistory:nextHist};member.rate=rateOn(member,today);
