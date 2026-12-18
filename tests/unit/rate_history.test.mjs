@@ -106,4 +106,15 @@ const acc=(s,id="a")=>S.crewSummary(s).rows.find(r=>r.id===id).accrued;
   eq(workEarnings([st([raised])],"2026-11").earned,280,"after a raise from Dec 1, November stays $280");
   eq(workEarnings([st([raised])],"2026-12").earned,320,"December: 8 h × $40");
 }
+// a rate decrease never lets dated earnings exceed the project value (cap kept across months)
+{
+  const {workEarnings}=await import("../../components/MonthEarnings.tsx");
+  const owner={id:"me",name:"Я",rate:100,self:true};
+  const st=(crew)=>({id:"q",client:"C",project:"P",notes:"",updatedAt:"",labor:[{id:"l",description:"w",amount:1000}],receipts:[],payments:[],crew,
+    workLog:[{id:"n",date:"11/20/2026",workerId:"me",hours:16},{id:"d",date:"12/05/2026",workerId:"me",hours:2}]});
+  const lowered=S.rateChange(st([owner]),"me",10,"2026-12-01").member;
+  const nov=workEarnings([st([lowered])],"2026-11").earned,dec=workEarnings([st([lowered])],"2026-12").earned;
+  ok(nov<=1000,"November never above the $1,000 project value after a decrease");
+  ok(Math.abs(nov+dec-1000)<0.02,"Nov + Dec = the project value when dated rates exceed it");
+}
 console.log(`rate history: ${n} checks passed`);

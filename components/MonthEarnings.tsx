@@ -28,13 +28,16 @@ export function workEarnings(list:Statement[],month:string){
         const myRate=Math.max(0,...crew.filter(c=>isMe(c.name,c.self)).map(c=>currentRate(c)));
         const denom=finished||!(myRate>0)?all:Math.max(all,base/myRate);
         const share=hM/denom;
-        // by my rate (project still going): each hour at my rate in force on its day, so a later raise does not reprice past months
-        const byRate=!finished&&myRate>0&&denom>all;
-        const e=byRate?r2(inM.reduce((a,x)=>a+(Number(x.hours)||0)*rateOn(owner,x.date),0)):r2(base*share);
+        // by my rate (project still going): each hour at my rate in force on its day, so a later raise does not reprice past months;
+        // the whole project never earns more than its work value — if dated rates exceed it, the value is split by dated amounts
+        const datedOf=(xs:typeof log)=>xs.reduce((a,x)=>a+(Number(x.hours)||0)*rateOn(owner,x.date),0);
+        const datedAll=!finished&&myRate>0?datedOf(log):0,datedM=datedAll>0?datedOf(inM):0;
+        const byRate=datedAll>0&&datedAll<base;
+        const e=datedAll>0?(byRate?r2(datedM):r2(base*datedM/datedAll)):r2(base*share);
         const hc=r2(inM.filter(x=>!me.has(x.workerId)&&crew.length).reduce((a,x)=>a+(Number(x.hours)||0)*rateOn(crew.find(c=>c.id===x.workerId),x.date,x),0));
         const mh=r2(inM.filter(x=>me.has(x.workerId)||!crew.length).reduce((a,x)=>a+(Number(x.hours)||0),0));
         earned=r2(earned+e);helpers=r2(helpers+hc);myHours=r2(myHours+mh);if(t.balance>0.5)unpaid=r2(unpaid+t.balance);
-        rows.push({name:`${s.client||"Без імені"}${s.project?` — ${s.project}`:""}`,hours:r2(hM),share:Math.round(share*100),earned:e,helpers:hc,cash:false,rate:!finished&&denom>all?myRate:0});
+        rows.push({name:`${s.client||"Без імені"}${s.project?` — ${s.project}`:""}`,hours:r2(hM),share:Math.round(share*100),earned:e,helpers:hc,cash:false,rate:byRate?myRate:0});
       }else{
         // годин не записано — беремо роботу в місяці оплати (частка оплати, що покриває роботу)
         const g=r2(s.payments.filter(p=>ym(p.date)===month).reduce((a,p)=>a+(Number(p.amount)||0),0));
