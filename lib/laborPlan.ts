@@ -177,7 +177,8 @@ export function planVsFact(s:Statement,estimatePlan:HoursPlan|null|undefined,pre
     for(const m of est.crew){
       const h=r2((Number(m.days)||0)*(Number(m.hoursPerDay)||0));if(!(h>0))continue;
       // a helper: his team id, or — for a crew repeated from a project — that project member's own id
-      const match=m.self?crew.filter(c=>c.self):crew.filter(c=>!c.self&&(c.teamId===m.id||c.id===m.id));
+      // an explicit link wins: a member linked to someone else is never matched by his own id
+      const match=m.self?crew.filter(c=>c.self):crew.filter(c=>!c.self&&(c.teamId?c.teamId===m.id:c.id===m.id));
       const pick=match.length?match:(!m.self&&helpersPlan.length===1&&helpersReal.length===1?helpersReal:[]);
       const ids=new Set(pick.map(c=>c.id));
       const u=pick.length?r2(log.filter(w=>ids.has(w.workerId)).reduce((a,w)=>a+(Number(w.hours)||0),0)):null;

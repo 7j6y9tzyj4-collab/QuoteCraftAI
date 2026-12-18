@@ -101,4 +101,14 @@ eq(L.cleanTeam([{id:"a",name:"X",rate:30},{id:"a",name:"dup"},{name:"no id"}]).l
   eq(t.map(x=>x.id),["me","andriy","p9"],"estimate-only helper added once, owner and Andriy not duplicated");
   eq(L.teamWithPlan(L.DEFAULT_TEAM,null).length,2,"no plan → just the team");
 }
+// explicit links win over project-member ids (crew repeated from a project, then corrected)
+{
+  const P2={...L.DEFAULT_LABOR};
+  const plan2=L.makeCrewPlan([{id:"p1",name:"A",self:false,rate:30,days:1,hoursPerDay:8},{id:"p2",name:"B",self:false,rate:30,days:1,hoursPerDay:8}],"2026-12-01T00:00:00Z");
+  const st2={id:"x",client:"C",project:"P",notes:"",updatedAt:"",labor:[{id:"l",description:"w",amount:5000}],receipts:[],payments:[],
+    crew:[{id:"p1",name:"A",rate:30,teamId:"p2"},{id:"p2",name:"B",rate:30,teamId:"p1"}],
+    workLog:[{id:"1",date:"12/02/2026",workerId:"p1",hours:8},{id:"2",date:"12/02/2026",workerId:"p2",hours:4}]};
+  const ppl=L.planVsFact(st2,plan2,P2).people;
+  eq(ppl.map(p=>p.used),[4,8],"swapped links: each planned person gets only his linked worker's hours");
+}
 console.log(`crew plan: ${n} checks passed`);
