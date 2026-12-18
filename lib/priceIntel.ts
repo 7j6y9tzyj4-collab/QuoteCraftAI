@@ -71,7 +71,7 @@ const baseProject=(x:unknown)=>norm(x).replace(/(\s*\((copy|копія)\))+$/g,"
  *  observation only delays a suggestion, a double-counted one would invent a habit.
  *  Of several versions the one that became the project is kept, else the one that went furthest, else the latest.
  *  Stages come from statements resolved against the WHOLE saved list, so a project linked to estimate A never marks B. */
-export function rateObservations(saved:SavedCalc[],opt:{excludeId?:string|null;statements?:Statement[]}={}):RateObs[]{
+export function independentEstimates(saved:SavedCalc[],opt:{excludeId?:string|null;statements?:Statement[]}={}):{picked:SavedCalc[];stage:Map<string,RateStage>}{
   const all=(saved||[]).filter(s=>s&&s.id);
   const byId=new Map(all.map(s=>[s.id,s]));
   const stage=new Map<string,RateStage>();const linked=new Set<string>();
@@ -109,6 +109,10 @@ export function rateObservations(saved:SavedCalc[],opt:{excludeId?:string|null;s
     // versions of one job: one stands for it — and none, when the open estimate itself is one of them
     else if(!open)picked.push(g.reduce((a,b)=>better(b,a)?b:a));
   }
+  return {picked,stage};
+}
+export function rateObservations(saved:SavedCalc[],opt:{excludeId?:string|null;statements?:Statement[]}={}):RateObs[]{
+  const {picked,stage}=independentEstimates(saved,opt);
   const out:RateObs[]=[];
   for(const s of picked){
     const loc=s.locationMultiplier??1,fin=s.includeFinish!==false;
