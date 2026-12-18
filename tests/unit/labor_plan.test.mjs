@@ -97,4 +97,14 @@ const proj=(id,labor,hours,done=true,extra={})=>({id,client:"C"+id,project:"P",n
   const h=renderToStaticMarkup(React.createElement(C.LaborPlanBox,{plan:solo,prefs:P,labor:9500,median:null,en:true,onChange(){}}));
   ok(h.includes("~20 days"),"days the price holds use the typed crew (1 person × 10 h → 20 days)");
 }
+// Codex round 2: one effective plan everywhere
+{
+  const S=await import("../../lib/statement.ts");
+  const st={...proj("9",9500,0,false),workLog:[{id:"w",date:"12/02/2026",workerId:"me",hours:80}]};
+  const b=S.hoursBudget(st,100);const pv=L.planVsFact(st,L.makeHoursPlan(2,5,10),P);
+  eq([b.plan,b.pct,b.level,b.fromEstimate],[100,80,"warn",true],"budget uses the estimate plan: 80% → warn");
+  eq([pv.plan,pv.pct,pv.level],[100,80,"warn"],"plan vs fact agrees");
+  eq(S.hoursBudget(st).plan,200,"no estimate plan → as before (from price at $47.50)");
+  eq(S.hoursBudget({...st,hoursPlan:150},100).plan,150,"project's own budget wins");
+}
 console.log(`labor plan: ${n} checks passed`);

@@ -1272,7 +1272,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
      const nu=(k:string)=>fresh(k)?<Badge tone="orange">НОВЕ</Badge>:undefined;
      const due=dueNowOf(cur,t);
      const TITLES:Record<typeof ptab,string>={over:"",rec:"Матеріали й чеки",pay:"Оплати",crew:"Команда й години",photo:"Фото проєкту",work:"Перелік робіт",co:"Доплати",hours:"Бюджет годин",dec:"Рішення клієнта",info:"Деталі проєкту",access:"Доступ до об’єкта",stores:"Найближчі магазини",docs:"Рахунок і PDF",profit:"Прибуток детально",review:"Відгук клієнта",settings:"Налаштування проєкту",punch:"Доробки та здача"};
-     const nCo=(cur.changes||[]).length,nDec=(cur.decisions||[]).length,hb=cur.own?null:hoursBudget(cur);
+     const nCo=(cur.changes||[]).length,nDec=(cur.decisions||[]).length,hb=cur.own?null:hoursBudget(cur,linked?.hoursPlan?.manHours);
      const share=async()=>{try{if(navigator.share){await navigator.share({title,text:`${title} — ${cur.client||""}`});return}}catch{return}try{await navigator.clipboard.writeText(`${title} — ${cur.client||""}`);setMsg("Скопійовано.")}catch{}};
      if(ptab!=="over")return <div className="qmh"><div className="qmh-page" style={{paddingBottom:0}}>
        <BackBar label={title} onBack={()=>setPtab("over")} right={topExtra}/>
@@ -1389,7 +1389,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
    </section>}
 
    {sub("hours")&&!cur.own&&(()=>{const pv=planVsFact(cur,linked?.hoursPlan,laborPrefs);return pv?<div className="qmSub"><PlanVsFactBox pvf={pv} prefs={laborPrefs} en={en}/></div>:null})()}
-   {sub("hours")&&!cur.own&&<div className="qmSub"><HoursBudget st={cur} onPatch={update}/></div>}
+   {sub("hours")&&!cur.own&&<div className="qmSub"><HoursBudget st={cur} onPatch={update} estimatePlan={linked?.hoursPlan?.manHours}/></div>}
    {sub("profit")&&<ProfitCard st={cur}/>}
 
    {!apple&&<section className="panel">

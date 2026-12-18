@@ -1,3 +1,5 @@
+import {findCalcFor} from "./priceHistory";
+import type {SavedCalc} from "./calcTypes";
 import {supabaseAdmin} from "./supabaseAdmin";
 import {statementTotals,statementStatus,crewSummary,dueNowOf,hoursBudget,type Statement} from "./statement";
 import {normDate} from "./receiptBatch";
@@ -14,6 +16,9 @@ export async function weeklySummary(uid:string):Promise<Weekly|null>{
   const [{data:st},{data:set}]=await Promise.all([
     supabaseAdmin.from("user_statements").select("statements").eq("user_id",uid).maybeSingle(),
     supabaseAdmin.from("user_settings").select("schedule").eq("user_id",uid).maybeSingle()]);
+  // estimates: a project with no budget of its own uses the planned hours of the estimate it came from (same as the app)
+  const {data:ce}=await supabaseAdmin.from("user_calc_estimates").select("data").eq("user_id",uid);
+  const calcs=((ce||[]) as {data:SavedCalc}[]).map(r=>r.data).filter(c=>c&&c.id);
   const list=((st?.statements||[]) as Statement[]).filter(s=>!s.own);
   if(!list.length)return null;
   const today=iso(new Date());const wd=new Date(today+"T12:00:00").getDay();
@@ -28,7 +33,7 @@ export async function weeklySummary(uid:string):Promise<Weekly|null>{
     const status=statementStatus(s);
     const due=s.dueNow?dueNowOf(s,t).now:(status==="waiting"||status==="done")?Math.max(0,t.balance):0;
     if(due>0.5){clientsOwe+=due;debtors.push(`${s.client} ${usd(due)}`)}
-    const b=hoursBudget(s);
+    const b=hoursBudget(s,findCalcFor(s,calcs)?.hoursPlan?.manHours);
     if(b&&status==="active"&&b.level!=="ok"&&(s.workLog||[]).some(w=>inWeek(w.date)))over.push(`${s.client}: ${b.used}/${b.plan} год`);
   }
   type J={client?:string;title?:string;start?:string;days?:number;sat?:boolean};

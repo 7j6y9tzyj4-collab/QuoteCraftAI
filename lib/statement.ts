@@ -220,18 +220,19 @@ export function helperMargins(s:Statement){
 export const TARGET_HOUR=95; // $95/год на двох: моя година $50 + година помічника $45 ($35 йому + $10 мені) → $47.50 за людино-годину
 export const TARGET_PERSON_HOUR=TARGET_HOUR/2;
 /** ⏱ бюджет годин: скільки годин бригади «вміщається» в ціну роботи і скільки вже витрачено */
-export function hoursBudget(s:Statement){
+/** estimatePlan — planned man-hours of the estimate the project came from (used when the project has no budget of its own) */
+export function hoursBudget(s:Statement,estimatePlan?:number|null){
   if(s.own)return null;
   const t=statementTotals(s);const base=t.labor+Math.max(0,t.matKeep);
-  const manual=Number(s.hoursPlan)>0;
-  const plan=manual?r2(Number(s.hoursPlan)):Math.round(base/TARGET_PERSON_HOUR); // людино-години (години кожного складаються)
+  const manual=Number(s.hoursPlan)>0;const fromEstimate=!manual&&Number(estimatePlan)>0;
+  const plan=manual?r2(Number(s.hoursPlan)):fromEstimate?r2(Number(estimatePlan)):Math.round(base/TARGET_PERSON_HOUR); // людино-години (години кожного складаються)
   if(!(plan>0))return null;
   const used=crewSummary(s).hours;
   const pct=Math.round(used/plan*100);
   /** скільки зараз виходить за годину і скільки вийде, якщо вкластися в план */
   // на двох за годину: показуємо, коли вже є що рахувати (≥25% бюджету), інакше цифра безглуздо велика
   const perHour=used>0&&used/plan>=0.25?r2(base/used*2):null;
-  return {plan,used,left:r2(plan-used),pct,manual,perHour,level:(pct>=100?"over":pct>=80?"warn":"ok") as "over"|"warn"|"ok"};
+  return {plan,used,left:r2(plan-used),pct,manual,fromEstimate,perHour,level:(pct>=100?"over":pct>=80?"warn":"ok") as "over"|"warn"|"ok"};
 }
 
 /** хто платив за чек: бізнес-картка власника → "biz"; інша картка й чек додав помічник → помічник; інша картка, додав власник → "" (уточнити) */

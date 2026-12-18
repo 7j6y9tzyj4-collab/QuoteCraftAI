@@ -2,8 +2,8 @@
 import {hoursBudget,TARGET_HOUR,type Statement} from "@/lib/statement";
 
 // ⏱ Бюджет годин: робота ÷ цільова ціна години = скільки годин бригади вміщається в ціну. Попереджає ще посеред роботи.
-export default function HoursBudget({st,onPatch}:{st:Statement;onPatch:(p:Partial<Statement>)=>void}){
-  const b=hoursBudget(st);
+export default function HoursBudget({st,onPatch,estimatePlan}:{st:Statement;onPatch:(p:Partial<Statement>)=>void;estimatePlan?:number|null}){
+  const b=hoursBudget(st,estimatePlan);
   if(!b)return null;
   const color=b.level==="over"?"#b42318":b.level==="warn"?"#b54708":"#067647";
   const edit=()=>{
@@ -19,6 +19,6 @@ export default function HoursBudget({st,onPatch}:{st:Statement;onPatch:(p:Partia
     {b.perHour!==null&&<small className="muted" style={{display:"block",marginTop:4}}>Зараз година на двох виходить по <b>${b.perHour}</b> (ціль ${TARGET_HOUR}).</small>}
     {b.level==="warn"&&<p style={{margin:"8px 0 0",padding:10,borderRadius:10,background:"#fffaeb",color:"#b54708",fontSize:14}}>Години закінчуються. Якщо роботи ще багато — подивись, що додалось понад естімейт, і оформ доплату.</p>}
     {b.level==="over"&&<p style={{margin:"8px 0 0",padding:10,borderRadius:10,background:"#fef3f2",color:"#b42318",fontSize:14}}>⚠ Бюджет годин вичерпано — кожна наступна година зменшує твій заробіток. Усе, що понад естімейт, оформлюй доплатою.</p>}
-    <button className="secondary" style={{marginTop:8,padding:"6px 10px",fontSize:13}} onClick={edit}>{b.manual?"Змінити бюджет годин":`Рахується автоматично: $${TARGET_HOUR}/год на двох · змінити`}</button>
+    <button className="secondary" style={{marginTop:8,padding:"6px 10px",fontSize:13}} onClick={edit}>{b.manual?"Змінити бюджет годин":b.fromEstimate?"План з кошторису · змінити":`Рахується автоматично: $${TARGET_HOUR}/год на двох · змінити`}</button>
   </section>;
 }
