@@ -63,4 +63,18 @@ const chris=()=>({id:"c",client:"Chris",project:"Kitchen & closet floor tile",no
 {
   const k=o=>Object.keys(o).sort();eq(k(DISC_TEXT.uk),k(DISC_TEXT.en),"texts uk/en parity");
 }
+// owner's checks before merge
+{
+  const s=chris();const d={id:"d",date:"",amount:150.39,kind:"balance",reason:"private"};
+  const on={...s,discounts:[d]};
+  eq(S.statementTotals(on).balance,0,"discount on: balance 0");
+  eq([S.dueNowOf(on).now,Math.max(0,S.statementTotals(on).balance)],[0,0],"balance 0: nothing to pay (the route refuses under $0.50)");
+  const off={...on,discounts:[]};
+  eq(S.statementTotals(off).balance,150.39,"discount removed: balance restored");
+  eq(S.statementTotals({...on,discounts:undefined}).balance,150.39,"no discounts field: restored");
+  eq(S.discountAmount(on,"balance",0),0,"closing again adds nothing");
+  const twice={...on,discounts:[d,{...d,id:"d2"}]};
+  eq(S.statementTotals(twice).discount,300.78,"two separate discounts count twice only if two were really added");
+  ok(!JSON.stringify(S.statementTotals(on)).includes("private"),"totals carry no reason (the client sees only totals)");
+}
 console.log(`project discount: ${n} checks passed`);

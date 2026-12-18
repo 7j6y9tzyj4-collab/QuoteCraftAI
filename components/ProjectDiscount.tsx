@@ -1,7 +1,7 @@
 "use client";
 // Project discount (Payments): a separate record, not a negative labor line. Reduces labor only; the client's invoice
 // shows one "Discount" line (the reason stays with the owner). Both interface languages are written here (data-notr).
-import {useState} from "react";
+import {useRef,useState} from "react";
 import {statementTotals,discountAmount,type Discount,type Statement} from "@/lib/statement";
 
 const usd=(n:number)=>"$"+(Math.round(n*100)/100).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -30,7 +30,9 @@ export default function ProjectDiscount({st,en,onPatch}:{st:Statement;en:boolean
   const list=st.discounts||[];const t=statementTotals(st);
   const amount=discountAmount(st,kind,Number(val)||0);
   const reset=()=>{setOpen(false);setKind("balance");setVal("");setReason("")};
-  const add=()=>{if(!(amount>0))return;
+  // one tap adds one discount: a quick second tap before the screen updates is ignored
+  const adding=useRef(false);
+  const add=()=>{if(!(amount>0)||adding.current)return;adding.current=true;setTimeout(()=>{adding.current=false},800);
     const d:Discount={id:uid(),date:todayUS(),amount,kind,...(kind==="percent"?{pct:Number(val)||0}:{}),...(reason.trim()?{reason:reason.trim()}:{})};
     onPatch({discounts:[...list,d]});reset()};
   return <div className="qmDisc" data-notr>
