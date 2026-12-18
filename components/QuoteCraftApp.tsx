@@ -2389,7 +2389,7 @@ export default function QuoteCraftApp(){
     {!apple&&<p className="muted noPrint" style={{marginTop:8}}>Ставки праці й матеріалів — у вкладці <b>Prices</b>; калькулятор і кошториси рахують за однією таблицею.</p>}
    </div>}
 
-   {screen==="pay"&&<PaymentsScreen apple={apple} topExtra={apple?topExtra:undefined} user={user} calcs={calcSaved} clients={clients} onAddClient={saveClient} incoming={payIncoming} onIncomingDone={()=>setPayIncoming(null)} openCal={payOpenCal} onCalOpened={()=>setPayOpenCal(false)} openTab={payOpenTab} openFlash={payOpenFlash} openId={payOpenId} onOpened={()=>setPayOpenId(null)}/>}
+   {screen==="pay"&&<PaymentsScreen apple={apple} en={ui.lang==="en"} topExtra={apple?topExtra:undefined} user={user} calcs={calcSaved} clients={clients} onAddClient={saveClient} incoming={payIncoming} onIncomingDone={()=>setPayIncoming(null)} openCal={payOpenCal} onCalOpened={()=>setPayOpenCal(false)} openTab={payOpenTab} openFlash={payOpenFlash} openId={payOpenId} onOpened={()=>setPayOpenId(null)}/>}
    {screen==="clients"&&<ClientsScreen apple={apple} topExtra={apple?topExtra:undefined} clients={clients} calcs={calcSaved} statements={payStatements} onSave={saveClient} onDelete={deleteClient} onOpenCalc={openCalc} onOpenStatement={id=>{setPayOpenId(id);setScreen("pay")}} onShareBundle={shareClientBundle} onNewEstimate={async c=>{if(calcItems.length&&!calcSavedId&&!await qmConfirm("Поточний розрахунок у калькуляторі не збережений. Почати новий?"))return;resetCalc();setCalcClient(c.name);setCalcClientId(c.id);setScreen("calc")}}
      user={user} tasks={calcTasks}
      onMeetingToEstimate={async(c,m)=>{
