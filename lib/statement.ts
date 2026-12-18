@@ -87,6 +87,8 @@ export type Statement={
   noCard?:boolean;
   /** бюджет годин на всю бригаду, заданий вручну; нема — рахується з роботи за цільовою ціною години */
   hoursPlan?:number;
+  /** when the owner set hoursPlan (ISO) — a plan counts as a plan only if it existed before the work */
+  hoursPlanAt?:string;
   /** «Сплатити зараз»: скільки просимо зараз (amount); base — скільки вже було оплачено в момент запиту (наступні оплати зменшують цю суму) */
   dueNow?:{amount:number;base:number;at?:string};
 };

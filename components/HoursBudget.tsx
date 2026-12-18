@@ -9,7 +9,8 @@ export default function HoursBudget({st,onPatch}:{st:Statement;onPatch:(p:Partia
   const edit=()=>{
     const a=window.prompt(`Скільки годин закладаєш на цей проєкт (години всіх разом: 8 год удвох = 16)?\nПорожньо — рахувати автоматично ($${TARGET_HOUR}/год на двох).`,b.manual?String(b.plan):"");
     if(a===null)return;const n=Number(String(a).replace(",","."));
-    onPatch({hoursPlan:n>0?Math.round(n*10)/10:undefined});
+    // the date the budget was set: a plan counts as a plan only when it existed before the work (lib/laborPlan.ts)
+    onPatch(n>0?{hoursPlan:Math.round(n*10)/10,hoursPlanAt:new Date().toISOString()}:{hoursPlan:undefined,hoursPlanAt:undefined});
   };
   return <section className="panel" style={{borderLeft:`5px solid ${color}`}}>
     <div className="head"><h2>⏱ Бюджет годин</h2><b style={{color,fontSize:20}}>{b.pct}%</b></div>

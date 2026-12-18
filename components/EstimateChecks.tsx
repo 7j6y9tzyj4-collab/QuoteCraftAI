@@ -11,13 +11,13 @@ export const EC_TEXT={
   uk:{title:"Перевірка кошторису",empty:"Програма не знайшла зауважень у цьому кошторисі.",more:(n:number)=>`Ще ${n}`,less:"Згорнути",show:"Показати",hide:"Сховати",
     rejected:(n:number)=>`Відхилені · ${n}`,restore:"Повернути",goto:"До рядка",undo:"Скасувати",accepted:"Прийнято",
     setRate:(r:string)=>`Поставити ${r}`,addLine:"Додати рядок",removeLine:"Прибрати повтор",setDiscount:(v:string)=>`Знижка ${v}`,
-    estimates:(n:number)=>n===1?"1 кошторис":n<5?`${n} кошториси`:`${n} кошторисів`,period:"Період",formula:"Як пораховано",
+    estimates:(n:number)=>n===1?"1 кошторис":n<5?`${n} кошториси`:`${n} кошторисів`,projects:(n:number)=>n===1?"1 проєкт":n<5?`${n} проєкти`:`${n} проєктів`,period:"Період",formula:"Як пораховано",
     foot:"Це висновки з твоїх власних кошторисів і прайсу, не гарантія правильної ціни. Нічого не змінюється без твого натискання. Клієнт цього не бачить.",
     group:{important:"Важливо",check:"Перевір",info:"До відома"} as Record<CheckLevel,string>},
   en:{title:"Estimate check",empty:"No findings in this estimate.",more:(n:number)=>`${n} more`,less:"Show less",show:"Show",hide:"Hide",
     rejected:(n:number)=>`Dismissed · ${n}`,restore:"Bring back",goto:"Go to line",undo:"Undo",accepted:"Accepted",
     setRate:(r:string)=>`Set ${r}`,addLine:"Add line",removeLine:"Remove duplicate",setDiscount:(v:string)=>`Discount ${v}`,
-    estimates:(n:number)=>n===1?"1 estimate":`${n} estimates`,period:"Period",formula:"How it is worked out",
+    estimates:(n:number)=>n===1?"1 estimate":`${n} estimates`,projects:(n:number)=>n===1?"1 project":`${n} projects`,period:"Period",formula:"How it is worked out",
     foot:"These come from your own estimates and price list, not a guarantee of the right price. Nothing changes until you tap. The client does not see this.",
     group:{important:"Important",check:"Check",info:"For information"} as Record<CheckLevel,string>},
 };
@@ -42,7 +42,7 @@ function Card({f,en,onAccept,onDismiss,onGoto}:{f:Finding;en:boolean;onAccept:(f
       <b>{t.title}</b><span>{t.detail}</span>
     </button>
     <div className="qmEC-meta">
-      <span className="qmEC-tag">{L[f.kind]}{f.n>0?` · ${T.estimates(f.n)}`:""}</span>
+      <span className="qmEC-tag">{L[f.kind]}{f.n>0?` · ${f.code==="plan-below-usual"?T.projects(f.n):T.estimates(f.n)}`:""}</span>
       {f.lineId&&<button type="button" className="qmEC-link" onClick={()=>onGoto(f.lineId)}>{T.goto} ›</button>}
       {f.delta!=null&&<span className="qmEC-delta" data-up={f.delta>0||undefined}>{f.delta>0?"+":""}{usd(f.delta)}</span>}
     </div>
