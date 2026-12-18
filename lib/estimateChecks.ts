@@ -127,10 +127,14 @@ function history(d:CheckDraft,ctx:CheckContext){
 
 /** per independent estimate: total quantity of each job (same unit), and the last line seen for it */
 function jobsOf(s:SavedCalc){
-  const m=new Map<string,{qty:number;line:CalcItem}>();
+  const m=new Map<string,{qty:number;line:CalcItem;minPriced:boolean}>();
+  const loc=s.locationMultiplier??1,fin=s.includeFinish!==false;
   for(const li of evidenceItems(s)){
     if(!isCatalog(li)||li.optional||!(qtyOf(li)>0))continue;
-    const k=rateKey(li.taskId,li.unit);const x=m.get(k)||{qty:0,line:li};x.qty+=qtyOf(li);m.set(k,x);
+    // a line priced by its minimum: the quantity did not set the price (often a token «1» for a flat job)
+    const c=computeCalcLine(li,loc,fin);const diff=(li.difficultyMultipliers&&li.difficultyMultipliers[li.difficulty])||1;
+    const topped=c.labor>qtyOf(li)*(Number(li.laborRate)||0)*diff*(Number(loc)||1)+0.005;
+    const k=rateKey(li.taskId,li.unit);const x=m.get(k)||{qty:0,line:li,minPriced:true};x.qty+=qtyOf(li);x.minPriced=x.minPriced&&topped;m.set(k,x);
   }
   return m;
 }
@@ -228,7 +232,8 @@ export function estimateChecks(d:CheckDraft,ctx:CheckContext):Finding[]{
   const curEvidence=evidenceItems({...d,id:d.id||"__current__",updatedAt:"",total:0} as SavedCalc).filter(li=>!li.optional&&qtyOf(li)>0);
   for(const li of curEvidence){if(!isCatalog(li))continue;const k=rateKey(li.taskId,li.unit);const x=curQty.get(k)||{qty:0,lines:[]};x.qty+=qtyOf(li);x.lines.push(li);curQty.set(k,x)}
   for(const [k,x] of curQty){
-    const past=hist.filter(h=>h.jobs.has(k));
+    // only estimates where the quantity really set the price are comparable
+    const past=hist.filter(h=>h.jobs.has(k)&&!h.jobs.get(k)!.minPriced);
     if(past.length<ENOUGH)continue;
     const qs=past.map(h=>h.jobs.get(k)!.qty);const med=median(qs);
     if(!(med>0))continue;
@@ -264,7 +269,7 @@ export function estimateChecks(d:CheckDraft,ctx:CheckContext):Finding[]{
         :{type:"none"};
       add({id:`companion-missing:${yTask}`,code:"companion-missing",level:"check",kind:"assumption",source:"estimates",n:similar.length,
         period:periodOf(withY.map(h=>h.s.updatedAt)),lineId:"",action,
-        v:{name:last.name,co:c.co,nx:similar.length,usual:usual??0,unit:c.yk.split("|")[1],qty:sameQty}});
+        v:{name:last.name,co:c.co,nx:similar.length,usual:usual??0,unit:c.yk.split("|")[1],qty:sameQty,mat:r2(Number(last.materialRate)||0)}});
     }
   }
 
@@ -356,8 +361,8 @@ export function checkText(f:Finding,en:boolean):CheckText{
       detail:L(`У рядку ${unit(v.unit,false)}, у прайсі — ${unit(v.priceUnit,false)}. Сума може бути неправильна.`,`The line uses ${unit(v.unit,true)}, the price list ${unit(v.priceUnit,true)}. The amount may be wrong.`),
       formula:L(`одиниця рядка ≠ одиниця роботи в прайсі`,`line unit ≠ price-list unit`)};
     case "companion-missing":return {title:L(`Можливо, забуто: ${v.name}`,`Possibly missing: ${v.name}`),
-      detail:L(`«${v.name}» був у ${v.co} з ${v.nx} твоїх схожих кошторисів${per}. Тут його немає.${v.usual?` Твоя звичайна ставка ${money(v.usual)}/${u}.`:""}${v.qty?"":" Кількість не підставляю — у минулому вона була різна."}`,
-        `“${v.name}” was in ${v.co} of ${v.nx} of your similar estimates${per}. It is not here.${v.usual?` Your usual rate ${money(v.usual)}/${u}.`:""}${v.qty?"":" Quantity not filled in — it varied before."}`),
+      detail:L(`«${v.name}» був у ${v.co} з ${v.nx} твоїх схожих кошторисів${per}. Тут його немає.${v.usual?` Твоя звичайна ставка праці ${money(v.usual)}/${u}${v.mat?`, матеріали ${money(v.mat)}/${u}`:""}.`:""}${f.delta!=null?` Разом з регіоном і мінімумами: ${signed(f.delta)} до кошторису.`:""}${v.qty?"":" Кількість не підставляю — у минулому вона була різна."}`,
+        `“${v.name}” was in ${v.co} of ${v.nx} of your similar estimates${per}. It is not here.${v.usual?` Your usual labor rate ${money(v.usual)}/${u}${v.mat?`, materials ${money(v.mat)}/${u}`:""}.`:""}${f.delta!=null?` With region and minimums: ${signed(f.delta)} to the estimate.`:""}${v.qty?"":" Quantity not filled in — it varied before."}`),
       formula:L(`є в ≥${Math.round(COMPANION_SHARE*100)}% схожих кошторисів (спільних робіт ≥${Math.round(SIMILAR*100)}%), щонайменше ${ENOUGH} схожі`,`in ≥${Math.round(COMPANION_SHARE*100)}% of similar estimates (≥${Math.round(SIMILAR*100)}% jobs in common), at least ${ENOUGH} similar`)};
     case "potential-total":return {title:L(`Потенційне збільшення вартості кошторису`,`Potential increase of the estimate total`),
       detail:L(`${signed(f.delta||0)}: ${money(v.from)} → ${money(v.to)}, якщо прийняти ${v.count} зауваження з цінами за фактами.`,`${signed(f.delta||0)}: ${money(v.from)} → ${money(v.to)} if the ${v.count} fact-based price findings are accepted.`),

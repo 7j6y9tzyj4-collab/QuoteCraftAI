@@ -274,4 +274,27 @@ const hist=(rates,extra={})=>rates.map(r=>est([line({laborRate:r,quantity:extra.
   ok(f&&f.v.co===3,"still flagged: it was in 3 of 3 similar estimates");
   ok(f.action.type==="none"&&f.delta===null&&f.v.usual===0,"two minimum-priced, one rated — no usual rate, no priced line");
 }
+// ---- 15. owner's questions: quantities set by a minimum are not compared; info never in the potential total; labor + materials shown ----
+{
+  const g=(q)=>line({taskId:"grout_sqft",name:"Grout",quantity:q,laborRate:4,minPrice:123});
+  const saved=[1,1,1].map(q=>est([g(q)]));
+  ok(!by(estimateChecks(draft([g(12)]),{saved,prices}),"qty-unusual").length,"history «1 sq ft» priced by its minimum — not comparable, silent");
+  const real=[40,50,60].map(q=>est([g(q)]));
+  ok(by(estimateChecks(draft([g(400)]),{saved:real,prices}),"qty-unusual").length===1,"history priced by quantity — compared");
+  // info findings never add to the potential total
+  const h=hist([8,8.5,9]);
+  const its=[line({id:"low",laborRate:6}),line({id:"np",taskId:"demo_each",name:"Demo",unit:"each",quantity:1,laborRate:0}),
+    line({id:"hi",laborRate:11,note:"2"}),line({id:"pl",taskId:"grout_sqft",name:"Grout",quantity:10,laborRate:0.5,laborOwn:true}),line({id:"mn",quantity:5,laborRate:8.5,minPrice:500,note:"3"})];
+  const d=draft(its);const fs=estimateChecks(d,{saved:h,prices});
+  ok(["rate-above-usual","rate-below-price-list","min-price"].every(c=>by(fs,c).length),"info findings present");
+  const p=by(fs,"potential-total")[0];
+  let next=applyCheckAction(d,{type:"set-rate",lineId:"low",rate:8.5});next=applyCheckAction(next,{type:"set-rate",lineId:"np",rate:150});
+  eq(p.delta,Math.round((estimateTotal(next)-estimateTotal(d))*100)/100,"potential = only the two fact-based raises (250 + 150)");
+  eq(p.delta,400,"400, info findings left out");
+  // companion text shows labor and materials and the amount
+  const acc=line({taskId:"demo_each",name:"Niche",unit:"each",quantity:1,laborRate:625,materialRate:90});
+  const c=by(estimateChecks(draft([line({id:"x",quantity:60})]),{saved:[80,90,100].map(q=>est([line({quantity:q}),{...acc}])),prices}),"companion-missing")[0];
+  eq(c.delta,715,"625 labor + 90 materials");
+  ok(/625/.test(checkText(c,false).detail)&&/90/.test(checkText(c,false).detail)&&/715/.test(checkText(c,false).detail),"text: labor, materials, total");
+}
 console.log(`estimate checks: ${n} checks passed`);
