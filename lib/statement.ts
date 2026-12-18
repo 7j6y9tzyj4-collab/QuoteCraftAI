@@ -22,8 +22,10 @@ export type Receipt={id:string;/** id запису помічника (worker_in
 export const recAmt=(r:Receipt)=>r.kind==="deposit"?0:(Number(r.amount)||0);
 /** депозити, що ще не повернулись */
 export const pendingDeposits=(s:Statement)=>(s.receipts||[]).filter(r=>r.kind==="deposit"&&!r.back);
-export type CrewMember={id:string;name:string;rate:number;/** це я — мої години рахуються, але не входять у витрати на помічників */self?:boolean};
-export type WorkEntry={id:string;/** id запису помічника (worker_inbox) */inbox?:string;date:string;workerId:string;hours:number;/** фіксована доплата в $ (не години): трак, бензин, премія — додається до зарплати помічника */amount?:number;note?:string;/** хто записав (помічник за посиланням); нема — записав власник */by?:string;at?:string};
+/** a rate in force from a day on ("" = from the very beginning) */
+export type RateStep={from:string;rate:number};
+export type CrewMember={id:string;name:string;rate:number;/** rate history by date: hours are paid at the rate in force on their day */rateHistory?:RateStep[];/** це я — мої години рахуються, але не входять у витрати на помічників */self?:boolean};
+export type WorkEntry={id:string;/** rate fixed for this entry (overrides the rate history) */rate?:number;/** id запису помічника (worker_inbox) */inbox?:string;date:string;workerId:string;hours:number;/** фіксована доплата в $ (не години): трак, бензин, премія — додається до зарплати помічника */amount?:number;note?:string;/** хто записав (помічник за посиланням); нема — записав власник */by?:string;at?:string};
 /** запис від помічника, доданий за останні 36 год */
 export const isFresh=(x:{by?:string;at?:string})=>!!x.by&&!!x.at&&Date.now()-new Date(x.at).getTime()<36*3600e3;
 export type Payout={id:string;date:string;workerId:string;amount:number;/** як виплатив: Zelle / Cash / Check / … */method?:string};
@@ -153,9 +155,11 @@ export type CrewRow={id:string;name:string;rate:number;self:boolean;hours:number
 export function crewSummary(s:Statement){
   const crew=s.crew||[];
   const rows:CrewRow[]=crew.map(c=>{
-    const hours=r2((s.workLog||[]).filter(w=>w.workerId===c.id).reduce((a,w)=>a+(Number(w.hours)||0),0));
-    const extra=r2((s.workLog||[]).filter(w=>w.workerId===c.id).reduce((a,w)=>a+(Number(w.amount)||0),0));
-    const accrued=r2(hours*(Number(c.rate)||0)+extra);
+    const mine=(s.workLog||[]).filter(w=>w.workerId===c.id);
+    const hours=r2(mine.reduce((a,w)=>a+(Number(w.hours)||0),0));
+    const extra=r2(mine.reduce((a,w)=>a+(Number(w.amount)||0),0));
+    // each entry at the rate in force on its day (rate history), so a later raise does not reprice past hours
+    const accrued=r2(mine.reduce((a,w)=>a+(Number(w.hours)||0)*rateOn(c,w.date,w),0)+extra);
     const paid=r2((s.payouts||[]).filter(p=>p.workerId===c.id).reduce((a,p)=>a+(Number(p.amount)||0),0));
     const reimb=c.self?0:r2(s.receipts.filter(r=>r.paidBy&&r.paidBy.trim().toLowerCase()===String(c.name||"").trim().toLowerCase()).reduce((a,r)=>a+(Number(r.amount)||0),0));
     return {id:c.id,name:c.name,rate:Number(c.rate)||0,self:!!c.self,hours,accrued,paid,reimb,owed:r2(accrued+reimb-paid)};
@@ -257,4 +261,42 @@ export function discountAmount(s:Statement,kind:Discount["kind"],value:number):n
   const room=Math.max(0,t.labor);
   const want=kind==="balance"?Math.max(0,t.balance):kind==="percent"?t.laborLines*Math.max(0,Number(value)||0)/100:Math.max(0,Number(value)||0);
   return r2(Math.min(want,room));
+}
+
+
+// ---- helper rates by date (PR C1) ----
+/** "12/16/2026" / "2026-12-16" → "2026-12-16" ("" when unknown) */
+export function isoDay(d:string|undefined|null):string{
+  const s=String(d||"").trim();const m=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if(m)return `${m[3]}-${m[1].padStart(2,"0")}-${m[2].padStart(2,"0")}`;
+  return /^\d{4}-\d{2}-\d{2}/.test(s)?s.slice(0,10):"";
+}
+/** the rate for hours on a day: the entry's own fixed rate, else the step of the history in force that day, else the member's rate */
+export function rateOn(c:CrewMember|undefined,date:string,entry?:{rate?:number}):number{
+  if(entry&&typeof entry.rate==="number"&&Number.isFinite(entry.rate)&&entry.rate>=0)return entry.rate;
+  if(!c)return 0;
+  const steps=(c.rateHistory||[]).filter(x=>x&&Number.isFinite(Number(x.rate))).slice().sort((a,b)=>String(a.from).localeCompare(String(b.from)));
+  if(!steps.length)return Number(c.rate)||0;
+  const d=isoDay(date);let r=Number(steps[0].rate)||0;
+  for(const st of steps)if(!st.from||(d&&st.from<=d))r=Number(st.rate)||0;
+  return r;
+}
+export type RateChangeRow={id:string;date:string;hours:number;from:number;to:number;diff:number};
+/** what a rate change from a day would do: the member with the new history, and the entries whose pay would change.
+ *  The first change keeps the old rate for everything before the day ("" step), so past hours stay as they were. */
+export function rateChange(s:Statement,memberId:string,newRate:number,fromDay:string):{member:CrewMember;rows:RateChangeRow[];diff:number}|null{
+  const c=(s.crew||[]).find(x=>x.id===memberId);const day=isoDay(fromDay);
+  if(!c||!day||!(Number(newRate)>=0))return null;
+  const rate=r2(Number(newRate));
+  const hist=(c.rateHistory&&c.rateHistory.length?c.rateHistory:[{from:"",rate:Number(c.rate)||0}]).filter(x=>x.from!==day);
+  const nextHist=[...hist,{from:day,rate}].sort((a,b)=>String(a.from).localeCompare(String(b.from)));
+  const today=new Date().toLocaleDateString("sv-SE",{timeZone:"America/Chicago"});
+  const member:CrewMember={...c,rateHistory:nextHist};member.rate=rateOn(member,today);
+  const rows:RateChangeRow[]=[];
+  for(const w of s.workLog||[]){
+    if(w.workerId!==c.id||!(Number(w.hours)>0))continue;
+    const a=rateOn(c,w.date,w),b=rateOn(member,w.date,w);
+    if(Math.abs(a-b)>1e-9)rows.push({id:w.id,date:isoDay(w.date),hours:Number(w.hours)||0,from:a,to:b,diff:r2((Number(w.hours)||0)*(b-a))});
+  }
+  return {member,rows,diff:r2(rows.reduce((x,r)=>x+r.diff,0))};
 }

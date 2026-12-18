@@ -1,0 +1,66 @@
+// PR C1: hours are paid at the rate in force on their day; a raise does not reprice past hours.
+import assert from "node:assert/strict";
+import React from "react";
+import {renderToStaticMarkup} from "react-dom/server";
+const S=await import("../../lib/statement.ts");
+const {default:RateChange}=await import("../../components/RateChange.tsx");
+let n=0;const ok=(c,m)=>{assert.ok(c,m);n++};const eq=(a,b,m)=>{assert.deepEqual(a,b,m);n++};
+const andriy={id:"a",name:"Андрій",rate:35},me={id:"me",name:"Я",rate:50,self:true};
+const days=(from,cnt,h=10)=>Array.from({length:cnt},(_,i)=>{const d=new Date(from+"T12:00:00Z");d.setUTCDate(d.getUTCDate()+i);
+  return {id:"w"+from+i,date:d.toLocaleDateString("en-US",{month:"2-digit",day:"2-digit",year:"numeric",timeZone:"UTC"}),workerId:"a",hours:h}});
+const proj=(log,crew=[me,andriy],extra={})=>({id:"p",client:"C",project:"P",notes:"",updatedAt:"",labor:[{id:"l",description:"w",amount:20000}],receipts:[],payments:[],crew,workLog:log,...extra});
+const acc=(s,id="a")=>S.crewSummary(s).rows.find(r=>r.id===id).accrued;
+
+// old data: no history, no entry rates → exactly as before
+{
+  const s=proj(days("2026-11-01",10));
+  eq(acc(s),3500,"100 h × $35 as before");
+  eq(S.rateOn(andriy,"11/05/2026"),35,"no history → member rate");
+}
+// the owner's example: 100 h at $35, raise to $40 from Dec 1, 100 h more → $7,500 (not $8,000)
+{
+  const s=proj([...days("2026-11-01",10),...days("2026-12-01",10)]);
+  const prevNov=S.rateChange(proj(days("2026-11-01",10)),"a",40,"2026-12-01");
+  eq([prevNov.rows.length,prevNov.diff],[0,0],"raise from Dec 1 changes no November hours");
+  const ch=S.rateChange(s,"a",40,"2026-12-01");
+  eq(ch.member.rateHistory,[{from:"",rate:35},{from:"2026-12-01",rate:40}],"history: $35 from the start, $40 from Dec 1");
+  eq([ch.rows.length,ch.diff],[10,500],"preview: the 10 December entries would go $35 → $40 (+$500)");
+  const after={...s,crew:[me,ch.member]};
+  eq(acc(after),7500,"100 × $35 + 100 × $40 = $7,500");
+  eq(S.rateOn(ch.member,"11/30/2026"),35,"Nov 30 at $35");eq(S.rateOn(ch.member,"12/01/2026"),40,"Dec 1 at $40");
+  // forgotten hours entered later for October still get $35
+  const late={...after,workLog:[...after.workLog,{id:"late",date:"10/20/2026",workerId:"a",hours:8}]};
+  eq(acc(late),7500+280,"back-dated 8 h → $35 rate of that day");
+  // a second change keeps the first
+  const ch2=S.rateChange(after,"a",45,"2027-01-01");
+  eq(ch2.member.rateHistory.map(x=>x.rate),[35,40,45],"second change appends");
+  eq([ch2.rows.length,acc({...after,crew:[me,ch2.member]})],[0,7500],"future date: nothing recorded changes");
+  // payouts untouched
+  const paid={...after,payouts:[{id:"x",date:"12/15/2026",workerId:"a",amount:3000}]};
+  const r=S.crewSummary(paid).rows.find(x=>x.id==="a");eq([r.paid,r.owed],[3000,4500],"payouts as recorded; owed = 7,500 − 3,000");
+}
+// a back-dated change shows what changes before it is applied
+{
+  const s=proj([...days("2026-11-01",10)]);
+  const ch=S.rateChange(s,"a",40,"2026-11-06");
+  eq([ch.rows.length,ch.diff],[5,250],"from Nov 6: 5 entries × 10 h × $5 = +$250 shown before confirming");
+  eq(acc(s),3500,"nothing changes until applied");
+}
+// an entry's own fixed rate wins; extra amounts stay
+{
+  const s=proj([{id:"e",date:"12/02/2026",workerId:"a",hours:10,rate:30},{id:"f",date:"12/03/2026",workerId:"a",hours:0,amount:60}]);
+  eq(acc(s),360,"10 × $30 fixed + $60 extra");
+}
+// the same numbers everywhere pay is computed from hours (one function)
+{
+  const s=proj([...days("2026-11-01",10),...days("2026-12-01",10)]);const ch=S.rateChange(s,"a",40,"2026-12-01");
+  const after={...s,crew:[me,ch.member]};
+  const p=S.profitOf(after);eq(p.cost,7500,"profit uses the dated rates");
+}
+// the screen
+{
+  const s=proj(days("2026-11-01",10));
+  const h=renderToStaticMarkup(React.createElement(RateChange,{st:s,member:andriy,onApply(){}}));
+  ok(h.includes("Ставка зараз")&&h.includes("$35.00")&&h.includes("Змінити ставку"),"current rate and change button");
+}
+console.log(`rate history: ${n} checks passed`);

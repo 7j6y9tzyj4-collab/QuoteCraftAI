@@ -1,6 +1,6 @@
 "use client";
 import {useMemo,useState} from "react";
-import type {Statement} from "@/lib/statement";
+import {rateOn,type Statement} from "@/lib/statement";
 import {statementTotals,statementStatus,recAmt} from "@/lib/statement";
 import {normDate} from "@/lib/receiptBatch";
 
@@ -27,7 +27,7 @@ export function workEarnings(list:Statement[],month:string){
         const myRate=Math.max(0,...crew.filter(c=>isMe(c.name,c.self)).map(c=>Number(c.rate)||0));
         const denom=finished||!(myRate>0)?all:Math.max(all,base/myRate);
         const share=hM/denom;const e=r2(base*share);
-        const hc=r2(inM.filter(x=>!me.has(x.workerId)&&crew.length).reduce((a,x)=>a+(Number(x.hours)||0)*(Number(crew.find(c=>c.id===x.workerId)?.rate)||0),0));
+        const hc=r2(inM.filter(x=>!me.has(x.workerId)&&crew.length).reduce((a,x)=>a+(Number(x.hours)||0)*rateOn(crew.find(c=>c.id===x.workerId),x.date,x),0));
         const mh=r2(inM.filter(x=>me.has(x.workerId)||!crew.length).reduce((a,x)=>a+(Number(x.hours)||0),0));
         earned=r2(earned+e);helpers=r2(helpers+hc);myHours=r2(myHours+mh);if(t.balance>0.5)unpaid=r2(unpaid+t.balance);
         rows.push({name:`${s.client||"Без імені"}${s.project?` — ${s.project}`:""}`,hours:r2(hM),share:Math.round(share*100),earned:e,helpers:hc,cash:false,rate:!finished&&denom>all?myRate:0});
