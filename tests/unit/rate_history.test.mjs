@@ -63,4 +63,11 @@ const acc=(s,id="a")=>S.crewSummary(s).rows.find(r=>r.id===id).accrued;
   const h=renderToStaticMarkup(React.createElement(RateChange,{st:s,member:andriy,onApply(){}}));
   ok(h.includes("Ставка зараз")&&h.includes("$35.00")&&h.includes("Змінити ставку"),"current rate and change button");
 }
+// Codex round 1
+{
+  const sched=S.rateChange(proj(days("2026-11-01",2)),"a",40,"2099-01-01").member;
+  eq([sched.rate,S.currentRate(sched)],[35,35],"future raise: today still $35");
+  const past=S.rateChange(proj(days("2026-11-01",2)),"a",40,"2026-11-02").member;
+  eq(S.currentRate({...past,rate:35}),40,"the rate in force is read from history even if the snapshot is stale");
+}
 console.log(`rate history: ${n} checks passed`);

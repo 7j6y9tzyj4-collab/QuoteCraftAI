@@ -162,7 +162,7 @@ export function crewSummary(s:Statement){
     const accrued=r2(mine.reduce((a,w)=>a+(Number(w.hours)||0)*rateOn(c,w.date,w),0)+extra);
     const paid=r2((s.payouts||[]).filter(p=>p.workerId===c.id).reduce((a,p)=>a+(Number(p.amount)||0),0));
     const reimb=c.self?0:r2(s.receipts.filter(r=>r.paidBy&&r.paidBy.trim().toLowerCase()===String(c.name||"").trim().toLowerCase()).reduce((a,r)=>a+(Number(r.amount)||0),0));
-    return {id:c.id,name:c.name,rate:Number(c.rate)||0,self:!!c.self,hours,accrued,paid,reimb,owed:r2(accrued+reimb-paid)};
+    return {id:c.id,name:c.name,rate:currentRate(c),self:!!c.self,hours,accrued,paid,reimb,owed:r2(accrued+reimb-paid)};
   });
   const sum=(k:"hours"|"accrued"|"paid"|"owed")=>r2(rows.reduce((a,r)=>a+r[k],0));
   const helpers=rows.filter(r=>!r.self);
@@ -271,6 +271,8 @@ export function isoDay(d:string|undefined|null):string{
   if(m)return `${m[3]}-${m[1].padStart(2,"0")}-${m[2].padStart(2,"0")}`;
   return /^\d{4}-\d{2}-\d{2}/.test(s)?s.slice(0,10):"";
 }
+/** the rate in force today (a scheduled raise counts from its day, whatever the saved snapshot says) */
+export const currentRate=(c:CrewMember|undefined)=>rateOn(c,new Date().toLocaleDateString("sv-SE",{timeZone:"America/Chicago"}));
 /** the rate for hours on a day: the entry's own fixed rate, else the step of the history in force that day, else the member's rate */
 export function rateOn(c:CrewMember|undefined,date:string,entry?:{rate?:number}):number{
   if(entry&&typeof entry.rate==="number"&&Number.isFinite(entry.rate)&&entry.rate>=0)return entry.rate;
