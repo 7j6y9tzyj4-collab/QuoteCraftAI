@@ -230,3 +230,19 @@ console.log(`rate history (GPT round): ${n} checks passed`);
   eq(hist,["","2026-12-01","2027-01-01"],"Dec $40 (device A) and Jan $45 (device B) both survive the merge");
 }
 console.log(`rate history (Codex 58cac59): ${n} checks passed`);
+// Codex 8ae9cb3: capped earnings show no misleading multiplier; a negative work value (turnkey loss) is kept
+{
+  const {workEarnings}=await import("../../components/MonthEarnings.tsx");
+  const own={id:"me",name:"Я",rate:100,self:true};
+  const capped={id:"k",client:"C",project:"P",notes:"",updatedAt:"",labor:[{id:"l",description:"w",amount:1000}],receipts:[],payments:[],crew:[own],
+    workLog:[{id:"n",date:"11/20/2026",workerId:"me",hours:16}]};
+  const r=workEarnings([capped],"2026-11");
+  eq([r.earned,r.rows[0].rate],[1000,0],"16 h × $100 capped at $1,000 → no «× $100» caption");
+  const loss={id:"q",client:"C",project:"P",notes:"",updatedAt:"",labor:[{id:"l",description:"w",amount:1000}],matMode:"included",
+    receipts:[{id:"r",date:"11/10/2026",store:"HD",amount:1200}],payments:[],crew:[own],
+    workLog:[{id:"n",date:"11/20/2026",workerId:"me",hours:16}]};
+  const tb=S.statementTotals(loss);eq(Math.round((tb.labor+tb.matKeep)*100)/100,-200,"turnkey: work value −$200");
+  eq(workEarnings([loss],"2026-11").earned,-200,"active project: −$200 kept, not $0");
+  eq(workEarnings([{...loss,status:"done"}],"2026-11").earned,-200,"finished project: −$200 kept");
+}
+console.log(`rate history (Codex 8ae9cb3): ${n} checks passed`);

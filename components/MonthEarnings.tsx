@@ -36,7 +36,7 @@ export function workEarnings(list:Statement[],month:string){
         const hoursOf=(xs:typeof log)=>xs.reduce((a,x)=>a+(Number(x.hours)||0),0);
         const before=log.filter(x=>ym(x.date)<month);
         // splits are cumulative (rounded running totals), so months add up to their total exactly — never a cent over
-        const partOf=(total:number,w:number,wBefore:number,wAll:number)=>wAll>0&&total>0?r2(r2(total*(wBefore+w)/wAll)-r2(total*wBefore/wAll)):0;
+        const partOf=(total:number,w:number,wBefore:number,wAll:number)=>wAll>0&&total!==0?r2(r2(total*(wBefore+w)/wAll)-r2(total*wBefore/wAll)):0;
         let e:number,rowRate=0;
         if(!finished&&owner){
           // project still going: hours with a rate (dated, the entry's own, even an explicit $0) earn that rate; hours before the
@@ -51,7 +51,8 @@ export function workEarnings(list:Statement[],month:string){
           const uM=hoursOf(unX(inM));
           e=r2(ratedM+partOf(rest,uM,hoursOf(unX(before)),hoursOf(unX(log))));
           const rs=new Set(setX(inM).map(x=>rateOf(x)));
-          rowRate=uM>0||!rs.size?0:rs.size===1?[...rs][0]:-1;
+          // «hours × rate» only when it really explains the amount (not capped at the work value, no unset hours)
+          rowRate=RA>=base||uM>0||!rs.size?0:rs.size===1?[...rs][0]:-1;
         }else e=partOf(base,hM,hoursOf(before),denom);
         const hc=r2(inM.filter(x=>!me.has(x.workerId)&&crew.length).reduce((a,x)=>a+(Number(x.hours)||0)*rateOn(crew.find(c=>c.id===x.workerId),x.date,x),0));
         const mh=r2(inM.filter(x=>me.has(x.workerId)||!crew.length).reduce((a,x)=>a+(Number(x.hours)||0),0));
