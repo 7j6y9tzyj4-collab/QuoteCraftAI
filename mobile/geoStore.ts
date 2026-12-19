@@ -1,5 +1,5 @@
 import * as SQLite from "expo-sqlite";
-import { assertNoCoords, emptyHealth, type Dwell, type FixState, type Health, type OutboxRow } from "./geoProtocol";
+import { ACQUIRE_TIMEOUT_MS, assertNoCoords, emptyHealth, type Dwell, type FixState, type Health, type OutboxRow } from "./geoProtocol";
 
 // 📦 GPS-1 durable queue on the phone (SQLite). Survives app kills and reboots.
 // Holds ONLY distances, accuracy, times and ids — never the phone's coordinates (assertNoCoords on every write)
@@ -15,11 +15,14 @@ function db(): Promise<SQLite.SQLiteDatabase> {
       CREATE TABLE IF NOT EXISTS outbox (rowid INTEGER PRIMARY KEY AUTOINCREMENT, who TEXT NOT NULL, eid TEXT NOT NULL, kind TEXT NOT NULL,
         seq REAL NOT NULL, body TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0,
         state TEXT NOT NULL DEFAULT 'pending', created_at INTEGER NOT NULL, fired_at INTEGER NOT NULL,
-        fix_state TEXT, hold INTEGER NOT NULL DEFAULT 0, note TEXT);
+        fix_state TEXT, hold INTEGER NOT NULL DEFAULT 0, note TEXT, misses INTEGER NOT NULL DEFAULT 0);
       CREATE UNIQUE INDEX IF NOT EXISTS outbox_event ON outbox (who, eid) WHERE kind = 'event';
       CREATE INDEX IF NOT EXISTS outbox_who ON outbox (who, seq);
       CREATE TABLE IF NOT EXISTS kv (who TEXT NOT NULL, k TEXT NOT NULL, v TEXT NOT NULL, PRIMARY KEY (who, k));
       CREATE TABLE IF NOT EXISTS dwell (who TEXT NOT NULL, eid TEXT NOT NULL, id TEXT NOT NULL, first_fix_at INTEGER, fired_at INTEGER NOT NULL, PRIMARY KEY (who, eid));`);
+    // a queue created by an earlier GPS-1 build has no `misses` column yet (S4) — add it, keep every row
+    const cols = await d.getAllAsync<{ name: string }>("PRAGMA table_info(outbox)");
+    if (!cols.some(c => c.name === "misses")) await d.execAsync("ALTER TABLE outbox ADD COLUMN misses INTEGER NOT NULL DEFAULT 0");
     return d;
   })().catch(e => { dbp = null; throw e; });
   return dbp;
@@ -68,11 +71,15 @@ export async function rejected(who: string, eid: string): Promise<boolean> {
 export async function networkBack(who: string) {
   const d = await db(); await d.runAsync("UPDATE outbox SET next_at = 0 WHERE who = ? AND state = 'pending' AND note LIKE 'net%'", who);
 }
-/** earliest time something of this person becomes due (for the in-app retry timer) */
+/** earliest time something of this person becomes due (for the in-app retry timer): a retry time, or the end of the
+ *  60-second wait for an event's first position (S5 — also after an app restart, the deadline comes from fired_at) */
 export async function nextDue(who: string): Promise<number | null> {
   const d = await db();
-  const r = await d.getFirstAsync<{ t: number | null }>("SELECT MIN(next_at) AS t FROM outbox WHERE who = ? AND state = 'pending' AND next_at > 0", who);
-  return r?.t ?? null;
+  const r = await d.getFirstAsync<{ t: number | null; f: number | null }>(
+    "SELECT (SELECT MIN(next_at) FROM outbox WHERE who = ? AND state = 'pending' AND next_at > 0) AS t, " +
+    "(SELECT MIN(fired_at) FROM outbox WHERE who = ? AND kind = 'event' AND state != 'quarantine' AND fix_state = 'acquiring') AS f", who, who);
+  const due = [r?.t ?? null, r?.f != null ? r.f + ACQUIRE_TIMEOUT_MS + 1 : null].filter((x): x is number => x != null);
+  return due.length ? Math.min(...due) : null;
 }
 
 /** the first position did not come (none / timed out): the event may go without it, the line moves on */
@@ -80,7 +87,7 @@ export async function noFix(who: string, eid: string) {
   const d = await db(); await d.runAsync("UPDATE outbox SET fix_state = 'none', hold = 0 WHERE who = ? AND eid = ? AND kind = 'event' AND fix_state = 'acquiring'", who, eid);
 }
 
-type Raw = { rowid: number; who: string; eid: string; kind: string; seq: number; body: string; attempts: number; next_at: number; state: string; created_at: number; fired_at: number; fix_state: string | null; hold: number; note: string | null };
+type Raw = { rowid: number; who: string; eid: string; kind: string; seq: number; body: string; attempts: number; next_at: number; state: string; created_at: number; fired_at: number; fix_state: string | null; hold: number; note: string | null; misses: number };
 export async function rows(who?: string): Promise<OutboxRow[]> {
   const d = await db();
   const raw = who
@@ -89,7 +96,7 @@ export async function rows(who?: string): Promise<OutboxRow[]> {
   return raw.map(r => ({
     rowid: r.rowid, who: r.who, eid: r.eid, kind: r.kind === "fix" ? "fix" : "event", seq: r.seq, body: JSON.parse(r.body), attempts: r.attempts, nextAt: r.next_at,
     state: r.state === "quarantine" ? "quarantine" : r.state === "sent" ? "sent" : "pending", createdAt: r.created_at, firedAt: r.fired_at,
-    fixState: (r.fix_state as FixState | null) ?? null, hold: r.hold === 1, note: r.note || undefined,
+    fixState: (r.fix_state as FixState | null) ?? null, hold: r.hold === 1, note: r.note || undefined, misses: r.misses || 0,
   }));
 }
 /** acknowledged: a fix is removed; an event stays as "sent" until its first position is settled (keeps the timeline) */
@@ -99,8 +106,12 @@ export async function acked(row: OutboxRow) {
   else await d.runAsync("UPDATE outbox SET state = 'sent', note = NULL WHERE rowid = ?", row.rowid!);
 }
 export async function remove(rowid: number) { const d = await db(); await d.runAsync("DELETE FROM outbox WHERE rowid = ?", rowid); }
-export async function reschedule(rowid: number, attempts: number, nextAt: number, note: string) {
-  const d = await db(); await d.runAsync("UPDATE outbox SET attempts = ?, next_at = ?, note = ? WHERE rowid = ?", attempts, nextAt, note.slice(0, 200), rowid);
+/** `misses` counts only "the server does not know this event" answers (primary_missing) — network, 429, 5xx and
+ *  primary_pending never use up that limit (S4) */
+export async function reschedule(rowid: number, attempts: number, nextAt: number, note: string, misses?: number) {
+  const d = await db();
+  if (misses == null) await d.runAsync("UPDATE outbox SET attempts = ?, next_at = ?, note = ? WHERE rowid = ?", attempts, nextAt, note.slice(0, 200), rowid);
+  else await d.runAsync("UPDATE outbox SET attempts = ?, next_at = ?, note = ?, misses = ? WHERE rowid = ?", attempts, nextAt, note.slice(0, 200), misses, rowid);
 }
 /** a quarantined event takes its positions with it (they could never be accepted) */
 export async function quarantine(row: OutboxRow, note: string) {

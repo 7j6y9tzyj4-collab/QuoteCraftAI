@@ -6,7 +6,7 @@ import * as Battery from "expo-battery";
 import NetInfo from "@react-native-community/netinfo";
 import Constants from "expo-constants";
 import {
-  backoffMs, classify, dwellDue, eventBody, fixBody, legacyStatus, MAX_PRIMARY_WAITS, nextStep, noteFix, ownerKey, parseConfig, parseLegacy, parseRegions,
+  backoffMs, classify, dwellDue, primaryCode, eventBody, fixBody, legacyStatus, MAX_PRIMARY_WAITS, nextStep, noteFix, ownerKey, parseConfig, parseLegacy, parseRegions,
   sampleFields, siteOf, stableLegacy, toSample, type Region, type Sample, type ServerConfig,
 } from "./geoProtocol";
 import * as S from "./geoStore";
@@ -108,10 +108,13 @@ async function doFlush() {
     const note = `${status ?? "net"} ${String(j?.code || j?.error || (status && status < 300 ? "unconfirmed" : ""))}`;
     if (v === "ack") { await S.acked(row); await S.updateHealth(who, h => ({ ...h, sent: h.sent + 1, lastSentAt: Date.now() })); continue; }
     if (v === "quarantine") { await S.quarantine(row, note); await S.updateHealth(who, h => ({ ...h, quarantined: h.quarantined + 1, lastError: note })); continue; }
-    // a position whose event the server never got/kept, after several tries → quarantine, the line moves on
-    if (v === "wait_primary" && row.kind === "fix" && row.attempts + 1 >= MAX_PRIMARY_WAITS) { await S.quarantine(row, note); continue; }
+    // a position whose event the server does not know (primary_missing) — counted separately; after several such
+    // answers → quarantine so the line moves on. Network / 429 / 5xx / primary_pending never use up this limit (S4).
+    const missing = v === "wait_primary" && primaryCode(json) === "missing";
+    const misses = (row.misses || 0) + (missing ? 1 : 0);
+    if (missing && row.kind === "fix" && misses >= MAX_PRIMARY_WAITS) { await S.quarantine(row, note); continue; }
     // retry / wait_primary: the row keeps its place; nothing later may overtake it → stop this flush
-    await S.reschedule(row.rowid!, row.attempts + 1, Date.now() + backoffMs(row.attempts), status == null ? "net" : note);
+    await S.reschedule(row.rowid!, row.attempts + 1, Date.now() + backoffMs(row.attempts), status == null ? "net" : note, missing ? misses : undefined);
     await S.updateHealth(who, h => ({ ...h, retries: h.retries + 1, lastError: note }));
     break;
   }

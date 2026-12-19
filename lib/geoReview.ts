@@ -59,9 +59,9 @@ export async function remindUnresolved(){
         if(label){sid=ref;title=" · "+label}
       }
     }catch{/* use the general payments screen */}
-    const sent=await sendPush(link.user_id,{title:"📍 "+link.worker+title+" · перевір години",
+    let sent=0;try{sent=await sendPush(link.user_id,{title:"📍 "+link.worker+title+" · перевір години",
       body:"Непідтверджені GPS-події — "+items.slice(0,3).join(", ")+(items.length>3?" та ще "+(items.length-3):"")+". Звір із записаними годинами.",
-      url:sid?"/?screen=pay&sid="+encodeURIComponent(sid):"/?screen=pay",tag:"geo-review-"+rows[0].eid});
+      url:sid?"/?screen=pay&sid="+encodeURIComponent(sid):"/?screen=pay",tag:"geo-review-"+rows[0].eid})}catch{/* retried on the next run */}
     if(!sent)continue; // no subscription or delivery failed: retry on the next run
     reviews++;
     // Preserve the original decision for late, timely measurements. Never replay a

@@ -29,7 +29,7 @@ const H=3600e3,MIN=60e3;
 const net={online:true,force:null,posts:[]};
 globalThis.fetch=async(url,init={})=>{
   if(!net.online)throw new TypeError("Network request failed");
-  if(net.force){const f=net.force;return f()}
+  if(net.force){const f=net.force;const r=await f(url,init);if(r)return r}
   const u=String(url);
   if(u.includes("/api/worker-geo")){
     if((init.method||"GET")==="GET")return R.GET(new NextRequest(u));
@@ -229,7 +229,7 @@ for(const [name,fixDt,acc] of [["no position",null,5],["inaccurate position (± 
   };
   const on=await run(false),off=await run(true);
   eq(on.res.shifts.map(x=>[x.start,x.end,x.hours]),[[new RealDate(T0+5000).toISOString(),new RealDate(T0+300*MIN).toISOString(),null]],`R1 ${name}: one shift closed WITHOUT automatic hours`);
-  eq([on.res.inbox,on.res.gaps],[[],[]],`R1 ${name}: nothing in the owner's inbox, no invented break`);
+  eq([on.res.inbox.map(x=>x.hours),on.res.gaps],[[0],[]],`R1 ${name}: only a 0-hour entry to fill in (no automatic hours), no invented break`);
   ok(on.push.length===1&&/виїзд о 9:50 AM без підтвердженої позиції, повернення о 10:50 AM/.test(on.push[0])&&/5 год, якщо працював увесь час/.test(on.push[0]),`R1 ${name}: owner gets the exact possible exit and return times`);
   eq(off.res,on.res,`R1 ${name}: offline = online`);
 }
@@ -353,6 +353,172 @@ for(const [name,mk,kept] of [["200 HTML",()=>new Response("<html/>",{status:200}
 {
   const raw=JSON.stringify(await S.rows());
   ok(!/"(lat|lng|latitude|longitude)"/.test(raw),"SQLite queue holds no coordinates");
+}
+
+// ================= S1: a database read error is never "no doubtful departures" =================
+const R1DAY=[[T0,"enter",SITES.A,20,5,5000],[T0+120*MIN,"exit",SITES.A,600,5,null],[T0+180*MIN,"enter",SITES.A,20,5,5000],[T0+300*MIN,"exit",SITES.A,600,5,5000]];
+const isDoubtScan=(t,c)=>t==="worker_geo_events"&&c.includes("assignment_ref")&&c.includes("reason");
+const isReturnScan=(t,c)=>t==="worker_geo_events"&&c.join(",")==="at,decision,assignment_ref";
+for(const [name,pred] of [["exits read",isDoubtScan],["returns read",isReturnScan]]){
+  for(const offline of [false,true]){
+    server();await resetPhone();await sync(T0-H);
+    const last=R1DAY.length-1;
+    for(let i=0;i<last;i++){const [t,ev,site,m,a,fd]=R1DAY[i];if(offline)net.online=false;await wake(t,ev,site,m,a,fd)}
+    M.faults.select=pred;const [t,ev,site,m,a,fd]=R1DAY[last];if(offline)net.online=false;await wake(t,ev,site,m,a,fd);net.online=true;
+    for(let k=0;k<3;k++)await flushAt(T0+7*H+k*31*MIN);
+    const mid=result();
+    eq([mid.shifts.length,mid.shifts[0].end,mid.inbox],[1,null,[]],`S1 ${name}${offline?" (offline)":""}: timeout → shift NOT closed, no hours, nothing in the inbox`);
+    const pend=(await S.rows()).filter(r=>r.state==="pending"&&r.body.event==="exit");
+    ok(pend.length>=1,`S1 ${name}${offline?" (offline)":""}: the exit stays queued on the phone`);
+    const eid=pend[0].eid;
+    M.faults.select=null;for(let k=0;k<4;k++)await flushAt(T0+9*H+k*31*MIN);
+    const end=result();
+    eq([end.shifts[0].hours,end.inbox.map(x=>x.hours)],[null,[0]],`S1 ${name}${offline?" (offline)":""}: after the error clears → closed for review, never 5 h`);
+    eq(M.db.t.worker_geo_events.filter(e=>e.eid===eid).length,1,`S1 ${name}${offline?" (offline)":""}: retried with the same eid (one event row)`);
+    ok(PU.pushes.some(p=>/повернення о 10:50 AM/.test(p.body)),`S1 ${name}${offline?" (offline)":""}: owner told the exact times`);
+  }
+}
+{
+  // switch to another site while the read fails: A is not credited, B waits; after the error clears A → review, B starts
+  server();await resetPhone();await sync(T0-H);
+  for(const [t,ev,site,m,a,fd] of R1DAY.slice(0,3))await wake(t,ev,site,m,a,fd);
+  M.faults.select=isDoubtScan;await wake(T0+300*MIN,"enter",SITES.B);
+  eq([result().shifts.length,result().shifts[0].end,result().inbox],[1,null,[]],"S1 switch: timeout → A not closed with hours, B not started yet");
+  M.faults.select=null;for(let k=0;k<4;k++)await flushAt(T0+7*H+k*31*MIN);
+  eq(result().shifts.map(s=>[s.sid,s.hours]),[["sid-A",null],["sid-B",null]],"S1 switch: after recovery A closed for review, B open");
+  eq(result().inbox.map(x=>x.hours),[0],"S1 switch: no automatic hours for A");
+}
+{
+  // more than 20 doubtful departures of OTHER projects earlier in the shift must not hide this project's one
+  server();await resetPhone();await sync(T0-H);
+  for(const [t,ev,site,m,a,fd] of R1DAY.slice(0,1))await wake(t,ev,site,m,a,fd);
+  for(let i=0;i<25;i++)M.db.t.worker_geo_events.push({token:TOKEN_A,eid:`other-${String(i).padStart(10,"0")}`,event:"exit",decision:"exit_awaiting_fix",status:"processed",reason:null,assignment_ref:"sid-B",at:new RealDate(T0+MIN+i*1000).toISOString(),created_at:new RealDate(T0+MIN).toISOString()});
+  for(const [t,ev,site,m,a,fd] of R1DAY.slice(1))await wake(t,ev,site,m,a,fd);
+  for(let k=0;k<3;k++)await flushAt(T0+7*H+k*31*MIN);
+  eq([result().shifts[0].hours,result().inbox.map(x=>x.hours)],[null,[0]],"S1 limit: 25 other-project rows do not hide this project's doubtful exit");
+  ok(PU.pushes.some(p=>/виїзд о 9:50 AM без підтвердженої позиції/.test(p.body))&&!PU.pushes.some(p=>/7:5\d AM без/.test(p.body)),"S1 limit: only this project's departure is listed");
+}
+{
+  // before the migration (no new columns) → the old behaviour, hours recorded
+  server();M.db.migrated=false;await resetPhone();await sync(T0-H);
+  await wake(T0,"enter",SITES.A);await wake(T0+4*H,"exit",SITES.A,600);
+  for(let k=0;k<3;k++)await flushAt(T0+5*H+k*31*MIN);
+  eq(result().inbox.map(x=>x.hours),[4],"S1: database before the migration → normal hours (compatible)");
+}
+
+// ================= S2: the review mark only after a delivered notification =================
+const GR=await import("../../lib/geoReview.ts");
+for(const [name,set] of [["push returns 0",()=>{PU.pushCtl.result=0}],["push throws",()=>{PU.pushCtl.fail=true}]]){
+  server();await resetPhone();await sync(T0-H);
+  set();
+  for(const [t,ev,site,m,a,fd] of R1DAY)await wake(t,ev,site,m,a,fd);
+  for(let k=0;k<3;k++)await flushAt(T0+7*H+k*31*MIN);
+  PU.pushCtl.result=1;PU.pushCtl.fail=false;
+  const ex=M.db.t.worker_geo_events.find(e=>e.event==="exit"&&e.decision==="exit_awaiting_fix");
+  eq([result().shifts[0].hours,ex&&!String(ex.reason||"").startsWith("[review sent]")],[null,true],`S2 ${name}: no hours, departure NOT marked as reported`);
+  const w=M.db.t.worker_inbox[0];
+  ok(w&&w.hours===0&&/без підтвердженої позиції/.test(w.note)&&M.db.t.worker_shifts.find(x=>x.id===w.shift)?.sid==="sid-A",`S2 ${name}: owner can find the shift without a push (0-hour entry with the times in the project's work log)`);
+  clock.t=T0+30*H;PU.pushes.length=0;
+  const r1=await GR.remindUnresolved();
+  ok(r1>=1&&String(ex.reason).startsWith("[review sent]"),`S2 ${name}: the review cron sends it and marks it`);
+  const r2=await GR.remindUnresolved();
+  eq(r2,0,`S2 ${name}: no second notification`);
+  eq([result().inbox.map(x=>x.hours),result().shifts[0].hours],[[0],null],`S2 ${name}: still no automatic hours`);
+}
+{
+  // a delivered push marks the departures → the cron does not repeat it
+  server();await resetPhone();await sync(T0-H);
+  for(const [t,ev,site,m,a,fd] of R1DAY)await wake(t,ev,site,m,a,fd);
+  clock.t=T0+30*H;eq(await GR.remindUnresolved(),0,"S2: delivered → no duplicate from the cron");
+  const GC=await import("../../lib/geo-core/index.ts");
+  ok(GC.REVIEW_DECISIONS.includes("exit_superseded_by_return"),"S2: exit_superseded_by_return is reviewed by the cron");
+}
+{
+  // a superseded exit left unreported is picked up by the cron
+  server();await resetPhone();await sync(T0-H);
+  M.db.t.worker_geo_events.push({token:TOKEN_A,eid:"superseded-000001",event:"exit",decision:"exit_superseded_by_return",status:"processed",reason:null,assignment_ref:"sid-A",at:new RealDate(T0).toISOString(),created_at:new RealDate(T0).toISOString()});
+  clock.t=T0+30*H;PU.pushes.length=0;
+  eq(await GR.remindUnresolved(),1,"S2: exit_superseded_by_return without a notification → cron notifies");
+}
+
+// ================= S3: the return must be an accepted arrival on the SAME project =================
+{
+  server();await resetPhone();await sync(T0-H);
+  await wake(T0,"enter",SITES.A);                                   // 7:50 A
+  await wake(T0+120*MIN,"exit",SITES.A,600,5,null);                 // 9:50 A, no position
+  await wake(T0+135*MIN,"enter",SITES.B,20,5,null);                 // 10:05 B, unconfirmed
+  await wake(T0+180*MIN,"enter",SITES.A);                           // 10:50 the real return to A
+  await wake(T0+300*MIN,"exit",SITES.A,600);                        // 12:50 A
+  for(let k=0;k<3;k++)await flushAt(T0+7*H+k*31*MIN);
+  const body=PU.pushes.find(p=>/перевір години/.test(p.title)&&/sid-A|Зміна 7:50/.test(p.body))?.body||"";
+  ok(/повернення о 10:50 AM/.test(body)&&!/10:05/.test(body),`S3: return time from project A (10:50), not B (10:05): ${body}`);
+  const a=result().shifts.find(s=>s.sid==="sid-A");eq(a?.hours,null,"S3: still no automatic hours for A");
+}
+{
+  // a rejected arrival does not count as the return
+  server();await resetPhone();await sync(T0-H);
+  await wake(T0,"enter",SITES.A);await wake(T0+120*MIN,"exit",SITES.A,600,5,null);
+  M.db.t.worker_geo_events.push({token:TOKEN_A,eid:"rejected-enter-01",event:"enter",decision:"rejected",status:"processed",reason:null,assignment_ref:"sid-A",at:new RealDate(T0+130*MIN).toISOString(),created_at:new RealDate(T0+130*MIN).toISOString()});
+  await wake(T0+180*MIN,"enter",SITES.A);await wake(T0+300*MIN,"exit",SITES.A,600);
+  for(let k=0;k<3;k++)await flushAt(T0+7*H+k*31*MIN);
+  const body=PU.pushes.find(p=>/перевір години/.test(p.title))?.body||"";
+  ok(/повернення о 10:50 AM/.test(body)&&!/10:00/.test(body),"S3: a rejected arrival is not the return");
+}
+{
+  // an ACCEPTED arrival on another project (B) is not the return to A
+  server();await resetPhone();await sync(T0-H);
+  await wake(T0,"enter",SITES.A);await wake(T0+120*MIN,"exit",SITES.A,600,5,null);
+  M.db.t.worker_geo_events.push({token:TOKEN_A,eid:"accepted-enter-b1",event:"enter",decision:"started",status:"processed",reason:null,assignment_ref:"sid-B",at:new RealDate(T0+135*MIN).toISOString(),created_at:new RealDate(T0+135*MIN).toISOString()});
+  await wake(T0+180*MIN,"enter",SITES.A);await wake(T0+300*MIN,"exit",SITES.A,600);
+  for(let k=0;k<3;k++)await flushAt(T0+7*H+k*31*MIN);
+  const body=PU.pushes.find(p=>/перевір години/.test(p.title))?.body||"";
+  ok(/повернення о 10:50 AM/.test(body)&&!/10:05/.test(body),"S3: an accepted arrival on another project is not the return");
+}
+
+// ================= S4: only primary_missing uses up the limit for a position =================
+const fixPost=(i)=>i?.body&&JSON.parse(i.body).supplement===true;
+const J=(st,b)=>new Response(JSON.stringify(b),{status:st,headers:{"content-type":"application/json"}});
+for(const [name,answers,want] of [
+  ["4×503 then 409 pending",[()=>J(503,{error:"busy"}),()=>J(503,{error:"busy"}),()=>J(503,{error:"busy"}),()=>J(503,{error:"busy"}),()=>J(409,{error:"primary event is being processed",code:"primary_pending"})],"sent"],
+  ["network, 429, 5xx, pending mixed",[null,()=>J(429,{error:"slow"}),()=>J(500,{error:"x"}),null,()=>J(409,{code:"primary_pending"}),()=>J(502,{}),()=>J(409,{code:"primary_pending"})],"sent"],
+  ["5× primary_missing",[1,2,3,4,5].map(()=>()=>J(409,{error:"primary event not received yet",code:"primary_missing"})),"quarantine"],
+  ["4× missing + 503s between",[()=>J(409,{code:"primary_missing"}),()=>J(503,{}),()=>J(409,{code:"primary_missing"}),()=>J(503,{}),()=>J(409,{code:"primary_missing"}),()=>J(409,{code:"primary_missing"})],"sent"],
+]){
+  server();await resetPhone();await sync(T0-H);
+  let k=0,realFix=0;net.force=async(u,i)=>{if(!fixPost(i))return null;if(k<answers.length){const a=answers[k++];if(a===null)throw new TypeError("Network request failed");return a()}realFix++;return null};
+  await wake(T0,"enter",SITES.A);
+  for(let j=0;j<answers.length+3;j++)await flushAt(T0+(j+1)*31*MIN);
+  net.force=null;
+  const st=realFix>0?"sent":"quarantine";
+  eq(st,want,`S4 ${name}: position ${want==="sent"?"delivered (limit not used up)":"quarantined after 5 primary_missing"}`);
+}
+{
+  // identity_mismatch is its own case: not counted as primary_missing
+  const P=await import("../../mobile/geoProtocol.ts");
+  eq([P.primaryCode({code:"primary_missing"}),P.primaryCode({code:"primary_pending"}),P.primaryCode({code:"identity_mismatch"}),P.primaryCode(null)],["missing","pending",null,null],"S4: 409 codes told apart");
+}
+
+// ================= S5: the in-app timer also ends the 60-second wait for a position =================
+for(const mode of ["off","shadow"]){
+  for(const later of [false,true]){
+    server({mode:mode==="off"?"off":undefined});await resetPhone();await sync(T0-H);
+    const timers=[];const realST=globalThis.setTimeout;
+    globalThis.setTimeout=(fn,ms)=>{if(ms>=1000&&ms<=3600e3&&ms!==20000)timers.push({fn,ms,at:clock.t});return realST(()=>{},0)};
+    let release;LOC.loc.next=()=>new Promise(r=>{release=r});
+    clock.t=T0;const p=TM.tasks.get("qc-geofence")({data:{eventType:1,region:{identifier:"sid-A"}}});
+    await new Promise(r=>realST(r,30));
+    if(later){LOC.loc.next=async()=>posAt(SITES.B,20,5,T0+20e3);clock.t=T0+20e3;await TM.tasks.get("qc-geofence")({data:{eventType:1,region:{identifier:"sid-B"}}});await new Promise(r=>realST(r,30))}
+    // "restart": a flush 30 s after the wake with the measurement still hanging
+    timers.length=0;clock.t=T0+30e3;await G.flushEvents();
+    globalThis.setTimeout=realST;
+    const t=timers[timers.length-1];
+    ok(t&&t.at+t.ms>=T0+60e3&&t.at+t.ms<=T0+62e3,`S5 ${mode}${later?" + next event queued":""}: timer armed for the end of the 60 s wait (${t?(t.at+t.ms-T0)/1000:"none"} s)`);
+    clock.t=t.at+t.ms;await t.fn();await G.flushEvents();
+    const ev=M.db.t.worker_geo_events.filter(e=>e.event==="enter");
+    ok(ev.some(e=>e.assignment_ref==="sid-A"||e.id==="sid-A"||e.sid==="sid-A"||String(e.decision||"").length>0)&&(await S.rows()).filter(r=>r.body.id==="sid-A"&&r.kind==="event"&&r.fixState==="acquiring").length===0,`S5 ${mode}${later?" + next event queued":""}: the timer's run ends the wait without any new event`);
+    if(later)ok(ev.length>=2,`S5 ${mode} + next event: the next event goes after it`);
+    release(null);await p;
+  }
 }
 delete process.env.GEO_V2_MODE;
 console.log(`GPS-1 device (real geo.ts + SQLite ↔ real server): ${n} checks passed (timeline order online = offline, lunches 15/20/45/60, two visits, three sites, offline day, drop between event and fix, retry order, missing fix, per-person queue, old queue safety, persist-before-fix, explicit confirmation, concurrency, NetInfo)`);

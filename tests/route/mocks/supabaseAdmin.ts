@@ -7,6 +7,8 @@ export const db:{migrated:boolean;t:Record<string,Row[]>;log:string[]}={migrated
 export function reset(migrated=true){db.migrated=migrated;db.t={worker_links:[],worker_geo_events:[],worker_shifts:[],worker_inbox:[],worker_gaps:[],geo_cache:[],geo_settings:[]};db.log=[]}
 reset();
 let seq=1;
+/** fault injection: return true for a SELECT that should fail with a timeout */
+export const faults:{select:((table:string,cols:string[])=>boolean)|null}={select:null};
 const missingCol=(table:string,cols:string[])=>!db.migrated&&table==="worker_geo_events"&&cols.some(c=>NEW_EVENT_COLS.includes(c));
 const missingTable=(table:string)=>!db.migrated&&table==="geo_settings";
 const err=(code:string,message:string)=>({code,message});
@@ -36,6 +38,7 @@ class Q{
   rows(){return db.t[this.table]||(db.t[this.table]=[])}
   async run():Promise<{data:any;error:any}>{
     if(missingTable(this.table))return {data:null,error:err("42P01",`relation ${this.table} does not exist`)};
+    if(this.op==="select"&&faults.select?.(this.table,this.cols))return {data:null,error:err("57014","canceling statement due to statement timeout")};
     if(this.op==="select"&&missingCol(this.table,this.cols))return {data:null,error:err("42703","column does not exist")};
     const all=this.rows();let hit=all.filter(r=>this.f.every(f=>f(r)));
     if(this.op==="select"){

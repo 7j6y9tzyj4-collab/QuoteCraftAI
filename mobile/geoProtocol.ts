@@ -80,6 +80,7 @@ export type OutboxRow = {
   /** events only: is the first position still being measured / queued / not available */ fixState: FixState | null;
   /** events only: with_fix — do not send before the position is attached (or the wait timed out) */ hold: boolean;
   note?: string;
+  /** how many times the server answered primary_missing for this row (only those count towards MAX_PRIMARY_WAITS) */ misses?: number;
 };
 
 const COORD_KEYS = /^(lat|lng|lon|latitude|longitude|coords?)$/i;
@@ -104,6 +105,13 @@ export function fixBody(e: { id: string; event: "enter" | "exit"; eid: string; a
 }
 
 export type Verdict = "ack" | "retry" | "wait_primary" | "quarantine";
+/** the 409 kind: primary_missing (the server does not know the event) vs primary_pending (still processing) */
+export function primaryCode(body: unknown): "missing" | "pending" | null {
+  const code = (body as { code?: unknown } | null)?.code, err = String((body as { error?: unknown } | null)?.error || "");
+  if (code === "primary_missing" || /not received yet/i.test(err)) return "missing";
+  if (code === "primary_pending" || /being processed/i.test(err)) return "pending";
+  return null;
+}
 /** What to do with a queued row after the server answered (G1: 409s are told apart by `code`).
  *  Success needs an explicit confirmation: 2xx with a JSON object {ok:true}. Anything else (204, HTML, null, {ok:false},
  *  broken JSON) is NOT a confirmation — the row stays and is retried (bounded by MAX_AGE_MS). */
