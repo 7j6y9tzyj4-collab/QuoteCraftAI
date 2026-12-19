@@ -1,4 +1,5 @@
 import {NextRequest,NextResponse} from "next/server";
+import {usableLink} from "./linkGuard";
 import {supabaseAdmin} from "./supabaseAdmin";
 import {rateOk,ipOf} from "./rateLimit";
 
@@ -19,7 +20,7 @@ export async function userFromReq(req:NextRequest):Promise<string|null>{
 /** Посилання помічника (заголовок x-worker-token) → власник, за чий рахунок AI. */
 async function ownerFromWorkerToken(req:NextRequest):Promise<string|null>{
   const t=req.headers.get("x-worker-token")||"";if(!/^[0-9a-f-]{36}$/i.test(t))return null;
-  try{const {data}=await supabaseAdmin.from("worker_links").select("user_id,revoked").eq("token",t).maybeSingle();return data&&!(data as any).revoked?(data as any).user_id:null}catch{return null}
+  try{const {data}=await supabaseAdmin.from("worker_links").select("*").eq("token",t).maybeSingle();return usableLink(data as {user_id:string;revoked?:boolean;self?:boolean}|null,"helper")?.user_id||null}catch{return null}
 }
 /** Перевірити вхід, частоту й місячний ліміт; записати використання.
  *  Без входу (або без дійсного посилання помічника) — 401: платний AI анонімно недоступний. */

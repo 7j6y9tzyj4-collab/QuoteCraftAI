@@ -2,9 +2,11 @@ import {supabaseAdmin} from "./supabaseAdmin";
 import {helperDayRate,currentRate,type Statement} from "./statement";
 import type {SavedCalc} from "./calcTypes";
 import {normDate} from "./receiptBatch";
+import {usableLink,type LinkPurpose} from "./linkGuard";
+import {ownerSites} from "./ownerSites";
 
 // Дані для сторінки помічника /w/<token>: тільки його проєкти, без цін клієнта і мого заробітку.
-export type WorkerLink={token:string;user_id:string;worker:string;rate:number;projects:string[];revoked:boolean;expo_token?:string|null};
+export type WorkerLink={token:string;user_id:string;worker:string;rate:number;projects:string[];revoked:boolean;expo_token?:string|null;/** GPS-7a: the owner's service GPS link (server-set) */self?:boolean;gps_domain?:string|null};
 export type WorkerDay={date:string;hours:number;/** the rate for that day (rate history) */rate?:number;note:string;pending:boolean};
 export type WorkerProject={sid:string;client:string;project:string;address:string;phone:string;access?:string;
   scope:{name:string;qty:number;unit:string;note:string;optional:boolean}[];notes:string;
@@ -23,11 +25,20 @@ export type WorkerView={company:string;worker:string;rate:number;projects:Worker
 
 const n=(s:string)=>String(s||"").trim().toLowerCase();
 
-export async function loadLink(token:string):Promise<WorkerLink|null>{
+/** A helper link by default. The owner's self link is returned ONLY for purpose "gps" (the GPS event route) — every other
+ *  caller (portal, hours, receipts, photos, push) gets null for it, decided on the server from the database row. */
+export async function loadLink(token:string,purpose:LinkPurpose="helper"):Promise<WorkerLink|null>{
   if(!/^[0-9a-f-]{36}$/i.test(token))return null;
   const {data}=await supabaseAdmin.from("worker_links").select("*").eq("token",token).maybeSingle();
-  if(!data||data.revoked)return null;
-  return data as WorkerLink;
+  return usableLink(data as WorkerLink|null,purpose);
+}
+
+/** GPS-7a: the owner's own sites as a minimal view for the GPS route (zones + project check): the projects "In progress"
+ *  and today's scheduled ones — the same choice as the owner reminders (/api/owner-geo). No prices, no money. */
+export async function ownerView(link:WorkerLink):Promise<Pick<WorkerView,"projects"|"today">>{
+  const sites=await ownerSites(link.user_id);
+  return {projects:sites.map(s=>({sid:s.sid,client:s.title,project:"",address:s.address,days:[]}) as unknown as WorkerProject),
+    today:sites.filter(s=>s.today).map(s=>({sid:s.sid,client:s.title,title:"",address:s.address,phone:""}))};
 }
 
 /** the helper's rate on a project: an explicit dated rate (even $0) wins; legacy members without history keep the old

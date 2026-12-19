@@ -232,3 +232,66 @@ export function resolveHeld(p: {
   // A geofence wake-up alone cannot establish time on site. Network delay never moves fixAt.
   return { action: "apply", firstAt, fix, at: p.event === "enter" ? Math.max(firstAt, fix.fixAt) : firstAt };
 }
+
+// ---------------- GPS-7a: the owner's visits (test intervals) ----------------
+// Pure, same rules as the helpers' shifts today: a return within REJOIN_MIN continues the visit; a visit shorter than
+// MIN_VISIT_MIN is not credited; credited hours = quarter-hour rounding of the actual time, at most MAX_SHIFT_H.
+// Used in GPS-7a only to SHOW test intervals (nothing is written); GPS-7c will credit from the same function.
+export const REJOIN_MIN = 20;
+export const MIN_VISIT_MIN = 10;
+export const MAX_SHIFT_H = 16;
+/** credited hours for an actual stay — the existing rule of the helpers' shifts (app/api/worker-geo finish()) */
+export function creditHours(ms: number): number {
+  if (!(ms > 0) || ms / 60_000 < MIN_VISIT_MIN) return 0;
+  return Math.min(MAX_SHIFT_H, Math.round((ms / 3_600_000) * 4) / 4);
+}
+/** a later part of the same visit after the first part was already credited (e.g. synced before the return):
+ *  credit only the difference, so the total equals the visit credited once — whatever the sync moment.
+ *  `alreadyCredited` is the server's own credit of the first part, never the owner's edited value (edits are kept). */
+export function continuationHours(visitMs: number, alreadyCredited: number): number {
+  return Math.max(0, Math.round((creditHours(visitMs) - Math.max(0, alreadyCredited || 0)) * 100) / 100);
+}
+export type SelfEvent = { event: "enter" | "exit"; at: string; decision_v2?: string | null; confirm_v2?: string | null; fix_at?: string | null; assignment_ref?: string | null };
+export type SelfVisit = { ref: string; start: string; end: string | null; presenceMin: number; credited: number;
+  short?: boolean; open?: boolean; rejoined?: boolean; unverifiedStart?: boolean; doubtfulEnd?: boolean };
+const ENTER_OK = ["arrival_candidate", "possible_arrival", "arrival_unverified"];
+const EXIT_IGNORED = ["stay_inside", "ignore_outside"];
+/** visits from the owner's events (any order, one day or several). Unknown / outside arrivals and "inside the zone" exits are
+ *  ignored (silence ≠ exit). An arrival without a usable position, or an exit that was never confirmed outside, is kept but
+ *  flagged so the owner can check it. Time between visits is never counted. */
+export function selfVisits(rows: SelfEvent[]): { visits: SelfVisit[]; presenceMin: number; credited: number; orphanExits: number } {
+  const ev = rows.filter(r => r && (r.event === "enter" || r.event === "exit") && Number.isFinite(Date.parse(r.at)))
+    .slice().sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  type V = { ref: string; s: number; e: number | null; rejoined?: boolean; unverifiedStart?: boolean; doubtfulEnd?: boolean };
+  const out: V[] = []; let open: V | null = null; let orphanExits = 0;
+  for (const r of ev) {
+    const at = Date.parse(r.at); const ref = String(r.assignment_ref || "");
+    if (r.event === "enter") {
+      const ok = r.confirm_v2 === "arrival_confirmed" || ENTER_OK.includes(String(r.decision_v2 || "arrival_unverified"));
+      if (!ok || !ref) continue;
+      const fx = r.fix_at ? Date.parse(r.fix_at) : NaN;
+      const start = Number.isFinite(fx) && fx > at && fx - at < HOLD_MS ? fx : at;   // first reliable signal times the arrival
+      const unverified = r.confirm_v2 !== "arrival_confirmed" && (r.decision_v2 || "arrival_unverified") === "arrival_unverified";
+      if (open && open.ref === ref) continue;                                         // already there
+      if (open) { open.e = Math.max(open.s, start); open = null; }                     // moved to another site
+      const last = out[out.length - 1];
+      if (last && last.ref === ref && last.e != null && start >= last.e && start - last.e < REJOIN_MIN * 60_000) {
+        last.e = null; last.rejoined = true; open = last; continue;                    // short break: the same visit
+      }
+      open = { ref, s: start, e: null, unverifiedStart: unverified || undefined }; out.push(open);
+    } else {
+      if (EXIT_IGNORED.includes(String(r.decision_v2 || ""))) continue;
+      if (!open || (ref && !ref.split(",").some(x => open!.ref.split(",").includes(x)))) { orphanExits++; continue; }
+      open.e = Math.max(open.s, at);
+      if (!(r.confirm_v2 === "departure_confirmed" || r.decision_v2 === "departure_candidate")) open.doubtfulEnd = true;
+      open = null;
+    }
+  }
+  const visits: SelfVisit[] = out.map(v => {
+    const ms = v.e == null ? 0 : v.e - v.s; const credited = v.e == null ? 0 : creditHours(ms);
+    return { ref: v.ref, start: new Date(v.s).toISOString(), end: v.e == null ? null : new Date(v.e).toISOString(), presenceMin: Math.round(ms / 60_000), credited,
+      ...(v.e != null && ms / 60_000 < MIN_VISIT_MIN ? { short: true } : {}), ...(v.e == null ? { open: true } : {}),
+      ...(v.rejoined ? { rejoined: true } : {}), ...(v.unverifiedStart ? { unverifiedStart: true } : {}), ...(v.doubtfulEnd ? { doubtfulEnd: true } : {}) };
+  });
+  return { visits, presenceMin: visits.reduce((a, v) => a + v.presenceMin, 0), credited: Math.round(visits.reduce((a, v) => a + v.credited, 0) * 100) / 100, orphanExits };
+}
