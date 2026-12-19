@@ -21,7 +21,7 @@ export async function GET(req:NextRequest){
   for(const s of (data||[]) as any[]){
     try{
       const {data:link}=await supabaseAdmin.from("worker_links").select("*").eq("token",s.token).maybeSingle();
-      if((link as {self?:boolean}|null)?.self)continue;   // GPS-7a: owner GPS is test only — never closed/credited here
+      if((link as {self?:boolean;self_live_since?:string|null}|null)?.self&&!(link as {self_live_since?:string|null}).self_live_since)continue;   // owner GPS in test mode: never closed/credited here
       const title=await statementTitle(s.user_id,s.sid);
       const h=(Date.now()-new Date(s.start_at).getTime())/3600e3;
       const url=`/?screen=pay&sid=${encodeURIComponent(s.sid)}`;

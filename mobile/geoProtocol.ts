@@ -249,6 +249,8 @@ export type Health = {
   fixes: number; missingFix: number; slowFix: number;          // slow = first fresh fix > 30 s after the wake
   fixDelaySumMs: number; lastError: string; lastSentAt: number; batteryStart: number | null; batteryNow: number | null; day: string;
   legacyDropped?: number;
+  /** arrivals' second measurements: sent / not obtained (→ manual confirmation) — the field test's auto-confirm rate */
+  dwellSent?: number; dwellMissed?: number;
 };
 export const emptyHealth = (day: string): Health => ({ events: 0, sent: 0, retries: 0, quarantined: 0, fixes: 0, missingFix: 0, slowFix: 0, fixDelaySumMs: 0, lastError: "", lastSentAt: 0, batteryStart: null, batteryNow: null, day });
 /** record how long the first fresh fix took after the wake (contract: target ≤ 30 s) */

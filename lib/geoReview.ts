@@ -27,7 +27,7 @@ export async function remindUnresolved(){
   let reviews=0;
   for(const [token,candidates] of groups){
     const {data:link}=await supabaseAdmin.from("worker_links").select("*").eq("token",token).maybeSingle();
-    if(!link?.user_id||(link as {self?:boolean}).self)continue;   // the owner's own GPS (GPS-7a) is test data: never reviewed as hours
+    if(!link?.user_id||((link as {self?:boolean}).self&&!(link as {self_live_since?:string|null}).self_live_since))continue;   // owner GPS in test mode: never reviewed as hours
     // A short claim prevents overlapping cron runs from notifying twice. Only
     // the diagnostic reason is leased; a delayed measurement can still resolve the event.
     const rows:Unresolved[]=[];

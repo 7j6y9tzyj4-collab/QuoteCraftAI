@@ -6,7 +6,7 @@ import {usableLink,type LinkPurpose} from "./linkGuard";
 import {ownerSites,ownerZoneProjects} from "./ownerSites";
 
 // Дані для сторінки помічника /w/<token>: тільки його проєкти, без цін клієнта і мого заробітку.
-export type WorkerLink={token:string;user_id:string;worker:string;rate:number;projects:string[];revoked:boolean;expo_token?:string|null;/** GPS-7a: the owner's service GPS link (server-set) */self?:boolean;gps_domain?:string|null};
+export type WorkerLink={token:string;user_id:string;worker:string;rate:number;projects:string[];revoked:boolean;expo_token?:string|null;/** GPS-7a: the owner's service GPS link (server-set) */self?:boolean;gps_domain?:string|null;/** from when the owner's GPS writes real hours (server-set) */self_live_since?:string|null};
 export type WorkerDay={date:string;hours:number;/** the rate for that day (rate history) */rate?:number;note:string;pending:boolean};
 export type WorkerProject={sid:string;client:string;project:string;address:string;phone:string;access?:string;
   scope:{name:string;qty:number;unit:string;note:string;optional:boolean}[];notes:string;

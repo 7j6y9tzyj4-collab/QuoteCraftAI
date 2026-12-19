@@ -2,13 +2,15 @@ import * as Location from "expo-location";
 import * as TaskManager from "expo-task-manager";
 import * as SecureStore from "expo-secure-store";
 import * as Notifications from "expo-notifications";
-import { getOwnerGpsToken, setWakeHook } from "./geo";
+import { clearOwnerGpsToken, getOwnerGpsToken, lastZonesHttp, setWakeHook, stopGeofences, syncGeofences } from "./geo";
 
 // 📍 Нагадування власнику: «Ви приїхали до клієнта — почати облік часу?» і, коли поїхав, — скільки був на об'єкті.
 // Зони (адреси активних проєктів) надсилає сайт; телефон сам помічає приїзд/від'їзд, навіть коли застосунок закритий.
 export const OWNER_GEO_TASK = "qc-owner-geofence";
 const SITES_KEY = "qc_owner_sites";
 const STATE_KEY = "qc_owner_geo_state";
+/** the last full list from the site (client sites' positions — nothing about the owner), to restore the old reminders at once */
+const FULL_KEY = "qc_owner_sites_full";
 const OPTS: SecureStore.SecureStoreOptions = { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK };
 
 export type OwnerSite = { id: string; lat: number; lng: number; radius: number; title: string };
@@ -70,6 +72,7 @@ setWakeHook((id, event) => ownerZoneEvent(id, event === "enter"));
 export async function syncOwnerGeofences(list: OwnerSite[]): Promise<void> {
   try {
     const sites = list.filter(s => s && typeof s.id === "string" && Number.isFinite(s.lat) && Number.isFinite(s.lng)).slice(0, 15);
+    await write(FULL_KEY, sites);
     const running = await Location.hasStartedGeofencingAsync(OWNER_GEO_TASK);
     if (!sites.length) { if (running) await Location.stopGeofencingAsync(OWNER_GEO_TASK); await write(SITES_KEY, {}); return; }
     // GPS-7b: the owner's GPS zones (geo.ts) are on → keep only the names for the reminders; never a second set of zones
@@ -116,4 +119,29 @@ export async function ownerSiteDone(id: string) {
   if (!state[id]) return;
   state[id] = { ...state[id], done: true };
   await write(STATE_KEY, state);
+}
+
+/** GPS-7b: switch the owner's phone to the shared GPS zones — or back. The old zones are stopped only after the shared zones
+ *  are confirmed by the server; a token the server no longer knows (404 / 426) brings the old reminders back at once from the
+ *  last site list (never a moment with no zones). Network errors change nothing. */
+export async function refreshOwnerGps(): Promise<"gps" | "legacy" | "none"> {
+  if (!(await getOwnerGpsToken())) return "none";
+  const st = await syncGeofences();
+  if (st === "error" && (lastZonesHttp === 404 || lastZonesHttp === 426)) {
+    await stopGeofences();
+    await clearOwnerGpsToken();
+    await syncOwnerGeofences(await read<OwnerSite[]>(FULL_KEY, []));
+    return "legacy";
+  }
+  if (st === "on" || st === "no-sites") {
+    try { if (await Location.hasStartedGeofencingAsync(OWNER_GEO_TASK)) await Location.stopGeofencingAsync(OWNER_GEO_TASK); } catch {}
+  }
+  return "gps";
+}
+
+/** Sign-out: the owner's reminder state (site names, today's visits, the site list) is removed so the next account sees nothing
+ *  of it. The GPS queue (SQLite, per person) is NOT touched: unsent events stay with their own account. */
+export async function ownerSignOut() {
+  await stopOwnerGeofences();
+  for (const k of [SITES_KEY, SITES_KEY + "_sig", STATE_KEY, FULL_KEY]) { try { await SecureStore.deleteItemAsync(k, OPTS); } catch {} }
 }

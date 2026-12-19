@@ -8,10 +8,10 @@ import { WebView as RNWebView, type WebViewProps } from "react-native-webview";
 // сайти, яким дозволено слати команди застосунку
 const TRUSTED_ORIGINS = ["https://quotecraftai-app.vercel.app", "https://quotemaister.com"];
 const WebView = RNWebView as unknown as ComponentType<WebViewProps & { ref?: unknown }>;
-import { BASE, clearOwnerGpsToken, lastZonesHttp, clearToken, deviceId, getOwnerGpsToken, getToken, reportGeoStatus, setOwnerGpsToken, setToken, stopGeofences, syncGeofences, type GeoStatus } from "./geo";
+import { BASE, clearOwnerGpsToken, clearToken, deviceId, getOwnerGpsToken, getToken, reportGeoStatus, setOwnerGpsToken, setToken, stopGeofences, syncGeofences, type GeoStatus } from "./geo";
 import { docScanAvailable, scanDocument, scanRoom, scanSupported } from "./modules/qc-scan";
 import BeforeAfter from "./BeforeAfter";
-import { ownerOnSite, ownerSiteDone, stopOwnerGeofences, syncOwnerGeofences, type OwnerSite } from "./ownerGeo";
+import { ownerOnSite, ownerSiteDone, ownerSignOut, refreshOwnerGps as ownerGpsRefresh, syncOwnerGeofences, type OwnerSite } from "./ownerGeo";
 import { onPushOpen, pushEnable, pushStatus, type PushState } from "./push";
 import { NativeOAuthGate, OAUTH_RETURN, type ShellCtx } from "./oauthCallback";
 
@@ -55,13 +55,7 @@ export default function App() {
   }, [mode, refreshGeo]);
 
   // GPS-7b: власник з GPS-токеном — ті самі зони GPS-1 (тестовий режим на сервері: години не записуються)
-  const refreshOwnerGps = useCallback(async () => {
-    if (!(await getOwnerGpsToken())) return;
-    await stopOwnerGeofences();
-    const st = await syncGeofences();
-    // the server no longer knows this token (revoked) → back to the old reminders; the site may hand out a new token
-    if (st === "error" && (lastZonesHttp === 404 || lastZonesHttp === 426)) { await stopGeofences(); await clearOwnerGpsToken(); }
-  }, []);
+  const refreshOwnerGps = useCallback(async () => { await ownerGpsRefresh(); }, []);
   useEffect(() => {
     if (mode !== "owner") return;
     void refreshOwnerGps();
@@ -83,7 +77,7 @@ export default function App() {
     if (!t) { setErr("Встав посилання на свій кабінет (його надсилає власник)."); return; }
     await setToken(t); await SecureStore.setItemAsync(MODE_KEY, "worker"); setTok(t); setErr(""); setMode("worker");
   }
-  async function signOut() { dropOAuth(); await stopGeofences(); await stopOwnerGeofences(); await clearToken(); await clearOwnerGpsToken(); await SecureStore.deleteItemAsync(MODE_KEY); setTok(""); setGeo(null); setMode(null); }
+  async function signOut() { dropOAuth(); await stopGeofences(); await ownerSignOut(); await clearToken(); await clearOwnerGpsToken(); await SecureStore.deleteItemAsync(MODE_KEY); setTok(""); setGeo(null); setMode(null); }
 
   // «📡 Сканувати LiDAR» на сайті → вбудований сканер; результат відправляється на сервер, сайт забирає його сам
   async function startScan(tok: string) {

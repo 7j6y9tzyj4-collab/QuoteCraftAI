@@ -10,3 +10,9 @@ export async function requestBackgroundPermissionsAsync(){return {status:"grante
 export async function hasStartedGeofencingAsync(t:string){return loc.byTask.has(t)||(t==="qc-geofence"&&loc.started&&!loc.byTask.size)}
 export async function startGeofencingAsync(t:string,r:unknown[]){loc.started=true;loc.regions=r;loc.byTask.set(t,r)}
 export async function stopGeofencingAsync(t:string){loc.byTask.delete(t);loc.started=loc.byTask.size>0}
+
+/** background location updates (GPS-7b short session after an arrival) */
+export const updates:{running:Set<string>;starts:number;refuse:boolean}={running:new Set(),starts:0,refuse:false};
+export async function hasStartedLocationUpdatesAsync(t:string){return updates.running.has(t)}
+export async function startLocationUpdatesAsync(t:string,_o:unknown){if(updates.refuse)throw new Error("not allowed");updates.running.add(t);updates.starts++}
+export async function stopLocationUpdatesAsync(t:string){updates.running.delete(t)}

@@ -6,7 +6,8 @@ declare a uuid := current_setting('qm.owner_user')::uuid; b uuid := current_sett
   t1 uuid; t2 uuid; tb uuid; tc uuid; h uuid := gen_random_uuid(); n int; fails text[] := '{}';
 begin
   -- existing links: all helpers, nothing rewritten
-  if exists (select 1 from worker_links where self or gps_domain is not null) then raise exception 'existing links changed'; end if;
+  if exists (select 1 from worker_links where self or gps_domain is not null or self_live_since is not null) then raise exception 'existing links changed'; end if;
+  if exists (select 1 from worker_links where token = owner_self_link(a) and self_live_since is not null) then raise exception 'a new self link must start in test mode'; end if;
 
   -- server: one self link per owner and domain, idempotent; another account gets its own
   t1 := owner_self_link(a); t2 := owner_self_link(a, 'renovation'); tb := owner_self_link(b); tc := owner_self_link(a, 'cleaning');
@@ -35,6 +36,12 @@ begin
   begin update worker_links set projects = '{x}' where token = t1; fails := fails || 'client edited self link';
   exception when insufficient_privilege then null; end;
   begin update worker_links set geo_device = 'x' where token = t1; fails := fails || 'client rebound self device';
+  exception when insufficient_privilege then null; end;
+  begin update worker_links set self_live_since = now() where token = t1; fails := fails || 'client switched on owner real hours';
+  exception when insufficient_privilege then null; end;
+  begin update worker_links set self_live_since = now() where token = h; fails := fails || 'client set self_live_since on a helper link';
+  exception when insufficient_privilege then null; end;
+  begin insert into worker_links(token,user_id,worker,self_live_since) values (gen_random_uuid(), a, 'fake', now()); fails := fails || 'client inserted self_live_since';
   exception when insufficient_privilege then null; end;
   begin perform owner_self_link(a); fails := fails || 'client called owner_self_link';
   exception when insufficient_privilege then null; end;

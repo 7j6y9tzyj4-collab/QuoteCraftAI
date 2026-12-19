@@ -18,6 +18,7 @@ const G=await import("../../mobile/geo.ts");
 const OG=await import("../../mobile/ownerGeo.ts");
 const S=await import("../../mobile/geoStore.ts");
 const P=await import("../../mobile/geoProtocol.ts");
+const GC=await import("../../lib/geo-core/index.ts");
 let n=0;const eq=(a,b,m)=>{assert.deepEqual(a,b,m);n++};const ok=(c,m)=>{assert.ok(c,m);n++};
 
 const SELF="5e1f5e1f-0000-4000-8000-00000000000a",HELPER="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",OWNER="owner-uid";
@@ -45,7 +46,7 @@ function server(link="self"){
 async function phone({owner=SELF,helper=null}={}){
   SS.store.clear();const d=await SQ.openDatabaseAsync("qc_geo_v1.db");try{await d.execAsync("DELETE FROM outbox; DELETE FROM kv; DELETE FROM dwell;")}catch{}
   if(owner)SS.store.set("qc_owner_gps_token",owner);if(helper)SS.store.set("qc_worker_token",helper);
-  net.online=true;net.posts.length=0;LOC.loc.started=false;LOC.loc.byTask.clear();NOTE.sent.length=0;
+  net.online=true;net.posts.length=0;LOC.loc.started=false;LOC.loc.byTask.clear();NOTE.sent.length=0;LOC.updates.running.clear();LOC.updates.starts=0;LOC.updates.refuse=false;
 }
 const posAt=(site,m,acc,t)=>({coords:{latitude:site.lat+m/111195,longitude:site.lng,accuracy:acc},timestamp:t});
 async function wake(t,ev,site,m=20){clock.t=t;LOC.loc.next=async()=>posAt(site,m,5,t+5000);await TM.tasks.get("qc-geofence")({data:{eventType:ev==="enter"?1:2,region:{identifier:site.sid}}})}
@@ -117,13 +118,6 @@ const ownerSites=Object.values(SITES).map(s=>({id:s.sid,lat:s.lat,lng:s.lng,radi
   ok(M.db.t.worker_geo_events.length>0&&M.db.t.worker_geo_events.every(e=>e.token===HELPER)&&NOTE.sent.length===0,"helper phone: helper events, no owner reminders");
 }
 {
-  // a revoked owner token: the server answers 404 → the app can fall back (lastZonesHttp)
-  server();W.world.link.revoked=true;await phone();
-  clock.t=T0-H;const st=await G.syncGeofences();
-  eq([st,G.lastZonesHttp],["error",404],"revoked owner token → error 404 (the app returns to the old reminders)");
-  eq(net.posts.length,0,"nothing sent with a revoked token");
-}
-{
   // signed out: neither token → nothing is sent, nothing deleted
   server();await phone();clock.t=T0-H;LOC.loc.next=async()=>posAt(SITES.A,50000,10,T0-H);await G.syncGeofences();
   net.online=false;await wake(T0,"enter",SITES.A);net.online=true;
@@ -131,5 +125,110 @@ const ownerSites=Object.values(SITES).map(s=>({id:s.sid,lat:s.lat,lng:s.lng,radi
   await G.flushEvents();
   eq([net.posts.length,(await S.rows(P.ownerKey(SELF))).length>0],[0,true],"signed out → nothing sent, the queue is kept");
 }
-console.log(`GPS-7b owner phone: ${n} checks passed (one set of zones, old reminders without a token, reminders on shared zones, owner events = test data, offline, helper phone unchanged, revoked token, signed out)`);
+
+// ================= GPT review of f9213b5 — 1. the arrival's independent second measurement =================
+const visitsOf=()=>GC.selfVisits(M.db.t.worker_geo_events.filter(e=>e.token===SELF).map(e=>({event:e.event,at:e.at,decision_v2:e.decision_v2,confirm_v2:e.confirm_v2,fix_at:e.fix_at,assignment_ref:e.assignment_ref})));
+async function ownerDay(){server();await phone();await OG.syncOwnerGeofences(ownerSites);clock.t=T0-H;LOC.loc.next=async()=>posAt(SITES.A,50000,10,T0-H);await G.syncGeofences()}
+const dwellTask=async(t,m=15)=>{clock.t=t;await TM.tasks.get("qc-geo-dwell")({data:{locations:[posAt(SITES.A,m,5,t)]}})};
+{
+  // A: enter → no other wake for 4 h → exit. iOS delivers the short background session → confirmed
+  await ownerDay();
+  await wake(T0,"enter",SITES.A);
+  ok(LOC.updates.running.has("qc-geo-dwell"),"A: after the arrival a short background location session starts");
+  await dwellTask(T0+1*MIN);                                      // too early (dwell 3 min) → nothing yet
+  ok(LOC.updates.running.has("qc-geo-dwell"),"A: still waiting for the dwell time");
+  await dwellTask(T0+4*MIN);
+  eq(LOC.updates.running.has("qc-geo-dwell"),false,"A: session stopped right after the second measurement");
+  await wake(T0+4*H,"exit",SITES.A,600);for(let k=0;k<3;k++){clock.t=T0+5*H+k*31*MIN;await G.flushEvents()}
+  const v=visitsOf();
+  eq([M.db.t.worker_geo_events.find(e=>e.event==="enter").confirm_v2,v.confirmed.credited,v.review.visits],["arrival_confirmed",4,0],"A: arrival confirmed by the background measurement → 4 confirmed hours");
+  eq((await S.health(P.ownerKey(SELF))).dwellSent,1,"A: health counts the second measurement");
+  eq(none(),{shifts:0,inbox:0,gaps:0},"A: still test data only");
+}
+{
+  // A': iOS gives nothing (no session updates, no wake) → manual review, counted as missed
+  await ownerDay();
+  await wake(T0,"enter",SITES.A);
+  await wake(T0+4*H,"exit",SITES.A,600);for(let k=0;k<3;k++){clock.t=T0+5*H+k*31*MIN;await G.flushEvents()}
+  const v=visitsOf();
+  eq([v.confirmed.credited,v.review.possibleCredited],[0,4],"A': no second measurement → 0 confirmed, 4 h on manual review (GPS rules not weakened)");
+  eq((await S.health(P.ownerKey(SELF))).dwellMissed,1,"A': health counts the missed second measurement");
+  eq(LOC.updates.running.has("qc-geo-dwell"),false,"A': the session does not run on (stopped after expiry)");
+}
+{
+  // B: iOS refuses the background session → the app opened after 4 min still confirms
+  await ownerDay();LOC.updates.refuse=true;
+  await wake(T0,"enter",SITES.A);
+  clock.t=T0+4*MIN;LOC.loc.next=async()=>posAt(SITES.A,12,5,T0+4*MIN);await G.syncGeofences();
+  await wake(T0+4*H,"exit",SITES.A,600);for(let k=0;k<3;k++){clock.t=T0+5*H+k*31*MIN;await G.flushEvents()}
+  eq(visitsOf().confirmed.credited,4,"B: session refused → app opened after 4 min confirms (4 h)");
+}
+{
+  // C: the app opened already on site → the same second measurement (was: two candidates, never confirmed)
+  server();await phone();await OG.syncOwnerGeofences(ownerSites);
+  clock.t=T0;LOC.loc.next=async()=>posAt(SITES.A,20,5,T0);await G.syncGeofences();
+  ok(LOC.updates.running.has("qc-geo-dwell")&&(await S.dwells(P.ownerKey(SELF))).length===1,"C: opening on site schedules the second measurement and starts the session");
+  clock.t=T0+4*MIN;LOC.loc.next=async()=>posAt(SITES.A,15,5,T0+4*MIN);await G.syncGeofences();
+  await wake(T0+4*H,"exit",SITES.A,600);for(let k=0;k<3;k++){clock.t=T0+5*H+k*31*MIN;await G.flushEvents()}
+  const ent=M.db.t.worker_geo_events.filter(e=>e.event==="enter");
+  ok(ent.some(e=>e.confirm_v2==="arrival_confirmed"),"C: an arrival_confirmed exists");
+  eq(visitsOf().confirmed.credited,4,"C: 4 confirmed hours");
+}
+{
+  // the second measurement taken outside the zone (left early) → not confirmed (no weakening)
+  await ownerDay();
+  await wake(T0,"enter",SITES.A);
+  await dwellTask(T0+4*MIN,600);
+  await wake(T0+2*H,"exit",SITES.A,600);for(let k=0;k<3;k++){clock.t=T0+3*H+k*31*MIN;await G.flushEvents()}
+  eq([M.db.t.worker_geo_events.find(e=>e.event==="enter").confirm_v2,visitsOf().confirmed.credited],["not_confirmed",0],"second position 600 m → not confirmed, nothing credited");
+}
+
+// ================= 2. revoked token: the old reminders come back at once =================
+{
+  await ownerDay();
+  LOC.loc.byTask.set("qc-owner-geofence",[{identifier:"sid-A"}]);           // app updated mid-day: old zones still on
+  eq(await OG.refreshOwnerGps(),"gps","valid token → shared zones");
+  eq([...LOC.loc.byTask.keys()],["qc-geofence"],"old zones stopped only AFTER the shared zones are on");
+  W.world.link.revoked=true;
+  eq(await OG.refreshOwnerGps(),"legacy","revoked token (404) → back to the old reminders");
+  eq([[...LOC.loc.byTask.keys()],LOC.loc.byTask.get("qc-owner-geofence")?.map(r=>r.identifier),SS.store.has("qc_owner_gps_token")],[["qc-owner-geofence"],["sid-A","sid-B"],false],"old zones restored from the last site list, shared zones off, token removed — never zero zones");
+  clock.t=T0;await TM.tasks.get("qc-owner-geofence")({data:{eventType:1,region:{identifier:"sid-B"}}});
+  ok(NOTE.sent.some(x=>/Client sid-B/.test(x.title)),"the restored old zones remind again");
+}
+{
+  // a network error is not a revoked token: shared zones and token stay
+  await ownerDay();
+  net.online=false;eq(await OG.refreshOwnerGps(),"gps","no network → unchanged");net.online=true;
+  eq([[...LOC.loc.byTask.keys()],SS.store.has("qc_owner_gps_token")],[["qc-geofence"],true],"no network: shared zones and token kept, old zones not restarted");
+  // token just received, shared zones never confirmed yet, old zones running, no network → the old zones stay (never zero zones)
+  LOC.loc.byTask.clear();LOC.loc.byTask.set("qc-owner-geofence",[{identifier:"sid-A"}]);
+  net.online=false;await OG.refreshOwnerGps();net.online=true;
+  ok(LOC.loc.byTask.has("qc-owner-geofence"),"unconfirmed shared zones → the old zones are not stopped");
+}
+
+// ================= 3. sign-out: owner A → owner B =================
+{
+  await ownerDay();
+  net.online=false;await wake(T0,"enter",SITES.A);net.online=true;              // A's event waits offline
+  ok((await OG.ownerOnSite()).length===1,"A is on site");
+  const A=P.ownerKey(SELF);const pendingA=(await S.rows(A)).filter(r=>r.state==="pending").length;
+  // the app's sign-out sequence
+  await G.stopGeofences();await OG.ownerSignOut();await G.clearToken();await G.clearOwnerGpsToken();
+  eq(await OG.ownerOnSite(),[],"after sign-out: no site, client name or visit time of A");
+  ok(!["qc_owner_sites","qc_owner_sites_sig","qc_owner_geo_state","qc_owner_sites_full"].some(k=>SS.store.has(k)),"owner reminder state removed");
+  eq([[...LOC.loc.byTask.keys()],LOC.updates.running.size],[[],0],"no zones, no background session");
+  eq((await S.rows(A)).filter(r=>r.state==="pending").length,pendingA,"A's unsent GPS events are kept (not deleted)");
+  // owner B signs in on the same phone
+  const SELF_B="5e1f5e1f-0000-4000-8000-00000000000b";
+  W.world.link={token:SELF_B,user_id:"owner-b",worker:"Я",rate:0,projects:[],revoked:false,self:true};M.db.t.worker_links.push({token:SELF_B,user_id:"owner-b",worker:"Я",self:true,geo_device:null,revoked:false});
+  SS.store.set("qc_owner_gps_token",SELF_B);
+  await OG.syncOwnerGeofences([{id:"sid-A",lat:SITES.A.lat,lng:SITES.A.lng,radius:120,title:"B's client"}]);
+  clock.t=T0+H;LOC.loc.next=async()=>posAt(SITES.A,50000,10,T0+H);await G.syncGeofences();
+  await wake(T0+2*H,"enter",SITES.A);
+  eq((await OG.ownerOnSite()).map(x=>x.title),["B's client"],"B sees only B's site");
+  ok(net.posts.every(b=>b.token===SELF_B),"only B's events are sent from B's session");
+  eq((await S.rows(A)).filter(r=>r.state==="pending").length,pendingA,"A's events stay with A (not sent under B)");
+}
+
+console.log(`GPS-7b owner phone: ${n} checks passed (one set of zones, old reminders without a token, reminders on shared zones, owner events = test data, offline, helper phone unchanged, signed out; second measurement A/A'/B/C, no weakening, revoked-token fallback, network error, sign-out A→B)`);
 process.exit(0);

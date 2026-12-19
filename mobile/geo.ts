@@ -18,6 +18,9 @@ import * as S from "./geoStore";
 export const BASE = "https://quotecraftai-app.vercel.app";
 export const GEO_TASK = "qc-geofence";
 export const GEO_RETRY_TASK = "qc-geo-retry";
+/** GPS-7b: a SHORT background location session after an arrival, only to take the independent second measurement
+ *  (iOS "Always" + location background mode). Stops as soon as no second measurement is pending (≤ 10 min). */
+export const GEO_DWELL_TASK = "qc-geo-dwell";
 const TOKEN_KEY = "qc_worker_token";
 const LEGACY_QUEUE_KEY = "qc_geo_queue";        // the old app's queue (WITH coordinates), SecureStore
 const LEGACY_OWNER_KEY = "qc_geo_queue_owner";  // whose it is: bound once, to the link signed in when this version first runs
@@ -223,32 +226,58 @@ export async function onWake(id: string, event: "enter" | "exit", live: boolean)
   else if (twoStep) { if (!(await S.addFix(who, eid, fixBody({ id, event, eid, appVersion: APP_VERSION, sample: s }), { seq: seq + 0.0005, firedAt, first: true }))) await S.noFix(who, eid); }
   else await S.attachSample(who, eid, sampleFields(s));
   // 3) arrival: an independent second measurement later (newer fixAt), at the next opportunity
-  if (twoStep && event === "enter") await S.addDwell(who, { eid, id, firstFixAt: s && s.fixAt >= firedAt ? s.fixAt : null, firedAt });
+  if (twoStep && event === "enter") { await S.addDwell(who, { eid, id, firstFixAt: s && s.fixAt >= firedAt ? s.fixAt : null, firedAt }); await startDwellWatch(); }
   if (sending) await sending;
   await flushEvents();
 }
 
 /** Second measurements that are due (app opened, another wake, background retry). */
-export async function takeDueDwells() {
+export async function takeDueDwells(given?: Location.LocationObject | null) {
   const token = await gpsToken();
-  if (!token) return;
+  if (!token) { await stopDwellWatch(); return; }
   const who = ownerKey(token);
   const cfg = await config(who);
-  if (cfg.delivery !== "two_step") return;
+  if (cfg.delivery !== "two_step") { await stopDwellWatch(); return; }
   const list = await S.dwells(who);
-  if (!list.length) return;
+  if (!list.length) { await stopDwellWatch(); return; }
   const now = Date.now();
-  for (const d of list) if (dwellDue(d, now, cfg) === "expired") await S.dropDwell(who, d.eid);
-  const due = list.filter(d => dwellDue(d, now, cfg) === "now");
-  if (!due.length) return;
-  const p = await position();
-  const all = await regions(who);
-  for (const d of due) {
-    const s = sampleFor(p, siteOf(all, d.id));
-    if (s && (d.firstFixAt == null || s.fixAt > d.firstFixAt)) await S.addFix(who, d.eid, fixBody({ id: d.id, event: "enter", eid: d.eid, appVersion: APP_VERSION, sample: s }), { seq: seqOf(s.fixAt), firedAt: d.firedAt, first: false });
+  for (const d of list) if (dwellDue(d, now, cfg) === "expired") {
     await S.dropDwell(who, d.eid);
+    await S.updateHealth(who, h => ({ ...h, dwellMissed: (h.dwellMissed || 0) + 1 }));   // no second measurement → manual review
   }
+  const due = list.filter(d => dwellDue(d, now, cfg) === "now");
+  if (due.length) {
+    // the background session's own position when it is fresh, else a new measurement — never weaker than before (the server judges)
+    const p = given && Math.abs(now - given.timestamp) <= cfg.freshSec * 1000 ? given : await position();
+    const all = await regions(who);
+    for (const d of due) {
+      const s = sampleFor(p, siteOf(all, d.id));
+      if (s && (d.firstFixAt == null || s.fixAt > d.firstFixAt)) {
+        if (await S.addFix(who, d.eid, fixBody({ id: d.id, event: "enter", eid: d.eid, appVersion: APP_VERSION, sample: s }), { seq: seqOf(s.fixAt), firedAt: d.firedAt, first: false }))
+          await S.updateHealth(who, h => ({ ...h, dwellSent: (h.dwellSent || 0) + 1 }));
+      } else await S.updateHealth(who, h => ({ ...h, dwellMissed: (h.dwellMissed || 0) + 1 }));
+      await S.dropDwell(who, d.eid);
+    }
+  }
+  if (!(await S.dwells(who)).length) await stopDwellWatch();
 }
+
+/** start the short session (no-op if running or not allowed; then the next wake / app open / background retry takes it) */
+async function startDwellWatch() {
+  try {
+    if (await Location.hasStartedLocationUpdatesAsync(GEO_DWELL_TASK)) return;
+    await Location.startLocationUpdatesAsync(GEO_DWELL_TASK, { accuracy: Location.Accuracy.High, timeInterval: 60_000, distanceInterval: 0,
+      pausesUpdatesAutomatically: false, showsBackgroundLocationIndicator: false });
+  } catch { /* iOS refused: the second measurement falls back to the next opportunity, else manual confirmation */ }
+}
+export async function stopDwellWatch() {
+  try { if (await Location.hasStartedLocationUpdatesAsync(GEO_DWELL_TASK)) await Location.stopLocationUpdatesAsync(GEO_DWELL_TASK); } catch {}
+}
+TaskManager.defineTask<{ locations?: Location.LocationObject[] }>(GEO_DWELL_TASK, async ({ data, error }) => {
+  if (error) return;
+  const locs = data?.locations || [];
+  try { await takeDueDwells(locs.length ? locs[locs.length - 1] : null); await flushEvents(); } catch {}
+});
 
 TaskManager.defineTask<{ eventType: Location.GeofencingEventType; region: Location.LocationRegion }>(GEO_TASK, async ({ data, error }) => {
   if (error || !data?.region?.identifier) return;
@@ -354,12 +383,15 @@ async function enterIfInside(who: string, list: Region[], cfg: ServerConfig) {
     if (!s || Math.abs(at - s.fixAt) > cfg.freshSec * 1000 || s.acc > 150 || s.dist > g.radius) continue;
     const eid = rnd();
     await S.addEvent(who, eid, eventBody({ id: g.id, event: "enter", eid, firedAt: at, live: false, appVersion: APP_VERSION, sample: s }), { firedAt: at, seq: seqOf(at), hold: false, fixState: "queued" });
+    // the same independent second measurement as after a geofence arrival (GPS-7b)
+    if (cfg.delivery === "two_step") { await S.addDwell(who, { eid, id: g.id, firstFixAt: s.fixAt, firedAt: at }); await startDwellWatch(); }
     break;
   }
 }
 
 export async function stopGeofences() {
   try { if (await Location.hasStartedGeofencingAsync(GEO_TASK)) await Location.stopGeofencingAsync(GEO_TASK); } catch {}
+  await stopDwellWatch();
   try { if (await TaskManager.isTaskRegisteredAsync(GEO_RETRY_TASK)) await BackgroundTask.unregisterTaskAsync(GEO_RETRY_TASK); } catch {}
 }
 

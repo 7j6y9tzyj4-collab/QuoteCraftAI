@@ -38,8 +38,10 @@ export function applyRows(list:Statement[],rows:InboxRow[],h:ApplyHelpers){
     let s={...s0};const p=it.payload||{};const who=String(it.worker||"").trim();const id=entryIdFor(s0,it);const inbox=it.id;
     sum[who]||={h:0,r:0,p:0};
     if(it.kind==="hours"){
-      let crew=[...(s.crew||[])];let w=crew.find(c=>!c.self&&c.name.trim().toLowerCase()===who.toLowerCase());
-      if(!w){w={id:h.newId(),name:who,rate:h.rateOf(it.token)};crew=[...crew,w]}
+      let crew=[...(s.crew||[])];
+      // the owner's own GPS hours (written by the server with payload.self) go to "Me" — never to a helper with that name
+      let w=p.self===true?crew.find(c=>c.self):crew.find(c=>!c.self&&c.name.trim().toLowerCase()===who.toLowerCase());
+      if(!w){w=p.self===true?{id:h.newId(),name:"Я",rate:0,self:true}:{id:h.newId(),name:who,rate:h.rateOf(it.token)};crew=[...crew,w]}
       s={...s,crew,workLog:[...(s.workLog||[]),{id,inbox,date:usDate(p.date,h.today),workerId:w.id,hours:Number(p.hours)||0,note:p.note||undefined,by:who,at:it.created_at}]};sum[who].h+=Number(p.hours)||0;
     }else if(it.kind==="receipt"){
       s={...s,receipts:[...(s.receipts||[]),{id,inbox,date:p.date||h.today(),store:p.store||"",items:p.items||"",amount:Number(p.amount)||0,photoPath:p.photoPath,receiptNo:p.receiptNo||undefined,card:p.card||undefined,codes:p.codes||undefined,full:p.full||undefined,paidBy:p.paidBy||h.payer(p.card,who),by:who,at:it.created_at}].sort(byDate)} as Statement;sum[who].r++;
