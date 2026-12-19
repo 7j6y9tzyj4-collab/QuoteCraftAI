@@ -1,0 +1,524 @@
+diff --git a/app/api/cron/shifts/route.ts b/app/api/cron/shifts/route.ts
+index 789e5e6..7e0c778 100644
+--- a/app/api/cron/shifts/route.ts
++++ b/app/api/cron/shifts/route.ts
+@@ -22,6 +22,10 @@ export async function GET(req:NextRequest){
+       const {data:link}=await supabaseAdmin.from("worker_links").select("token,expo_token").eq("token",s.token).maybeSingle();
+       const title=await statementTitle(s.user_id,s.sid);
+       const h=(Date.now()-new Date(s.start_at).getTime())/3600e3;
++      // GPS 2.0 (new app): a departure signal that is still waiting for its position, or was left for a check
++      let held="";
++      try{const {data:ev}=await supabaseAdmin.from("worker_geo_events").select("at,decision").eq("token",s.token).in("decision",["exit_awaiting_fix","exit_needs_review"]).gte("at",s.start_at).order("at",{ascending:false}).limit(1);
++        const e=(ev||[])[0] as {at?:string}|undefined;if(e?.at)held=` Телефон надіслав «пішов» о ${tm(e.at)} без підтвердженої позиції — перевір.`}catch{}
+       const url=`/?screen=pay&sid=${encodeURIComponent(s.sid)}`;
+       if(h>STALE_H){
+         await supabaseAdmin.from("worker_shifts").update({end_at:new Date().toISOString(),hours:0}).eq("id",s.id).is("end_at",null);
+@@ -30,7 +34,7 @@ export async function GET(req:NextRequest){
+         closed++;
+       }else{
+         await sendWorkerPush((link as any)?.expo_token,{title:"⏰ Зміна ще йде",body:`Почав о ${tm(s.start_at)}${title?` · ${title}`:""}. Якщо вже не на роботі — натисни «Закінчив роботу».`,url:`/w/${s.token}`});
+-        await sendPush(s.user_id,{title:`👷 ${s.worker}${title?` · ${title}`:""}`,body:`⏰ Зміна ще йде з ${tm(s.start_at)} (${Math.round(h*10)/10} год). Нагадав йому закрити.`,url,tag:`open-${s.id}`});
++        await sendPush(s.user_id,{title:`👷 ${s.worker}${title?` · ${title}`:""}`,body:`⏰ Зміна ще йде з ${tm(s.start_at)} (${Math.round(h*10)/10} год). Нагадав йому закрити.${held}`,url,tag:`open-${s.id}`});
+         reminded++;
+       }
+     }catch{/* одна зміна не ламає решту */}
+diff --git a/app/api/worker-geo/route.ts b/app/api/worker-geo/route.ts
+index 9554171..01edca8 100644
+--- a/app/api/worker-geo/route.ts
++++ b/app/api/worker-geo/route.ts
+@@ -5,7 +5,7 @@ import {geocode} from "@/lib/geo";
+ import {sendPush,sendWorkerPush} from "@/lib/push";
+ import {rateCheck} from "@/lib/rateLimit";
+ import {deviceHash,parseFix,arrivalCheckDist,bindOutcome,finishConfirmed,enterDecision,exitDecision,isSiblingExit,SIBLING_EXIT_MS,eventTime,isLate,exitInsideDist,distM,MAX_ACC_M,type DistFix,type Arrival} from "@/lib/geoCheck";
+-import {appInfo,parseDistFix,decideV2,confirmV2,legacyEnterGate,systemRadius,pickZones,v2Diag} from "@/lib/geo-core";
++import {appInfo,parseDistFix,decideV2,confirmV2,legacyEnterGate,legacyFixClass,systemRadius,pickZones,v2Diag,FINAL_CONFIRM,type Zone} from "@/lib/geo-core";
+ import {geoSetup,writeV2} from "@/lib/geoServer";
+ 
+ export const runtime="nodejs";
+@@ -17,7 +17,11 @@ export const maxDuration=30;
+ const RADIUS=120;          // м: будинок + двір + машина біля дому
+ const REJOIN_MIN=20;       // вийшов і повернувся швидше — це та сама зміна (до машини, по матеріал)
+ const MIN_VISIT_MIN=10;    // коротше — проїздом, годин не пишемо
+-const MAX_SHIFT_H=16;      // довше — вихід не зафіксовано (телефон сів): години вписує власник
++const MAX_SHIFT_H=16;
++// GPS 2.0 two-step protocol (new app): an event the server holds until a position arrives with the same eid
++const HELD=["enter_awaiting_fix","exit_awaiting_fix","deferred_outside_legacy"];
++const HOLD_ENTER_MS=60*60e3;   // a held arrival is resolved only by a position measured within an hour of it
++const HOLD_EXIT_MS=10*60e3;    // a held departure — within 10 minutes; later → the owner checks      // довше — вихід не зафіксовано (телефон сів): години вписує власник
+ const n=(s:string)=>String(s||"").trim().toLowerCase();
+ const dtm=(iso:string)=>new Date(iso).toLocaleString("en-US",{timeZone:"America/Chicago",month:"numeric",day:"numeric",hour:"numeric",minute:"2-digit"});
+ const tm=(iso:string)=>new Date(iso).toLocaleTimeString("en-US",{timeZone:"America/Chicago",hour:"numeric",minute:"2-digit"});
+@@ -93,14 +97,14 @@ async function finish(link:WorkerLink,shift:any,endIso:string,who:string,late=""
+ }
+ 
+ export async function POST(req:NextRequest){
+-  let claimed:{token:string;eid:string}|null=null; // a deferred arrival claimed by a supplement — released again if processing fails
++  let claimed:{token:string;eid:string;from:string}|null=null; // a deferred arrival claimed by a supplement — released again if processing fails
+   let saved:{token:string;eid:string}|null=null; // id події — якщо обробка впаде, знімаємо його, щоб телефон міг повторити
+   try{
+     const b=await req.json();
+     const link=await loadLink(String(b?.token||""));
+     if(!link)return NextResponse.json({error:"bad link"},{status:404});
+-    const sids=String(b?.id||"").split(",").filter(x=>link.projects.includes(x));
+-    const event=b?.event==="enter"?"enter":b?.event==="exit"?"exit":"";
++    let sids=String(b?.id||"").split(",").filter(x=>link.projects.includes(x));
++    let event:""|"enter"|"exit"=b?.event==="enter"?"enter":b?.event==="exit"?"exit":"";
+     if(!sids.length||!event)return NextResponse.json({error:"bad event"},{status:400});
+     // захист: частота подій з одного посилання. Облік недоступний → 503 (телефон повторить), а не «пропустити» і не 4xx (подія загубилась би)
+     const rs=await rateCheck(`geo:${link.token}`,30,60);
+@@ -130,37 +134,68 @@ export async function POST(req:NextRequest){
+     const eid=typeof b?.eid==="string"&&/^[A-Za-z0-9-]{8,64}$/.test(b.eid)?b.eid:"";
+     if(bound&&!eid)return NextResponse.json({error:"event id required"},{status:400});
+     // ---- GPS 2.0: a later position for an event already received (same eid) ----
+-    // Never a second event: it only adds diagnostics, and — when an arrival from beyond the OLD zone was held back
+-    // (deferred, see legacyEnterGate) — a newer position inside the old zone lets that one arrival go through, once.
++    // Never a second event. The event keeps the identity it was received with (link, bound device, type, project(s), domain):
++    // a supplement only adds a position. It (a) adds diagnostics and (b) resolves a real event that the new two-step
++    // protocol held back (no position yet / possibly outside the old zone) — once, atomically, and only while the new logic is on.
+     const app=appInfo(b);
+-    let resumed:{at:number;fix:DistFix}|null=null;
++    let resumed:{kind:"enter"|"exit";at:number;fix:DistFix;sids:string[]}|null=null;
+     if(app.supplement){
+       if(!eid)return NextResponse.json({error:"event id required"},{status:400});
+-      const {data:row,error:re0}=await supabaseAdmin.from("worker_geo_events").select("event,at,decision").eq("token",link.token).eq("eid",eid).maybeSingle();
++      const {data:row,error:re0}=await supabaseAdmin.from("worker_geo_events").select("event,at,decision,status,dist_m,acc_m").eq("token",link.token).eq("eid",eid).maybeSingle();
+       if(re0)return NextResponse.json({error:"try again"},{status:503});
+-      if(!row)return NextResponse.json({error:"event not received yet"},{status:409});   // the phone keeps it and retries later
+-      const ev=(row as {event?:string}).event==="exit"?"exit":"enter";
+-      const firstAt=(row as {at?:string|null}).at?Date.parse(String((row as {at?:string}).at)):null;
++      if(!row)return NextResponse.json({error:"event not received yet"},{status:409});            // the phone keeps it and retries later
++      const r0=row as {event?:string;at?:string|null;decision?:string|null;status?:string|null;dist_m?:number|null;acc_m?:number|null};
++      if(r0.status!=="processed")return NextResponse.json({error:"event still being processed"},{status:409});
++      const ev:"enter"|"exit"=r0.event==="exit"?"exit":"enter";
++      // identity stored with the event (new columns). Missing → nothing can be resolved automatically.
++      const idq=await supabaseAdmin.from("worker_geo_events").select("assignment_ref,domain,fix_at,zone,confirm_v2").eq("token",link.token).eq("eid",eid).maybeSingle();
++      const idr=idq.error?null:(idq.data as {assignment_ref?:string|null;domain?:string|null;fix_at?:string|null;zone?:string|null;confirm_v2?:string|null}|null);
++      const storedRef=idr?.assignment_ref||null;
++      if(event!==ev||(storedRef&&sids.join(",")!==storedRef))return NextResponse.json({error:"event identity mismatch"},{status:409});
++      const storedSids=storedRef?storedRef.split(",").filter(x=>link.projects.includes(x)):[];
++      const firstAt=r0.at?Date.parse(String(r0.at)):null;
+       const next=parseDistFix(b);
+       const g=await geoSetup(link.user_id,link.token);
+-      if(g.mode!=="off"){
+-        // first position time: stored fix_at (new column) or the event time
+-        const fr=await supabaseAdmin.from("worker_geo_events").select("fix_at,confirm_v2").eq("token",link.token).eq("eid",eid).maybeSingle();
+-        const fd=fr.error?null:(fr.data as {fix_at?:string|null;confirm_v2?:string|null}|null);
+-        if(fd&&fd.confirm_v2==null){
+-          const firstFixAt=fd.fix_at?Date.parse(fd.fix_at):firstAt;
+-          const c=confirmV2({event:ev,first:{dist:0,acc:0,fixAt:firstFixAt},next,nextAt:Date.now(),prm:g.params});
+-          try{await supabaseAdmin.from("worker_geo_events").update({confirm_v2:c.result,confirm_reason_v2:c.reason}).eq("token",link.token).eq("eid",eid).is("confirm_v2",null)}catch{}
++      const nowMs=Date.now();
++      // (a) diagnostics of the new logic
++      if(g.mode!=="off"&&idr&&firstAt!=null){
++        if(!idr.fix_at){
++          // the event came without a position: this one is its first signal (judged at the event time)
++          const d2=decideV2(ev,next,firstAt,g.params);
++          try{await supabaseAdmin.from("worker_geo_events").update({...v2Diag(d2),fix_at:next?.fixAt!=null?new Date(next.fixAt).toISOString():null,dist_m:next?next.dist:null,acc_m:next?next.acc:null})
++            .eq("token",link.token).eq("eid",eid).is("fix_at",null)}catch{}
++        }else if(!FINAL_CONFIRM.includes(idr.confirm_v2 as never)){
++          const first:DistFix|null=r0.dist_m!=null&&r0.acc_m!=null?{dist:r0.dist_m,acc:r0.acc_m,fixAt:Date.parse(idr.fix_at)}:null;
++          const c=confirmV2({event:ev,first,firstZone:(idr.zone as Zone)||null,next,nextAt:nowMs,prm:g.params});
++          // compare-and-set on the previous result: interim results stay open for the next measurement, two requests never both win
++          try{const q=supabaseAdmin.from("worker_geo_events").update({confirm_v2:c.result,confirm_reason_v2:c.reason}).eq("token",link.token).eq("eid",eid);
++            await (idr.confirm_v2==null?q.is("confirm_v2",null):q.eq("confirm_v2",idr.confirm_v2))}catch{}
+         }
+       }
+-      const legacyInside=!!next&&next.fixAt!=null&&next.acc<=MAX_ACC_M&&next.dist-next.acc<=RADIUS;
+-      if(ev==="enter"&&(row as {decision?:string}).decision==="deferred_outside_legacy"&&legacyInside&&firstAt!=null&&next!.fixAt!>firstAt&&next!.fixAt!-firstAt<=60*60e3){
+-        // claim once: a repeated supplement finds the decision already changed and does nothing
+-        const {data:cl,error:ce}=await supabaseAdmin.from("worker_geo_events").update({decision:"deferred_resumed"}).eq("token",link.token).eq("eid",eid).eq("decision","deferred_outside_legacy").select("eid");
+-        if(ce)return NextResponse.json({error:"try again"},{status:503});
+-        if((cl||[]).length){resumed={at:firstAt,fix:next!};claimed={token:link.token,eid}}
++      // (b) a held real event
++      const held=r0.decision||"";
++      if(HELD.includes(held)){
++        const setDecision=async(to:string)=>{const {data:cl,error:ce}=await supabaseAdmin.from("worker_geo_events").update({decision:to}).eq("token",link.token).eq("eid",eid).eq("decision",held).select("eid");
++          if(ce)throw ce;return (cl||[]).length>0};
++        // new logic switched off since the event, or identity unknown → no automatic resolution: left for the owner to check
++        if(g.mode==="off"||!storedSids.length||firstAt==null){await setDecision(`${ev}_needs_review`);return NextResponse.json({ok:true,review:true})}
++        // a held event that came WITH a position is resolved only by a strictly newer measurement (a repeat proves nothing)
++        const primaryFixAt=idr?.fix_at?Date.parse(idr.fix_at):null;
++        if(primaryFixAt!=null&&(next?.fixAt==null||next.fixAt<=primaryFixAt))return NextResponse.json({ok:true,supplemented:true,ignored:"position not newer than the event's own"});
++        const lc=legacyFixClass({fix:next,eventAt:firstAt,now:nowMs,windowMs:ev==="enter"?HOLD_ENTER_MS:HOLD_EXIT_MS,legacyRadius:RADIUS});
++        if(lc==="too_late"){await setDecision(`${ev}_needs_review`);return NextResponse.json({ok:true,review:true})}
++        if(ev==="exit"&&lc==="inside"){await setDecision("exit_ignored_inside_site");return NextResponse.json({ok:true,ignored:"exit while the phone is inside the site zone"})}
++        if(ev==="exit"){
++          // came back before the position arrived (a later arrival was already received) → like a quick return: the shift stays open
++          const {data:back,error:be2}=await supabaseAdmin.from("worker_geo_events").select("eid").eq("token",link.token).eq("event","enter").gt("at",new Date(firstAt).toISOString()).limit(1);
++          if(be2)return NextResponse.json({error:"try again"},{status:503});
++          if((back||[]).length){await setDecision("exit_superseded_by_return");return NextResponse.json({ok:true,ignored:"returned before the exit was confirmed"})}
++        }
++        const go=ev==="enter"?lc==="inside":lc==="outside";
++        if(go&&await setDecision(`${held}_resolving`)){resumed={kind:ev,at:firstAt,fix:next!,sids:storedSids};claimed={token:link.token,eid,from:held}}
+       }
+       if(!resumed)return NextResponse.json({ok:true,supplemented:true});
++      sids=resumed.sids;event=resumed.kind;
+     }
+     if(eid&&!resumed){
+       // pending → processed: подія позначається обробленою лише ПІСЛЯ обробки; якщо сервер впав посередині,
+@@ -185,10 +220,11 @@ export async function POST(req:NextRequest){
+       // GPS-0 diagnostics (best effort; distance/accuracy only, never raw coordinates)
+       const tgt=saved||(resumed&&eid?{token:link.token,eid}:null);   // a resumed (deferred) arrival records its outcome on its own row
+       if(tgt)try{
+-        if(diag.decision==null&&!saved)diag.decision="deferred_resumed";
++        if(diag.decision==null&&!saved)diag.decision="resolved";
+         if(diag.decision==null){const j:any=await r.clone().json().catch(()=>null);
+           diag.decision=j?.ignored||(j?.started?"started":j?.rejoined?"rejoined":j?.hours!=null?"closed":j?.stale?"stale":j?.orphanExit?"orphan_exit":j?.error||"ok")}
+-        if(!saved&&diag.decision==="deferred_resumed"){const j:any=await r.clone().json().catch(()=>null);diag.decision=j?.started?"deferred_resumed_started":`deferred_resumed_${j?.ignored||j?.error||"ok"}`.slice(0,80)}
++        if(!saved&&diag.decision==="resolved"){const j:any=await r.clone().json().catch(()=>null);
++          diag.decision=`${claimed?.from||"held"}_resolved_${j?.started?"started":j?.hours!=null?"closed":j?.ignored||j?.error||"ok"}`.slice(0,120)}
+         await supabaseAdmin.from("worker_geo_events").update(diag).eq("token",tgt.token).eq("eid",tgt.eid)}catch{}
+       if(saved)await writeV2(saved.token,saved.eid,v2fields);
+       if(saved){const res=await supabaseAdmin.rpc("finish_geo_event",{p_token:saved.token,p_eid:saved.eid,p_ok:true});
+@@ -231,7 +267,15 @@ export async function POST(req:NextRequest){
+       return done(NextResponse.json({ok:true,ignored:"older than a day"}));
+     }
+ 
+-    if(event==="exit"&&!resumed){
++    // GPS 2.0 two-step protocol (new app, new logic on): an event that came without a position is HELD until its
++    // position arrives with the same eid — a departure never closes a real shift on an exit signal alone, and with a
++    // larger iOS region an arrival never opens one. Not resolved in time → the owner checks (evening reminder lists it).
++    if(app.version&&gs.mode!=="off"&&!resumed&&!distFix){
++      if(event==="exit"){diag.decision="exit_awaiting_fix";diag.reason="new app: exit without a position — shift stays open until the position arrives";return done(NextResponse.json({ok:true,awaiting:true}))}
++      if(appRegion>RADIUS){diag.decision="enter_awaiting_fix";diag.reason=`new app region ${appRegion} m: arrival without a position is held`;return done(NextResponse.json({ok:true,awaiting:true}))}
++    }
++
++    if(event==="exit"){
+       // GPS-0: the phone's own fresh, accurate position clearly inside the zone → drift, not a departure
+       const place=exitInsideDist(distFix,RADIUS,at);
+       if(place.dist!=null)diag.dist_m=place.dist;
+@@ -292,7 +336,7 @@ export async function POST(req:NextRequest){
+     // NEW app with a larger iOS region than the old one: an arrival from beyond the old zone does not open a real shift
+     // (the old app would not have fired there). It is held and resumed only by a newer position inside the old zone.
+     if(!resumed&&legacyEnterGate({appRegionRadius:appRegion,legacyRadius:RADIUS,fix:distFix})==="defer"){
+-      diag.decision="deferred_outside_legacy";diag.reason=`new app region ${appRegion} m; ${distFix?.dist} ± ${distFix?.acc} m is outside the old ${RADIUS} m zone`;
++      diag.decision="deferred_outside_legacy";diag.reason=`new app region ${appRegion} m; ${distFix?`${distFix.dist} ± ${distFix.acc} m`:"no position"} is not clearly inside the old ${RADIUS} m zone`;
+       return done(NextResponse.json({ok:true,deferred:true}));
+     }
+     if(!chk.ok){console.warn("geo enter rejected:",chk.reason);return done(NextResponse.json({error:"location does not match the site"},{status:422}))}
+@@ -344,7 +388,7 @@ export async function POST(req:NextRequest){
+   }catch(e){
+     // помилка обробки — знімаємо «pending», щоб повтор з телефона одразу обробив подію
+     if(saved)await supabaseAdmin.rpc("finish_geo_event",{p_token:saved.token,p_eid:saved.eid,p_ok:false});
+-    if(claimed)try{await supabaseAdmin.from("worker_geo_events").update({decision:"deferred_outside_legacy"}).eq("token",claimed.token).eq("eid",claimed.eid).eq("decision","deferred_resumed")}catch{}
++    if(claimed)try{await supabaseAdmin.from("worker_geo_events").update({decision:claimed.from}).eq("token",claimed.token).eq("eid",claimed.eid).eq("decision",`${claimed.from}_resolving`)}catch{}
+     return NextResponse.json({error:e instanceof Error?e.message:"error"},{status:500});
+   }
+ }
+diff --git a/lib/geo-core/index.ts b/lib/geo-core/index.ts
+index 2eaa03a..027b6db 100644
+--- a/lib/geo-core/index.ts
++++ b/lib/geo-core/index.ts
+@@ -122,32 +122,53 @@ export function decideV2(event: "enter" | "exit", f: DistFix | null, at: number,
+   return { zone, decision: "exit_unverified", reason: f ? "stale or inaccurate position — shift stays open" : "no position — shift stays open", firstSignalAt: null };
+ }
+ 
+-export type V2Confirm = "arrival_confirmed" | "departure_confirmed" | "wait_dwell" | "stale_second_fix" | "not_confirmed" | "needs_manual";
++export type V2Confirm = "arrival_confirmed" | "departure_confirmed" | "new_candidate" | "wait_dwell" | "stale_second_fix" | "not_confirmed" | "needs_manual";
++/** Results after which later positions change nothing; every other result stays open for the next measurement. */
++export const FINAL_CONFIRM: V2Confirm[] = ["arrival_confirmed", "departure_confirmed"];
+ /** A later position for the same event. It must be a NEW measurement (strictly newer fixAt) —
+- *  a cached or repeated position is never a second, independent confirmation. */
+-export function confirmV2(p: { event: "enter" | "exit"; first: DistFix | null; next: DistFix | null; nextAt: number; prm: GeoParams }): { result: V2Confirm; reason: string } {
++ *  a cached or repeated position is never a second, independent confirmation.
++ *  Only a first signal that was itself plausible (inside / uncertain) can be confirmed: after a rejected or
++ *  unreliable first signal a good later one is a NEW candidate, never a confirmation of the old event. */
++export function confirmV2(p: { event: "enter" | "exit"; first: DistFix | null; firstZone: Zone | null; next: DistFix | null; nextAt: number; prm: GeoParams }): { result: V2Confirm; reason: string } {
+   const { first, next, prm } = p;
+   if (!next || next.fixAt == null) return { result: "needs_manual", reason: "no second position" };
+   if (first?.fixAt != null && next.fixAt <= first.fixAt) return { result: "stale_second_fix", reason: "second position is not newer than the first" };
+-  const z = zoneOf(next, next.fixAt, prm);   // freshness of the new position is judged on its own timestamp
++  if (next.fixAt > p.nextAt + 60_000) return { result: "needs_manual", reason: "second position time is in the future" };
++  const z = zoneOf(next, next.fixAt, prm);   // a queued measurement is judged at its own time
+   if (z === "unknown") return { result: "needs_manual", reason: "second position not reliable" };
++  const plausible = p.event === "enter" ? p.firstZone === "in" || p.firstZone === "uncertain" : p.firstZone === "out" || p.firstZone === "uncertain";
+   if (p.event === "enter") {
+     if (z !== "in") return { result: "not_confirmed", reason: `second position ${z}` };
++    if (!plausible) return { result: "new_candidate", reason: `first signal was ${p.firstZone || "missing"}; this position starts a new candidate` };
+     if (first?.fixAt != null && next.fixAt - first.fixAt < prm.dwellMinSec * 1000) return { result: "wait_dwell", reason: "inside, but sooner than the dwell time" };
+     return { result: "arrival_confirmed", reason: "two reliable positions inside" };
+   }
+-  if (z === "out") return { result: "departure_confirmed", reason: "second reliable position outside" };
+-  return { result: "not_confirmed", reason: `second position ${z}` };
++  if (z !== "out") return { result: "not_confirmed", reason: `second position ${z}` };
++  if (!plausible) return { result: "new_candidate", reason: `first signal was ${p.firstZone || "missing"}; this position starts a new candidate` };
++  return { result: "departure_confirmed", reason: "second reliable position outside" };
+ }
+ 
+ // ---------- old-app compatibility guard ----------
+-/** While real hours follow the OLD rules, an arrival reported by the new app from beyond the old zone
+- *  (possible when its iOS region is larger) must not open a real shift — the old app would not have fired there.
+- *  "clearly outside" = distance − accuracy > old radius. Without a position the old behaviour applies unchanged. */
++/** While real hours follow the OLD rules, an arrival from the new app with a LARGER iOS region than the old one
++ *  opens a real shift only on solid proof of being inside the old zone: a reliable position with distance + accuracy ≤ old radius.
++ *  Anything else (no position, inaccurate, merely "possibly inside") is held. With the same region as the old app nothing changes. */
++export const LEGACY_FIX_MAX_ACC_M = 65;
+ export function legacyEnterGate(p: { appRegionRadius: number; legacyRadius: number; fix: DistFix | null }): "proceed" | "defer" {
+   if (p.appRegionRadius <= p.legacyRadius) return "proceed";   // same region as the old app → old behaviour exactly
+-  if (!p.fix) return "proceed";
+-  return p.fix.dist - p.fix.acc > p.legacyRadius ? "defer" : "proceed";
++  const f = p.fix;
++  return f && f.acc <= LEGACY_FIX_MAX_ACC_M && f.dist + f.acc <= p.legacyRadius ? "proceed" : "defer";
++}
++/** A later position for a held event, judged by the OLD zone: inside (dist + acc ≤ R_old) · outside (dist − acc > R_old) ·
++ *  unclear · or unusable (no time, inaccurate, from before the event, in the future, or after the window). */
++export type LegacyFix = "inside" | "outside" | "unclear" | "unusable" | "too_late";
++export function legacyFixClass(p: { fix: DistFix | null; eventAt: number; now: number; windowMs: number; legacyRadius: number }): LegacyFix {
++  const f = p.fix;
++  if (!f || f.fixAt == null || f.acc > LEGACY_FIX_MAX_ACC_M) return "unusable";
++  if (f.fixAt < p.eventAt - 10_000 || f.fixAt > p.now + 60_000) return "unusable";
++  if (f.fixAt > p.eventAt + p.windowMs) return "too_late";
++  if (f.dist + f.acc <= p.legacyRadius) return "inside";
++  if (f.dist - f.acc > p.legacyRadius) return "outside";
++  return "unclear";
+ }
+ 
+ // ---------- zones for a phone ----------
+diff --git a/tests/route/mocks/supabaseAdmin.ts b/tests/route/mocks/supabaseAdmin.ts
+index 39aac9f..dcac0f8 100644
+--- a/tests/route/mocks/supabaseAdmin.ts
++++ b/tests/route/mocks/supabaseAdmin.ts
+@@ -22,6 +22,7 @@ class Q{
+   not(c:string,_o:string,_v:any){this.f.push(r=>r[c]!=null);return this}
+   gte(c:string,v:any){this.f.push(r=>r[c]!=null&&String(r[c])>=String(v));return this}
+   lte(c:string,v:any){this.f.push(r=>r[c]!=null&&String(r[c])<=String(v));return this}
++  gt(c:string,v:any){this.f.push(r=>r[c]!=null&&String(r[c])>String(v));return this}
+   lt(c:string,v:any){this.f.push(r=>r[c]!=null&&String(r[c])<String(v));return this}
+   order(c:string,o:{ascending:boolean}){this.ord={c,asc:o.ascending};return this}
+   limit(n:number){this.lim=n;return this}
+diff --git a/tests/route/worker_geo.run.mjs b/tests/route/worker_geo.run.mjs
+index f5fd9d7..7c2200e 100644
+--- a/tests/route/worker_geo.run.mjs
++++ b/tests/route/worker_geo.run.mjs
+@@ -118,12 +118,12 @@ for(const [m,acc] of [[40,10],[118,10],[140,30],[400,60]]){
+   // a supplement with a position that is NOT newer does nothing
+   let s=await post({event:"enter",eid:e.eid,supplement:true,dist:50,acc:10,fixAt:T0,appVersion:"2.0.0"});
+   eq([s.j.supplemented,shifts().length],[true,0],"same timestamp → not a new measurement, no shift");
+-  eq(evRow(e.eid).confirm_v2,"stale_second_fix","stale second fix recorded");
++  eq(evRow(e.eid).confirm_v2,"stale_second_fix","stale second fix recorded (diagnostics)");
+   // a newer position inside the old zone → the held arrival goes through once, at the original event time
+   s=await post({event:"enter",eid:e.eid,supplement:true,dist:50,acc:10,fixAt:T0+4*60e3,appVersion:"2.0.0"});
+   eq(s.j.started,true,"newer position inside the old zone → real shift");
+   eq(shifts()[0].start_at,iso(T0),"…starting at the original arrival time");
+-  eq(evRow(e.eid).decision,"deferred_resumed_started","outcome recorded on the event");
++  eq(evRow(e.eid).decision,"deferred_outside_legacy_resolved_started","outcome recorded on the event");
+   s=await post({event:"enter",eid:e.eid,supplement:true,dist:40,acc:10,fixAt:T0+6*60e3,appVersion:"2.0.0"});
+   eq([s.j.supplemented,shifts().length],[true,1],"a repeated supplement never makes a second shift");
+   // supplement for an event not received yet → the phone keeps it
+@@ -191,6 +191,150 @@ for(const [m,acc] of [[40,10],[118,10],[140,30],[400,60]]){
+   eq([shifts().length,rs.filter(r=>r.j.started).length],[1,1],"concurrent supplements → one shift");
+ }
+ 
++// ---------- GPT review of 793385065c: regressions ----------
++const sup=(e,extra)=>post({event:e.event,id:e.id??SID,eid:e.eid,supplement:true,appVersion:"2.0.0",...extra});
++const OUTER=[{domain:"renovation",gps_mode:"shadow",shadow_outer:true}];
++{
++  // #1 premature close: new app exit WITHOUT a position, then its position 20 m from the house → the shift must stay open
++  world();await post(oldEnter(30,10,T0));
++  const xAt=T0+3600e3;const ex={event:"exit",eid:eid(),at:iso(xAt),live:true,appVersion:"2.0.0"};
++  const r=await post(ex);
++  eq([r.j.awaiting,shifts()[0].end_at??null],[true,null],"#1 exit without a position → held, shift still open");
++  eq(evRow(ex.eid).decision,"exit_awaiting_fix","#1 held state recorded");
++  const s1=await sup(ex,{dist:20,acc:5,fixAt:xAt+1000});
++  eq([s1.j.ignored,shifts()[0].end_at??null,M.db.t.worker_inbox.length],["exit while the phone is inside the site zone",null,0],"#1 position 20 ± 5 m → no close, no hours");
++  eq(evRow(ex.eid).decision_v2,"stay_inside","#1 new logic: the position became the event's first signal (inside)");
++  const s2=await sup(ex,{dist:900,acc:10,fixAt:xAt+5000});
++  eq([shifts()[0].end_at??null],[null],"#1 a later outside position does not re-open the resolved exit");
++}
++{
++  // #1b held exit resolved by an outside position → closes at the ORIGINAL exit time, once
++  world();await post(oldEnter(30,10,T0));
++  const xAt=T0+3*3600e3;const ex={event:"exit",eid:eid(),at:iso(xAt),appVersion:"2.0.0"};
++  await post(ex);
++  const a=await sup(ex,{dist:600,acc:10,fixAt:xAt+4000});
++  eq([a.j.hours,shifts()[0].end_at],[3,iso(xAt)],"#1b outside position → closed at the exit time (3 h)");
++  const b=await sup(ex,{dist:700,acc:10,fixAt:xAt+9000});
++  eq([b.j.supplemented,M.db.t.worker_inbox.length],[true,1],"#1b repeated supplement (lost reply / re-delivery) → no second hours record");
++  eq(evRow(ex.eid).decision,"exit_awaiting_fix_resolved_closed","#1b outcome recorded");
++}
++{
++  // #1c held exit, unclear position, then nothing within 10 min → owner check, shift open
++  world();await post(oldEnter(30,10,T0));
++  const xAt=T0+2*3600e3;const ex={event:"exit",eid:eid(),at:iso(xAt),appVersion:"2.0.0"};
++  await post(ex);
++  await sup(ex,{dist:130,acc:20,fixAt:xAt+3000});
++  eq([shifts()[0].end_at??null,evRow(ex.eid).decision],[null,"exit_awaiting_fix"],"#1c unclear position → still held");
++  const late=await sup(ex,{dist:900,acc:10,fixAt:xAt+20*60e3});
++  eq([late.j.review,shifts()[0].end_at??null,evRow(ex.eid).decision],[true,null,"exit_needs_review"],"#1c position after the 10-min window → owner check, not a close");
++}
++{
++  // #1d returned before the exit position arrived → shift stays open
++  world();await post(oldEnter(30,10,T0));
++  const xAt=T0+2*3600e3;const ex={event:"exit",eid:eid(),at:iso(xAt),appVersion:"2.0.0"};
++  await post(ex);
++  await post(newEnter(40,10,xAt+3*60e3));
++  const r=await sup(ex,{dist:500,acc:10,fixAt:xAt+2000});
++  eq([r.j.ignored,shifts()[0].end_at??null],["returned before the exit was confirmed",null],"#1d came back → exit not applied");
++}
++{
++  // #1e old app: exit with no position still closes as before (compatibility)
++  world();await post(oldEnter(30,10,T0));
++  const r=await post({event:"exit",eid:eid(),at:iso(T0+3600e3)});
++  eq(r.j.hours,1,"#1e old app exit without a position → unchanged old behaviour");
++}
++{
++  // #1f enter without a position with the larger region → held, not opened
++  world({settings:OUTER});
++  const e={event:"enter",eid:eid(),at:iso(T0),appVersion:"2.0.0"};
++  const r=await post(e);
++  eq([r.j.awaiting,shifts().length],[true,0],"#1f enter without a position, larger region → held");
++  const s1=await sup(e,{dist:30,acc:5,fixAt:T0+60e3});
++  eq([s1.j.started,shifts()[0].start_at],[true,iso(T0)],"#1f its position inside the old zone → opened at the arrival time");
++}
++{
++  // #2 supplement claiming another project → refused, nothing opened
++  world({settings:OUTER,projects:2});
++  const e=newEnter(145,5,T0);await post(e);
++  const r=await post({event:"enter",id:"sid-1",eid:e.eid,supplement:true,dist:35,acc:5,fixAt:T0+220e3,appVersion:"2.0.0"});
++  eq([r.status,r.j.error,shifts().length],[409,"event identity mismatch",0],"#2 different project on the same eid → refused");
++  const r2=await post({event:"exit",eid:e.eid,supplement:true,dist:35,acc:5,fixAt:T0+220e3,appVersion:"2.0.0"});
++  eq([r2.status,shifts().length],[409,0],"#2 different event type on the same eid → refused");
++  const r3=await sup(e,{dist:35,acc:5,fixAt:T0+220e3});
++  eq([r3.j.started,shifts()[0].sid],[true,SID],"#2 correct supplement → shift on the ORIGINAL project");
++}
++{
++  // #3 interim results do not block the next good measurement
++  world();
++  const e=newEnter(40,10,T0);await post(e);
++  await sup(e,{dist:35,acc:10,fixAt:T0+10e3});
++  eq(evRow(e.eid).confirm_v2,"wait_dwell","#3 10 s later → wait_dwell");
++  await sup(e,{dist:35,acc:10,fixAt:T0+240e3});
++  eq(evRow(e.eid).confirm_v2,"arrival_confirmed","#3 240 s later → arrival_confirmed (no longer stuck)");
++  await sup(e,{dist:500,acc:10,fixAt:T0+400e3});
++  eq(evRow(e.eid).confirm_v2,"arrival_confirmed","#3 final result is not overwritten");
++}
++{
++  // #4 a rejected first signal is never "confirmed"
++  world();
++  const e=newEnter(500,5,T0);await post(e);
++  eq(evRow(e.eid).decision_v2,"ignore_outside","#4 first 500 m → ignore_outside");
++  await sup(e,{dist:20,acc:5,fixAt:T0+230e3});
++  eq(evRow(e.eid).confirm_v2,"new_candidate","#4 later 20 m → new candidate, not arrival_confirmed");
++}
++{
++  // #5 kill switch between the event and its position → no automatic opening, left for a check
++  world({settings:OUTER});
++  const e=newEnter(145,5,T0);await post(e);
++  process.env.GEO_V2_MODE="off";
++  const r=await sup(e,{dist:35,acc:5,fixAt:T0+220e3});
++  delete process.env.GEO_V2_MODE;
++  eq([r.j.review,shifts().length,evRow(e.eid).decision],[true,0,"enter_needs_review"],"#5 new logic switched off → no shift, owner check");
++  const again=await sup(e,{dist:30,acc:5,fixAt:T0+300e3});
++  eq([again.j.supplemented,shifts().length],[true,0],"#5 switching back on later does not resurrect it");
++}
++{
++  // #6 an only-possibly-inside position never resolves a held arrival
++  world({settings:OUTER});
++  const e=newEnter(145,5,T0);await post(e);
++  const r=await sup(e,{dist:145,acc:30,fixAt:T0+220e3});
++  eq([r.j.supplemented,shifts().length],[true,0],"#6 145 ± 30 → not proof, still held");
++  const r2=await sup(e,{dist:118,acc:10,fixAt:T0+300e3});
++  eq([r2.j.supplemented,shifts().length],[true,0],"#6 118 ± 10 = 128 > 120 → still held");
++  const r3=await sup(e,{dist:100,acc:10,fixAt:T0+360e3});
++  eq([r3.j.started,shifts().length],[true,1],"#6 100 ± 10 → proof → opened");
++}
++{
++  // pending primary event → supplement waits
++  world({settings:OUTER});
++  const e=newEnter(145,5,T0);await post(e);
++  evRow(e.eid).status="pending";
++  const r=await sup(e,{dist:35,acc:5,fixAt:T0+220e3});
++  eq([r.status,shifts().length],[409,0],"supplement while the event is still pending → 409, retried");
++}
++{
++  // late supplement after another shift opened elsewhere → no second shift, no closing of the newer one
++  world({settings:OUTER,projects:2});
++  const e=newEnter(145,5,T0);await post(e);
++  await post({...newEnter(30,5,T0+30*60e3),id:"sid-1"});
++  const r=await sup(e,{dist:35,acc:5,fixAt:T0+40*60e3});
++  eq([shifts().length,shifts().filter(x=>x.end_at==null).length,shifts().find(x=>x.end_at==null).sid],[1,1,"sid-1"],"late supplement → the newer shift elsewhere is untouched");
++  ok(/ignored|ok/.test(JSON.stringify(r.j)),"late supplement answered");
++}
++{
++  // not migrated: new app exit without position → old behaviour (new logic off), no held state needing new columns
++  world({migrated:false});await post(oldEnter(30,10,T0));
++  const r=await post({event:"exit",eid:eid(),at:iso(T0+3600e3),appVersion:"2.0.0"});
++  eq(r.j.hours,1,"not migrated → new logic off → old behaviour, nothing held without identity");
++}
++{
++  // concurrent supplements on a held exit → closed once
++  world();await post(oldEnter(30,10,T0));
++  const xAt=T0+3*3600e3;const ex={event:"exit",eid:eid(),at:iso(xAt),appVersion:"2.0.0"};await post(ex);
++  await Promise.all([sup(ex,{dist:600,acc:10,fixAt:xAt+3000}),sup(ex,{dist:650,acc:10,fixAt:xAt+4000})]);
++  eq(M.db.t.worker_inbox.length,1,"concurrent supplements on a held exit → one hours record");
++}
++
+ // ---------- 9. live row → real decisions still by the old rules in this version ----------
+ {
+   world({settings:[{domain:"renovation",gps_mode:"live"}]});
+diff --git a/tests/unit/gps1s.test.mjs b/tests/unit/gps1s.test.mjs
+index 0703a32..6b1c3a8 100644
+--- a/tests/unit/gps1s.test.mjs
++++ b/tests/unit/gps1s.test.mjs
+@@ -39,18 +39,23 @@ eq(C.decideV2("exit",f(40,10),t0,P100).decision,"stay_inside","exit inside R →
+ eq(C.decideV2("exit",f(200,60),t0,P100).decision,"uncertain_exit","one jump with poor accuracy → shift stays open");
+ eq(C.decideV2("exit",null,t0,P100).decision,"exit_unverified","silence / no position never confirms a departure");
+ 
+-// --- confirmation needs a NEW measurement ---
+-const conf=(ev,first,next)=>C.confirmV2({event:ev,first,next,nextAt:t0+10*60e3,prm:P100}).result;
++// --- confirmation needs a NEW measurement, and a plausible first signal ---
++const conf=(ev,first,next,firstZone)=>C.confirmV2({event:ev,first,firstZone:firstZone??C.zoneOf(first,first?.fixAt??t0,P100),next,nextAt:t0+10*60e3,prm:P100}).result;
+ eq(conf("enter",f(40,10),f(30,10)),"stale_second_fix","same timestamp → not a second measurement");
+ eq(conf("enter",f(40,10),f(30,10,-60e3)),"stale_second_fix","older timestamp → not a second measurement");
+ eq(conf("enter",f(40,10),f(30,10,2*60e3)),"wait_dwell","newer but sooner than 3 min → keep waiting");
+ eq(conf("enter",f(40,10),f(30,10,4*60e3)),"arrival_confirmed","newer, inside, after 4 min → confirmed");
+ eq(conf("enter",f(118,10),f(60,10,4*60e3)),"arrival_confirmed","uncertain first, inside later → confirmed");
++eq(conf("enter",f(500,5),f(20,5,230e3)),"new_candidate","GPT #4: first 500 m (rejected) → a later inside position is a NEW candidate, not a confirmation");
++eq(conf("enter",f(40,90),f(20,5,230e3)),"new_candidate","first unreliable → new candidate");
+ eq(conf("enter",f(40,10),f(130,10,4*60e3)),"not_confirmed","second position uncertain → not confirmed");
+ eq(conf("enter",f(40,10),null),"needs_manual","iOS gave no second position → manual confirmation");
+ eq(conf("enter",f(40,10),f(30,90,4*60e3)),"needs_manual","inaccurate second position → manual");
++eq(conf("enter",f(40,10),f(30,10,15*60e3)),"needs_manual","second position time in the future → manual");
+ eq(conf("exit",f(300,10),f(800,20,60e3)),"departure_confirmed","second outside → departure confirmed");
+ eq(conf("exit",f(300,10),f(50,10,60e3)),"not_confirmed","came back inside → no departure (jump)");
++eq(conf("exit",f(40,10),f(800,20,60e3)),"new_candidate","exit first inside (drift) → a later outside position is a new candidate");
++ok(C.FINAL_CONFIRM.includes("arrival_confirmed")&&!C.FINAL_CONFIRM.includes("wait_dwell")&&!C.FINAL_CONFIRM.includes("stale_second_fix"),"interim results stay open for the next measurement");
+ 
+ // --- modes and the kill switch ---
+ eq(C.resolveMode({rows:[],domain:"renovation"}),"shadow","no settings → test mode");
+@@ -67,12 +72,23 @@ eq(C.systemRadius({mode:"shadow",params:P100,legacyRadius:120,shadowOuter:true})
+ eq(C.systemRadius({mode:"off",params:P100,legacyRadius:120,shadowOuter:true}),120,"off → 120");
+ eq(C.systemRadius({mode:"live",params:P130,legacyRadius:120}),180,"live → R + 50");
+ 
+-// --- legacy guard ---
++// --- legacy guard: a larger iOS region opens a real shift only on solid proof inside the old zone ---
+ const gate=(r,fx)=>C.legacyEnterGate({appRegionRadius:r,legacyRadius:120,fix:fx});
+ eq(gate(120,f(140,10)),"proceed","same region as old app → old behaviour exactly");
+-eq(gate(150,f(140,10)),"defer","larger region, 140 − 10 > 120 → held");
+-eq(gate(150,f(125,10)),"proceed","125 − 10 ≤ 120 → as old");
+-eq(gate(150,null),"proceed","no position → old behaviour");
++eq(gate(120,null),"proceed","same region, no position → old behaviour exactly");
++eq(gate(150,f(140,10)),"defer","larger region, 140 ± 10 → held");
++eq(gate(150,f(145,30)),"defer","GPT #6: 145 ± 30 (only possibly inside) → held");
++eq(gate(150,f(105,10)),"proceed","105 + 10 ≤ 120 → solid proof → proceed");
++eq(gate(150,f(60,70)),"defer","inaccurate position → held");
++eq(gate(150,null),"defer","larger region, no position → held");
++const lfc=(fx,now=t0+5*60e3,win=60*60e3)=>C.legacyFixClass({fix:fx,eventAt:t0,now,windowMs:win,legacyRadius:120});
++eq(lfc(f(35,5,220e3)),"inside","35 ± 5 later → inside the old zone");
++eq(lfc(f(145,30,220e3)),"unclear","145 ± 30 → unclear, not proof");
++eq(lfc(f(400,20,60e3)),"outside","400 ± 20 → outside");
++eq(lfc(f(35,70,60e3)),"unusable","inaccurate → unusable");
++eq(lfc(f(35,5,-60e3)),"unusable","measured before the event → unusable");
++eq(lfc(f(35,5,20*60e3)),"unusable","in the future vs now → unusable");
++eq(lfc(f(35,5,20*60e3),t0+30*60e3,10*60e3),"too_late","after the window → too late");
+ 
+ // --- zones by schedule ---
+ {
+@@ -116,6 +132,7 @@ eq([d.domain,d.assignment_ref,d.app_version],["cleaning","job-1","2.0.0"],"domai
+   ok(/start_lat:null,start_lng:null/.test(r),"shift insert writes no phone coordinates");
+   ok(/if\(!app\.version\)\{[\s\S]*?radius:RADIUS[\s\S]*?return NextResponse\.json\(\{regions\}\)/.test(r),"old app GET branch unchanged (regions, RADIUS)");
+   ok(/if\(eid&&!resumed\)\{/.test(r),"a supplement never registers a second event");
++  ok(/\.eq\("decision",held\)/.test(r),"a held event is claimed by compare-and-set on its decision");
+ }
+ 
+ console.log(`GPS-1s core: ${n} checks passed (R/R+50, 118 m cases, new-timestamp confirmation, silence ≠ exit, modes + kill switch, legacy guard, zones ≤ 18, old = new distance checks, portable core)`);
