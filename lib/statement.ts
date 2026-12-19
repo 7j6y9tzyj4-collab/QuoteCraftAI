@@ -27,7 +27,7 @@ export const pendingDeposits=(s:Statement)=>(s.receipts||[]).filter(r=>r.kind===
 /** a step of the rate history; `id` makes independent changes from two devices merge (merge3 merges by id) */
 export type RateStep={id?:string;from:string;rate:number};
 export const stepId=(from:string)=>`rs:${from||"base"}`;
-export type CrewMember={id:string;name:string;rate:number;/** rate history by date: hours are paid at the rate in force on their day */rateHistory?:RateStep[];/** це я — мої години рахуються, але не входять у витрати на помічників */self?:boolean};
+export type CrewMember={id:string;name:string;rate:number;/** rate history by date: hours are paid at the rate in force on their day */rateHistory?:RateStep[];/** the planning team member this person is (settings), for plan vs fact */teamId?:string;/** це я — мої години рахуються, але не входять у витрати на помічників */self?:boolean};
 export type WorkEntry={id:string;/** rate fixed for this entry (overrides the rate history) */rate?:number;/** id запису помічника (worker_inbox) */inbox?:string;date:string;workerId:string;hours:number;/** фіксована доплата в $ (не години): трак, бензин, премія — додається до зарплати помічника */amount?:number;note?:string;/** хто записав (помічник за посиланням); нема — записав власник */by?:string;at?:string};
 /** запис від помічника, доданий за останні 36 год */
 export const isFresh=(x:{by?:string;at?:string})=>!!x.by&&!!x.at&&Date.now()-new Date(x.at).getTime()<36*3600e3;

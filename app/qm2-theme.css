@@ -579,3 +579,21 @@ html[data-qm-dark] .qmLP .qmLP-link { color: #4DA3FF; }
 html[data-qm-dark] .qmLP-warn { background: rgba(255, 159, 10, 0.18); color: #FFB340; }
 html[data-qm-dark] .qmLP[data-level="over"] .qmLP-warn, html[data-qm-dark] .qmLP[data-level="full"] .qmLP-warn { background: rgba(255, 69, 58, 0.18); color: #FF6961; }
 @media print { .qmLP { display: none !important; } }
+.qmLP-mode { display: flex; gap: 6px; margin-bottom: 10px; }
+.qmLP .qmLP-mode button { flex: 1 1 0; min-height: 36px; height: auto; padding: 6px 10px; border-radius: 10px; font-size: 14px; border: 0; background: rgba(120, 120, 128, 0.12); color: #1D1D1F; }
+.qmLP .qmLP-mode button[data-on] { background: #0066CC; color: #FFFFFF; }
+.qmLP-crew, .qmLP-team { display: grid; gap: 8px; }
+.qmLP-team { margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(60, 60, 67, 0.14); }
+.qmLP-person { display: grid; grid-template-columns: minmax(0, 1.4fr) repeat(3, minmax(0, 1fr)) 28px; gap: 6px; align-items: end; }
+.qmLP-team .qmLP-person { grid-template-columns: minmax(0, 1fr) 90px 28px; }
+.qmLP-person input { min-height: 38px; font-size: 15px; width: 100%; }
+.qmLP-me { display: flex; align-items: center; min-height: 38px; font-size: 14px; }
+.qmLP .qmLP-x { min-height: 38px; height: auto; padding: 0; border: 0; background: none; color: #8E8E93; font-size: 20px; }
+.qmLP-crewBtns { display: flex; flex-wrap: wrap; gap: 6px; }
+.qmLP .qmLP-crewBtns button, .qmLP-team > button { min-height: 36px; height: auto; padding: 6px 10px; font-size: 14px; border-radius: 10px; }
+.qmLP-mine.biz { grid-template-columns: auto repeat(2, minmax(0, 1fr)); background: #EEF4FF; color: #0B3D91; }
+.qmLP-mine.biz small { color: #0B3D91; }
+html[data-qm-dark] .qmLP .qmLP-mode button { color: #F5F5F7; }
+html[data-qm-dark] .qmLP .qmLP-mode button[data-on] { background: #0A84FF; }
+html[data-qm-dark] .qmLP-mine.biz { background: rgba(10, 132, 255, 0.18); color: #64B5FF; }
+html[data-qm-dark] .qmLP-mine.biz small { color: #64B5FF; }

@@ -50,7 +50,7 @@ import PriceHistory from "@/components/PriceHistory";
 import {rateObservations,rateIntel,rateProposals,rateKey,belowUsual,saveRate,copyProvenance,loadDismissed,saveDismissed,type RateProposal,type PricePort} from "@/lib/priceIntel";
 import {RateHistorySheet,RateProposalCard} from "@/components/PriceIntel";
 import {LaborPlanBox,LaborPrefsEditor} from "@/components/LaborPlan";
-import {DEFAULT_LABOR,finishedRates,validPlan,type HoursPlan} from "@/lib/laborPlan";
+import {DEFAULT_LABOR,finishedRates,validPlan,normPlan,repeatCrew,type HoursPlan} from "@/lib/laborPlan";
 import EstimateChecksPanel,{acceptLabel as ecAcceptLabel} from "@/components/EstimateChecks";
 import {estimateChecks,laborPlanChecks,estimateLabor,applyCheckAction,findingSig,loadCheckMemo,saveCheckMemo,splitDismissed,unseenImportant,checkText,type CheckDraft,type CheckMemo,type Finding} from "@/lib/estimateChecks";
 import {validPrice,bounds,categoryOf} from "@/lib/priceCatalog";
@@ -69,7 +69,7 @@ import {calcDefaults} from "@/lib/calcPricing";
 import {legacyIdMap} from "@/lib/catalog";
 import {computeCalcLine,computeCalcTotals,computeOptionalTotal,dedupeCategoryMinimums} from "@/lib/calcEngine";
 import {buildQuoteSnapshot,type QuoteStatus} from "@/lib/sharedQuote";
-import {newStatement,type Statement} from "@/lib/statement";
+import {newStatement,currentRate,type Statement} from "@/lib/statement";
 import WorkerPreviewRows from "@/components/WorkerPreviewRows";
 
 const EK="qc-estimates-v1",PK="qc-prices-v1",CK="qc-calc-pricing-v1",CKO="qc-calc-overrides-v1",CDK="qc-calc-draft-v1",CSK="qc-calc-saved-v1";
@@ -359,7 +359,7 @@ export default function QuoteCraftApp(){
    setCalcDepositPct(draft.depositPct??25);
    setCalcMatFeePct(draft.matFeePct??(draft.items?.length?0:MAT_FEE_DEFAULT));
    setCalcMeasurementNotes(draft.measurementNotes||"");
-   setCalcHoursPlan(validPlan(draft.hoursPlan)?draft.hoursPlan:undefined);
+   setCalcHoursPlan(validPlan(draft.hoursPlan)?normPlan(draft.hoursPlan):undefined);
    setCalcSaved(load<SavedCalc[]>(CSK,[]));
  },[]);
 
@@ -406,6 +406,9 @@ export default function QuoteCraftApp(){
  const ecDeferred=useDeferredValue(ecDraft);
  const laborPrefs=ui.labor||DEFAULT_LABOR;
  const finished=useMemo(()=>{const f=finishedRates(payStatements);return {...f,n:f.rates.length}},[payStatements]);
+ // the crew of the most recently updated project, for «repeat the last project's crew» (team id when known, else its own id)
+ const lastCrew=useMemo(()=>{const s=[...payStatements].filter(x=>!x.own&&(x.crew||[]).length).sort((a,b)=>String(b.updatedAt||"").localeCompare(String(a.updatedAt||"")))[0];
+   return repeatCrew(s?.crew||[],currentRate)},[payStatements]);
  const ecAll=useMemo(()=>ecDeferred.items.length?[...estimateChecks(ecDeferred,{saved:calcSaved,prices,statements:payStatements}),
    ...laborPlanChecks({...ecDeferred,hoursPlan:calcHoursPlan},{prefs:laborPrefs,finished})]:[],[ecDeferred,calcSaved,prices,payStatements,calcHoursPlan,laborPrefs,finished]);
  // memory per saved estimate; an unsaved draft keeps it in memory only and hands it over when first saved
@@ -843,7 +846,7 @@ export default function QuoteCraftApp(){
    setCalcItems(s.items||[]);setCalcClient(s.client||"");setCalcClientId(s.clientId||"");setCalcProject(s.project||"");setCalcLocationMultiplier(s.locationMultiplier??1);
    setCalcNotes(s.notes??DEFAULT_CALC_NOTES);setCalcDiscountType(s.discountType??"percent");setCalcDiscountValue(Number(s.discountValue)||0);
    setCalcIncludeFinish(s.includeFinish!==false);setCalcShareToken(s.shareToken||"");setCalcQuote(null);
-   setCalcDepositPct(s.depositPct??25);setCalcMatFeePct(s.matFeePct??0);setCalcMeasurementNotes(s.measurementNotes||"");setCalcPhotos([]);setCalcTiers(s.tiers);setCalcHoursPlan(validPlan(s.hoursPlan)?s.hoursPlan:undefined);
+   setCalcDepositPct(s.depositPct??25);setCalcMatFeePct(s.matFeePct??0);setCalcMeasurementNotes(s.measurementNotes||"");setCalcPhotos([]);setCalcTiers(s.tiers);setCalcHoursPlan(validPlan(s.hoursPlan)?normPlan(s.hoursPlan):undefined);
    setCalcSavedId(s.id);setCalcSavedAt(s.updatedAt);setCalcPrompt("");setCalcMessage("");
    setScreen("calc");
  }
@@ -2331,7 +2334,7 @@ export default function QuoteCraftApp(){
     <div className={apple?"qmO52":undefined} style={apple?undefined:{display:"contents"}} data-shut={(apple&&calcSec!=="opts")||undefined}>
     <label className="noPrint" style={{display:"flex",gap:8,alignItems:"center",margin:"8px 0"}}><input type="checkbox" checked={calcIncludeFinish} onChange={e=>setCalcIncludeFinish(e.target.checked)}/>Включити базове оздоблення (плитка, прилади, світильники за цінами Home Depot / Floor &amp; Decor)</label>
     <TiersPanel tiers={calcTiers} setTiers={setCalcTiers} items={calcItems} loc={calcLocationMultiplier} includeFinish={calcIncludeFinish} discountType={calcDiscountType} discountValue={calcDiscountValue} depositPct={calcDepositPct}/>
-    {calcItems.length>0&&<LaborPlanBox key={calcSavedId||"new"} plan={calcHoursPlan} prefs={laborPrefs} labor={estimateLabor(ecDraft)} median={finished.median} en={ui.lang==="en"} onChange={setCalcHoursPlan}/>}
+    {calcItems.length>0&&<LaborPlanBox key={calcSavedId||"new"} plan={calcHoursPlan} prefs={laborPrefs} labor={estimateLabor(ecDraft)} median={finished.median} en={ui.lang==="en"} onChange={setCalcHoursPlan} lastCrew={lastCrew}/>}
     </div>
     <section className="total qmO11" data-shut={(apple&&!calcSum)||undefined}>
      <div><span>Робота</span><span>{money(calcTotalsValue.labor)}</span></div>
