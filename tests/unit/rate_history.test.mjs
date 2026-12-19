@@ -246,3 +246,12 @@ console.log(`rate history (Codex 58cac59): ${n} checks passed`);
   eq(workEarnings([{...loss,status:"done"}],"2026-11").earned,-200,"finished project: −$200 kept");
 }
 console.log(`rate history (Codex 8ae9cb3): ${n} checks passed`);
+// Codex 263cd6e: a $0 rate today still leaves earlier accruals in the crew summary
+{
+  const st={id:"c0",client:"C",project:"P",notes:"",updatedAt:"",labor:[{id:"l",description:"w",amount:5000}],receipts:[],payments:[],
+    crew:[{id:"h",name:"Андрій",rate:35}],workLog:[{id:"a",date:"11/20/2026",workerId:"h",hours:8}]};
+  const m=S.rateChange(st,"h",0,"2026-12-01").member;
+  const row=S.crewSummary({...st,crew:[m]}).rows.find(r=>r.id==="h");
+  eq([row.rate,row.accrued],[0,280],"today $0, but the $280 accrued before stays (the crew table shows it)");
+}
+console.log(`rate history (Codex 263cd6e): ${n} checks passed`);
