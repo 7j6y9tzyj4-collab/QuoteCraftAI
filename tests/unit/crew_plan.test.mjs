@@ -111,4 +111,14 @@ eq(L.cleanTeam([{id:"a",name:"X",rate:30},{id:"a",name:"dup"},{name:"no id"}]).l
   const ppl=L.planVsFact(st2,plan2,P2).people;
   eq(ppl.map(p=>p.used),[4,8],"swapped links: each planned person gets only his linked worker's hours");
 }
+// no double count: one worker linked to a planned id that is also another member's own id (8 h, not 16 h)
+{
+  const plan3=L.makeCrewPlan([{id:"p2",name:"B",self:false,rate:30,days:1,hoursPerDay:8}],"2026-12-01T00:00:00Z");
+  const st3={id:"w",client:"C",project:"P",notes:"",updatedAt:"",labor:[{id:"l",description:"w",amount:5000}],receipts:[],payments:[],
+    crew:[{id:"p1",name:"A",rate:30,teamId:"p2"},{id:"p2",name:"B",rate:30}],
+    workLog:[{id:"1",date:"12/02/2026",workerId:"p1",hours:8},{id:"2",date:"12/02/2026",workerId:"p2",hours:8}]};
+  eq(L.planVsFact(st3,plan3,L.DEFAULT_LABOR).people[0].used,8,"only the explicitly linked worker counts: 8 h, not 16 h");
+  const st4={...st3,crew:[{id:"p1",name:"A",rate:30},{id:"p2",name:"B",rate:30}]};
+  eq(L.planVsFact(st4,plan3,L.DEFAULT_LABOR).people[0].used,8,"nobody linked: the member with the same id counts once");
+}
 console.log(`crew plan: ${n} checks passed`);
