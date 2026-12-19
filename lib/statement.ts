@@ -1,6 +1,8 @@
 import {normDate} from "./receiptBatch";
 // Розрахунок з клієнтом: робота + матеріали за чеками − оплати = залишок.
 export type StatementLine={id:string;description:string;amount:number};
+/** `path` — the full image, `thumb` — a small copy for the list (storage bucket "receipts", the owner's folder) */
+export type ProjectCover={path:string;thumb?:string;kind:"photo"|"render";at:string;/** the work photo it was made from (kind photo) */photoId?:string};
 export type Receipt={id:string;/** id запису помічника (worker_inbox), з якого чек прийшов — ключ ідемпотентності */inbox?:string;date:string;store:string;items:string;amount:number;
   /** шлях у Supabase Storage (bucket receipts) */ photoPath?:string;
   /** запасний варіант без акаунта: маленька копія фото */ photoData?:string;
@@ -79,6 +81,8 @@ export type Statement={
   payouts?:Payout[];
   /** фото роботи (від мене або помічника за посиланням) */
   photos?:{id:string;/** id запису помічника (worker_inbox) */inbox?:string;path:string;date:string;by?:string;note?:string;at?:string}[];
+  /** project cover: a chosen work photo or an AI visualization of the finished job (owner-only) */
+  cover?:ProjectCover;
   /** матеріали в рахунку: "receipts" — клієнт платить рівно за чеками (за замовчуванням);
    *  "estimate" — фіксовано за естімейтом (matPlan): більше — доплата клієнту, менше — різниця моя;
    *  "included" — ціна «під ключ»: матеріали вже в ціні роботи, клієнту не додаються, чеки — мої витрати */
