@@ -57,7 +57,7 @@ export function workEarnings(list:Statement[],month:string){
         const hc=r2(inM.filter(x=>!me.has(x.workerId)&&crew.length).reduce((a,x)=>a+(Number(x.hours)||0)*rateOn(crew.find(c=>c.id===x.workerId),x.date,x),0));
         const mh=r2(inM.filter(x=>me.has(x.workerId)||!crew.length).reduce((a,x)=>a+(Number(x.hours)||0),0));
         earned=r2(earned+e);helpers=r2(helpers+hc);myHours=r2(myHours+mh);if(t.balance>0.5)unpaid=r2(unpaid+t.balance);
-        rows.push({name:`${s.client||"Без імені"}${s.project?` — ${s.project}`:""}`,hours:r2(hM),share:Math.round(share*100),earned:e,helpers:hc,cash:false,rate:rowRate});
+        rows.push({name:`${s.client||"Без імені"}${s.project?` — ${s.project}`:""}`,hours:r2(hM),share:base!==0?Math.round(e/base*100):Math.round(share*100),earned:e,helpers:hc,cash:false,rate:rowRate});
       }else{
         // годин не записано — беремо роботу в місяці оплати (частка оплати, що покриває роботу)
         const g=r2(s.payments.filter(p=>ym(p.date)===month).reduce((a,p)=>a+(Number(p.amount)||0),0));
