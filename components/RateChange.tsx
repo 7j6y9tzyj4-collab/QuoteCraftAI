@@ -13,7 +13,8 @@ export default function RateChange({st,member,onApply}:{st:Statement;member:Crew
   const [open,setOpen]=useState(false);const [rate,setRate]=useState<number|"">("");const [from,setFrom]=useState(todayISO());
   // a worker with no project rate and no history has been paid at his link's rate (helper portal): keep it for earlier days
   const [linkRate,setLinkRate]=useState(0);const [look,setLook]=useState<"idle"|"loading"|"ok"|"error">("idle");
-  const legacy=!(Number(member.rate)>0)&&!(member.rateHistory||[]).length;
+  // the owner never has a helper link: no lookup for him (works offline too), his unset rate stays the baseline
+  const legacy=!member.self&&!(Number(member.rate)>0)&&!(member.rateHistory||[]).length;
   // the change can be saved only once that rate is known (a failed lookup blocks it rather than seeding $0)
   useEffect(()=>{if(!legacy||!open)return;let live=true;setLook("loading");
     // only a live link that covers THIS project priced his hours here (the helper portal shows only those projects)
