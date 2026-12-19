@@ -5,7 +5,7 @@ import {geocode} from "@/lib/geo";
 import {sendPush,sendWorkerPush} from "@/lib/push";
 import {rateCheck} from "@/lib/rateLimit";
 import {deviceHash,parseFix,arrivalCheckDist,bindOutcome,finishConfirmed,enterDecision,exitDecision,isSiblingExit,SIBLING_EXIT_MS,eventTime,isLate,exitInsideDist,distM,MAX_ACC_M,type DistFix,type Arrival} from "@/lib/geoCheck";
-import {appInfo,isReliable,parseDistFix,decideV2,confirmV2,legacyEnterGate,legacyFixClass,systemRadius,pickZones,v2Diag,FINAL_CONFIRM,type Zone} from "@/lib/geo-core";
+import {appInfo,isReliable,parseDistFix,decideV2,confirmV2,legacyEnterGate,resolveHeld,HELD,systemRadius,pickZones,v2Diag,FINAL_CONFIRM,type Zone} from "@/lib/geo-core";
 import {geoSetup,writeV2} from "@/lib/geoServer";
 
 export const runtime="nodejs";
@@ -18,9 +18,6 @@ const RADIUS=120;          // м: будинок + двір + машина бі�
 const REJOIN_MIN=20;       // вийшов і повернувся швидше — це та сама зміна (до машини, по матеріал)
 const MIN_VISIT_MIN=10;    // коротше — проїздом, годин не пишемо
 const MAX_SHIFT_H=16;
-// GPS 2.0 two-step protocol (new app): an event the server holds until a position arrives with the same eid
-const HELD=["enter_awaiting_fix","exit_awaiting_fix","deferred_outside_legacy"];
-const HOLD_MS=10*60e3; // Time between event and measurement, independent of delivery delay.
 const n=(s:string)=>String(s||"").trim().toLowerCase();
 const dtm=(iso:string)=>new Date(iso).toLocaleString("en-US",{timeZone:"America/Chicago",month:"numeric",day:"numeric",hour:"numeric",minute:"2-digit"});
 const tm=(iso:string)=>new Date(iso).toLocaleTimeString("en-US",{timeZone:"America/Chicago",hour:"numeric",minute:"2-digit"});
@@ -65,14 +62,14 @@ export async function GET(req:NextRequest){
   const g=await geoSetup(link.user_id,link.token);
   const sys=systemRadius({mode:g.mode,params:g.params,legacyRadius:RADIUS,shadowOuter:g.shadowOuter});
   const todaySids=new Set(v.today.map(j=>j.sid).filter(Boolean) as string[]);
-  const {zones,dropped}=pickZones(groups(v).map(x=>({...x,id:x.sids.join(","),today:x.sids.some(sid=>todaySids.has(sid))})),Date.now(),g.params.maxZones);
+  const {zones,dropped}=pickZones(groups(v).map(x=>({...x,id:x.sids.join(","),today:x.sids.some(sid=>todaySids.has(sid))})),Date.now(),g.mode==="off"?20:g.params.maxZones);
   const regions:{id:string;lat:number;lng:number;radius:number}[]=[];
   for(const z of zones){
     const c=await coords(z.address);
     if(c)regions.push({id:z.id,lat:c.lat,lng:c.lng,radius:sys});
   }
   const p=g.params;
-  return NextResponse.json({regions,mode:g.mode,domain:g.domain,legacyRadius:RADIUS,zonesDropped:dropped,
+  return NextResponse.json({regions,mode:g.mode,delivery:g.mode==="off"?"with_fix":"two_step",domain:g.domain,legacyRadius:RADIUS,zonesDropped:dropped,
     params:{radius:p.radius,outer:p.outer,dwellMinSec:p.dwellMinSec,dwellMaxSec:p.dwellMaxSec,freshSec:Math.round(p.freshMs/1000),maxAccM:p.maxAccM}});
 }
 
@@ -102,9 +99,11 @@ export async function POST(req:NextRequest){
     const b=await req.json();
     const link=await loadLink(String(b?.token||""));
     if(!link)return NextResponse.json({error:"bad link"},{status:404});
-    let sids=String(b?.id||"").split(",").filter(x=>link.projects.includes(x));
+    const app=appInfo(b);
+    const requested=String(b?.id||"").split(",").filter(Boolean);
+    let sids=requested.filter(x=>link.projects.includes(x));
     let event:""|"enter"|"exit"=b?.event==="enter"?"enter":b?.event==="exit"?"exit":"";
-    if(!sids.length||!event)return NextResponse.json({error:"bad event"},{status:400});
+    if(!(app.supplement?requested:sids).length||!event)return NextResponse.json({error:"bad event"},{status:400});
     // захист: частота подій з одного посилання. Облік недоступний → 503 (телефон повторить), а не «пропустити» і не 4xx (подія загубилась би)
     const rs=await rateCheck(`geo:${link.token}`,30,60);
     if(rs==="limited")return NextResponse.json({error:"too many events"},{status:429});
@@ -136,7 +135,6 @@ export async function POST(req:NextRequest){
     // Never a second event. The event keeps the identity it was received with (link, bound device, type, project(s), domain):
     // a supplement only adds a position. It (a) adds diagnostics and (b) resolves a real event that the new two-step
     // protocol held back (no position yet / possibly outside the old zone) — once, atomically, and only while the new logic is on.
-    const app=appInfo(b);
     let resumed:{kind:"enter"|"exit";firstAt:number;at:number;fix:DistFix;sids:string[]}|null=null;
     if(app.supplement){
       if(!eid)return NextResponse.json({error:"event id required"},{status:400});
@@ -150,14 +148,14 @@ export async function POST(req:NextRequest){
       const idq=await supabaseAdmin.from("worker_geo_events").select("assignment_ref,domain,fix_at,zone,confirm_v2").eq("token",link.token).eq("eid",eid).maybeSingle();
       const idr=idq.error?null:(idq.data as {assignment_ref?:string|null;domain?:string|null;fix_at?:string|null;zone?:string|null;confirm_v2?:string|null}|null);
       const storedRef=idr?.assignment_ref||null;
-      if(event!==ev||(storedRef&&sids.join(",")!==storedRef))return NextResponse.json({error:"event identity mismatch"},{status:409});
+      if(event!==ev||(storedRef&&requested.join(",")!==storedRef))return NextResponse.json({error:"event identity mismatch"},{status:409});
       const storedSids=storedRef?storedRef.split(",").filter(x=>link.projects.includes(x)):[];
       const firstAt=r0.at?Date.parse(String(r0.at)):null;
       const next=parseDistFix(b);
       const g=await geoSetup(link.user_id,link.token);
       const nowMs=Date.now();
       // (a) diagnostics of the new logic
-      if(g.mode!=="off"&&idr&&firstAt!=null){
+      if(g.mode!=="off"&&idr&&firstAt!=null&&storedSids.length===requested.length){
         if(!idr.fix_at){
           // the event came without a position: this one is its first signal (judged at the event time)
           const d2=decideV2(ev,next,firstAt,g.params);
@@ -176,22 +174,22 @@ export async function POST(req:NextRequest){
       if(HELD.includes(held)){
         const setDecision=async(to:string)=>{const {data:cl,error:ce}=await supabaseAdmin.from("worker_geo_events").update({decision:to}).eq("token",link.token).eq("eid",eid).eq("decision",held).select("eid");
           if(ce)throw ce;return (cl||[]).length>0};
-        // new logic switched off since the event, or identity unknown → no automatic resolution: left for the owner to check
-        if(g.mode==="off"||!storedSids.length||firstAt==null){await setDecision(`${ev}_needs_review`);return NextResponse.json({ok:true,review:true})}
-        // a held event that came WITH a position is resolved only by a strictly newer measurement (a repeat proves nothing)
-        const primaryFixAt=idr?.fix_at?Date.parse(idr.fix_at):null;
-        if(primaryFixAt!=null&&(next?.fixAt==null||next.fixAt<=primaryFixAt))return NextResponse.json({ok:true,supplemented:true,ignored:"position not newer than the event's own"});
-        const lc=legacyFixClass({fix:next,eventAt:firstAt,now:nowMs,windowMs:HOLD_MS,legacyRadius:RADIUS});
-        if(lc==="too_late"){await setDecision(`${ev}_needs_review`);return NextResponse.json({ok:true,review:true})}
-        if(ev==="exit"&&lc==="inside"){await setDecision("exit_ignored_inside_site");return NextResponse.json({ok:true,ignored:"exit while the phone is inside the site zone"})}
+        const result=resolveHeld({event:ev,mode:g.mode,firstAt,primaryFixAt:idr?.fix_at?Date.parse(idr.fix_at):null,
+          assigned:storedSids.length===requested.length&&idr?.domain===g.domain,fix:next,now:nowMs,legacyRadius:RADIUS});
+        if(result.action==="review"){await setDecision(ev+"_needs_review");return NextResponse.json({ok:true,review:true})}
+        if(result.action==="stale")return NextResponse.json({ok:true,supplemented:true,ignored:"position not newer than the event's own"});
+        if(result.action==="ignore_inside"){await setDecision("exit_ignored_inside_site");return NextResponse.json({ok:true,ignored:"exit while the phone is inside the site zone"})}
+        if(result.action!=="apply")return NextResponse.json({ok:true,supplemented:true});
         if(ev==="exit"){
           // came back before the position arrived (a later arrival was already received) → like a quick return: the shift stays open
-          const {data:back,error:be2}=await supabaseAdmin.from("worker_geo_events").select("eid").eq("token",link.token).eq("event","enter").gt("at",new Date(firstAt).toISOString()).limit(1);
+          const {data:back,error:be2}=await supabaseAdmin.from("worker_geo_events").select("eid").eq("token",link.token).eq("event","enter").gt("at",new Date(result.firstAt).toISOString()).limit(1);
           if(be2)return NextResponse.json({error:"try again"},{status:503});
           if((back||[]).length){await setDecision("exit_superseded_by_return");return NextResponse.json({ok:true,ignored:"returned before the exit was confirmed"})}
         }
-        const go=ev==="enter"?lc==="inside":lc==="outside";
-        if(go&&await setDecision(`${held}_resolving`)){resumed={kind:ev,firstAt,at:ev==="enter"?Math.max(firstAt,next!.fixAt!):firstAt,fix:next!,sids:storedSids};claimed={token:link.token,eid,from:held}}
+        if(await setDecision(held+"_resolving")){
+          resumed={kind:ev,firstAt:result.firstAt,at:result.at,fix:result.fix,sids:storedSids};
+          claimed={token:link.token,eid,from:held};
+        }
       }
       if(!resumed)return NextResponse.json({ok:true,supplemented:true});
       sids=resumed.sids;event=resumed.kind;
@@ -224,7 +222,13 @@ export async function POST(req:NextRequest){
           diag.decision=j?.ignored||(j?.started?"started":j?.rejoined?"rejoined":j?.hours!=null?"closed":j?.stale?"stale":j?.orphanExit?"orphan_exit":j?.error||"ok")}
         if(!saved&&diag.decision==="resolved"){const j:any=await r.clone().json().catch(()=>null);
           diag.decision=`${claimed?.from||"held"}_resolved_${j?.started?"started":j?.hours!=null?"closed":j?.ignored||j?.error||"ok"}`.slice(0,120)}
-        await supabaseAdmin.from("worker_geo_events").update(diag).eq("token",tgt.token).eq("eid",tgt.eid)}catch{}
+        const {error}=await supabaseAdmin.from("worker_geo_events").update(diag).eq("token",tgt.token).eq("eid",tgt.eid);
+        if(error)throw error;
+      }catch(err){
+        // An unresolved event is operational state: never acknowledge it if it cannot be found by reconciliation.
+        const decision=String(diag.decision);
+        if(HELD.includes(decision)||decision.endsWith("_needs_review"))throw err;
+      }
       if(saved)await writeV2(saved.token,saved.eid,v2fields);
       if(saved){const res=await supabaseAdmin.rpc("finish_geo_event",{p_token:saved.token,p_eid:saved.eid,p_ok:true});
         // успіх лише коли база явно підтвердила (true = рядок події справді позначено processed)
@@ -268,15 +272,18 @@ export async function POST(req:NextRequest){
 
     // Two-step transport is independent of the shadow classifier and the iOS radius.
     // A bare event from a new phone cannot safely be processed as a legacy event.
-    if(app.version&&!resumed&&(!isReliable(distFix,at,gs.params)||distFix.fixAt!>now+60_000)){
+    // GPS-1 phones in off mode send a complete distance sample in one request.
+    // Use legacy arrival tolerance only there. Bare two-step events still need review.
+    const limits=gs.mode==="off"&&event==="enter"?{...gs.params,maxAccM:MAX_ACC_M}:gs.params;
+    if(app.version&&!resumed&&(!isReliable(distFix,at,limits)||distFix.fixAt!>now+60_000)){
       const review=gs.mode==="off";
       diag.decision=event+(review?"_needs_review":"_awaiting_fix");
       diag.reason="new app: missing or unreliable position";
-      return done(NextResponse.json(review?{ok:true,review:true}:{ok:true,awaiting:true}));
+      return await done(NextResponse.json(review?{ok:true,review:true}:{ok:true,awaiting:true}));
     }
     if(resumed&&gs.mode==="off"){
       diag.decision=event+"_needs_review";
-      return done(NextResponse.json({ok:true,review:true}));
+      return await done(NextResponse.json({ok:true,review:true}));
     }
 
     if(event==="exit"){
@@ -341,7 +348,7 @@ export async function POST(req:NextRequest){
     // (the old app would not have fired there). It is held and resumed only by a newer position inside the old zone.
     if(!resumed&&legacyEnterGate({appRegionRadius:appRegion,legacyRadius:RADIUS,fix:distFix})==="defer"){
       diag.decision="deferred_outside_legacy";diag.reason=`new app region ${appRegion} m; ${distFix?`${distFix.dist} ± ${distFix.acc} m`:"no position"} is not clearly inside the old ${RADIUS} m zone`;
-      return done(NextResponse.json({ok:true,deferred:true}));
+      return await done(NextResponse.json({ok:true,deferred:true}));
     }
     if(!chk.ok){console.warn("geo enter rejected:",chk.reason);return done(NextResponse.json({error:"location does not match the site"},{status:422}))}
     // порядок подій: стара подія з офлайн-черги не закриває новішу зміну і не відкриває зміну «в минулому»
@@ -351,7 +358,7 @@ export async function POST(req:NextRequest){
     // A newer visit supersedes the candidate even when the supplement itself is newer still.
     if(resumed&&(open?Date.parse(open.start_at):Date.parse(lastAnyRows?.[0]?.end_at))>resumed.firstAt){
       diag.decision="enter_needs_review";
-      return done(NextResponse.json({ok:true,review:true}));
+      return await done(NextResponse.json({ok:true,review:true}));
     }
     const ed=enterDecision({at,sameSite:!!open&&sids.includes(open.sid),openStart:open?new Date(open.start_at).getTime():null,
       lastExitAny:(lastAnyRows||[])[0]?new Date((lastAnyRows as any[])[0].end_at).getTime():null,

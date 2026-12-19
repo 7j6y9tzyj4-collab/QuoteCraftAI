@@ -23,7 +23,7 @@ function world({migrated=true,settings=[],projects=1}={}){
   for(let i=0;i<projects;i++){const sid=i?`sid-${i}`:SID,addr=i?`${100+i} Test Street, Westmont`:ADDR;
     W.world.link.projects.push(sid);W.world.projects.push({sid,client:i?`C${i}`:"Sehar & Asad",project:"Bath",address:addr,days:[]});
     M.db.t.geo_cache.push({address:addr.trim().toLowerCase(),lat:SITE.lat+i*0.01,lng:SITE.lng})}
-  M.db.t.worker_links.push({token:TOKEN,geo_device:null,last_orphan_at:null});
+  M.db.t.worker_links.push({token:TOKEN,user_id:OWNER,worker:"Test",geo_device:null,last_orphan_at:null});
   if(migrated)for(const s of settings)M.db.t.geo_settings.push({user_id:OWNER,person:null,shadow_outer:false,...s});
 }
 const post=async body=>{const r=await R.POST(new NextRequest("http://x/api/worker-geo",{method:"POST",body:JSON.stringify({token:TOKEN,device:DEV,id:SID,...body})}));return {status:r.status,j:await r.json()}};
@@ -204,7 +204,7 @@ const OUTER=[{domain:"renovation",gps_mode:"shadow",shadow_outer:true}];
   const s1=await sup(ex,{dist:20,acc:5,fixAt:xAt+1000});
   eq([s1.j.ignored,shifts()[0].end_at??null,M.db.t.worker_inbox.length],["exit while the phone is inside the site zone",null,0],"#1 position 20 ± 5 m → no close, no hours");
   eq(evRow(ex.eid).decision_v2,"stay_inside","#1 new logic: the position became the event's first signal (inside)");
-  const s2=await sup(ex,{dist:900,acc:10,fixAt:xAt+5000});
+  await sup(ex,{dist:900,acc:10,fixAt:xAt+5000});
   eq([shifts()[0].end_at??null],[null],"#1 a later outside position does not re-open the resolved exit");
 }
 {
@@ -382,6 +382,73 @@ for(const fix of [{acc:120,fixAt:T0},{acc:5,fixAt:T0-121000}]){
   delete process.env.GEO_V2_MODE;
 }
 
+// Evening reconciliation is independent of the presence of an open shift.
+const cron=await import("../../app/api/cron/shifts/route.ts");
+const runCron=async()=>{
+  const prev=process.env.CRON_SECRET;
+  try{
+    process.env.CRON_SECRET="test-only-secret-for-cron";
+    const r=await cron.GET(new NextRequest("http://x/api/cron/shifts",{headers:{authorization:"Bearer "+process.env.CRON_SECRET}}));
+    return r.json();
+  }finally{if(prev==null)delete process.env.CRON_SECRET;else process.env.CRON_SECRET=prev}
+};
+const bare=()=>({event:"enter",eid:eid(),at:iso(T0),appVersion:"2.0.0"});
+for(const scenario of ["missing","poor","late","removed","interrupted","off","no migration","outer"]){
+  world({migrated:scenario!=="no migration",settings:scenario==="outer"?OUTER:[]});
+  if(scenario==="off")process.env.GEO_V2_MODE="off";
+  const e=scenario==="poor"?newEnter(40,80,T0):scenario==="outer"?newEnter(145,5,T0):bare();
+  await post(e);
+  const row=evRow(e.eid);
+  if(scenario==="late")await sup(e,{dist:20,acc:5,fixAt:T0+11*60e3});
+  if(scenario==="removed"){
+    W.world.link.projects=[];
+    const r=await sup(e,{dist:25,acc:5,fixAt:T0+60e3});
+    eq([r.status,r.j.review,row.decision],[200,true,"enter_needs_review"],"removed assignment requires review");
+  }
+  if(scenario==="interrupted"){
+    row.decision="enter_awaiting_fix_resolving";
+    await sup(e,{dist:20,acc:5,fixAt:T0+60000});
+  }
+  eq((await runCron()).reviews,0,"do not race an in-flight event: "+scenario);
+  row.created_at=iso(T0);
+  P.pushes.length=0;
+  eq((await runCron()).reviews,1,"evening reminder: "+scenario);
+  eq([P.pushes.length,P.pushes[0]?.to,shifts().length,M.db.t.worker_inbox.length],[1,"owner:"+OWNER,0,0],"one owner alert, no hours: "+scenario);
+  eq((await runCron()).reviews,0,"no duplicate after successful reminder: "+scenario);
+}
+{
+  world();const e=bare();await post(e);evRow(e.eid).created_at=iso(T0);
+  const visit=newEnter(20,5,T0+3*3600e3);await post(visit);
+  await post({...visit,eid:eid(),event:"exit",dist:500,at:iso(T0+4*3600e3),fixAt:T0+4*3600e3});
+  eq([shifts().length,shifts()[0].hours,(await runCron()).reviews],[1,1,1],"short closed visit cannot hide missing morning arrival");
+}
+{
+  world();const e=bare();await post(e);
+  await sup(e,{dist:30,acc:5,fixAt:T0+8*60e3});
+  evRow(e.eid).created_at=iso(T0);
+  eq([shifts()[0].start_at,(await runCron()).reviews],[iso(T0+8*60e3),0],"use measurement time, never network arrival or a bare trigger");
+}
+{
+  world({projects:22});process.env.GEO_V2_MODE="off";
+  const g=await get("&appVersion=2.0.0");
+  eq([g.delivery,g.regions.length,g.regions[0].radius],["with_fix",20,120],"off requests one complete payload with legacy regions");
+  const r=await post(newEnter(40,80,T0));
+  eq(r.j.started,true,"off still accepts a complete arrival at legacy accuracy");
+  const x=await post({...newEnter(500,5,T0+3600e3),event:"exit"});
+  eq(x.j.hours,1,"off still handles confirmed departures");
+}
+
+{
+  world();const e=bare();await post(e);
+  const row=evRow(e.eid);row.created_at=iso(T0);
+  row.reason="[review "+(Date.now()-180000)+"] retry after a stopped cron";
+  const prev=process.env.CRON_SECRET;
+  const results=await Promise.all([runCron(),runCron()]);
+  if(prev==null)delete process.env.CRON_SECRET;else process.env.CRON_SECRET=prev;
+  eq(results.reduce((n,r)=>n+r.reviews,0),1,"overlapping cron runs retry a stale claim once");
+  await sup(e,{dist:30,acc:5,fixAt:T0+60000});
+  eq(shifts().length,1,"review reminder does not consume a valid offline measurement");
+}
 // ---------- 11. no coordinates anywhere (every scenario above) ----------
 scanCoords();
 eq(coordLeaks,[],"no phone coordinates stored in any table, in any scenario");

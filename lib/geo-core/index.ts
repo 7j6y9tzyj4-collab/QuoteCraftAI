@@ -205,3 +205,30 @@ export function v2Diag(v: V2 | null, extra?: { app?: AppInfo; domain?: GeoDomain
   if (extra?.assignment) o.assignment_ref = extra.assignment;
   return o;
 }
+
+// Shared transport policy. The database claim and side effects belong to the caller.
+export const HELD = ["enter_awaiting_fix", "exit_awaiting_fix", "deferred_outside_legacy"];
+export const HOLD_MS = 10 * 60_000;
+export const REVIEW_DECISIONS = [
+  ...HELD, ...HELD.map(d => d + "_resolving"), "enter_needs_review", "exit_needs_review"
+];
+
+type Resolution = { action: "wait" | "review" | "ignore_inside" | "stale" }
+  | { action: "apply"; at: number; firstAt: number; fix: DistFix };
+
+export function resolveHeld(p: {
+  event: "enter" | "exit"; mode: GeoMode; assigned: boolean;
+  firstAt: number | null; primaryFixAt: number | null; fix: DistFix | null;
+  now: number; legacyRadius: number;
+}): Resolution {
+  const { firstAt, primaryFixAt, fix } = p;
+  if (p.mode === "off" || !p.assigned || firstAt == null || !Number.isFinite(firstAt)) return { action: "review" };
+  if (primaryFixAt != null && (fix?.fixAt == null || fix.fixAt <= primaryFixAt)) return { action: "stale" };
+  if (!fix || fix.fixAt == null) return { action: "wait" };
+  const evidence = legacyFixClass({ fix, eventAt: firstAt, now: p.now, windowMs: HOLD_MS, legacyRadius: p.legacyRadius });
+  if (evidence === "too_late") return { action: "review" };
+  if (p.event === "exit" && evidence === "inside") return { action: "ignore_inside" };
+  if (evidence !== (p.event === "enter" ? "inside" : "outside")) return { action: "wait" };
+  // A geofence wake-up alone cannot establish time on site. Network delay never moves fixAt.
+  return { action: "apply", firstAt, fix, at: p.event === "enter" ? Math.max(firstAt, fix.fixAt) : firstAt };
+}

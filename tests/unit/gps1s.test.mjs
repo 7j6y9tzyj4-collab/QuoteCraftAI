@@ -135,4 +135,15 @@ eq([d.domain,d.assignment_ref,d.app_version],["cleaning","job-1","2.0.0"],"domai
   ok(/\.eq\("decision",held\)/.test(r),"a held event is claimed by compare-and-set on its decision");
 }
 
+{
+  const ctx={event:"enter",mode:"shadow",assigned:true,firstAt:t0,primaryFixAt:null,now:t0+3600e3,legacyRadius:120,fix:f(30,5,8*60e3)};
+  eq(C.resolveHeld(ctx).at,t0+8*60e3,"bare entry is not proof of presence");
+  eq(C.resolveHeld({...ctx,assigned:false}).action,"review","removed assignment");
+  eq(C.resolveHeld({...ctx,mode:"off"}).action,"review","kill switch");
+  eq(C.resolveHeld({...ctx,fix:f(30,5,11*60e3)}).action,"review","outside time window");
+  eq(C.resolveHeld({...ctx,fix:f(30,80,60000)}).action,"wait","imprecise");
+  eq(C.resolveHeld({...ctx,event:"exit"}).action,"ignore_inside","exit on site");
+  eq(C.resolveHeld({...ctx,primaryFixAt:ctx.fix.fixAt}).action,"stale","duplicate fix");
+}
+
 console.log(`GPS-1s core: ${n} checks passed (R/R+50, 118 m cases, new-timestamp confirmation, silence ≠ exit, modes + kill switch, legacy guard, zones ≤ 18, old = new distance checks, portable core)`);
