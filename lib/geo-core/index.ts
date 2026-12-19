@@ -280,15 +280,19 @@ const exitStatus = (r: SelfEvent): "confirmed" | "possible" | "ignored" => {
   if (r.confirm_v2 === "departure_confirmed" || r.decision_v2 === "departure_candidate") return "confirmed";
   return "possible";   // no position, inaccurate, between R and R + 50
 };
-/** The owner's day from his events (any delivery order). Time between visits is never counted. A visit is credited only when its
- *  arrival AND its departure are confirmed; any doubt makes it a review visit (possible time shown, credited 0). Events that
- *  form no visit (a departure with nothing open, an arrival clearly outside) are listed separately. */
+/** The owner's day from his events (any delivery order). Time between visits is never counted.
+ *  Built from INTERVALS (one arrival → its departure). Each interval keeps its own reliability: an interval is credited only when
+ *  its arrival AND its departure are confirmed. A later confirmed arrival never confirms an earlier doubtful one (it starts a new
+ *  interval); a doubtful return or a doubtful departure is never merged into a confirmed interval. Only fully confirmed intervals of
+ *  the same site with a break under REJOIN_MIN are joined into one visit (the current short-break rule). Doubtful intervals stay on
+ *  review with their possible time. Events that form no interval (a departure with nothing open, an arrival outside) are listed. */
 export function selfVisits(rows: SelfEvent[]): SelfDay {
   const ev = rows.filter(r => r && (r.event === "enter" || r.event === "exit") && Number.isFinite(Date.parse(r.at)))
     .slice().sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
-  type V = { ref: string; s: number; e: number | null; breaks: number; okStart: boolean; okEnd: boolean; reasons: Set<string>; rejoined?: boolean };
-  const out: V[] = []; let open: V | null = null; const unconfirmed: UnconfirmedEvent[] = [];
+  type Seg = { ref: string; s: number; e: number | null; okStart: boolean; okEnd: boolean; reasons: Set<string> };
+  const segs: Seg[] = []; let open: Seg | null = null; const unconfirmed: UnconfirmedEvent[] = [];
   const note = (r: SelfEvent, reason: string) => unconfirmed.push({ event: r.event, at: new Date(Date.parse(r.at)).toISOString(), ref: String(r.assignment_ref || ""), reason });
+  const close = (o: Seg, at: number, ok: boolean, reason?: string) => { o.e = Math.max(o.s, at); o.okEnd = ok; if (!ok && reason) o.reasons.add(reason); };
   for (const r of ev) {
     const at = Date.parse(r.at); const ref = String(r.assignment_ref || "");
     if (r.event === "enter") {
@@ -297,29 +301,42 @@ export function selfVisits(rows: SelfEvent[]): SelfDay {
       if (st === "rejected") { note(r, "arrival outside the site zone"); continue; }
       const fx = r.fix_at ? Date.parse(r.fix_at) : NaN;
       const start = Number.isFinite(fx) && fx > at && fx - at < HOLD_MS ? fx : at;   // first reliable signal times the arrival
-      if (open && open.ref === ref) { if (st === "confirmed" && !open.okStart) { open.okStart = true; open.reasons.delete("arrival not confirmed"); } continue; }
-      if (open) { open.e = Math.max(open.s, start); open.okEnd = false; open.reasons.add("left without a departure event (arrived elsewhere)"); open = null; }
-      const last = out[out.length - 1];
-      if (last && last.ref === ref && last.e != null && start >= last.e && start - last.e < REJOIN_MIN * 60_000) {
-        last.breaks += start - last.e; last.e = null; last.rejoined = true; open = last; continue;   // short break: the same visit
+      const ok = st === "confirmed";
+      if (open && open.ref === ref) {
+        // already there: a further arrival changes nothing — unless the open interval is doubtful and this one is confirmed:
+        // then the doubtful part ends here (stays on review) and a NEW confirmed interval starts (never confirmed retroactively)
+        if (open.okStart || !ok) continue;
+        close(open, start, false, "a confirmed arrival came later — this part is not confirmed");
+        open = null;
       }
-      open = { ref, s: start, e: null, breaks: 0, okStart: st === "confirmed", okEnd: false, reasons: new Set(st === "confirmed" ? [] : ["arrival not confirmed"]) };
-      out.push(open);
+      if (open) { close(open, start, false, "left without a departure event (arrived elsewhere)"); open = null; }
+      open = { ref, s: start, e: null, okStart: ok, okEnd: false, reasons: new Set(ok ? [] : ["arrival not confirmed"]) };
+      segs.push(open);
     } else {
       const st = exitStatus(r);
       if (st === "ignored") continue;
       if (!open || (ref && !ref.split(",").some(x => open!.ref.split(",").includes(x)))) { note(r, "departure with no visit open"); continue; }
-      open.e = Math.max(open.s, at); open.okEnd = st === "confirmed";
-      if (st !== "confirmed") open.reasons.add("departure not confirmed"); else open.reasons.delete("departure not confirmed");
+      close(open, at, st === "confirmed", "departure not confirmed");
       open = null;
     }
+  }
+  // join only fully confirmed intervals of the same site whose break is under REJOIN_MIN (the current short-break rule)
+  type V = { ref: string; s: number; e: number | null; breaks: number; ok: boolean; reasons: Set<string>; rejoined?: boolean };
+  const out: V[] = [];
+  for (const g of segs) {
+    const full = g.okStart && g.okEnd && g.e != null;
+    const last = out[out.length - 1];
+    if (full && last && last.ok && last.ref === g.ref && last.e != null && g.s >= last.e && g.s - last.e < REJOIN_MIN * 60_000) {
+      last.breaks += g.s - last.e; last.e = g.e; last.rejoined = true; continue;
+    }
+    out.push({ ref: g.ref, s: g.s, e: g.e, breaks: 0, ok: full, reasons: new Set(g.reasons) });
   }
   const visits: SelfVisit[] = out.map(v => {
     const span = v.e == null ? 0 : v.e - v.s; const presence = Math.max(0, span - v.breaks);
     const reasons = new Set(v.reasons); if (v.e == null) reasons.add("still open (no departure)");
     const multi = v.ref.includes(",");
     if (multi) reasons.add("several projects at this address — pick one");
-    const ok = v.okStart && v.okEnd && v.e != null && !multi;
+    const ok = v.ok && v.e != null && !multi;
     const hours = creditHours(span);
     return { ref: v.ref, start: new Date(v.s).toISOString(), end: v.e == null ? null : new Date(v.e).toISOString(), status: ok ? "confirmed" : "review",
       presenceMin: Math.round(presence / 60_000), breakMin: Math.round(v.breaks / 60_000), credited: ok ? hours : 0, possibleCredited: ok ? 0 : hours,

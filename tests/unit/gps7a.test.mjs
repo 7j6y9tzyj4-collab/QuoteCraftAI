@@ -39,7 +39,30 @@ const ev=(event,at,ref="sid-A",dv,cv)=>({event,at,assignment_ref:ref,decision_v2
   for(const dv of ["uncertain_exit","exit_unverified",null])
     eq(G.selfVisits([ev("enter",ct(D,"07:50")),ev("exit",ct(D,"09:50"),"sid-A",dv)]).visits[0].status,"review",`exit ${dv??"without a decision"} → review`);
   const late=G.selfVisits([ev("enter",ct(D,"07:50"),"sid-A","possible_arrival",null),ev("enter",ct(D,"07:55")),ev("exit",ct(D,"09:50"))]);
-  eq([late.visits.length,late.visits[0].status,late.visits[0].start],[1,"confirmed",ct(D,"07:50")],"a later confirmed arrival on the same site confirms the visit (first signal keeps the time)");
+  eq(late.visits.map(v=>[v.status,v.start,v.end,v.credited,v.possibleCredited]),[["review",ct(D,"07:50"),ct(D,"07:55"),0,0],["confirmed",ct(D,"07:55"),ct(D,"09:50"),2,0]],"a later confirmed arrival starts a NEW confirmed interval; the doubtful 5 min stay on review");
+}
+
+// ---------- GPT review of 56ab0e2: each interval keeps its own reliability ----------
+{
+  const D="2026-12-24";
+  // 1) doubtful arrival, then a new independent confirmed arrival → only the confirmed part is credited
+  const s1=G.selfVisits([ev("enter",ct(D,"07:50"),"sid-A","possible_arrival","not_confirmed"),ev("enter",ct(D,"09:50")),ev("exit",ct(D,"11:50"))]);
+  eq(s1.visits.map(v=>[v.status,v.start,v.end,v.credited,v.possibleCredited]),[["review",ct(D,"07:50"),ct(D,"09:50"),0,2],["confirmed",ct(D,"09:50"),ct(D,"11:50"),2,0]],"S1: 7:50–9:50 on review, 9:50–11:50 confirmed");
+  eq([s1.confirmed.credited,s1.review.possibleCredited],[2,2],"S1: 2 confirmed hours (not 4) + 2 possible on review");
+  // 2) confirmed visit, doubtful return within 15 min → the confirmed visit is not extended
+  const s2=G.selfVisits([ev("enter",ct(D,"07:50")),ev("exit",ct(D,"09:50")),ev("enter",ct(D,"10:05"),"sid-A","possible_arrival","not_confirmed"),ev("exit",ct(D,"11:50"))]);
+  eq(s2.visits.map(v=>[v.status,v.start,v.end,v.credited,v.possibleCredited,v.breakMin]),[["confirmed",ct(D,"07:50"),ct(D,"09:50"),2,0,0],["review",ct(D,"10:05"),ct(D,"11:50"),0,1.75,0]],"S2: confirmed 7:50–9:50 = 2; the doubtful return 10:05–11:50 stays on review, not merged");
+  eq([s2.confirmed.credited,s2.confirmed.breakMin],[2,0],"S2: no short break invented");
+  // 3) doubtful exit, confirmed return 15 min later → the doubtful departure is not erased by the later confirmed exit
+  const s3=G.selfVisits([ev("enter",ct(D,"07:50")),ev("exit",ct(D,"09:50"),"sid-A","exit_unverified"),ev("enter",ct(D,"10:05")),ev("exit",ct(D,"11:50"))]);
+  eq(s3.visits.map(v=>[v.status,v.start,v.end,v.credited,v.possibleCredited,v.breakMin]),[["review",ct(D,"07:50"),ct(D,"09:50"),0,2,0],["confirmed",ct(D,"10:05"),ct(D,"11:50"),1.75,0,0]],"S3: 7:50–9:50 on review (departure not confirmed), 10:05–11:50 confirmed");
+  eq([s3.confirmed.credited,s3.review.possibleCredited],[1.75,2],"S3: 1.75 confirmed + 2 possible");
+  // the short-break rule still joins FULLY confirmed intervals
+  const ok=G.selfVisits([ev("enter",ct(D,"07:50")),ev("exit",ct(D,"09:50")),ev("enter",ct(D,"10:05")),ev("exit",ct(D,"11:50"))]);
+  eq(ok.visits.map(v=>[v.status,v.presenceMin,v.breakMin,v.credited]),[["confirmed",225,15,4]],"all confirmed: one visit, presence 3 h 45, break 15, credited 4 (current rule)");
+  // a doubtful interval between two confirmed ones splits them: no join across doubt
+  const mid=G.selfVisits([ev("enter",ct(D,"07:50")),ev("exit",ct(D,"09:00")),ev("enter",ct(D,"09:05"),"sid-A","possible_arrival",null),ev("exit",ct(D,"09:10")),ev("enter",ct(D,"09:15")),ev("exit",ct(D,"10:00"))]);
+  eq(mid.visits.map(v=>v.status),["confirmed","review","confirmed"],"no join across a doubtful interval");
 }
 // ---------- 2. return within 20 min — the result does not depend on when the site synced ----------
 {

@@ -222,6 +222,20 @@ const dayOf=t=>new Date(t).toLocaleDateString("sv-SE",{timeZone:"America/Chicago
   eq([v.visits.map(r=>r.status),v.confirmed.credited,v.unconfirmedEvents.map(e=>e.reason)],[["review"],0,["departure with no visit open"]],"no dwell confirmation → review; stray exit listed separately");
 }
 
+{
+  // GPT review of 56ab0e2 — the three scenarios on the real route: each interval keeps its own reliability
+  const run=async steps=>{world();const D=dayStart();for(const [t,ev,dist,o] of steps)await two(ev,D+t*MIN,dist,o||{});return (await visits("jwt:"+OWNER,dayOf(D))).j};
+  const pick=v=>v.visits.map(x=>[x.status,x.presenceMin,x.credited,x.possibleCredited,x.breakMin]);
+  const s1=await run([[0,"enter",118,{dwell:600}],[120,"enter",20,{dwell:15}],[240,"exit",600]]);
+  eq(pick(s1),[["review",120,0,2,0],["confirmed",120,2,0,0]],"S1: doubtful 7:50 arrival on review; the new confirmed 9:50 arrival credits 2 h, not 4");
+  const s2=await run([[0,"enter",20,{dwell:15}],[120,"exit",600],[135,"enter",118,{dwell:600}],[240,"exit",600]]);
+  eq(pick(s2),[["confirmed",120,2,0,0],["review",105,0,1.75,0]],"S2: a doubtful return does not extend the confirmed visit");
+  const s3=await run([[0,"enter",20,{dwell:15}],[120,"exit",null,{fixDt:null}],[135,"enter",20,{dwell:15}],[240,"exit",600]]);
+  eq(pick(s3),[["review",120,0,2,0],["confirmed",105,1.75,0,0]],"S3: the later confirmed exit does not erase the earlier doubtful departure");
+  const all=await run([[0,"enter",20,{dwell:15}],[120,"exit",600],[135,"enter",20,{dwell:15}],[240,"exit",600]]);
+  eq(pick(all),[["confirmed",225,4,0,15]],"all confirmed: the short-break rule still joins them (credited 4, break 15 min)");
+}
+
 // ================= 6b. owner sites: every project at an address; a read error is retried, never a lost event =================
 {
   const OS=await import("../../lib/ownerSites.ts");
