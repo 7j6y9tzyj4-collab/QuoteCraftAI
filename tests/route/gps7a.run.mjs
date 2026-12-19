@@ -23,7 +23,7 @@ function scanCoords(){for(const [t,rows] of Object.entries(M.db.t))if(t!=="geo_c
   if(/(^|_)(lat|lng|latitude|longitude)$/.test(k)&&!/^site_/.test(k)&&v!=null)coordLeaks.push(`${t}.${k}`)}
 /** a world with the owner's self link (or a helper link) and two owner sites A, B */
 function world({link="self",migrated=true,gps7a=migrated,settings=[]}={}){
-  scanCoords();M.reset(migrated,gps7a);P.pushes.length=0;P.pushCtl.result=1;P.pushCtl.fail=false;delete process.env.GEO_V2_MODE;
+  scanCoords();M.reset(migrated,gps7a);W.world.ownerFail=false;M.faults.select=null;P.pushes.length=0;P.pushCtl.result=1;P.pushCtl.fail=false;delete process.env.GEO_V2_MODE;
   const sites=[["sid-A","Client A","101 Alpha Street, Westmont"],["sid-B","Client B","202 Beta Street, Westmont"]];
   W.world.ownerProjects=sites.map(([sid,client,address])=>({sid,client,project:"",address,days:[]}));W.world.ownerToday=[{sid:"sid-A"}];
   W.world.projects=sites.map(([sid,client,address])=>({sid,client,project:"Bath",address,days:[]}));W.world.today=[];
@@ -41,10 +41,12 @@ const DEV="device-ownerphone-0001";
 const post=async(body,token=SELF)=>{const r=await R.POST(new NextRequest("http://x/api/worker-geo",{method:"POST",body:JSON.stringify({token,device:DEV,id:"sid-A",appVersion:"1.0.0-gps1",...body})}));return {status:r.status,j:await r.json()}};
 const get=async(q,token=SELF)=>{const r=await R.GET(new NextRequest(`http://x/api/worker-geo?token=${token}${q||""}`));return {status:r.status,j:await r.json()}};
 /** a two-step event: bare event, then its first position (supplement) */
-async function two(event,at,dist,{id="sid-A",acc=8,token=SELF,fixDt=5000}={}){
+async function two(event,at,dist,{id="sid-A",acc=8,token=SELF,fixDt=5000,dwell=null}={}){
   const e=eid();
   const a=await post({event,eid:e,at:iso(at),firedAt:at,id},token);
   const b=fixDt==null?null:await post({event,eid:e,id,supplement:true,dist,acc,fixAt:at+fixDt},token);
+  // the phone's second, independent measurement after the dwell time (confirms an arrival)
+  if(dwell!=null)await post({event,eid:e,id,supplement:true,dist:dwell,acc:8,fixAt:at+4*MIN},token);
   return {e,a,b};
 }
 const none=()=>({shifts:M.db.t.worker_shifts.length,inbox:M.db.t.worker_inbox.length,gaps:M.db.t.worker_gaps.length});
@@ -165,27 +167,97 @@ const linkReq=jwt=>LINK.POST(new NextRequest("http://x/api/owner-geo/link",{meth
 
 // ================= 6. /api/owner-geo/visits (test intervals, read only) =================
 const visits=async(jwt,day)=>{const r=await VIS.GET(new NextRequest(`http://x/api/owner-geo/visits?day=${day}`,{headers:jwt?{authorization:"Bearer "+jwt}:{}}));return {status:r.status,j:await r.json()}};
+const dayStart=()=>Date.parse(new Date(NOW-30*H).toLocaleDateString("sv-SE",{timeZone:"America/Chicago"})+"T13:50:00Z");   // 7:50 Chicago (winter)
+const dayOf=t=>new Date(t).toLocaleDateString("sv-SE",{timeZone:"America/Chicago"});
 {
   world();
-  // one day, two visits with a long break, one short break inside the first visit
-  const D=Date.parse(new Date(NOW-30*H).toLocaleDateString("sv-SE",{timeZone:"America/Chicago"})+"T13:50:00Z");   // 7:50 Chicago (winter)
-  await two("enter",D,20);
+  // one day: a confirmed visit with a short break, then a confirmed visit at B
+  const D=dayStart();
+  await two("enter",D,20,{dwell:15});
   await two("exit",D+250*MIN,600);                    // 12:00
-  await two("enter",D+265*MIN,15);                    // 12:15 — back within 20 min → same visit
+  await two("enter",D+265*MIN,15,{dwell:15});         // 12:15 — back within 20 min → same visit
   await two("exit",D+490*MIN,600);                    // 16:00
-  await two("enter",D+601*MIN,30,{id:"sid-B"});       // 17:51 at B
+  await two("enter",D+601*MIN,30,{id:"sid-B",dwell:20});   // 17:51 at B
   await two("exit",D+625*MIN,600,{id:"sid-B"});       // 18:15
+  ok(M.db.t.worker_geo_events.filter(e=>e.event==="enter").every(e=>e.confirm_v2==="arrival_confirmed"),"the dwell measurement confirms each arrival on the real route");
   const before=JSON.stringify(M.db.t);
-  const day=new Date(D).toLocaleDateString("sv-SE",{timeZone:"America/Chicago"});
-  const v=await visits("jwt:"+OWNER,day);
+  const v=await visits("jwt:"+OWNER,dayOf(D));
   eq([v.status,v.j.test,v.j.visits.length],[200,true,2],"two visits that day");
-  eq(v.j.visits.map(x=>[x.ref,x.presenceMin,x.credited,!!x.rejoined]),[["sid-A",490,8.25,true],["sid-B",24,0.5,false]],"visit 1 = 7:50–16:00 (short break kept), visit 2 = 17:51–18:15");
-  eq([v.j.presenceMin,v.j.credited],[514,8.75],"presence and credited shown separately; time between visits not counted");
+  eq(v.j.visits.map(x=>[x.ref,x.status,x.presenceMin,x.breakMin,x.credited,!!x.rejoined]),[["sid-A","confirmed",475,15,8.25,true],["sid-B","confirmed",24,0,0.5,false]],"visit 1 = 7:50–16:00 (presence 7 h 55 min + 15 min short break, credited 8.25), visit 2 = 17:51–18:15");
+  eq([v.j.confirmed.presenceMin,v.j.confirmed.breakMin,v.j.confirmed.credited,v.j.review.visits],[499,15,8.75,0],"presence, short breaks and credited shown separately; time between visits not counted");
   eq(JSON.stringify(M.db.t),before,"read only: nothing written");
   eq(none(),{shifts:0,inbox:0,gaps:0},"still nothing in shifts / inbox / breaks");
-  eq((await visits(null,day)).status,401,"no sign-in → 401");
-  eq((await visits("jwt:"+OTHER,day)).j.visits,[],"another account sees nothing of the owner's");
+  eq((await visits(null,dayOf(D))).status,401,"no sign-in → 401");
+  eq((await visits("jwt:"+OTHER,dayOf(D))).j.visits,[],"another account sees nothing of the owner's");
   eq((await visits("jwt:"+OWNER,"19-12-2026")).status,400,"bad day → 400");
+}
+{
+  // GPT 1: arrival at 118 m (possible), second position 600 m (not confirmed), exit at 600 m → review only
+  world();const D=dayStart();
+  await two("enter",D,118,{dwell:600});
+  await two("exit",D+120*MIN,600);
+  const e=M.db.t.worker_geo_events.find(x=>x.event==="enter");
+  eq([e.decision_v2,e.confirm_v2],["possible_arrival","not_confirmed"],"GPT 1 reproduced on the real route");
+  const v=(await visits("jwt:"+OWNER,dayOf(D))).j;
+  eq(v.visits.map(x=>[x.status,x.presenceMin,x.credited,x.possibleCredited]),[["review",120,0,2]],"GPT 1: possible 2 h for review, credited 0");
+  eq([v.confirmed.credited,v.review.possibleCredited],[0,2],"GPT 1: confirmed 0 · on review 2");
+}
+{
+  // GPT 2: confirmed arrival at 20 m, exit without any position → review only
+  world();const D=dayStart();
+  await two("enter",D,20,{dwell:15});
+  await two("exit",D+120*MIN,null,{fixDt:null});
+  const x=M.db.t.worker_geo_events.find(r=>r.event==="exit");
+  eq(x.decision_v2,"exit_unverified","GPT 2 reproduced on the real route");
+  const v=(await visits("jwt:"+OWNER,dayOf(D))).j;
+  eq(v.visits.map(r=>[r.status,r.presenceMin,r.credited,r.possibleCredited,r.reasons]),[["review",120,0,2,["departure not confirmed"]]],"GPT 2: possible 2 h for review, credited 0");
+}
+{
+  // an arrival whose dwell measurement never came → review; an exit with nothing open → unconfirmed event
+  world();const D=dayStart();
+  await two("exit",D-60*MIN,600);
+  await two("enter",D,20);
+  await two("exit",D+60*MIN,600);
+  const v=(await visits("jwt:"+OWNER,dayOf(D))).j;
+  eq([v.visits.map(r=>r.status),v.confirmed.credited,v.unconfirmedEvents.map(e=>e.reason)],[["review"],0,["departure with no visit open"]],"no dwell confirmation → review; stray exit listed separately");
+}
+
+// ================= 6b. owner sites: every project at an address; a read error is retried, never a lost event =================
+{
+  const OS=await import("../../lib/ownerSites.ts");
+  world();
+  const today=new Date().toLocaleDateString("sv-SE",{timeZone:"America/Chicago"});
+  M.db.t.user_statements=[{user_id:OWNER,statements:[
+    {id:"p1",client:"Sehar",project:"Master bath",address:"1 Same Street, Westmont",status:"active",labor:[],receipts:[],payments:[]},
+    {id:"p2",client:"Sehar",project:"Kitchen",address:"1 same street, westmont",status:"active",labor:[],receipts:[],payments:[]},
+    {id:"p3",client:"Other",project:"Bath",address:"9 Other Street, Westmont",status:"active",labor:[],receipts:[],payments:[]}]}];
+  M.db.t.user_clients=[];M.db.t.user_settings=[{user_id:OWNER,schedule:{jobs:[{sid:"p2",client:"Sehar",start:today,days:1}]}}];
+  const sites=await OS.ownerSites(OWNER);
+  const same=sites.find(x=>x.address.toLowerCase().startsWith("1 same"));
+  eq(same?.sids,["p1","p2"],"two projects at one address (both scheduled today) → both listed for the owner's GPS (the visit then asks which one)");
+  const z=OS.ownerZoneProjects(sites);
+  eq(z.projects.filter(p=>p.address===same.address).map(p=>p.sid),["p1","p2"],"the owner's GPS view lists every project at the address (one zone, both ids)");
+  eq(same.sid,"p1","the reminders keep their one project (old rule: the first one scheduled today) — unchanged");
+  for(const t of ["user_statements","user_clients","user_settings"]){
+    M.faults.select=tb=>tb===t;
+    let threw=false;try{await OS.ownerSites(OWNER)}catch{threw=true}
+    ok(threw,`${t} read error → throws (never "no sites")`);
+  }
+  M.faults.select=null;
+}
+{
+  // on the GPS route: a temporary read error → 5xx, the event is NOT consumed; the phone's retry with the same eid is processed
+  world();W.world.ownerFail=true;
+  const e=eid();
+  const r1=await post({event:"enter",eid:e,at:iso(T0),firedAt:T0});
+  ok(r1.status>=500,`site list unreadable → ${r1.status} (retry), not 400 bad event`);
+  eq(M.db.t.worker_geo_events.length,0,"nothing claimed, the eid stays free");
+  W.world.ownerFail=false;
+  const r2=await post({event:"enter",eid:e,at:iso(T0),firedAt:T0});
+  eq([r2.status,r2.j.shadow,M.db.t.worker_geo_events.length],[200,true,1],"retry with the same eid → processed once");
+  W.world.ownerFail=true;
+  eq((await get("&appVersion=1.0.0-gps1").catch(()=>({status:500}))).status>=500,true,"zones: read error → 5xx, not an empty zone list");
+  W.world.ownerFail=false;
 }
 
 // ================= 7. before the GPS-7a migration: helpers exactly as before =================

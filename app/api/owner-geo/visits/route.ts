@@ -17,7 +17,7 @@ export async function GET(req:NextRequest){
     const {data:links,error:le}=await supabaseAdmin.from("worker_links").select("token").eq("user_id",uid).eq("self",true);
     if(le)return NextResponse.json({error:"not available"},{status:404});
     const tokens=((links||[]) as {token:string}[]).map(l=>l.token);
-    if(!tokens.length)return NextResponse.json({day,visits:[],presenceMin:0,credited:0,orphanExits:0,test:true});
+    if(!tokens.length)return NextResponse.json({day,...selfVisits([]),test:true});
     // a Chicago day is at most 25 h: read a 2-day window and keep the day's events
     const from=new Date(Date.parse(day+"T00:00:00Z")-12*3600e3).toISOString(),to=new Date(Date.parse(day+"T00:00:00Z")+36*3600e3).toISOString();
     const {data:rows,error}=await supabaseAdmin.from("worker_geo_events").select("event,at,decision_v2,confirm_v2,fix_at,assignment_ref")

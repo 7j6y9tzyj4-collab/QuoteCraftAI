@@ -8,26 +8,48 @@ let n=0;const eq=(a,b,m)=>{assert.deepEqual(a,b,m);n++};const ok=(c,m)=>{assert.
 
 // Chicago in December = UTC-6
 const ct=(d,hm)=>new Date(`${d}T${hm}:00-06:00`).toISOString();
-const ev=(event,at,ref="sid-A",dv)=>({event,at,assignment_ref:ref,decision_v2:dv??(event==="enter"?"arrival_candidate":"departure_candidate")});
+/** defaults = a fully confirmed event (arrival confirmed by the second position after the dwell; departure outside R + 50) */
+const ev=(event,at,ref="sid-A",dv,cv)=>({event,at,assignment_ref:ref,decision_v2:dv!==undefined?dv:(event==="enter"?"arrival_candidate":"departure_candidate"),
+  confirm_v2:cv!==undefined?cv:(event==="enter"&&dv===undefined?"arrival_confirmed":null)});
 
 // ---------- 6. THE main regression: 18 December ----------
 {
   const r=G.selfVisits([ev("enter",ct("2026-12-18","07:50")),ev("exit",ct("2026-12-18","15:30")),ev("enter",ct("2026-12-18","17:51")),ev("exit",ct("2026-12-18","18:15"))]);
-  eq(r.visits.map(v=>[v.start,v.end,v.presenceMin,v.credited]),[[ct("2026-12-18","07:50"),ct("2026-12-18","15:30"),460,7.75],[ct("2026-12-18","17:51"),ct("2026-12-18","18:15"),24,0.5]],"18.12: two separate visits, each credited by the current rounding");
-  eq(r.presenceMin,484,"18.12: actual presence 484 min = 8 h 04 min");
-  eq(`${Math.floor(r.presenceMin/60)} год ${String(r.presenceMin%60).padStart(2,"0")} хв`,"8 год 04 хв","shown as 8 год 04 хв");
-  eq(r.credited,8.25,"18.12: credited hours shown separately (7.75 + 0.5)");
-  ok(!r.visits.some(v=>v.rejoined),"15:30–17:51 is not a short break: time between visits NOT included");
+  eq(r.visits.map(v=>[v.start,v.end,v.status,v.presenceMin,v.credited]),[[ct("2026-12-18","07:50"),ct("2026-12-18","15:30"),"confirmed",460,7.75],[ct("2026-12-18","17:51"),ct("2026-12-18","18:15"),"confirmed",24,0.5]],"18.12: two separate confirmed visits, each credited by the current rounding");
+  eq(r.confirmed.presenceMin,484,"18.12: actual presence 484 min = 8 h 04 min");
+  eq(`${Math.floor(r.confirmed.presenceMin/60)} год ${String(r.confirmed.presenceMin%60).padStart(2,"0")} хв`,"8 год 04 хв","shown as 8 год 04 хв");
+  eq(r.confirmed.credited,8.25,"18.12: credited hours shown separately (7.75 + 0.5)");
+  ok(!r.visits.some(v=>v.rejoined)&&r.confirmed.breakMin===0,"15:30–17:51 is not a short break: time between visits NOT included");
+  eq([r.review,r.unconfirmedEvents],[{visits:0,presenceMin:0,possibleCredited:0},[]],"nothing to review");
 }
 
+// ---------- GPT review of b164dff: doubtful arrival / departure never credit hours ----------
+{
+  const D="2026-12-23";
+  const a=G.selfVisits([ev("enter",ct(D,"07:50"),"sid-A","possible_arrival","not_confirmed"),ev("exit",ct(D,"09:50"))]);
+  eq(a.visits.map(v=>[v.status,v.presenceMin,v.credited,v.possibleCredited,v.reasons]),[["review",120,0,2,["arrival not confirmed"]]],"1) 118 m arrival, second position 600 m (not_confirmed) → review: possible 2 h, credited 0");
+  eq([a.confirmed.credited,a.review.possibleCredited,a.review.presenceMin],[0,2,120],"1) confirmed 0 · possible 2 h on review");
+  const b=G.selfVisits([ev("enter",ct(D,"07:50")),ev("exit",ct(D,"09:50"),"sid-A","exit_unverified")]);
+  eq(b.visits.map(v=>[v.status,v.presenceMin,v.credited,v.possibleCredited,v.reasons]),[["review",120,0,2,["departure not confirmed"]]],"2) exit without a position → review: possible 2 h, credited 0");
+  eq(b.confirmed,{visits:0,presenceMin:0,breakMin:0,credited:0},"2) nothing confirmed");
+  const c=G.selfVisits([ev("enter",ct(D,"07:50"),"sid-A","arrival_candidate",null),ev("exit",ct(D,"09:50"))]);
+  eq([c.visits[0].status,c.confirmed.credited],["review",0],"arrival inside R but its second (dwell) position never came → review, not credited");
+  for(const cv of ["needs_manual","stale_second_fix","new_candidate","not_confirmed"])
+    eq(G.selfVisits([ev("enter",ct(D,"07:50")),{...ev("exit",ct(D,"09:50")),confirm_v2:cv}]).confirmed.credited,0,`exit with a negative check (${cv}) → not credited`);
+  for(const dv of ["uncertain_exit","exit_unverified",null])
+    eq(G.selfVisits([ev("enter",ct(D,"07:50")),ev("exit",ct(D,"09:50"),"sid-A",dv)]).visits[0].status,"review",`exit ${dv??"without a decision"} → review`);
+  const late=G.selfVisits([ev("enter",ct(D,"07:50"),"sid-A","possible_arrival",null),ev("enter",ct(D,"07:55")),ev("exit",ct(D,"09:50"))]);
+  eq([late.visits.length,late.visits[0].status,late.visits[0].start],[1,"confirmed",ct(D,"07:50")],"a later confirmed arrival on the same site confirms the visit (first signal keeps the time)");
+}
 // ---------- 2. return within 20 min — the result does not depend on when the site synced ----------
 {
   const D="2026-12-21";
   const all=[ev("enter",ct(D,"07:50")),ev("exit",ct(D,"12:00")),ev("enter",ct(D,"12:15")),ev("exit",ct(D,"16:00"))];
   const at1205=G.selfVisits(all.slice(0,2)),at1630=G.selfVisits(all);
-  eq([at1205.visits.length,at1205.credited],[1,4.25],"12:05 sync: the first part 7:50–12:00 = 4.25 (credited so far)");
-  eq(at1630.visits.map(v=>[v.presenceMin,v.credited,v.rejoined]),[[490,8.25,true]],"16:30: one visit 7:50–16:00 = 8.25 (break under 20 min continues the visit)");
-  eq(G.selfVisits(all.slice().reverse()).credited,8.25,"order of delivery does not matter");
+  eq([at1205.visits.length,at1205.confirmed.credited],[1,4.25],"12:05 sync: the first part 7:50–12:00 = 4.25 (credited so far)");
+  eq(at1630.visits.map(v=>[v.presenceMin,v.breakMin,v.credited,v.rejoined]),[[475,15,8.25,true]],"16:30: one visit 7:50–16:00 — actual presence 7 h 55 min, short break 15 min, credited 8.25 (the current rule counts a short break)");
+  eq([at1630.confirmed.presenceMin,at1630.confirmed.breakMin,at1630.confirmed.credited],[475,15,8.25],"presence and credited are separate numbers, the short break shown");
+  eq(G.selfVisits(all.slice().reverse()).confirmed.credited,8.25,"order of delivery does not matter");
   // a credit system that already booked the first part: only the difference is added → the same total
   const cont=G.continuationHours(Date.parse(ct(D,"16:00"))-Date.parse(ct(D,"07:50")),4.25);
   eq([cont,4.25+cont],[4,8.25],"synced before the return: 4.25 + continuation 4.0 = 8.25 — no double, same as one visit");
@@ -35,6 +57,7 @@ const ev=(event,at,ref="sid-A",dv)=>({event,at,assignment_ref:ref,decision_v2:dv
   eq(G.continuationHours(30*60e3,4.25),0,"never negative");
   const late=G.selfVisits([ev("enter",ct(D,"07:50")),ev("exit",ct(D,"12:00")),ev("enter",ct(D,"12:20")),ev("exit",ct(D,"16:00"))]);
   eq(late.visits.map(v=>v.presenceMin),[250,220],"break of exactly 20 min → two visits (the current rule: rejoin only under 20 min)");
+  eq(late.confirmed.breakMin,0,"time between two visits is not a break inside a visit");
 }
 
 // ---------- credited hours = the helpers' existing rule ----------
@@ -52,22 +75,22 @@ const ev=(event,at,ref="sid-A",dv)=>({event,at,assignment_ref:ref,decision_v2:dv
   const D="2026-12-22";
   const r=G.selfVisits([
     ev("exit",ct(D,"06:00")),                                         // exit with nothing open
-    ev("enter",ct(D,"07:00"),"sid-A","ignore_outside"),               // arrival farther than R+50 → ignored
+    ev("enter",ct(D,"07:00"),"sid-A","ignore_outside",null),          // arrival farther than R+50 → not a visit
     ev("enter",ct(D,"07:30")),ev("enter",ct(D,"07:40")),              // second arrival while there → ignored
     ev("exit",ct(D,"09:00"),"sid-A","stay_inside"),                   // drift inside the zone → ignored
-    ev("enter",ct(D,"10:00"),"sid-B"),                                // moved to B without an exit → A ends 10:00
-    ev("exit",ct(D,"10:05"),"sid-B","exit_unverified"),               // B: unconfirmed exit, 5 min
-    ev("enter",ct(D,"13:00"),"sid-C","arrival_unverified"),           // C: arrival without a usable position, still open
+    ev("enter",ct(D,"10:00"),"sid-B"),                                // moved to B without an exit → A ends 10:00, departure unconfirmed
+    ev("exit",ct(D,"10:05"),"sid-B"),                                 // B: 5 min
+    ev("enter",ct(D,"13:00"),"sid-C","arrival_unverified",null),      // C: arrival without a usable position, still open
   ]);
-  eq(r.orphanExits,1,"exit with no open visit counted, no visit invented");
-  eq(r.visits.map(v=>[v.ref,v.presenceMin,v.credited]),[["sid-A",150,2.5],["sid-B",5,0],["sid-C",0,0]],"A 7:30–10:00; B 5 min not credited; C open");
-  ok(r.visits[1].short&&r.visits[1].doubtfulEnd,"short + unconfirmed exit flagged");
-  ok(r.visits[2].open&&r.visits[2].unverifiedStart&&r.visits[2].end===null,"open visit: no end, no credit, flagged");
-  const fx=G.selfVisits([{event:"enter",at:ct(D,"07:00"),fix_at:ct(D,"07:00").replace(":00.000Z",":40.000Z"),assignment_ref:"sid-A",decision_v2:"arrival_candidate"},ev("exit",ct(D,"08:00"))]);
+  eq(r.unconfirmedEvents.map(e=>e.reason),["departure with no visit open","arrival outside the site zone"],"events that form no visit are listed separately");
+  eq(r.visits.map(v=>[v.ref,v.status,v.presenceMin,v.credited,v.possibleCredited]),[["sid-A","review",150,0,2.5],["sid-B","confirmed",5,0,0],["sid-C","review",0,0,0]],"A: no exit → review (possible 2.5 h); B 5 min confirmed but under 10 min → 0; C open");
+  ok(r.visits[1].short&&r.visits[2].open&&r.visits[2].end===null,"short / open flagged");
+  ok(r.visits[0].reasons.includes("left without a departure event (arrived elsewhere)")&&r.visits[2].reasons.includes("arrival not confirmed"),"review reasons given");
+  const fx=G.selfVisits([{...ev("enter",ct(D,"07:00")),fix_at:new Date(Date.parse(ct(D,"07:00"))+40e3).toISOString()},ev("exit",ct(D,"08:00"))]);
   eq(fx.visits[0].start,new Date(Date.parse(ct(D,"07:00"))+40e3).toISOString(),"the first reliable signal times the arrival");
   const multi=G.selfVisits([ev("enter",ct(D,"07:00"),"sid-A,sid-X"),ev("exit",ct(D,"08:00"),"sid-X")]);
-  eq(multi.visits.map(v=>[v.ref,v.presenceMin]),[["sid-A,sid-X",60]],"two projects at one address: one visit, ref kept for the owner to pick");
-  eq(G.selfVisits([]),{visits:[],presenceMin:0,credited:0,orphanExits:0},"no events → nothing");
+  eq(multi.visits.map(v=>[v.ref,v.status,v.presenceMin,v.credited,v.possibleCredited,!!v.pickProject]),[["sid-A,sid-X","review",60,0,1,true]],"two projects at one address: confirmed times, but credited 0 until the owner picks the project");
+  eq(G.selfVisits([]),{visits:[],confirmed:{visits:0,presenceMin:0,breakMin:0,credited:0},review:{visits:0,presenceMin:0,possibleCredited:0},unconfirmedEvents:[]},"no events → nothing");
 }
 
 // ---------- 4. the link guard ----------

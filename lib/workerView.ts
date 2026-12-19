@@ -3,7 +3,7 @@ import {helperDayRate,currentRate,type Statement} from "./statement";
 import type {SavedCalc} from "./calcTypes";
 import {normDate} from "./receiptBatch";
 import {usableLink,type LinkPurpose} from "./linkGuard";
-import {ownerSites} from "./ownerSites";
+import {ownerSites,ownerZoneProjects} from "./ownerSites";
 
 // Дані для сторінки помічника /w/<token>: тільки його проєкти, без цін клієнта і мого заробітку.
 export type WorkerLink={token:string;user_id:string;worker:string;rate:number;projects:string[];revoked:boolean;expo_token?:string|null;/** GPS-7a: the owner's service GPS link (server-set) */self?:boolean;gps_domain?:string|null};
@@ -34,11 +34,11 @@ export async function loadLink(token:string,purpose:LinkPurpose="helper"):Promis
 }
 
 /** GPS-7a: the owner's own sites as a minimal view for the GPS route (zones + project check): the projects "In progress"
- *  and today's scheduled ones — the same choice as the owner reminders (/api/owner-geo). No prices, no money. */
+ *  and today's scheduled ones (the owner reminders' choice, all projects at an address). No prices, no money.
+ *  A database read error throws → the GPS route answers 5xx → the phone keeps and retries the event (never 400). */
 export async function ownerView(link:WorkerLink):Promise<Pick<WorkerView,"projects"|"today">>{
-  const sites=await ownerSites(link.user_id);
-  return {projects:sites.map(s=>({sid:s.sid,client:s.title,project:"",address:s.address,days:[]}) as unknown as WorkerProject),
-    today:sites.filter(s=>s.today).map(s=>({sid:s.sid,client:s.title,title:"",address:s.address,phone:""}))};
+  const z=ownerZoneProjects(await ownerSites(link.user_id));
+  return {projects:z.projects as unknown as WorkerProject[],today:z.today};
 }
 
 /** the helper's rate on a project: an explicit dated rate (even $0) wins; legacy members without history keep the old
