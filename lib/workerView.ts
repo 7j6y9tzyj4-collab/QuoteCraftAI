@@ -15,7 +15,7 @@ export type WorkerProject={sid:string;client:string;project:string;address:strin
   rate:number;earned:number;paid:number;owed:number;payouts:{date:string;amount:number;method:string}[]};
 export type WorkerView={company:string;worker:string;rate:number;projects:WorkerProject[];hours:number;earned:number;paid:number;reimb:number;/** receipts from his card that are still unpaid (a project paid in full has none) */reimbOwed:number;owed:number;
   /** головна помічника: цей тиждень, де сьогодні, найближчі роботи, остання виплата */
-  week:{hours:number;earned:number};today:{sid:string;client:string;title:string;address:string;phone:string;access?:string;time?:string}[];
+  week:{hours:number;earned:number;/** the one rate of the week's hours, null when rates differ */rate?:number|null};today:{sid:string;client:string;title:string;address:string;phone:string;access?:string;time?:string}[];
   soon:{client:string;title:string;start:string;time?:string}[];lastPaid:{date:string;amount:number;method?:string}|null;
   /** понеділок цього тижня (YYYY-MM-DD) — для перегляду по тижнях */weekFrom:string;
   /** відкрита зміна (натиснув «Почав роботу») */shift?:{id:string;sid:string;start:string;dist:number|null}|null;
@@ -30,6 +30,18 @@ export async function loadLink(token:string):Promise<WorkerLink|null>{
   return data as WorkerLink;
 }
 
+/** the helper's rate on a project: an explicit dated rate (even $0) wins; legacy members without history keep the old
+ *  fallback (project rate, else the link's) */
+export function projectRate(me:{rate?:number;rateHistory?:unknown[]}|undefined,linkRate:number):number{
+  if(!me)return Number(linkRate)||0;
+  return (me.rateHistory||[]).length?currentRate(me as any):currentRate(me as any)||Number(linkRate)||0;
+}
+/** the week's hours and pay, each day at its own rate, plus the distinct rates (to show "× $rate" only when there is one) */
+export function weekOf(days:{date:string;hours:number;rate?:number}[],from:string,to:string,fallback:number){
+  let hours=0,earned=0;const rates=new Set<number>();
+  for(const d of days)if(d.date>=from&&d.date<=to){const r=d.rate??fallback;hours+=d.hours;earned+=d.hours*r;if(d.hours>0)rates.add(r)}
+  return {hours,earned,rates};
+}
 export async function workerView(link:WorkerLink):Promise<WorkerView>{
   const uid=link.user_id;
   const [{data:st},{data:calcs},{data:clients},{data:inbox}]=await Promise.all([
@@ -43,7 +55,7 @@ export async function workerView(link:WorkerLink):Promise<WorkerView>{
   const tISO=new Date().toLocaleDateString("sv-SE",{timeZone:"America/Chicago"});
   const shift=(iso:string,k:number)=>{const d=new Date(iso+"T12:00:00");d.setDate(d.getDate()+k);return d.toLocaleDateString("sv-SE")};
   const wd=new Date(tISO+"T12:00:00").getDay();const weekFrom=shift(tISO,-((wd+6)%7)); // з понеділка
-  let wkH=0,wkE=0;let lastPaid:{date:string;amount:number;method?:string}|null=null;
+  let wkH=0,wkE=0;const wkRates=new Set<number>();let lastPaid:{date:string;amount:number;method?:string}|null=null;
   const list=((st?.statements||[]) as Statement[]);
   const saved=((calcs||[]) as {id:string;data:SavedCalc}[]).map(r=>({...r.data,id:r.id}));
   const cl=((clients||[]) as {data:any}[]).map(r=>r.data||{});
@@ -62,7 +74,8 @@ export async function workerView(link:WorkerLink):Promise<WorkerView>{
     for(const i of (inbox||[]) as any[])if(i.sid===sid&&i.kind==="hours"){const dt=normDate(i.payload?.date)||String(i.created_at).slice(0,10);days.push({date:dt,hours:Number(i.payload?.hours)||0,rate:dayRate(dt),note:String(i.payload?.note||""),pending:true})}
     days.sort((a,b)=>b.date.localeCompare(a.date));
     const h=days.reduce((a,d)=>a+d.hours,0);
-    const rate=me?currentRate(me)||link.rate:link.rate;
+    // an explicit dated rate (even $0) is never replaced by the link's rate; legacy members without history keep the old fallback
+    const rate=projectRate(me,link.rate);
     const p=me?(s.payouts||[]).filter(x=>x.workerId===me.id).reduce((a,x)=>a+(Number(x.amount)||0),0):0;
     // чеки, оплачені його карткою (прийняті власником) — їх треба повернути
     const rb=s.receipts.filter(r=>n(r.paidBy||"")===n(link.worker)).reduce((a,r)=>a+(Number(r.amount)||0),0);
@@ -72,7 +85,7 @@ export async function workerView(link:WorkerLink):Promise<WorkerView>{
     // for the "work + receipts" caption only: payouts cover the work first, so receipts count as owed only while the project is not paid in full
     reimbOwed+=Math.min(rb,Math.max(0,pay+ex+rb-p));
     if(me)for(const w of s.workLog||[])if(w.workerId===me.id&&Number(w.amount)){const dt=normDate(w.date);if(dt>=weekFrom&&dt<=tISO)wkE+=Number(w.amount)||0}
-    for(const d of days)if(d.date>=weekFrom&&d.date<=tISO){wkH+=d.hours;wkE+=d.hours*(d.rate??rate)}
+    {const w=weekOf(days,weekFrom,tISO,rate);wkH+=w.hours;wkE+=w.earned;w.rates.forEach(r=>wkRates.add(r))}
     if(me)for(const x of s.payouts||[])if(x.workerId===me.id){const dt=normDate(x.date);if(!lastPaid||dt>lastPaid.date)lastPaid={date:dt,amount:Number(x.amount)||0,method:x.method}}
     const items=(calc?.items||[]).filter(i=>!/^OPTION/i.test(i.name));
     const myPay=me?(s.payouts||[]).filter(x=>x.workerId===me.id).map(x=>({date:normDate(x.date),amount:Number(x.amount)||0,method:String(x.method||"")})).sort((a,b)=>b.date.localeCompare(a.date)):[];
@@ -109,5 +122,5 @@ export async function workerView(link:WorkerLink):Promise<WorkerView>{
   let gaps:WorkerView["gaps"]=[];
   try{const {data:gr}=await supabaseAdmin.from("worker_gaps").select("id,sid,from_at,to_at").eq("token",link.token).is("answer",null).gte("from_at",new Date(Date.now()-3*86400e3).toISOString()).order("from_at");
     gaps=((gr||[]) as any[]).filter(g=>link.projects.includes(g.sid)).map(g=>({id:g.id,sid:g.sid,client:projects.find(p=>p.sid===g.sid)?.client||"",from:g.from_at,to:g.to_at,min:Math.round((new Date(g.to_at).getTime()-new Date(g.from_at).getTime())/60e3)}))}catch{}
-  return {gaps,shift:shiftRow?{id:shiftRow.id,sid:shiftRow.sid,start:shiftRow.start_at,dist:shiftRow.start_dist_m??null}:null,weekFrom,week:{hours:r2(wkH),earned:r2(wkE)},today,soon,lastPaid,company:String((set as any)?.company?.name||""),worker:link.worker,rate:link.rate,projects,hours:r2(hours),earned:r2(earned),paid:r2(paid),reimb:r2(reimbAll),reimbOwed:r2(reimbOwed),owed:r2(earned+reimbAll-paid)};
+  return {gaps,shift:shiftRow?{id:shiftRow.id,sid:shiftRow.sid,start:shiftRow.start_at,dist:shiftRow.start_dist_m??null}:null,weekFrom,week:{hours:r2(wkH),earned:r2(wkE),rate:wkRates.size===1?[...wkRates][0]:wkRates.size?null:undefined},today,soon,lastPaid,company:String((set as any)?.company?.name||""),worker:link.worker,rate:link.rate,projects,hours:r2(hours),earned:r2(earned),paid:r2(paid),reimb:r2(reimbAll),reimbOwed:r2(reimbOwed),owed:r2(earned+reimbAll-paid)};
 }
