@@ -1,12 +1,13 @@
 "use client";
 import {PAYOUT_METHODS,type Statement,type CrewMember,type WorkEntry,type Payout} from "@/lib/statement";
-import {crewSummary,isFresh} from "@/lib/statement";
+import {crewSummary,isFresh,currentRate} from "@/lib/statement";
 import FoldTitle from "@/components/FoldTitle";
 import {useFold} from "@/lib/useFold";
 import DateInput from "@/components/DateInput";
 import {useState} from "react";
 import {Clock,Banknote,CirclePlus,UserPlus,ChevronRight} from "lucide-react";
 import {Row,Badge,Avatar,Segmented} from "@/components/qm2/ui";
+import RateChange from "@/components/RateChange";
 
 const money=(n:number)=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(n||0);
 const today=()=>new Date().toLocaleDateString("en-US",{month:"2-digit",day:"2-digit",year:"numeric"});
@@ -21,7 +22,7 @@ export default function CrewPanel({st,all,onPatch,forceOpen=false,apple=false}:{
   // ставка: беремо з інших проєктів, де вже є людина з таким ім'ям
   const knownRate=(name:string)=>{
     const n=name.trim().toLowerCase();if(!n)return 0;
-    for(const s of all){for(const c of s.crew||[])if(c.name.trim().toLowerCase()===n&&c.rate>0)return c.rate}
+    for(const s of all){for(const c of s.crew||[]){const r=currentRate(c);if(c.name.trim().toLowerCase()===n&&r>0)return r}}
     return 0;
   };
   const knownNames=Array.from(new Set(all.flatMap(s=>(s.crew||[]).map(c=>c.name.trim()).filter(Boolean))));
@@ -94,7 +95,9 @@ export default function CrewPanel({st,all,onPatch,forceOpen=false,apple=false}:{
           </button>
           {on&&<div className="qmPayForm qmh-legacy">
             <input placeholder={c.self?"Я":"Ім'я помічника"} value={c.name} onChange={e=>setCrew(c.id,{name:e.target.value})}/>
-            <input type="number" inputMode="decimal" min="0" step="0.5" placeholder="$/год" value={c.rate||""} onChange={e=>setCrew(c.id,{rate:Math.max(0,Number(e.target.value)||0)})}/>
+            {/* once hours are recorded, the rate changes from a day on (history kept), never silently for the past */}
+            {(log.some(w=>w.workerId===c.id&&Number(w.hours)>0)||(c.rateHistory||[]).length>0)?<RateChange st={st} member={c} onApply={m=>onPatch({crew:crew.map(x=>x.id===m.id?m:x)})}/>
+            :<input type="number" inputMode="decimal" min="0" step="0.5" placeholder="$/год" value={c.rate||""} onChange={e=>setCrew(c.id,{rate:Math.max(0,Number(e.target.value)||0)})}/>}
             {!r.self&&<small style={{gridColumn:"1 / -1",color:"#636366",fontSize:14,lineHeight:1.4}}>За роботу {money(r.accrued)}{r.reimb>0?` + за чеки з його картки ${money(r.reimb)}`:""}{r.paid>0?` − виплачено ${money(r.paid)}`:""} = {r.owed<-0.005?"переплачено":"винен"} {money(Math.abs(r.owed))}</small>}
             {usedIds.has(c.id)?<small style={{gridColumn:"1 / -1",color:"#8E8E93",fontSize:13}}>Є записи годин або виплат — спершу видали їх, тоді можна прибрати людину.</small>
               :<button className="remove" style={{gridColumn:"1 / -1",justifySelf:"end"}} aria-label="Прибрати з команди" onClick={()=>delCrew(c.id)}>×</button>}
@@ -149,7 +152,9 @@ export default function CrewPanel({st,all,onPatch,forceOpen=false,apple=false}:{
 
     {crew.map(c=><div key={c.id} style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) 100px 42px",gap:8,marginTop:8}}>
       <input placeholder={c.self?"Я":"Ім'я помічника"} value={c.name} onChange={e=>setCrew(c.id,{name:e.target.value})}/>
-      <input type="number" inputMode="decimal" min="0" step="0.5" placeholder="$/год" value={c.rate||""} onChange={e=>setCrew(c.id,{rate:Math.max(0,Number(e.target.value)||0)})} title={c.self?"Моя ставка (необов'язково). Не вважається витратою":"Ставка помічника, $/год"}/>
+      {(log.some(w=>w.workerId===c.id&&Number(w.hours)>0)||(c.rateHistory||[]).length>0)?<span style={{alignSelf:"center",fontSize:14}}>${currentRate(c)}/год</span>
+      :<input type="number" inputMode="decimal" min="0" step="0.5" placeholder="$/год" value={c.rate||""} onChange={e=>setCrew(c.id,{rate:Math.max(0,Number(e.target.value)||0)})} title={c.self?"Моя ставка (необов'язково). Не вважається витратою":"Ставка помічника, $/год"}/>}
+      {(log.some(w=>w.workerId===c.id&&Number(w.hours)>0)||(c.rateHistory||[]).length>0)&&<div style={{gridColumn:"1 / -1"}}><RateChange st={st} member={c} onApply={m=>onPatch({crew:crew.map(x=>x.id===m.id?m:x)})}/></div>}
       <button className="remove" disabled={usedIds.has(c.id)} title={usedIds.has(c.id)?"Є записи — спершу видали їх":"Видалити"} onClick={()=>delCrew(c.id)} style={usedIds.has(c.id)?{opacity:0.4}:undefined}>×</button>
     </div>)}
 
@@ -185,7 +190,7 @@ export default function CrewPanel({st,all,onPatch,forceOpen=false,apple=false}:{
         {sm.rows.map(r=><div key={r.id} style={{display:"grid",gridTemplateColumns:"54px repeat(3,minmax(0,1fr))",gap:6,fontSize:14,padding:"5px 0",borderTop:"1px solid #eaecf0"}}>
           <b style={{gridColumn:"1/-1",overflow:"hidden",textOverflow:"ellipsis"}}>{r.name||"Без імені"}{r.self?" (я)":""}</b>
           <span style={{textAlign:"right"}}>{r.hours}</span>
-          <span style={{textAlign:"right"}}>{r.rate>0?money(r.accrued):"—"}{r.reimb>0&&<small style={{display:"block",color:"#7a5af8"}}>+ чеки {money(r.reimb)}</small>}</span>
+          <span style={{textAlign:"right"}}>{r.rate>0||r.accrued>0?money(r.accrued):"—"}{r.reimb>0&&<small style={{display:"block",color:"#7a5af8"}}>+ чеки {money(r.reimb)}</small>}</span>
           <span style={{textAlign:"right"}}>{r.self?"—":money(r.paid)}</span>
           <b style={{textAlign:"right",color:r.owed>0.005?"#b42318":r.owed<-0.005?"#b54708":"#067647"}}>{r.self?"—":money(r.owed)}</b>
         </div>)}

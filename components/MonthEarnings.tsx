@@ -1,6 +1,6 @@
 "use client";
 import {useMemo,useState} from "react";
-import type {Statement} from "@/lib/statement";
+import {rateOn,currentRate,isUnsetRate,type Statement} from "@/lib/statement";
 import {statementTotals,statementStatus,recAmt} from "@/lib/statement";
 import {normDate} from "@/lib/receiptBatch";
 
@@ -12,7 +12,7 @@ const isMe=(name:string,self?:boolean)=>!!self||/^(я|me|vasyl|василь)$/i.
 // 🛠 «Зароблено роботою» за місяць (спільний розрахунок — картка заробітку й головна).
 export function workEarnings(list:Statement[],month:string){
     let earned=0,helpers=0,own=0,myHours=0,unpaid=0;
-    const rows:{name:string;hours:number;share:number;earned:number;helpers:number;cash:boolean;rate?:number}[]=[];
+    const rows:{name:string;hours:number;share:number;earned:number;helpers:number;cash:boolean;/** one rate explaining the amount (even $0); -1 different rates; null — no multiplier (share of the work value) */rate?:number|null}[]=[];
     for(const s of list){
       if(s.own){own=r2(own+s.receipts.filter(r=>ym(r.date)===month).reduce((a,r)=>a+recAmt(r),0));continue}
       const t=statementTotals(s);const crew=s.crew||[];
@@ -24,19 +24,46 @@ export function workEarnings(list:Statement[],month:string){
         if(!hM)continue;
         // проєкт ще в роботі: майбутні години невідомі → рахуємо за моєю ставкою (не більше вартості роботи), після завершення — точно за частками годин
         const st=statementStatus(s);const finished=st==="done"||st==="waiting";
-        const myRate=Math.max(0,...crew.filter(c=>isMe(c.name,c.self)).map(c=>Number(c.rate)||0));
+        const owner=crew.find(c=>isMe(c.name,c.self));
+        const myRate=Math.max(0,...crew.filter(c=>isMe(c.name,c.self)).map(c=>currentRate(c)));
         const denom=finished||!(myRate>0)?all:Math.max(all,base/myRate);
-        const share=hM/denom;const e=r2(base*share);
-        const hc=r2(inM.filter(x=>!me.has(x.workerId)&&crew.length).reduce((a,x)=>a+(Number(x.hours)||0)*(Number(crew.find(c=>c.id===x.workerId)?.rate)||0),0));
+        const share=hM/denom;
+        // by my rate (project still going): each hour at my rate in force on its day, so a later raise does not reprice past months;
+        // the whole project never earns more than its work value — if dated rates exceed it, the value is split by dated amounts
+        // my own entry with its own fixed rate keeps that rate; other hours at my rate in force that day
+        const rateOf=(x:(typeof log)[number])=>me.has(x.workerId)?rateOn(owner,x.date,x):rateOn(owner,x.date);
+        const datedOf=(xs:typeof log)=>xs.reduce((a,x)=>a+(Number(x.hours)||0)*rateOf(x),0);
+        const hoursOf=(xs:typeof log)=>xs.reduce((a,x)=>a+(Number(x.hours)||0),0);
+        const before=log.filter(x=>ym(x.date)<month);
+        // splits are cumulative (rounded running totals), so months add up to their total exactly — never a cent over
+        const partOf=(total:number,w:number,wBefore:number,wAll:number)=>wAll>0&&total!==0?r2(r2(total*(wBefore+w)/wAll)-r2(total*wBefore/wAll)):0;
+        let e:number,rowRate:number|null=null;
+        if(!finished&&owner){
+          // project still going: hours with a rate (dated, the entry's own, even an explicit $0) earn that rate; hours before the
+          // owner ever had a rate ("unset") share what is left of the work value by hours — as before rates existed.
+          // The whole project never earns more than its work value.
+          const unsetOf=(x:(typeof log)[number])=>me.has(x.workerId)?isUnsetRate(owner,x.date,x):isUnsetRate(owner,x.date);
+          const setX=(xs:typeof log)=>xs.filter(x=>!unsetOf(x)),unX=(xs:typeof log)=>xs.filter(x=>unsetOf(x));
+          const RA=datedOf(setX(log)),rB=datedOf(setX(before)),rM=datedOf(setX(inM));
+          let ratedM:number,rest:number;
+          if(RA>=base&&RA>0){ratedM=partOf(base,rM,rB,RA);rest=0}
+          else{const cum=(x:number)=>Math.min(r2(x),base);ratedM=r2(cum(rB+rM)-cum(rB));rest=r2(base-r2(RA))}
+          const uM=hoursOf(unX(inM));
+          e=r2(ratedM+partOf(rest,uM,hoursOf(unX(before)),hoursOf(unX(log))));
+          const rs=new Set(setX(inM).map(x=>rateOf(x)));
+          // «hours × rate» only when it really explains the amount (not capped at the work value, no unset hours)
+          rowRate=RA>=base||uM>0||!rs.size?null:rs.size===1?[...rs][0]:-1;
+        }else e=partOf(base,hM,hoursOf(before),denom);
+        const hc=r2(inM.filter(x=>!me.has(x.workerId)&&crew.length).reduce((a,x)=>a+(Number(x.hours)||0)*rateOn(crew.find(c=>c.id===x.workerId),x.date,x),0));
         const mh=r2(inM.filter(x=>me.has(x.workerId)||!crew.length).reduce((a,x)=>a+(Number(x.hours)||0),0));
         earned=r2(earned+e);helpers=r2(helpers+hc);myHours=r2(myHours+mh);if(t.balance>0.5)unpaid=r2(unpaid+t.balance);
-        rows.push({name:`${s.client||"Без імені"}${s.project?` — ${s.project}`:""}`,hours:r2(hM),share:Math.round(share*100),earned:e,helpers:hc,cash:false,rate:!finished&&denom>all?myRate:0});
+        rows.push({name:`${s.client||"Без імені"}${s.project?` — ${s.project}`:""}`,hours:r2(hM),share:base!==0?Math.round(e/base*100):Math.round(share*100),earned:e,helpers:hc,cash:false,rate:rowRate});
       }else{
         // годин не записано — беремо роботу в місяці оплати (частка оплати, що покриває роботу)
         const g=r2(s.payments.filter(p=>ym(p.date)===month).reduce((a,p)=>a+(Number(p.amount)||0),0));
         if(!g||!(t.total>0))continue;
         const e=r2(g*base/t.total);earned=r2(earned+e);
-        rows.push({name:`${s.client||"Без імені"}${s.project?` — ${s.project}`:""}`,hours:0,share:0,earned:e,helpers:0,cash:true,rate:0});
+        rows.push({name:`${s.client||"Без імені"}${s.project?` — ${s.project}`:""}`,hours:0,share:0,earned:e,helpers:0,cash:true,rate:null});
       }
     }
     const net=r2(earned-helpers-own);
@@ -94,7 +121,7 @@ export default function MonthEarnings({list}:{list:Statement[]}){
       {w.rows.length>0&&<div style={{marginTop:8,display:"grid",gap:6}}>
         {w.rows.map(r=><div key={r.name} style={{fontSize:13,padding:"6px 8px",background:"#fff",borderRadius:10}}>
           <b>{r.name}</b>
-          <div style={{display:"flex",justifyContent:"space-between",color:"#475467"}}><span>{r.cash?"годин не записано — за оплатою":r.rate?`${r.hours} год × ${money(r.rate)} · в роботі`:`${r.hours} год · ${r.share}% вартості роботи`}{r.helpers?` · помічники −${money(r.helpers)}`:""}</span><b>{money(r.earned)}</b></div>
+          <div style={{display:"flex",justifyContent:"space-between",color:"#475467"}}><span>{r.cash?"годин не записано — за оплатою":r.rate===-1?`${r.hours} год · різні ставки · в роботі`:typeof r.rate==="number"?`${r.hours} год × ${money(r.rate)} · в роботі`:`${r.hours} год · ${r.share}% вартості роботи`}{r.helpers?` · помічники −${money(r.helpers)}`:""}</span><b>{money(r.earned)}</b></div>
         </div>)}
       </div>}
       <small className="muted" style={{display:"block",marginTop:6}}>Завершені проєкти: вартість роботи ділиться між місяцями за записаними годинами. Проєкти в роботі: години × твоя ставка (у «Команда й години»), а коли закінчиш — програма доведе до повної суми. Чеки на матеріали не враховуються — їх повертає клієнт. Для податків дивись «💵 Гроші на руках».</small>
