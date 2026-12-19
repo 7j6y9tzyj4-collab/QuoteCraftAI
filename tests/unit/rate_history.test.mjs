@@ -255,3 +255,12 @@ console.log(`rate history (Codex 8ae9cb3): ${n} checks passed`);
   eq([row.rate,row.accrued],[0,280],"today $0, but the $280 accrued before stays (the crew table shows it)");
 }
 console.log(`rate history (Codex 263cd6e): ${n} checks passed`);
+// Codex 94a5bd9: the preview of a change for a legacy member compares against his link rate
+{
+  const st={id:"lg",client:"C",project:"P",notes:"",updatedAt:"",labor:[{id:"l",description:"w",amount:5000}],receipts:[],payments:[],
+    crew:[{id:"h",name:"Андрій",rate:0}],workLog:[{id:"a",date:"11/20/2026",workerId:"h",hours:8},{id:"b",date:"12/05/2026",workerId:"h",hours:8}]};
+  const r=S.rateChange(st,"h",30,"2026-12-01",35);
+  eq(r.rows.map(x=>[x.id,x.from,x.to,x.diff]),[["b",35,30,-40]],"link $35 → $30 from Dec 1: only the December entry, −$40 (not +$240)");
+  eq(r.diff,-40,"total change −$40");
+}
+console.log(`rate history (Codex 94a5bd9): ${n} checks passed`);

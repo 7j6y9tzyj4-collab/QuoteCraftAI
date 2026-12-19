@@ -313,7 +313,9 @@ export function rateChange(s:Statement,memberId:string,newRate:number,fromDay:st
   const rows:RateChangeRow[]=[];
   for(const w of s.workLog||[]){
     if(w.workerId!==c.id||!(Number(w.hours)>0))continue;
-    const a=rateOn(c,w.date,w),b=rateOn(member,w.date,w);
+    // a legacy member ($0 on the project, paid by his link's rate) was effectively paid the baseline — compare against it
+    const legacy=!(c.rateHistory||[]).length&&!(Number(c.rate)>0)&&!(typeof w.rate==="number");
+    const a=legacy?Number(baseline)||0:rateOn(c,w.date,w),b=rateOn(member,w.date,w);
     if(Math.abs(a-b)>1e-9)rows.push({id:w.id,date:isoDay(w.date),hours:Number(w.hours)||0,from:a,to:b,diff:r2((Number(w.hours)||0)*(b-a))});
   }
   return {member,rows,diff:r2(rows.reduce((x,r)=>x+r.diff,0))};
