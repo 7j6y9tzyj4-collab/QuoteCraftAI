@@ -11,6 +11,10 @@
     {
       "path": "/api/cron/shifts",
       "schedule": "0 1 * * *"
+    },
+    {
+      "path": "/api/cron/geo-review",
+      "schedule": "0 13 * * *"
     }
   ]
 }
