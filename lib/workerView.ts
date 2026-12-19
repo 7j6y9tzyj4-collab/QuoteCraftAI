@@ -1,5 +1,5 @@
 import {supabaseAdmin} from "./supabaseAdmin";
-import {helperDayRate,type Statement} from "./statement";
+import {helperDayRate,currentRate,type Statement} from "./statement";
 import type {SavedCalc} from "./calcTypes";
 import {normDate} from "./receiptBatch";
 
@@ -62,7 +62,7 @@ export async function workerView(link:WorkerLink):Promise<WorkerView>{
     for(const i of (inbox||[]) as any[])if(i.sid===sid&&i.kind==="hours"){const dt=normDate(i.payload?.date)||String(i.created_at).slice(0,10);days.push({date:dt,hours:Number(i.payload?.hours)||0,rate:dayRate(dt),note:String(i.payload?.note||""),pending:true})}
     days.sort((a,b)=>b.date.localeCompare(a.date));
     const h=days.reduce((a,d)=>a+d.hours,0);
-    const rate=me?Number(me.rate)||link.rate:link.rate;
+    const rate=me?currentRate(me)||link.rate:link.rate;
     const p=me?(s.payouts||[]).filter(x=>x.workerId===me.id).reduce((a,x)=>a+(Number(x.amount)||0),0):0;
     // чеки, оплачені його карткою (прийняті власником) — їх треба повернути
     const rb=s.receipts.filter(r=>n(r.paidBy||"")===n(link.worker)).reduce((a,r)=>a+(Number(r.amount)||0),0);

@@ -160,4 +160,18 @@ const acc=(s,id="a")=>S.crewSummary(s).rows.find(r=>r.id===id).accrued;
   const tot2=["2026-10","2026-11","2026-12"].reduce((a,m)=>a+workEarnings([done],m).earned,0);
   eq(Math.round(tot2*100)/100,100,"finished project split by hours also adds up to exactly $100.00");
 }
+// GPT regression: uncapped dated earnings, monthly rounding must not add a cent ($1,025.88, not $1,025.89)
+{
+  const {workEarnings}=await import("../../components/MonthEarnings.tsx");
+  const own={id:"me",name:"Я",rate:35.5,self:true};
+  const base={id:"g",client:"C",project:"P",notes:"",updatedAt:"",labor:[{id:"l",description:"w",amount:1125.88}],receipts:[],payments:[],
+    discounts:[{id:"d1",date:"2026-12-10",amount:100,kind:"amount"}],
+    workLog:[{id:"s",date:"09/10/2026",workerId:"me",hours:7.25},{id:"o",date:"10/10/2026",workerId:"me",hours:7.25},
+             {id:"n",date:"11/10/2026",workerId:"me",hours:7.25},{id:"d",date:"12/10/2026",workerId:"me",hours:7.25}]};
+  eq(S.statementTotals(base).labor,1025.88,"labor after discount $1,025.88");
+  const m=S.rateChange({...base,crew:[own]},"me",35,"2026-12-01").member;const st={...base,crew:[m]};
+  const months=["2026-09","2026-10","2026-11","2026-12"].map(x=>workEarnings([st],x).earned);
+  eq(Math.round(months.reduce((a,b)=>a+b,0)*100)/100,1025.88,"Sep–Dec add up to exactly $1,025.88");
+  ok(months.every(x=>x>0),"each month has its own dated earnings");
+}
 console.log(`rate history: ${n} checks passed`);
