@@ -18,4 +18,5 @@ LiDAR-сканер кімнати вбудований (`modules/qc-scan`, Apple
 
 Також у `modules/qc-scan`: сканер документів Apple (`scanDocument`, кнопка «📷 Чек» на сайті шле `qc:docscan:<id>`).
 `ownerGeo.ts` — геозони власника: сайт шле `qc:ownergeo:[…]` (з `/api/owner-geo`), застосунок нагадує про приїзд/від'їзд локальним сповіщенням.
+`geo.ts` + `geoStore.ts` + `geoProtocol.ts` — GPS-1: геозони помічника з надійною чергою в SQLite (подія → одразу на сервер → окремо відстань до об'єкта; координати телефона не зберігаються). Контракт: `docs/GPS-1-delivery.md`.
 `push.ts` — сповіщення (Expo push); токен зберігає сайт через `/api/push {expoToken}`.

@@ -7,6 +7,8 @@ export const db:{migrated:boolean;t:Record<string,Row[]>;log:string[]}={migrated
 export function reset(migrated=true){db.migrated=migrated;db.t={worker_links:[],worker_geo_events:[],worker_shifts:[],worker_inbox:[],worker_gaps:[],geo_cache:[],geo_settings:[]};db.log=[]}
 reset();
 let seq=1;
+/** fault injection: return true for a SELECT that should fail with a timeout */
+export const faults:{select:((table:string,cols:string[])=>boolean)|null}={select:null};
 const missingCol=(table:string,cols:string[])=>!db.migrated&&table==="worker_geo_events"&&cols.some(c=>NEW_EVENT_COLS.includes(c));
 const missingTable=(table:string)=>!db.migrated&&table==="geo_settings";
 const err=(code:string,message:string)=>({code,message});
@@ -36,6 +38,7 @@ class Q{
   rows(){return db.t[this.table]||(db.t[this.table]=[])}
   async run():Promise<{data:any;error:any}>{
     if(missingTable(this.table))return {data:null,error:err("42P01",`relation ${this.table} does not exist`)};
+    if(this.op==="select"&&faults.select?.(this.table,this.cols))return {data:null,error:err("57014","canceling statement due to statement timeout")};
     if(this.op==="select"&&missingCol(this.table,this.cols))return {data:null,error:err("42703","column does not exist")};
     const all=this.rows();let hit=all.filter(r=>this.f.every(f=>f(r)));
     if(this.op==="select"){
@@ -83,7 +86,17 @@ async function rpc(name:string,a:any):Promise<{data:any;error:any}>{
     s.end_at=a.p_end;s.hours=a.p_hours;if(a.p_inbox)db.t.worker_inbox.push({shift:s.id,...a.p_inbox});
     return {data:true,error:null};
   }
-  if(name==="reopen_shift")return {data:false,error:null};
+  if(name==="reopen_shift"){
+    // mirrors supabase/migrations/20261210230000_audit_round7.sql reopen_shift(p_shift, p_token, p_at)
+    const sh=db.t.worker_shifts,s=sh.find(x=>x.id===a.p_shift&&x.token===a.p_token&&x.end_at!=null&&x.source==="geo");
+    if(!s||!a.p_at)return {data:false,error:null};
+    const at=Date.parse(a.p_at),end=Date.parse(s.end_at);
+    if(at<end||at-end>=20*60e3)return {data:false,error:null};
+    if(sh.some(x=>x.token===a.p_token&&x.id!==s.id&&x.end_at!=null&&Date.parse(x.end_at)>end))return {data:false,error:null};
+    if(sh.some(x=>x.token===a.p_token&&x.end_at==null))return {data:false,error:null};
+    db.t.worker_inbox=db.t.worker_inbox.filter(x=>x.shift!==s.id);s.end_at=null;s.hours=null;
+    return {data:true,error:null};
+  }
   return {data:null,error:err("42883",`no rpc ${name}`)};
 }
 export const supabaseAdmin={from:(t:string)=>new Q(t),rpc};

@@ -210,7 +210,7 @@ export function v2Diag(v: V2 | null, extra?: { app?: AppInfo; domain?: GeoDomain
 export const HELD = ["enter_awaiting_fix", "exit_awaiting_fix", "deferred_outside_legacy"];
 export const HOLD_MS = 10 * 60_000;
 export const REVIEW_DECISIONS = [
-  ...HELD, ...HELD.map(d => d + "_resolving"), "enter_needs_review", "exit_needs_review"
+  ...HELD, ...HELD.map(d => d + "_resolving"), "enter_needs_review", "exit_needs_review", "exit_superseded_by_return"
 ];
 
 type Resolution = { action: "wait" | "review" | "ignore_inside" | "stale" }

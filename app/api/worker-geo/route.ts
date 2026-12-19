@@ -7,6 +7,7 @@ import {rateCheck} from "@/lib/rateLimit";
 import {deviceHash,parseFix,arrivalCheckDist,bindOutcome,finishConfirmed,enterDecision,exitDecision,isSiblingExit,SIBLING_EXIT_MS,eventTime,isLate,exitInsideDist,distM,MAX_ACC_M,MAX_FIX_AGE_MS,type DistFix,type Arrival} from "@/lib/geoCheck";
 import {appInfo,isReliable,parseDistFix,decideV2,confirmV2,legacyEnterGate,resolveHeld,HELD,systemRadius,pickZones,v2Diag,FINAL_CONFIRM,type Zone} from "@/lib/geo-core";
 import {geoSetup,writeV2} from "@/lib/geoServer";
+import {REVIEW_SENT} from "@/lib/geoReview";
 
 export const runtime="nodejs";
 export const maxDuration=30;
@@ -79,10 +80,51 @@ async function closeShift(id:string,endIso:string,hours:number|null,inbox:Record
   if(error)throw error;
   return data===true;
 }
-async function finish(link:WorkerLink,shift:any,endIso:string,who:string,late=""){
+/** GPS 2.0 (new app): departures inside this shift that were never confirmed by a position — the phone said "left",
+ *  then "arrived" again. Whether the person really left (and for how long) is unknown, so the shift is not credited
+ *  automatically: the owner gets both possible readings with the exact times. Old-app shifts never have these. */
+const DOUBTFUL_EXIT=["exit_awaiting_fix","exit_needs_review","exit_superseded_by_return"];
+/** A read error is NEVER "no doubtful departures" (S1): it throws → the request fails (500), the event is released
+ *  and the phone retries it with the same eid. Only a database without the GPS-1s columns (code 42703, before the
+ *  migration) means "the new protocol is off" → none. No row limit is applied before filtering by project. */
+const SCAN_MAX=2000;
+const missingColumn=(e:unknown)=>String((e as {code?:string}|null)?.code||"")==="42703";
+const ACCEPTED_ENTER=/^(started|rejoined|already on site)$|_resolved_(started|rejoined|already on site)$/;
+async function doubtfulExits(token:string,sid:string,fromIso:string,toIso:string){
+  const {data,error}=await supabaseAdmin.from("worker_geo_events").select("eid,at,decision,reason,assignment_ref").eq("token",token).eq("event","exit")
+    .in("decision",DOUBTFUL_EXIT).gt("at",fromIso).lt("at",toIso).order("at",{ascending:true}).limit(SCAN_MAX);
+  if(error){if(missingColumn(error))return [];throw new Error("doubtful exits read failed")}
+  if((data||[]).length>=SCAN_MAX)throw new Error("doubtful exits: too many rows");
+  const onSite=(ref?:string|null)=>!!ref&&ref.split(",").includes(sid);
+  const rows=((data||[]) as {eid:string;at:string;decision:string;reason?:string|null;assignment_ref?:string|null}[]).filter(r=>!r.assignment_ref||onSite(r.assignment_ref));   // an exit with no project counts as doubtful (safe side)
+  if(!rows.length)return [];
+  // the return = the first ACCEPTED arrival on THIS project after the exit (S3): an arrival elsewhere, rejected or still unconfirmed does not count
+  const {data:ent,error:ee}=await supabaseAdmin.from("worker_geo_events").select("at,decision,assignment_ref").eq("token",token).eq("event","enter")
+    .gt("at",rows[0].at).lte("at",toIso).order("at",{ascending:true}).limit(SCAN_MAX);
+  if(ee)throw new Error("returns read failed");
+  if((ent||[]).length>=SCAN_MAX)throw new Error("returns: too many rows");
+  const backs=((ent||[]) as {at:string;decision?:string|null;assignment_ref?:string|null}[]).filter(e=>onSite(e.assignment_ref)&&ACCEPTED_ENTER.test(String(e.decision||"")));
+  return rows.map(r=>({exit:r.at,back:backs.find(b=>b.at>r.at)?.at||null,eid:r.eid,decision:r.decision,reason:r.reason??null}));
+}
+async function finish(link:WorkerLink,shift:any,endIso:string,who:string,late=""):Promise<number|null>{
   const hrsRaw=(new Date(endIso).getTime()-new Date(shift.start_at).getTime())/3600e3;
   if(hrsRaw*60<MIN_VISIT_MIN){await closeShift(shift.id,endIso,0,null);return 0}
   const hours=Math.min(16,Math.round(hrsRaw*4)/4);
+  const doubt=await doubtfulExits(link.token,shift.sid,shift.start_at,endIso);
+  if(doubt.length){
+    // no hours: a 0-hour entry with the times lands in the project's work log, so the owner can find this shift
+    // in Payments even without a notification (S2); the owner enters the real hours. Break/rounding rules unchanged.
+    const date=new Date(shift.start_at).toLocaleDateString("sv-SE",{timeZone:"America/Chicago"});
+    const gaps=doubt.map(d=>`виїзд о ${tm(d.exit)} без підтвердженої позиції${d.back?`, повернення о ${tm(d.back)}`:", повернення не підтверджено"}`).join("; ");
+    const text=`Зміна ${tm(shift.start_at)}–${tm(endIso)} (${hours} год, якщо працював увесь час): ${gaps}.`;
+    if(!(await closeShift(shift.id,endIso,null,{date,hours:0,note:`⚠️ перевір години: ${text} Впиши години вручну.`})))return null;
+    let sent=0;try{sent=await sendPush(link.user_id,{title:`👷 ${link.worker}${who?` · ${who}`:""} · перевір години`,
+      body:`⚠️ ${text} Години не записано автоматично — впиши вручну.`,url:`/?screen=pay&sid=${encodeURIComponent(shift.sid)}`,tag:`shift-${shift.id}`})}catch{/* delivery failed → the review cron retries */}
+    try{await sendWorkerPush(link.expo_token,{title:"⏹ Зміну закрито",body:`${who?who+": ":""}${tm(shift.start_at)}–${tm(endIso)} · години перевірить власник`,url:`/w/${link.token}`})}catch{}
+    // only a delivered notification marks these departures as reported; otherwise the morning/evening review sends them (S2)
+    if(sent>0)for(const d of doubt)if(!d.reason?.startsWith(REVIEW_SENT))try{await supabaseAdmin.from("worker_geo_events").update({reason:REVIEW_SENT+(d.reason||"")}).eq("token",link.token).eq("eid",d.eid).eq("decision",d.decision)}catch{}
+    return null;
+  }
   const date=new Date(shift.start_at).toLocaleDateString("sv-SE",{timeZone:"America/Chicago"});
   // зміна + один запис годин у вхідні — однією транзакцією; якщо зміну вже закрила інша подія — нічого не дублюємо
   const closed=await closeShift(shift.id,endIso,hours,{date,hours,note:`📍 авто ${tm(shift.start_at)}–${tm(endIso)} · на місці (без обіду — перевір)${shift.start_verified===false?" · ⚠️ прихід не підтверджено координатами":""}`});
@@ -140,22 +182,25 @@ export async function POST(req:NextRequest){
       if(!eid)return NextResponse.json({error:"event id required"},{status:400});
       const {data:row,error:re0}=await supabaseAdmin.from("worker_geo_events").select("event,at,decision,status,dist_m,acc_m").eq("token",link.token).eq("eid",eid).maybeSingle();
       if(re0)return NextResponse.json({error:"try again"},{status:503});
-      if(!row)return NextResponse.json({error:"event not received yet"},{status:409});            // the phone keeps it and retries later
+      if(!row)return NextResponse.json({error:"event not received yet",code:"primary_missing"},{status:409});            // the phone keeps it and retries later
       const r0=row as {event?:string;at?:string|null;decision?:string|null;status?:string|null;dist_m?:number|null;acc_m?:number|null};
-      if(r0.status!=="processed")return NextResponse.json({error:"event still being processed"},{status:409});
+      if(r0.status!=="processed")return NextResponse.json({error:"event still being processed",code:"primary_pending"},{status:409});
       const ev:"enter"|"exit"=r0.event==="exit"?"exit":"enter";
       // identity stored with the event (new columns). Missing → nothing can be resolved automatically.
       const idq=await supabaseAdmin.from("worker_geo_events").select("assignment_ref,domain,fix_at,zone,confirm_v2").eq("token",link.token).eq("eid",eid).maybeSingle();
       const idr=idq.error?null:(idq.data as {assignment_ref?:string|null;domain?:string|null;fix_at?:string|null;zone?:string|null;confirm_v2?:string|null}|null);
       const storedRef=idr?.assignment_ref||null;
-      if(event!==ev||(storedRef&&requested.join(",")!==storedRef))return NextResponse.json({error:"event identity mismatch"},{status:409});
+      if(event!==ev||(storedRef&&requested.join(",")!==storedRef))return NextResponse.json({error:"event identity mismatch",code:"identity_mismatch"},{status:409});
       const storedSids=storedRef?storedRef.split(",").filter(x=>link.projects.includes(x)):[];
       const firstAt=r0.at?Date.parse(String(r0.at)):null;
       const next=parseDistFix(b);
       const g=await geoSetup(link.user_id,link.token);
       const nowMs=Date.now();
+      // the SAME measurement sent again (the previous attempt failed after its diagnostics were written, e.g. a read
+      // timeout while closing the shift): an idempotent retry of one eid, not a second measurement (S1)
+      const sameFix=!!(idr?.fix_at&&next?.fixAt!=null&&Date.parse(idr.fix_at)===next.fixAt&&r0.dist_m===next.dist&&r0.acc_m===next.acc);
       // (a) diagnostics of the new logic
-      if(g.mode!=="off"&&idr&&firstAt!=null&&storedSids.length===requested.length){
+      if(!sameFix&&g.mode!=="off"&&idr&&firstAt!=null&&storedSids.length===requested.length){
         if(!idr.fix_at){
           // the event came without a position: this one is its first signal (judged at the event time)
           const d2=decideV2(ev,next,firstAt,g.params);
@@ -174,7 +219,7 @@ export async function POST(req:NextRequest){
       if(HELD.includes(held)){
         const setDecision=async(to:string)=>{const {data:cl,error:ce}=await supabaseAdmin.from("worker_geo_events").update({decision:to}).eq("token",link.token).eq("eid",eid).eq("decision",held).select("eid");
           if(ce)throw ce;return (cl||[]).length>0};
-        const result=resolveHeld({event:ev,mode:g.mode,firstAt,primaryFixAt:idr?.fix_at?Date.parse(idr.fix_at):null,
+        const result=resolveHeld({event:ev,mode:g.mode,firstAt,primaryFixAt:idr?.fix_at&&!sameFix?Date.parse(idr.fix_at):null,
           assigned:storedSids.length===requested.length&&idr?.domain===g.domain,fix:next,now:nowMs,legacyRadius:RADIUS});
         if(result.action==="review"){await setDecision(ev+"_needs_review");return NextResponse.json({ok:true,review:true})}
         if(result.action==="stale")return NextResponse.json({ok:true,supplemented:true,ignored:"position not newer than the event's own"});
@@ -219,9 +264,9 @@ export async function POST(req:NextRequest){
       if(tgt)try{
         if(diag.decision==null&&!saved)diag.decision="resolved";
         if(diag.decision==null){const j:any=await r.clone().json().catch(()=>null);
-          diag.decision=j?.ignored||(j?.started?"started":j?.rejoined?"rejoined":j?.hours!=null?"closed":j?.stale?"stale":j?.orphanExit?"orphan_exit":j?.error||"ok")}
+          diag.decision=j?.ignored||(j?.started?"started":j?.rejoined?"rejoined":j?.closedForReview?"closed_for_review":j?.hours!=null?"closed":j?.stale?"stale":j?.orphanExit?"orphan_exit":j?.error||"ok")}
         if(!saved&&diag.decision==="resolved"){const j:any=await r.clone().json().catch(()=>null);
-          diag.decision=`${claimed?.from||"held"}_resolved_${j?.started?"started":j?.hours!=null?"closed":j?.ignored||j?.error||"ok"}`.slice(0,120)}
+          diag.decision=`${claimed?.from||"held"}_resolved_${j?.started?"started":j?.closedForReview?"closed_for_review":j?.hours!=null?"closed":j?.ignored||j?.error||"ok"}`.slice(0,120)}
         const {error}=await supabaseAdmin.from("worker_geo_events").update(diag).eq("token",tgt.token).eq("eid",tgt.eid);
         if(error)throw error;
       }catch(err){
@@ -337,7 +382,7 @@ export async function POST(req:NextRequest){
       }
       if(place.inside){diag.decision="exit_ignored_inside_site";diag.reason=place.reason;return done(NextResponse.json({ok:true,ignored:"exit while the phone is inside the site zone"}))}
       const hours=await finish(link,open,atIso,name(open.sid),late);
-      return done(NextResponse.json({ok:true,hours}));
+      return done(NextResponse.json(hours==null?{ok:true,closedForReview:true}:{ok:true,hours}));
     }
 
     // ---- enter ----

@@ -1,24 +1,40 @@
 import * as Location from "expo-location";
 import * as TaskManager from "expo-task-manager";
 import * as SecureStore from "expo-secure-store";
+import * as BackgroundTask from "expo-background-task";
+import * as Battery from "expo-battery";
+import NetInfo from "@react-native-community/netinfo";
+import Constants from "expo-constants";
+import {
+  backoffMs, classify, dwellDue, primaryCode, eventBody, fixBody, legacyStatus, MAX_PRIMARY_WAITS, nextStep, noteFix, ownerKey, parseConfig, parseLegacy, parseRegions,
+  sampleFields, siteOf, stableLegacy, toSample, type Region, type Sample, type ServerConfig,
+} from "./geoProtocol";
+import * as S from "./geoStore";
 
-// 📍 Геозони об'єктів: телефон сам помічає «зайшов / вийшов» і шле на сервер — години рахуються без кнопок.
+// 📍 Геозони об'єктів помічника (GPS-1). При пробудженні геозони подію СПЕРШУ записано в чергу (SQLite), і лише потім
+// телефон бере позицію й перетворює її на відстань до об'єкта. Черга йде строго по хронології: наступна подія не
+// обганяє першу позицію попередньої. Координати телефона й токен посилання в черзі не зберігаються.
+// Контракт: docs/GPS-1-delivery.md. Чиста логіка — ./geoProtocol.ts (покрита тестами).
 export const BASE = "https://quotecraftai-app.vercel.app";
 export const GEO_TASK = "qc-geofence";
+export const GEO_RETRY_TASK = "qc-geo-retry";
 const TOKEN_KEY = "qc_worker_token";
-const QUEUE_KEY = "qc_geo_queue";
+const LEGACY_QUEUE_KEY = "qc_geo_queue";        // the old app's queue (WITH coordinates), SecureStore
+const LEGACY_OWNER_KEY = "qc_geo_queue_owner";  // whose it is: bound once, to the link signed in when this version first runs
+const FIRST_RUN_KEY = "qc_geo_gps1_first_run";  // set once this version has run (binding decided)
 const STARTED_KEY = "qc_geo_started";
 const SIG_KEY = "qc_geo_sig";
 // після (пере)запуску зон iOS одразу «визначає стан» кожної зони і може прислати хибний «вийшов» — ці секунди ігноруємо
 const SETTLE_MS = 90 * 1000;
-// доступно у фоні після першого розблокування телефона
+const FIX_TIMEOUT_MS = 20_000;                 // iOS gives ~30 s in the background after a region event
 const OPTS: SecureStore.SecureStoreOptions = { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK };
+export const APP_VERSION = `${Constants.expoConfig?.version || "0"}-gps1`;
 
 export const getToken = () => SecureStore.getItemAsync(TOKEN_KEY, OPTS);
 export const setToken = (t: string) => SecureStore.setItemAsync(TOKEN_KEY, t, OPTS);
+/** sign-out: the link token goes, the queued events stay (bound to that person; sent when the same link signs in again) */
 export const clearToken = () => SecureStore.deleteItemAsync(TOKEN_KEY, OPTS);
 
-type GeoEvent = { id: string; event: "enter" | "exit"; at: string; live?: boolean; eid?: string; lat?: number; lng?: number; acc?: number; fixAt?: number };
 const DEVICE_KEY = "qc_device_id";
 const rnd = () => Array.from({ length: 32 }, () => "0123456789abcdef"[Math.floor(Math.random() * 16)]).join("");
 /** постійний id цього телефона (сервер приймає події годин лише з прив'язаного телефона) */
@@ -28,27 +44,194 @@ export async function deviceId(): Promise<string> {
   return d;
 }
 
-async function readQueue(): Promise<GeoEvent[]> {
-  try { return JSON.parse((await SecureStore.getItemAsync(QUEUE_KEY, OPTS)) || "[]"); } catch { return []; }
-}
-const writeQueue = (q: GeoEvent[]) => SecureStore.setItemAsync(QUEUE_KEY, JSON.stringify(q.slice(-40)), OPTS);
+const config = (who: string) => S.kvGet<ServerConfig>(who, "cfg", parseConfig(null));
+const regions = (who: string) => S.kvGet<Region[]>(who, "regions", []);
+let seqN = 0;
+/** timeline position: the wake time, unique within this process */
+const seqOf = (t: number) => t + (seqN = (seqN + 1) % 1000) / 1e6;
 
-/** Надіслати події (спершу ті, що не дійшли раніше — напр. не було інтернету в підвалі). */
-export async function flushEvents(extra?: GeoEvent) {
+/** current position (fresh, with a timeout). Returned only to be turned into a distance — never stored. */
+async function position(): Promise<Location.LocationObject | null> {
+  try {
+    return await Promise.race([
+      Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }),
+      new Promise<null>(res => setTimeout(() => res(null), FIX_TIMEOUT_MS)),
+    ]);
+  } catch { return null; }
+}
+const sampleFor = (p: Location.LocationObject | null, site: Region | null): Sample | null =>
+  p ? toSample({ latitude: p.coords.latitude, longitude: p.coords.longitude, accuracy: p.coords.accuracy, timestamp: p.timestamp }, site) : null;
+
+// ---------- sending ----------
+let flushing: Promise<void> | null = null;
+let again = false;
+/** Deliver the current person's queue strictly in timeline order. One flush at a time; a call during a flush runs one more pass after it. */
+export function flushEvents(): Promise<void> {
+  if (flushing) { again = true; return flushing; }
+  flushing = (async () => {
+    try { do { again = false; await doFlush(); } while (again); }
+    finally { flushing = null; }
+  })();
+  return flushing;
+}
+
+async function post(token: string, device: string, body: Record<string, unknown>): Promise<{ status: number | null; json: unknown }> {
+  try {
+    const r = await fetch(`${BASE}/api/worker-geo`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, device, ...body }) });
+    let json: unknown = null;
+    try { json = await r.json(); } catch { json = null; }
+    return { status: r.status, json };
+  } catch { return { status: null, json: null }; }
+}
+
+async function doFlush() {
+  const token = await getToken();
+  if (!token) return;                                    // signed out: nothing is sent, nothing is deleted
+  const who = ownerKey(token);
+  const device = await deviceId();
+  await bindLegacyQueue();
+  await sendLegacyQueue(token, device, who);
+  const cfg = await config(who);
+  if (!cfg.supported) return;                            // the server does not speak GPS-1 yet → keep everything queued
+  for (let guard = 0; guard < 500; guard++) {
+    const now = Date.now();
+    const st = nextStep(await S.rows(who), who, now);
+    if (st.kind === "idle" || st.kind === "wait") break;
+    const row = st.row;
+    if (st.kind === "too_old") { await S.quarantine(row, "too old"); await S.updateHealth(who, h => ({ ...h, quarantined: h.quarantined + 1 })); continue; }
+    if (st.kind === "fix_timeout") { await S.noFix(who, row.eid); continue; }
+    if (st.kind === "cleanup") { await S.remove(row.rowid!); continue; }
+    if (st.kind === "orphan_fix") { await S.quarantine(row, "event rejected"); continue; }
+    const { status, json } = await post(token, device, { ...row.body, attempts: row.attempts });
+    const v = classify(status, json);
+    const j = json as { code?: string; error?: string } | null;
+    const note = `${status ?? "net"} ${String(j?.code || j?.error || (status && status < 300 ? "unconfirmed" : ""))}`;
+    if (v === "ack") { await S.acked(row); await S.updateHealth(who, h => ({ ...h, sent: h.sent + 1, lastSentAt: Date.now() })); continue; }
+    if (v === "quarantine") { await S.quarantine(row, note); await S.updateHealth(who, h => ({ ...h, quarantined: h.quarantined + 1, lastError: note })); continue; }
+    // a position whose event the server does not know (primary_missing) — counted separately; after several such
+    // answers → quarantine so the line moves on. Network / 429 / 5xx / primary_pending never use up this limit (S4).
+    const missing = v === "wait_primary" && primaryCode(json) === "missing";
+    const misses = (row.misses || 0) + (missing ? 1 : 0);
+    if (missing && row.kind === "fix" && misses >= MAX_PRIMARY_WAITS) { await S.quarantine(row, note); continue; }
+    // retry / wait_primary: the row keeps its place; nothing later may overtake it → stop this flush
+    await S.reschedule(row.rowid!, row.attempts + 1, Date.now() + backoffMs(row.attempts), status == null ? "net" : note, missing ? misses : undefined);
+    await S.updateHealth(who, h => ({ ...h, retries: h.retries + 1, lastError: note }));
+    break;
+  }
+  await S.pruneQuarantine();
+  await armRetryTimer(who);
+}
+
+/** While the app's JS runs, retry when the earliest waiting row becomes due (iOS may suspend this timer in the background;
+ *  the background task, the next wake and the next foreground cover that). */
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+async function armRetryTimer(who: string) {
+  if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+  const due = await S.nextDue(who);
+  if (due == null) return;
+  retryTimer = setTimeout(() => { retryTimer = null; void flushEvents(); }, Math.max(1000, due - Date.now()));
+}
+
+/** The previous app version kept a queue WITH coordinates in SecureStore. It belongs to the link that was signed in when this
+ *  version first ran (bound once). Sent once in the old format (the server turns it into a distance in memory), then deleted.
+ *  A read error or broken JSON never deletes it; it is never sent under another person's token. */
+async function sendLegacyQueue(token: string, device: string, who: string) {
+  let raw: string | null = null, failed = false;
+  try { raw = await SecureStore.getItemAsync(LEGACY_QUEUE_KEY, OPTS); } catch { failed = true; }
+  const lr = parseLegacy(raw, failed);
+  if (lr.kind === "absent" || lr.kind === "error" || lr.kind === "corrupt") return;
+  let owner: string | null = null;
+  try { owner = await SecureStore.getItemAsync(LEGACY_OWNER_KEY, OPTS); } catch { return; }
+  // not bound yet (binding runs at app start) or bound to someone else / to nobody ("orphan") → never under this token
+  if (!owner || owner !== who) return;
+  if (lr.kind === "empty") { await SecureStore.deleteItemAsync(LEGACY_QUEUE_KEY, OPTS); await SecureStore.deleteItemAsync(LEGACY_OWNER_KEY, OPTS); return; }
+  // stable eids first (persisted), so a retry is recognised as the same event
+  const st = stableLegacy(lr.items, rnd);
+  if (st.changed) { try { await SecureStore.setItemAsync(LEGACY_QUEUE_KEY, JSON.stringify(st.items), OPTS); } catch { return; } }
+  const left: Record<string, unknown>[] = [];
+  let dropped = 0;
+  for (let i = 0; i < st.items.length; i++) {
+    const { status, json } = await post(token, device, st.items[i]);
+    const v = classify(status, json);
+    if (v === "ack") continue;                                        // explicit {ok:true}
+    if (v === "quarantine") { dropped++; continue; }                  // 4xx: cannot succeed (as the old app did) — counted in health
+    left.push(...st.items.slice(i)); break;                           // network / 429 / 5xx / 409 / no confirmation → keep, retry later
+  }
+  if (dropped) await S.updateHealth(who, h => ({ ...h, legacyDropped: (h.legacyDropped || 0) + dropped }));
+  if (left.length) await SecureStore.setItemAsync(LEGACY_QUEUE_KEY, JSON.stringify(left), OPTS);
+  else { await SecureStore.deleteItemAsync(LEGACY_QUEUE_KEY, OPTS); await SecureStore.deleteItemAsync(LEGACY_OWNER_KEY, OPTS); }
+}
+
+/** Bind the old queue to whoever was signed in BEFORE this version first ran. The candidate is read ONCE, at module load
+ *  (before any sign-in/out in the UI); retries after a read error reuse that same candidate — never a later sign-in (R3).
+ *  No link signed in then → "orphan". The first-run marker makes the decision permanent across restarts:
+ *  a later start with no binding but with the marker set → "orphan", never the person signed in at that later time. */
+const startupToken: Promise<string | null | undefined> = (async () => { try { return await getToken(); } catch { return undefined; } })();
+let legacyBound: Promise<void> | null = null;
+export function bindLegacyQueue(): Promise<void> {
+  if (!legacyBound) legacyBound = (async () => {
+    try {
+      const owner = await SecureStore.getItemAsync(LEGACY_OWNER_KEY, OPTS);
+      if (owner) return;
+      const firstRunDone = await SecureStore.getItemAsync(FIRST_RUN_KEY, OPTS);
+      const tok = await startupToken;
+      if (tok === undefined) throw new Error("startup token unreadable");   // undecidable now → retry later with the same candidate
+      const candidate = firstRunDone ? "orphan" : tok ? ownerKey(tok) : "orphan";
+      await SecureStore.setItemAsync(LEGACY_OWNER_KEY, candidate, OPTS);
+      await SecureStore.setItemAsync(FIRST_RUN_KEY, "1", OPTS);
+    } catch { legacyBound = null; }   // nothing deleted; the old queue simply waits
+  })();
+  return legacyBound;
+}
+void bindLegacyQueue();
+
+// ---------- a geofence wake ----------
+export async function onWake(id: string, event: "enter" | "exit", live: boolean) {
+  const firedAt = Date.now();
   const token = await getToken();
   if (!token) return;
-  const q = await readQueue();
-  if (extra) q.push({ ...extra, eid: extra.eid || rnd() });
-  const device = await deviceId();
-  const left: GeoEvent[] = [];
-  for (let i = 0; i < q.length; i++) {
-    try {
-      const r = await fetch(`${BASE}/api/worker-geo`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, device, ...q[i], eid: q[i].eid || rnd() }) });
-      // 4xx — подія не підходить (старе посилання тощо): не повторюємо; 5xx / мережа — лишаємо в черзі
-      if (r.status >= 500) { left.push(...q.slice(i)); break; }
-    } catch { left.push(...q.slice(i)); break; }
+  const who = ownerKey(token);
+  const cfg = await config(who);
+  const site = siteOf(await regions(who), id);
+  const eid = rnd();
+  const seq = seqOf(firedAt);
+  const twoStep = cfg.delivery === "two_step";
+  // 1) the event is persisted FIRST (no position yet) — if iOS ends the app now, it is still in the queue
+  await S.addEvent(who, eid, eventBody({ id, event, eid, firedAt, live, appVersion: APP_VERSION }), { firedAt, seq, hold: !twoStep, fixState: "acquiring" });
+  await S.updateHealth(who, h => ({ ...h, events: h.events + 1 }));
+  const sending = twoStep ? flushEvents() : null;          // two-step: the bare event goes out at once
+  // 2) position → a distance for this site
+  const s = sampleFor(await position(), site);
+  await S.updateHealth(who, h => noteFix(h, firedAt, s));
+  if (!s) await S.noFix(who, eid);
+  else if (twoStep) { if (!(await S.addFix(who, eid, fixBody({ id, event, eid, appVersion: APP_VERSION, sample: s }), { seq: seq + 0.0005, firedAt, first: true }))) await S.noFix(who, eid); }
+  else await S.attachSample(who, eid, sampleFields(s));
+  // 3) arrival: an independent second measurement later (newer fixAt), at the next opportunity
+  if (twoStep && event === "enter") await S.addDwell(who, { eid, id, firstFixAt: s && s.fixAt >= firedAt ? s.fixAt : null, firedAt });
+  if (sending) await sending;
+  await flushEvents();
+}
+
+/** Second measurements that are due (app opened, another wake, background retry). */
+export async function takeDueDwells() {
+  const token = await getToken();
+  if (!token) return;
+  const who = ownerKey(token);
+  const cfg = await config(who);
+  if (cfg.delivery !== "two_step") return;
+  const list = await S.dwells(who);
+  if (!list.length) return;
+  const now = Date.now();
+  for (const d of list) if (dwellDue(d, now, cfg) === "expired") await S.dropDwell(who, d.eid);
+  const due = list.filter(d => dwellDue(d, now, cfg) === "now");
+  if (!due.length) return;
+  const p = await position();
+  const all = await regions(who);
+  for (const d of due) {
+    const s = sampleFor(p, siteOf(all, d.id));
+    if (s && (d.firstFixAt == null || s.fixAt > d.firstFixAt)) await S.addFix(who, d.eid, fixBody({ id: d.id, event: "enter", eid: d.eid, appVersion: APP_VERSION, sample: s }), { seq: seqOf(s.fixAt), firedAt: d.firedAt, first: false });
+    await S.dropDwell(who, d.eid);
   }
-  await writeQueue(left);
 }
 
 TaskManager.defineTask<{ eventType: Location.GeofencingEventType; region: Location.LocationRegion }>(GEO_TASK, async ({ data, error }) => {
@@ -58,84 +241,118 @@ TaskManager.defineTask<{ eventType: Location.GeofencingEventType; region: Locati
   const started = Number((await SecureStore.getItemAsync(STARTED_KEY, OPTS)) || 0);
   const settling = Date.now() - started < SETTLE_MS;
   if (settling && event === "exit") return;
-  // live — справжній перетин межі (не стартове визначення стану): лише тоді сервер може сповістити «пішов без приїзду»
-  // координати для перевірки на сервері: свіжа позиція (до 8 с), інакше остання відома не старша 2 хв; без них подія теж іде
-  let fix: { lat?: number; lng?: number; acc?: number; fixAt?: number } = {};
-  try {
-    const p = await Promise.race([
-      Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
-      new Promise<null>(res => setTimeout(() => res(null), 8000)),
-    ]) || await Location.getLastKnownPositionAsync({ maxAge: 2 * 60e3 });
-    if (p) fix = { lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy ?? 1000), fixAt: p.timestamp };
-  } catch {}
-  await flushEvents({ id: data.region.identifier, event, at: new Date().toISOString(), live: !settling, ...fix });
+  try { await onWake(data.region.identifier, event, !settling); } catch { /* the event row is written first; retried later */ }
+  try { await takeDueDwells(); await flushEvents(); } catch {}
 });
+
+// background retry (iOS decides when; ≥ 15 min): resend the queue and take due second measurements
+TaskManager.defineTask(GEO_RETRY_TASK, async () => {
+  try { await takeDueDwells(); await flushEvents(); await noteBattery(); return BackgroundTask.BackgroundTaskResult.Success; }
+  catch { return BackgroundTask.BackgroundTaskResult.Failed; }
+});
+async function ensureRetryTask() {
+  try {
+    if ((await BackgroundTask.getStatusAsync()) !== BackgroundTask.BackgroundTaskStatus.Available) return;
+    if (!(await TaskManager.isTaskRegisteredAsync(GEO_RETRY_TASK))) await BackgroundTask.registerTaskAsync(GEO_RETRY_TASK, { minimumInterval: 15 });
+  } catch {}
+}
+async function noteBattery() {
+  try {
+    const token = await getToken(); if (!token) return;
+    const b = Math.round((await Battery.getBatteryLevelAsync()) * 100);
+    if (b >= 0) await S.updateHealth(ownerKey(token), h => ({ ...h, batteryStart: h.batteryStart ?? b, batteryNow: b }));
+  } catch {}
+}
+
+// network back (while iOS lets the app run) → send at once
+let netSub: (() => void) | null = null;
+let wasOnline = true;
+export function watchNetwork() {
+  if (netSub) return;
+  netSub = NetInfo.addEventListener(st => {
+    const online = !!st.isConnected && st.isInternetReachable !== false;
+    if (online && !wasOnline) void (async () => { try { const t = await getToken(); if (t) await S.networkBack(ownerKey(t)); } catch {} await flushEvents(); })();
+    wasOnline = online;
+  });
+}
 
 export type GeoStatus = "on" | "no-permission" | "no-sites" | "error";
 
-/** Оновити список зон із сервера (об'єкти помічника) і ввімкнути стеження за входом/виходом. */
+/** Оновити список зон і налаштування з сервера та ввімкнути стеження за входом/виходом. */
 export async function syncGeofences(): Promise<GeoStatus> {
   try {
     const token = await getToken();
     if (!token) return "error";
+    const who = ownerKey(token);
     const fg = await Location.requestForegroundPermissionsAsync();
     if (fg.status !== "granted") return "no-permission";
     const bg = await Location.requestBackgroundPermissionsAsync();
     if (bg.status !== "granted") return "no-permission";
-    const r = await fetch(`${BASE}/api/worker-geo?token=${encodeURIComponent(token)}`);
-    if (!r.ok) return "error";
-    const j = (await r.json()) as { regions?: { id: string; lat: number; lng: number; radius: number }[] };
-    const regions = (j.regions || []).slice(0, 20).map(x => ({ identifier: x.id, latitude: x.lat, longitude: x.lng, radius: x.radius, notifyOnEnter: true, notifyOnExit: true }));
-    if (!regions.length) {
+    watchNetwork();
+    await ensureRetryTask();
+    await noteBattery();
+    const r = await fetch(`${BASE}/api/worker-geo?token=${encodeURIComponent(token)}&appVersion=${encodeURIComponent(APP_VERSION)}`);
+    if (!r.ok) { void flushEvents(); return "error"; }
+    const j = await r.json();
+    const cfg = parseConfig(j);
+    const list = parseRegions(j, 20);
+    await S.kvSet(who, "cfg", cfg);
+    await S.kvSet(who, "regions", list);
+    void flushEvents();
+    const geo = list.map(x => ({ identifier: x.id, latitude: x.lat, longitude: x.lng, radius: x.radius, notifyOnEnter: true, notifyOnExit: true }));
+    if (!geo.length) {
       if (await Location.hasStartedGeofencingAsync(GEO_TASK)) await Location.stopGeofencingAsync(GEO_TASK);
       return "no-sites";
     }
     // ті самі зони вже стоять — не перезапускаємо (перезапуск = хибні «вийшов» і скинутий стан)
-    const sig = JSON.stringify(regions.map(g => [g.identifier, Math.round(g.latitude * 1e5), Math.round(g.longitude * 1e5), g.radius]));
+    const sig = JSON.stringify(geo.map(g => [g.identifier, Math.round(g.latitude * 1e5), Math.round(g.longitude * 1e5), g.radius]));
     const running = await Location.hasStartedGeofencingAsync(GEO_TASK);
     if (!running || (await SecureStore.getItemAsync(SIG_KEY, OPTS)) !== sig) {
       await SecureStore.setItemAsync(STARTED_KEY, String(Date.now()), OPTS);
-      await Location.startGeofencingAsync(GEO_TASK, regions);
+      await Location.startGeofencingAsync(GEO_TASK, geo);
       await SecureStore.setItemAsync(SIG_KEY, sig, OPTS);
     }
-    // уже стоїть на об'єкті (ввімкнули «Завжди» чи відкрив застосунок на місці) — входу в зону не буде, тож почати зміну зараз
-    await enterIfInside(regions);
+    // уже стоїть на об'єкті — входу в зону не буде, тож повідомити зараз (одним повним запитом: позиція вже є)
+    await enterIfInside(who, list, cfg);
+    await takeDueDwells();
     await flushEvents();
     return "on";
   } catch { return "error"; }
 }
 
-function distM(a: { latitude: number; longitude: number }, b: { latitude: number; longitude: number }) {
-  const R = 6371000, r = Math.PI / 180;
-  const dLat = (b.latitude - a.latitude) * r, dLng = (b.longitude - a.longitude) * r;
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.latitude * r) * Math.cos(b.latitude * r) * Math.sin(dLng / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(h));
-}
-
-/** Якщо телефон зараз у зоні об'єкта — надіслати «enter» (сервер ігнорує, коли зміна вже йде). */
-async function enterIfInside(regions: { identifier: string; latitude: number; longitude: number; radius: number }[]) {
-  try {
-    const pos = await Promise.race([
-      Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
-      new Promise<null>(res => setTimeout(() => res(null), 10000)),
-    ]);
-    if (!pos) return;
-    const acc = pos.coords.accuracy ?? 0;
-    if (acc > 150) return; // неточна позиція — краще промовчати, ніж почати зміну не там
-    const here = regions.find(g => distM(pos.coords, g) <= g.radius);
-    if (here) await flushEvents({ id: here.identifier, event: "enter", at: new Date().toISOString(), lat: pos.coords.latitude, lng: pos.coords.longitude, acc: Math.round(acc), fixAt: pos.timestamp });
-  } catch {}
+/** Phone inside a zone right now (app opened on site): one complete "enter" with the distance (no coordinates). */
+async function enterIfInside(who: string, list: Region[], cfg: ServerConfig) {
+  if (!cfg.supported) return;
+  const p = await position();
+  if (!p) return;
+  const at = Date.now();
+  for (const g of list) {
+    const s = sampleFor(p, g);
+    // same acceptance as the previous app (fresh, accuracy ≤ 150 m, inside the zone); the server judges the rest
+    if (!s || Math.abs(at - s.fixAt) > cfg.freshSec * 1000 || s.acc > 150 || s.dist > g.radius) continue;
+    const eid = rnd();
+    await S.addEvent(who, eid, eventBody({ id: g.id, event: "enter", eid, firedAt: at, live: false, appVersion: APP_VERSION, sample: s }), { firedAt: at, seq: seqOf(at), hold: false, fixState: "queued" });
+    break;
+  }
 }
 
 export async function stopGeofences() {
   try { if (await Location.hasStartedGeofencingAsync(GEO_TASK)) await Location.stopGeofencingAsync(GEO_TASK); } catch {}
+  try { if (await TaskManager.isTaskRegisteredAsync(GEO_RETRY_TASK)) await BackgroundTask.unregisterTaskAsync(GEO_RETRY_TASK); } catch {}
 }
 
-/** Повідомити сервер, чи працює автоматичний облік (щоб власник знав, коли доступ «Завжди» злетів). */
+/** Повідомити сервер, чи працює автоматичний облік (+ денний звіт «Стан GPS»; сервер поки зберігає лише статус). */
 export async function reportGeoStatus(status: GeoStatus) {
   try {
     const token = await getToken();
     if (!token) return;
-    await fetch(`${BASE}/api/worker`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, action: "geo_status", status }) });
+    const who = ownerKey(token);
+    const h = await S.health(who);
+    const rs = await S.rows(who);
+    let raw: string | null = null, failed = false, owner: string | null = null;
+    try { raw = await SecureStore.getItemAsync(LEGACY_QUEUE_KEY, OPTS); owner = await SecureStore.getItemAsync(LEGACY_OWNER_KEY, OPTS); } catch { failed = true; }
+    const legacy = legacyStatus(parseLegacy(raw, failed), owner, who);
+    const gpsHealth = { ...h, queued: rs.filter(r => r.state === "pending").length, quarantine: rs.filter(r => r.state === "quarantine").length, legacy, appVersion: APP_VERSION };
+    await fetch(`${BASE}/api/worker`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, action: "geo_status", status, health: gpsHealth }) });
   } catch {}
 }
