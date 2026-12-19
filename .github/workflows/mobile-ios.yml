@@ -1,11 +1,10 @@
 name: Mobile iOS → TestFlight
 # Збирає застосунок QuoteCraft у хмарі Expo і відправляє в TestFlight.
 # Потрібно: секрет EXPO_TOKEN і один перший запуск `eas build -p ios` вручну (створює сертифікати Apple).
+# Manual only (owner's decision 19.12.2026): a build is started on purpose when several app changes are ready to test,
+# not after every merge — saves EAS builds (Free: 15 iOS a month; Starter: $45 credit).
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: ["mobile/**"]
 jobs:
   build:
     runs-on: ubuntu-latest
