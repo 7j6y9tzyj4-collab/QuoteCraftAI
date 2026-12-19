@@ -3,7 +3,7 @@ import {qmConfirm} from "@/components/qm2/dialog";
 import {useEffect,useState} from "react";
 import type {User} from "@supabase/supabase-js";
 import {supabase} from "@/lib/supabase";
-import type {Statement} from "@/lib/statement";
+import {currentRate,type Statement} from "@/lib/statement";
 
 type Link={token:string;worker:string;rate:number;projects:string[];revoked:boolean};
 const n=(s:string)=>String(s||"").trim().toLowerCase();
@@ -49,8 +49,8 @@ export default function WorkerLinks({user,st}:{user:User|null;st:Statement}){
     <small className="muted">Помічник з телефона записує години, фотографує чеки (AI читає суму) і фото роботи. Бачить адресу, що робити, що купити, свої години й скільки йому винні. Ціни клієнта й твій заробіток — ні.</small>
     {helpers.map(c=>{const l=links.find(x=>n(x.worker)===n(c.name)&&!x.revoked);const on=!!l?.projects.includes(st.id);
       return <div key={c.id} style={{display:"flex",gap:6,alignItems:"center",marginTop:8,flexWrap:"wrap"}}>
-        <b style={{flex:1}}>{c.name}{c.rate?` · $${c.rate}/год`:""}{on?<small style={{color:"#067647"}}> · ✓ має доступ</small>:null}</b>
-        <button className="secondary" disabled={busy===c.name} onClick={()=>share(c.name,Number(c.rate)||0)}>{busy===c.name?"…":on?"🔗 Надіслати ще раз":"🔗 Дати посилання"}</button>
+        <b style={{flex:1}}>{c.name}{currentRate(c)?` · $${currentRate(c)}/год`:""}{on?<small style={{color:"#067647"}}> · ✓ має доступ</small>:null}</b>
+        <button className="secondary" disabled={busy===c.name} onClick={()=>share(c.name,currentRate(c))}>{busy===c.name?"…":on?"🔗 Надіслати ще раз":"🔗 Дати посилання"}</button>
         {on&&l&&<button className="secondary" style={{color:"#b42318"}} onClick={()=>unshare(l)}>✕</button>}
       </div>})}
     {msg&&<p className="muted" style={{fontSize:13,wordBreak:"break-all"}}>{msg}</p>}

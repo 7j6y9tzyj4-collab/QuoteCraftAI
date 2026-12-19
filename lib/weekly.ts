@@ -1,7 +1,7 @@
 import {findCalcFor} from "./priceHistory";
 import type {SavedCalc} from "./calcTypes";
 import {supabaseAdmin} from "./supabaseAdmin";
-import {statementTotals,statementStatus,crewSummary,dueNowOf,hoursBudget,type Statement} from "./statement";
+import {statementTotals,statementStatus,crewSummary,dueNowOf,hoursBudget,rateOn,type Statement} from "./statement";
 import {normDate} from "./receiptBatch";
 
 // 📊 Тижневий підсумок власнику (неділя ввечері): що заробив, кому винен, хто винен йому, що наступного тижня.
@@ -27,7 +27,7 @@ export async function weeklySummary(uid:string):Promise<Weekly|null>{
   let myH=0,myEarn=0,got=0,helperOwed=0,clientsOwe=0;const debtors:string[]=[];const over:string[]=[];
   for(const s of list){
     const t=statementTotals(s);const crew=s.crew||[];
-    for(const w of s.workLog||[])if(inWeek(w.date)){const c=crew.find(x=>x.id===w.workerId);if(c&&isMe(c.name,c.self)){const h=Number(w.hours)||0;myH+=h;myEarn+=h*(Number(c.rate)||0)}}
+    for(const w of s.workLog||[])if(inWeek(w.date)){const c=crew.find(x=>x.id===w.workerId);if(c&&isMe(c.name,c.self)){const h=Number(w.hours)||0;myH+=h;myEarn+=h*rateOn(c,w.date,w)}}
     for(const p of s.payments||[])if(inWeek(p.date))got+=Number(p.amount)||0;
     helperOwed+=Math.max(0,crewSummary(s).helperOwed);
     const status=statementStatus(s);
