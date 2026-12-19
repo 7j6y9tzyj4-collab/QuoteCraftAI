@@ -1,6 +1,6 @@
 "use client";
 import {useMemo,useState} from "react";
-import {rateOn,currentRate,type Statement} from "@/lib/statement";
+import {rateOn,currentRate,isUnsetRate,type Statement} from "@/lib/statement";
 import {statementTotals,statementStatus,recAmt} from "@/lib/statement";
 import {normDate} from "@/lib/receiptBatch";
 
@@ -34,20 +34,29 @@ export function workEarnings(list:Statement[],month:string){
         const rateOf=(x:(typeof log)[number])=>me.has(x.workerId)?rateOn(owner,x.date,x):rateOn(owner,x.date);
         const datedOf=(xs:typeof log)=>xs.reduce((a,x)=>a+(Number(x.hours)||0)*rateOf(x),0);
         const hoursOf=(xs:typeof log)=>xs.reduce((a,x)=>a+(Number(x.hours)||0),0);
-        // the owner is priced by a rate (today or in the history, even $0) → dated earnings; never had a rate → hours split as before
-        const rated=!finished&&!!owner&&(currentRate(owner)>0||(owner.rateHistory||[]).length>0);
         const before=log.filter(x=>ym(x.date)<month);
-        // a split of the project value is cumulative, so months add up to the value exactly (never a cent over)
-        const part=(w:number,wBefore:number,wAll:number)=>wAll>0?r2(r2(base*(wBefore+w)/wAll)-r2(base*wBefore/wAll)):0;
-        const datedAll=rated?datedOf(log):0;
-        const byRate=rated&&datedAll<base;
-        // dated earnings are also cumulative (rounded running totals, capped at the work value), so monthly rounding never adds a cent
-        const cum=(x:number)=>Math.min(r2(x),base);
-        const e=rated?(byRate?r2(cum(datedOf(before)+datedOf(inM))-cum(datedOf(before))):part(datedOf(inM),datedOf(before),datedAll)):part(hM,hoursOf(before),denom);
+        // splits are cumulative (rounded running totals), so months add up to their total exactly — never a cent over
+        const partOf=(total:number,w:number,wBefore:number,wAll:number)=>wAll>0&&total>0?r2(r2(total*(wBefore+w)/wAll)-r2(total*wBefore/wAll)):0;
+        let e:number,rowRate=0;
+        if(!finished&&owner){
+          // project still going: hours with a rate (dated, the entry's own, even an explicit $0) earn that rate; hours before the
+          // owner ever had a rate ("unset") share what is left of the work value by hours — as before rates existed.
+          // The whole project never earns more than its work value.
+          const unsetOf=(x:(typeof log)[number])=>me.has(x.workerId)?isUnsetRate(owner,x.date,x):isUnsetRate(owner,x.date);
+          const setX=(xs:typeof log)=>xs.filter(x=>!unsetOf(x)),unX=(xs:typeof log)=>xs.filter(x=>unsetOf(x));
+          const RA=datedOf(setX(log)),rB=datedOf(setX(before)),rM=datedOf(setX(inM));
+          let ratedM:number,rest:number;
+          if(RA>=base&&RA>0){ratedM=partOf(base,rM,rB,RA);rest=0}
+          else{const cum=(x:number)=>Math.min(r2(x),base);ratedM=r2(cum(rB+rM)-cum(rB));rest=r2(base-r2(RA))}
+          const uM=hoursOf(unX(inM));
+          e=r2(ratedM+partOf(rest,uM,hoursOf(unX(before)),hoursOf(unX(log))));
+          const rs=new Set(setX(inM).map(x=>rateOf(x)));
+          rowRate=uM>0||!rs.size?0:rs.size===1?[...rs][0]:-1;
+        }else e=partOf(base,hM,hoursOf(before),denom);
         const hc=r2(inM.filter(x=>!me.has(x.workerId)&&crew.length).reduce((a,x)=>a+(Number(x.hours)||0)*rateOn(crew.find(c=>c.id===x.workerId),x.date,x),0));
         const mh=r2(inM.filter(x=>me.has(x.workerId)||!crew.length).reduce((a,x)=>a+(Number(x.hours)||0),0));
         earned=r2(earned+e);helpers=r2(helpers+hc);myHours=r2(myHours+mh);if(t.balance>0.5)unpaid=r2(unpaid+t.balance);
-        rows.push({name:`${s.client||"Без імені"}${s.project?` — ${s.project}`:""}`,hours:r2(hM),share:Math.round(share*100),earned:e,helpers:hc,cash:false,rate:byRate?(()=>{const rs=new Set(inM.map(x=>rateOf(x)));return rs.size===1?[...rs][0]:-1})():0});
+        rows.push({name:`${s.client||"Без імені"}${s.project?` — ${s.project}`:""}`,hours:r2(hM),share:Math.round(share*100),earned:e,helpers:hc,cash:false,rate:rowRate});
       }else{
         // годин не записано — беремо роботу в місяці оплати (частка оплати, що покриває роботу)
         const g=r2(s.payments.filter(p=>ym(p.date)===month).reduce((a,p)=>a+(Number(p.amount)||0),0));

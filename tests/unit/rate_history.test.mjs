@@ -24,7 +24,7 @@ const acc=(s,id="a")=>S.crewSummary(s).rows.find(r=>r.id===id).accrued;
   const prevNov=S.rateChange(proj(days("2026-11-01",10)),"a",40,"2026-12-01");
   eq([prevNov.rows.length,prevNov.diff],[0,0],"raise from Dec 1 changes no November hours");
   const ch=S.rateChange(s,"a",40,"2026-12-01");
-  eq(ch.member.rateHistory,[{from:"",rate:35},{from:"2026-12-01",rate:40}],"history: $35 from the start, $40 from Dec 1");
+  eq(ch.member.rateHistory,[{id:"rs:base",from:"",rate:35},{id:"rs:2026-12-01",from:"2026-12-01",rate:40}],"history: $35 from the start, $40 from Dec 1");
   eq([ch.rows.length,ch.diff],[10,500],"preview: the 10 December entries would go $35 → $40 (+$500)");
   const after={...s,crew:[me,ch.member]};
   eq(acc(after),7500,"100 × $35 + 100 × $40 = $7,500");
@@ -84,7 +84,7 @@ const acc=(s,id="a")=>S.crewSummary(s).rows.find(r=>r.id===id).accrued;
 {
   const legacy={id:"a",name:"A",rate:0};const s=proj([{id:"x",date:"12/01/2026",workerId:"a",hours:8}],[me,legacy]);
   const ch=S.rateChange(s,"a",40,"2026-12-18",35);
-  eq(ch.member.rateHistory,[{from:"",rate:35},{from:"2026-12-18",rate:40}],"baseline = link rate");
+  eq(ch.member.rateHistory,[{id:"rs:base",from:"",rate:35},{id:"rs:2026-12-18",from:"2026-12-18",rate:40}],"baseline = link rate");
   eq(S.helperDayRate(ch.member,35,"12/01/2026")*8,280,"Dec 1 hours still $280 in the helper's portal");
   eq(S.rateChange(s,"a",40,"2026-12-18").member.rateHistory[0].rate,0,"without a link rate: 0 as in the books");
 }
@@ -201,3 +201,32 @@ console.log(`rate history: ${n} checks passed`);
   eq(V.projectRate({id:"l",name:"Old",rate:0},35),35,"legacy member without history keeps the link-rate fallback");
 }
 console.log(`rate history (GPT round): ${n} checks passed`);
+// Codex 58cac59: a first rate scheduled for later keeps earlier "unset" earnings; independent changes merge across devices
+{
+  const {workEarnings}=await import("../../components/MonthEarnings.tsx");
+  const base={id:"f",client:"C",project:"P",notes:"",updatedAt:"",labor:[{id:"l",description:"w",amount:10000}],receipts:[],payments:[],
+    workLog:[{id:"n",date:"11/20/2026",workerId:"me",hours:8}]};
+  const unset={id:"me",name:"Я",rate:0,self:true};
+  eq(workEarnings([{...base,crew:[unset]}],"2026-11").earned,10000,"owner without a rate: hours share as before ($10,000)");
+  const r=S.rateChange({...base,crew:[unset]},"me",40,"2099-01-01");
+  eq(r.rows.length,0,"scheduling a first rate in 2099 changes no entries");
+  eq(workEarnings([{...base,crew:[r.member]}],"2026-11").earned,10000,"…and the November earnings stay $10,000 (not $0)");
+  // mixed: unset November + $40 December → Dec dated, Nov gets the rest of the value by hours
+  const m2=S.rateChange({...base,crew:[unset]},"me",40,"2026-12-01").member;
+  const st={...base,crew:[m2],workLog:[{id:"n",date:"11/20/2026",workerId:"me",hours:8},{id:"d",date:"12/05/2026",workerId:"me",hours:8}]};
+  const nov=workEarnings([st],"2026-11").earned,dec=workEarnings([st],"2026-12").earned;
+  eq([dec,nov],[320,9680],"Dec 8 h × $40 = $320; unset Nov hours take the rest ($9,680)");
+  ok(nov+dec<=10000,"never above the work value");
+  // explicit $0 change stays a set rate ($0)
+  const z=S.rateChange({...base,crew:[{id:"me",name:"Я",rate:35,self:true}]},"me",0,"2026-11-01").member;
+  eq(workEarnings([{...base,crew:[z]}],"2026-11").earned,0,"explicit $0 is a chosen rate, not unset");
+  // merge across devices: steps carry ids, so two independent changes both survive merge3
+  const M=await import("../../lib/merge3.ts");
+  const c0={id:"h",name:"Андрій",rate:35};const st0={...base,crew:[c0],workLog:[]};
+  const a=S.rateChange(st0,"h",40,"2026-12-01").member,b=S.rateChange(st0,"h",45,"2027-01-01").member;
+  ok(a.rateHistory.every(x=>typeof x.id==="string")&&b.rateHistory.every(x=>typeof x.id==="string"),"every step has an id");
+  const merged=M.merge3([{...st0}],[{...st0,crew:[a]}],[{...st0,crew:[b]}]);
+  const hist=merged[0].crew[0].rateHistory.map(x=>x.from).sort();
+  eq(hist,["","2026-12-01","2027-01-01"],"Dec $40 (device A) and Jan $45 (device B) both survive the merge");
+}
+console.log(`rate history (Codex 58cac59): ${n} checks passed`);
