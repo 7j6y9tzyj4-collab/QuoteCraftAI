@@ -237,7 +237,7 @@ console.log(`rate history (Codex 58cac59): ${n} checks passed`);
   const capped={id:"k",client:"C",project:"P",notes:"",updatedAt:"",labor:[{id:"l",description:"w",amount:1000}],receipts:[],payments:[],crew:[own],
     workLog:[{id:"n",date:"11/20/2026",workerId:"me",hours:16}]};
   const r=workEarnings([capped],"2026-11");
-  eq([r.earned,r.rows[0].rate],[1000,0],"16 h × $100 capped at $1,000 → no «× $100» caption");
+  eq([r.earned,r.rows[0].rate],[1000,null],"16 h × $100 capped at $1,000 → no «× $100» caption");
   const loss={id:"q",client:"C",project:"P",notes:"",updatedAt:"",labor:[{id:"l",description:"w",amount:1000}],matMode:"included",
     receipts:[{id:"r",date:"11/10/2026",store:"HD",amount:1200}],payments:[],crew:[own],
     workLog:[{id:"n",date:"11/20/2026",workerId:"me",hours:16}]};
@@ -264,3 +264,15 @@ console.log(`rate history (Codex 263cd6e): ${n} checks passed`);
   eq(r.diff,-40,"total change −$40");
 }
 console.log(`rate history (Codex 94a5bd9): ${n} checks passed`);
+// GPT 14d5757: an explicit $0 shows «× $0», not «50% of the work value»; an unset rate still shows the share
+{
+  const {workEarnings}=await import("../../components/MonthEarnings.tsx");
+  const base={id:"z0",client:"C",project:"P",notes:"",updatedAt:"",labor:[{id:"l",description:"w",amount:10000}],receipts:[],payments:[],
+    workLog:[{id:"n",date:"11/20/2026",workerId:"me",hours:8},{id:"d",date:"12/05/2026",workerId:"me",hours:8}]};
+  const z=S.rateChange({...base,crew:[{id:"me",name:"Я",rate:35,self:true}]},"me",0,"2026-11-01").member;
+  const r=workEarnings([{...base,crew:[z]}],"2026-11").rows[0];
+  eq([r.rate,workEarnings([{...base,crew:[z]}],"2026-11").earned],[0,0],"explicit $0: «8 год × $0», $0");
+  const u=workEarnings([{...base,crew:[{id:"me",name:"Я",rate:0,self:true}]}],"2026-11").rows[0];
+  eq([u.rate,u.share],[null,50],"never a rate: «50% вартості роботи» as before");
+}
+console.log(`rate history (GPT 14d5757): ${n} checks passed`);
