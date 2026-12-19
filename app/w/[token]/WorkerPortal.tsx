@@ -319,7 +319,7 @@ export default function WorkerPortal({token,v,preview}:{token:string;v:WorkerVie
         <div className="qm2-fin-label" style={{marginTop:2}}>{en?"work":"робота"} {money(Math.max(0,v.owed-(v.reimbOwed??0)))}{(v.reimbOwed??0)>0?<> + {en?"receipts":"чеки"} {money(v.reimbOwed??0)}</>:null}</div>
       </button>
       <div className="qm2-fin-grid">
-        <button onClick={()=>setDet(det==="week"?null:"week")} style={{textAlign:"left"}}><span className="qm2-fin-label">{en?"This week":"Цей тиждень"}</span><b>{money(v.week.earned)}</b><span className="qm2-fin-label">{v.week.hours} {L.h} × ${v.rate}</span></button>
+        <button onClick={()=>setDet(det==="week"?null:"week")} style={{textAlign:"left"}}><span className="qm2-fin-label">{en?"This week":"Цей тиждень"}</span><b>{money(v.week.earned)}</b><span className="qm2-fin-label">{v.week.hours} {L.h}{v.week.rate===null?` · ${en?"different rates":"різні ставки"}`:` × $${v.week.rate??v.rate}`}</span></button>
         <button onClick={()=>setDet(det==="hours"?null:"hours")} style={{textAlign:"left"}}><span className="qm2-fin-label">{en?"All hours":"Усього годин"}</span><b>{v.hours}</b><span className="qm2-fin-label">{en?"earned":"заробив"} {money(v.earned)}</span></button>
       </div>
       <button className="qm2-fin-link" style={{minHeight:v.lastPaid?56:44}} onClick={()=>setDet(det==="paid"?null:"paid")}><span style={{textAlign:"left"}}>{en?"Paid out":"Виплачено"} {money(v.paid)}{v.lastPaid?<span style={{display:"block",fontWeight:400,fontSize:13,opacity:.7}}>{en?"last":"остання"}: {money(v.lastPaid.amount)}{v.lastPaid.method?` (${v.lastPaid.method})`:""} · {fmtL(v.lastPaid.date,L.loc)}</span>:null}</span><ChevronRight size={18} style={{flex:"none"}}/></button>

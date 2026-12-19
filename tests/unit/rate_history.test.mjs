@@ -175,3 +175,29 @@ const acc=(s,id="a")=>S.crewSummary(s).rows.find(r=>r.id===id).accrued;
   ok(months.every(x=>x>0),"each month has its own dated earnings");
 }
 console.log(`rate history: ${n} checks passed`);
+// GPT round: entry's own rate, honest rate labels, explicit $0 never replaced by the link's rate
+{
+  process.env.NEXT_PUBLIC_SUPABASE_URL||="http://127.0.0.1:9";process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY||="test";process.env.SUPABASE_SERVICE_ROLE_KEY||="test";
+  const {workEarnings}=await import("../../components/MonthEarnings.tsx");
+  const base={id:"e",client:"C",project:"P",notes:"",updatedAt:"",labor:[{id:"l",description:"w",amount:10000}],receipts:[],payments:[]};
+  const own={id:"me",name:"Я",rate:35,self:true};
+  // 1) an entry with its own $50 rate: $400, not $280
+  const e1=workEarnings([{...base,crew:[own],workLog:[{id:"a",date:"12/05/2026",workerId:"me",hours:8,rate:50}]}],"2026-12");
+  eq(e1.earned,400,"8 h at the entry's own $50 = $400 (not $280)");
+  // 2) a raise $35 → $40 from Dec 1: November's row shows × $35, not today's $40; a mixed month shows no single rate
+  const m=S.rateChange({...base,crew:[own],workLog:[{id:"n",date:"11/20/2026",workerId:"me",hours:8},{id:"d",date:"12/05/2026",workerId:"me",hours:8}]},"me",40,"2026-12-01").member;
+  const st={...base,crew:[m],workLog:[{id:"n",date:"11/20/2026",workerId:"me",hours:8},{id:"d",date:"12/05/2026",workerId:"me",hours:8},{id:"x",date:"12/20/2026",workerId:"me",hours:2,rate:50}]};
+  const nov=workEarnings([st],"2026-11");
+  eq([nov.earned,nov.rows[0].rate],[280,35],"November: $280 and the row says × $35");
+  eq(workEarnings([st],"2026-12").rows[0].rate,-1,"December has $40 and $50 hours → «different rates», no single multiplier");
+  // 3) helper portal: week label, explicit $0
+  const V=await import("../../lib/workerView.ts");
+  const w=V.weekOf([{date:"2026-12-14",hours:8,rate:40},{date:"2026-12-15",hours:8,rate:40}],"2026-12-14","2026-12-20",35);
+  eq([w.hours,w.earned,[...w.rates]],[16,640,[40]],"week after a raise: 16 h × $40 = $640 (label × $40, not × $35)");
+  eq([...V.weekOf([{date:"2026-12-14",hours:8,rate:35},{date:"2026-12-18",hours:8,rate:40}],"2026-12-14","2026-12-20",35).rates].length,2,"rates changed mid-week → two rates, no single multiplier");
+  const zero=S.rateChange({...base,crew:[{id:"h",name:"Андрій",rate:35}],workLog:[]},"h",0,"2026-12-01").member;
+  eq(V.projectRate(zero,35),0,"explicit $0 in the history is not replaced by the link's $35");
+  eq(S.helperDayRate(zero,35,"2026-12-05"),0,"a day under an explicit $0 is $0, not the link's rate");
+  eq(V.projectRate({id:"l",name:"Old",rate:0},35),35,"legacy member without history keeps the link-rate fallback");
+}
+console.log(`rate history (GPT round): ${n} checks passed`);
