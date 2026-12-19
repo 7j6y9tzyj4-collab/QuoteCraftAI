@@ -42,16 +42,39 @@ export async function attachSample(who: string, eid: string, fields: Record<stri
     await tx.runAsync("UPDATE outbox SET body = ?, fix_state = 'queued', hold = 0 WHERE rowid = ?", JSON.stringify({ ...JSON.parse(r.body), ...fields }), r.rowid);
   });
 }
-/** two_step: queue the first position right behind its event (same timeline place) and mark the event's position as queued */
-export async function addFix(who: string, eid: string, body: Record<string, unknown>, o: { seq: number; firedAt: number; first: boolean }) {
+/** queue a position for an event — only while that event can still be accepted (R2):
+ *  first position → the event must be in the queue and not rejected; later (dwell) position → the event must not be rejected.
+ *  Checked and written in one transaction. Returns whether it was queued. */
+export async function addFix(who: string, eid: string, body: Record<string, unknown>, o: { seq: number; firedAt: number; first: boolean }): Promise<boolean> {
   assertNoCoords(body);
   const d = await db();
+  let added = false;
   await d.withExclusiveTransactionAsync(async tx => {
+    const ev = await tx.getFirstAsync<{ state: string }>("SELECT state FROM outbox WHERE who = ? AND eid = ? AND kind = 'event'", who, eid);
+    if (ev?.state === "quarantine" || (o.first && !ev)) return;
     await tx.runAsync("INSERT INTO outbox (who, eid, kind, seq, body, attempts, next_at, state, created_at, fired_at) VALUES (?, ?, 'fix', ?, ?, 0, 0, 'pending', ?, ?)",
       who, eid, o.seq, JSON.stringify(body), Date.now(), o.firedAt);
     if (o.first) await tx.runAsync("UPDATE outbox SET fix_state = 'queued' WHERE who = ? AND eid = ? AND kind = 'event' AND fix_state = 'acquiring'", who, eid);
+    added = true;
   });
+  return added;
 }
+/** is this event rejected (quarantined)? */
+export async function rejected(who: string, eid: string): Promise<boolean> {
+  const d = await db();
+  return !!(await d.getFirstAsync<{ x: number }>("SELECT 1 AS x FROM outbox WHERE who = ? AND eid = ? AND kind = 'event' AND state = 'quarantine'", who, eid));
+}
+/** network is back: rows that only waited because of a network error may go now (429 / 5xx keep the server's pace) */
+export async function networkBack(who: string) {
+  const d = await db(); await d.runAsync("UPDATE outbox SET next_at = 0 WHERE who = ? AND state = 'pending' AND note LIKE 'net%'", who);
+}
+/** earliest time something of this person becomes due (for the in-app retry timer) */
+export async function nextDue(who: string): Promise<number | null> {
+  const d = await db();
+  const r = await d.getFirstAsync<{ t: number | null }>("SELECT MIN(next_at) AS t FROM outbox WHERE who = ? AND state = 'pending' AND next_at > 0", who);
+  return r?.t ?? null;
+}
+
 /** the first position did not come (none / timed out): the event may go without it, the line moves on */
 export async function noFix(who: string, eid: string) {
   const d = await db(); await d.runAsync("UPDATE outbox SET fix_state = 'none', hold = 0 WHERE who = ? AND eid = ? AND kind = 'event' AND fix_state = 'acquiring'", who, eid);
@@ -95,7 +118,10 @@ export async function kvGet<T>(who: string, k: string, empty: T): Promise<T> {
 }
 export async function kvSet(who: string, k: string, v: unknown) { const d = await db(); await d.runAsync("INSERT OR REPLACE INTO kv (who, k, v) VALUES (?, ?, ?)", who, k, JSON.stringify(v)); }
 
-export async function addDwell(who: string, x: Dwell) { const d = await db(); await d.runAsync("INSERT OR REPLACE INTO dwell (who, eid, id, first_fix_at, fired_at) VALUES (?, ?, ?, ?, ?)", who, x.eid, x.id, x.firstFixAt, x.firedAt); }
+export async function addDwell(who: string, x: Dwell) {
+  if (await rejected(who, x.eid)) return;          // a rejected event gets no second measurement
+  const d = await db(); await d.runAsync("INSERT OR REPLACE INTO dwell (who, eid, id, first_fix_at, fired_at) VALUES (?, ?, ?, ?, ?)", who, x.eid, x.id, x.firstFixAt, x.firedAt);
+}
 export async function dwells(who: string): Promise<Dwell[]> {
   const d = await db();
   return (await d.getAllAsync<{ eid: string; id: string; first_fix_at: number | null; fired_at: number }>("SELECT eid, id, first_fix_at, fired_at FROM dwell WHERE who = ?", who))

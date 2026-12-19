@@ -7,6 +7,7 @@ import {rateCheck} from "@/lib/rateLimit";
 import {deviceHash,parseFix,arrivalCheckDist,bindOutcome,finishConfirmed,enterDecision,exitDecision,isSiblingExit,SIBLING_EXIT_MS,eventTime,isLate,exitInsideDist,distM,MAX_ACC_M,MAX_FIX_AGE_MS,type DistFix,type Arrival} from "@/lib/geoCheck";
 import {appInfo,isReliable,parseDistFix,decideV2,confirmV2,legacyEnterGate,resolveHeld,HELD,systemRadius,pickZones,v2Diag,FINAL_CONFIRM,type Zone} from "@/lib/geo-core";
 import {geoSetup,writeV2} from "@/lib/geoServer";
+import {REVIEW_SENT} from "@/lib/geoReview";
 
 export const runtime="nodejs";
 export const maxDuration=30;
@@ -79,10 +80,39 @@ async function closeShift(id:string,endIso:string,hours:number|null,inbox:Record
   if(error)throw error;
   return data===true;
 }
-async function finish(link:WorkerLink,shift:any,endIso:string,who:string,late=""){
+/** GPS 2.0 (new app): departures inside this shift that were never confirmed by a position — the phone said "left",
+ *  then "arrived" again. Whether the person really left (and for how long) is unknown, so the shift is not credited
+ *  automatically: the owner gets both possible readings with the exact times. Old-app shifts never have these. */
+const DOUBTFUL_EXIT=["exit_awaiting_fix","exit_needs_review","exit_superseded_by_return"];
+async function doubtfulExits(token:string,sid:string,fromIso:string,toIso:string){
+  const {data,error}=await supabaseAdmin.from("worker_geo_events").select("eid,at,decision,reason,assignment_ref").eq("token",token).eq("event","exit")
+    .in("decision",DOUBTFUL_EXIT).gt("at",fromIso).lt("at",toIso).order("at",{ascending:true}).limit(20);
+  if(error)return [];                                    // columns missing (not migrated) → the new protocol is off anyway
+  const rows=((data||[]) as {eid:string;at:string;decision:string;reason?:string|null;assignment_ref?:string|null}[]).filter(r=>!r.assignment_ref||r.assignment_ref.split(",").includes(sid));
+  const out:{exit:string;back:string|null;eid:string;decision:string;reason:string|null}[]=[];
+  for(const r of rows){
+    const {data:b}=await supabaseAdmin.from("worker_geo_events").select("at").eq("token",token).eq("event","enter").gt("at",r.at).lte("at",toIso).order("at",{ascending:true}).limit(1);
+    out.push({exit:r.at,back:((b||[])[0] as {at?:string}|undefined)?.at||null,eid:r.eid,decision:r.decision,reason:r.reason??null});
+  }
+  return out;
+}
+async function finish(link:WorkerLink,shift:any,endIso:string,who:string,late=""):Promise<number|null>{
   const hrsRaw=(new Date(endIso).getTime()-new Date(shift.start_at).getTime())/3600e3;
   if(hrsRaw*60<MIN_VISIT_MIN){await closeShift(shift.id,endIso,0,null);return 0}
   const hours=Math.min(16,Math.round(hrsRaw*4)/4);
+  const doubt=await doubtfulExits(link.token,shift.sid,shift.start_at,endIso);
+  if(doubt.length){
+    // no hours record: the owner decides (the rules for breaks and rounding stay as they are)
+    if(!(await closeShift(shift.id,endIso,null,null)))return null;
+    const gaps=doubt.map(d=>`виїзд о ${tm(d.exit)} без підтвердженої позиції${d.back?`, повернення о ${tm(d.back)}`:""}`).join("; ");
+    await sendPush(link.user_id,{title:`👷 ${link.worker}${who?` · ${who}`:""} · перевір години`,
+      body:`⚠️ Зміна ${tm(shift.start_at)}–${tm(endIso)} (${hours} год, якщо працював увесь час): ${gaps}. Години не записано автоматично — впиши вручну.`,
+      url:`/?screen=pay&sid=${encodeURIComponent(shift.sid)}`,tag:`shift-${shift.id}`});
+    await sendWorkerPush(link.expo_token,{title:"⏹ Зміну закрито",body:`${who?who+": ":""}${tm(shift.start_at)}–${tm(endIso)} · години перевірить власник`,url:`/w/${link.token}`});
+    // the owner already has these departures with their times: the morning/evening review does not repeat them
+    for(const d of doubt)if(!d.reason?.startsWith(REVIEW_SENT))try{await supabaseAdmin.from("worker_geo_events").update({reason:REVIEW_SENT+(d.reason||"")}).eq("token",link.token).eq("eid",d.eid).eq("decision",d.decision)}catch{}
+    return null;
+  }
   const date=new Date(shift.start_at).toLocaleDateString("sv-SE",{timeZone:"America/Chicago"});
   // зміна + один запис годин у вхідні — однією транзакцією; якщо зміну вже закрила інша подія — нічого не дублюємо
   const closed=await closeShift(shift.id,endIso,hours,{date,hours,note:`📍 авто ${tm(shift.start_at)}–${tm(endIso)} · на місці (без обіду — перевір)${shift.start_verified===false?" · ⚠️ прихід не підтверджено координатами":""}`});
@@ -219,9 +249,9 @@ export async function POST(req:NextRequest){
       if(tgt)try{
         if(diag.decision==null&&!saved)diag.decision="resolved";
         if(diag.decision==null){const j:any=await r.clone().json().catch(()=>null);
-          diag.decision=j?.ignored||(j?.started?"started":j?.rejoined?"rejoined":j?.hours!=null?"closed":j?.stale?"stale":j?.orphanExit?"orphan_exit":j?.error||"ok")}
+          diag.decision=j?.ignored||(j?.started?"started":j?.rejoined?"rejoined":j?.closedForReview?"closed_for_review":j?.hours!=null?"closed":j?.stale?"stale":j?.orphanExit?"orphan_exit":j?.error||"ok")}
         if(!saved&&diag.decision==="resolved"){const j:any=await r.clone().json().catch(()=>null);
-          diag.decision=`${claimed?.from||"held"}_resolved_${j?.started?"started":j?.hours!=null?"closed":j?.ignored||j?.error||"ok"}`.slice(0,120)}
+          diag.decision=`${claimed?.from||"held"}_resolved_${j?.started?"started":j?.closedForReview?"closed_for_review":j?.hours!=null?"closed":j?.ignored||j?.error||"ok"}`.slice(0,120)}
         const {error}=await supabaseAdmin.from("worker_geo_events").update(diag).eq("token",tgt.token).eq("eid",tgt.eid);
         if(error)throw error;
       }catch(err){
@@ -337,7 +367,7 @@ export async function POST(req:NextRequest){
       }
       if(place.inside){diag.decision="exit_ignored_inside_site";diag.reason=place.reason;return done(NextResponse.json({ok:true,ignored:"exit while the phone is inside the site zone"}))}
       const hours=await finish(link,open,atIso,name(open.sid),late);
-      return done(NextResponse.json({ok:true,hours}));
+      return done(NextResponse.json(hours==null?{ok:true,closedForReview:true}:{ok:true,hours}));
     }
 
     // ---- enter ----

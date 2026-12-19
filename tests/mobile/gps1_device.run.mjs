@@ -218,6 +218,137 @@ for(const [name,mk] of [["200 HTML",()=>new Response("<html>ok</html>",{status:2
   ok(net.posts.length>=1,"NetInfo: back online → sent right away");
 }
 
+// ================= R1: an unconfirmed departure between two arrivals → owner review, no automatic hours =================
+for(const [name,fixDt,acc] of [["no position",null,5],["inaccurate position (± 90 m)",5000,90],["late position (15 min after the exit)",15*MIN,5]]){
+  const script=[[T0,"enter",SITES.A,20,5],[T0+120*MIN,"exit",SITES.A,600,acc,fixDt],[T0+180*MIN,"enter",SITES.A,20,5],[T0+300*MIN,"exit",SITES.A,600,5]];
+  const run=async(offline)=>{
+    server();await resetPhone();await sync(T0-H);
+    for(const [t,ev,site,m,a,fd] of script){if(offline)net.online=false;await wake(t,ev,site,m,a,fd===undefined?5000:fd)}
+    net.online=true;for(let k=0;k<10;k++)await flushAt(T0+7*H+k*31*MIN);
+    return {res:result(),push:PU.pushes.filter(p=>/перевір години/.test(p.title)).map(p=>p.body)};
+  };
+  const on=await run(false),off=await run(true);
+  eq(on.res.shifts.map(x=>[x.start,x.end,x.hours]),[[new RealDate(T0+5000).toISOString(),new RealDate(T0+300*MIN).toISOString(),null]],`R1 ${name}: one shift closed WITHOUT automatic hours`);
+  eq([on.res.inbox,on.res.gaps],[[],[]],`R1 ${name}: nothing in the owner's inbox, no invented break`);
+  ok(on.push.length===1&&/виїзд о 9:50 AM без підтвердженої позиції, повернення о 10:50 AM/.test(on.push[0])&&/5 год, якщо працював увесь час/.test(on.push[0]),`R1 ${name}: owner gets the exact possible exit and return times`);
+  eq(off.res,on.res,`R1 ${name}: offline = online`);
+}
+{
+  // two unconfirmed departures in one day
+  server();await resetPhone();await sync(T0-H);
+  for(const [t,ev,m,fd] of [[T0,"enter",20,5000],[T0+H,"exit",600,null],[T0+1.5*H,"enter",20,5000],[T0+3*H,"exit",600,null],[T0+3.5*H,"enter",20,5000],[T0+5*H,"exit",600,5000]])await wake(t,ev,SITES.A,m,5,fd);
+  for(const k of [1,2,3])await flushAt(T0+6*H+k*31*MIN);
+  const body=PU.pushes.find(p=>/перевір години/.test(p.title))?.body||"";
+  ok(result().shifts.length===1&&result().shifts[0].hours==null&&(body.match(/без підтвердженої позиції/g)||[]).length===2,"R1: two unconfirmed departures → both listed, no automatic hours");
+}
+{
+  // a confirmed day is unchanged (regression guard)
+  const r=await compare("confirmed day unchanged",[[T0,"enter",SITES.A],[T0+4*H,"exit",SITES.A,600]]);
+  eq(r.inbox.map(x=>x.hours),[4],"confirmed departure → hours recorded as before");
+}
+
+// ================= R2: a rejected event never blocks the queue =================
+{
+  server();await resetPhone();await sync(T0-H);
+  W.world.link.projects=["sid-B","sid-C"];                       // A removed on the server after the phone got its zones
+  let release;LOC.loc.next=()=>new Promise(r=>{release=r});
+  clock.t=T0;const p=TM.tasks.get("qc-geofence")({data:{eventType:1,region:{identifier:"sid-A"}}});
+  await new Promise(r=>setTimeout(r,30));
+  release(posAt(SITES.A,20,5,T0+5000));await p;
+  const rowsA=(await S.rows()).filter(r=>r.body.id==="sid-A");
+  eq(rowsA.map(r=>[r.kind,r.state]),[["event","quarantine"]],"R2: rejected event quarantined, its position NOT queued");
+  eq((await S.dwells(rowsA[0].who)).length,0,"R2: no second measurement for a rejected event");
+  await wake(T0+30*MIN,"enter",SITES.B);
+  eq(result().shifts.map(s=>s.sid),["sid-B"],"R2: the next arrival (B) goes through");
+}
+{
+  // a stray position of a rejected event (e.g. created before the rejection) is dropped, not blocking
+  server();await resetPhone();await sync(T0-H);
+  const who=(await import("../../mobile/geoProtocol.ts")).ownerKey(TOKEN_A);
+  await S.addEvent(who,"evt-rejected-00001",{id:"sid-X",event:"enter",eid:"evt-rejected-00001",at:new RealDate(T0).toISOString(),appVersion:"1.0.0-gps1"},{firedAt:T0,seq:T0,hold:false,fixState:"queued"});
+  const d=await SQ.openDatabaseAsync("qc_geo_v1.db");
+  await d.runAsync("INSERT INTO outbox (who,eid,kind,seq,body,attempts,next_at,state,created_at,fired_at) VALUES (?,?,?,?,?,0,0,'pending',?,?)",who,"evt-rejected-00001","fix",T0+0.0005,JSON.stringify({id:"sid-X",event:"enter",eid:"evt-rejected-00001",supplement:true,dist:20,acc:5,fixAt:T0+5000}),T0,T0);
+  await wake(T0+H,"enter",SITES.B);
+  eq(result().shifts.map(s=>s.sid),["sid-B"],"R2: later arrival not blocked by a position whose event was rejected");
+}
+
+// ================= R4: the old queue is deleted only after an explicit confirmation =================
+for(const [name,mk,kept] of [["200 HTML",()=>new Response("<html/>",{status:200}),true],["200 null",()=>new Response("null",{status:200}),true],
+  ["200 {ok:false}",()=>new Response('{"ok":false}',{status:200}),true],["broken JSON",()=>new Response('{"ok":',{status:200}),true],["204",()=>new Response(null,{status:204}),true],
+  ["400 (cannot succeed)",()=>new Response('{"error":"bad event"}',{status:400}),false]]){
+  server();await resetPhone();
+  SS.store.set("qc_geo_queue",JSON.stringify([legacyItem("legacy-0000000009")]));SS.store.set("qc_geo_queue_owner",(await import("../../mobile/geoProtocol.ts")).ownerKey(TOKEN_A));
+  net.force=mk;await flushAt(T0+H);net.force=null;
+  eq(SS.store.has("qc_geo_queue"),kept,`R4 ${name}: old queue ${kept?"kept":"item dropped (as the old app did)"}`);
+}
+{
+  // the old queue never blocks the new one
+  server();await resetPhone();await sync(T0-H);
+  SS.store.set("qc_geo_queue",JSON.stringify([legacyItem("legacy-0000000010")]));SS.store.set("qc_geo_queue_owner",(await import("../../mobile/geoProtocol.ts")).ownerKey(TOKEN_A));
+  const real=globalThis.fetch;globalThis.fetch=async(u,i)=>{if(i?.body&&JSON.parse(i.body).eid==="legacy-0000000010")return new Response("busy",{status:503});return real(u,i)};
+  await wake(T0,"enter",SITES.B);globalThis.fetch=real;
+  ok(result().shifts.some(s=>s.sid==="sid-B")&&SS.store.has("qc_geo_queue"),"old queue failing (503) does not block new events");
+}
+
+// ================= R5: retry while the app runs =================
+{
+  server();await resetPhone();await sync(T0-H);
+  net.online=false;await wake(T0,"enter",SITES.A);                 // first attempt: network error → waits ~15 s
+  eq((await S.rows()).find(r=>r.kind==="event")?.note,"net","R5: network error recorded");
+  net.online=true;clock.t=T0+5000;net.posts.length=0;
+  for(const l of NET.net.listeners)l({isConnected:false,isInternetReachable:false});
+  for(const l of NET.net.listeners)l({isConnected:true,isInternetReachable:true});
+  await new Promise(r=>setTimeout(r,60));await G.flushEvents();
+  ok(net.posts.length>=1&&result().shifts.length===1,"R5: network back before the backoff ended → sent at once");
+}
+{
+  // 503 → an in-app timer is armed for the next due time and its run delivers the row (429/5xx keep the server's pace)
+  server();await resetPhone();await sync(T0-H);
+  const timers=[];const realST=globalThis.setTimeout;
+  globalThis.setTimeout=(fn,ms)=>{if(ms>=1000&&ms<=3600e3&&ms!==20000)timers.push({fn,ms});return realST(()=>{},0)};
+  let n503=1;const real=globalThis.fetch;globalThis.fetch=async(u,i)=>{if((i?.method)==="POST"&&n503-->0)return new Response('{"error":"busy"}',{status:503});return real(u,i)};
+  await wake(T0,"enter",SITES.A);
+  globalThis.setTimeout=realST;globalThis.fetch=real;
+  const t=timers[timers.length-1];
+  ok(t&&t.ms>=14000&&t.ms<=16000,`R5: retry timer armed for the backoff (${t?.ms} ms)`);
+  clock.t+=t.ms;await t.fn();await G.flushEvents();
+  ok(result().shifts.length===1,"R5: the timer's run delivers the waiting event");
+}
+
+// ================= account switch while a position is being measured =================
+{
+  server({tokens:[TOKEN_A,TOKEN_B]});await resetPhone(TOKEN_A);await sync(T0-H);
+  let release;LOC.loc.next=()=>new Promise(r=>{release=r});net.online=false;
+  clock.t=T0;const p=TM.tasks.get("qc-geofence")({data:{eventType:1,region:{identifier:"sid-A"}}});
+  await new Promise(r=>setTimeout(r,30));
+  await G.clearToken();SS.store.set("qc_worker_token",TOKEN_B);switchLink(TOKEN_B);
+  release(posAt(SITES.A,20,5,T0+5000));await p;net.online=true;net.posts.length=0;
+  await flushAt(T0+H);
+  const who=(await import("../../mobile/geoProtocol.ts")).ownerKey(TOKEN_A);
+  eq([net.posts.length,(await S.rows(who)).map(r=>r.kind).sort()],[0,["event","fix"]],"switch during measuring: A's event and position stay A's, nothing sent under B");
+}
+
+// ================= shadow → off between the event and its delivery =================
+{
+  server();await resetPhone();await sync(T0-H);
+  net.online=false;await wake(T0,"enter",SITES.A);await wake(T0+3*H,"exit",SITES.A,600);
+  process.env.GEO_V2_MODE="off";net.online=true;await sync(T0+4*H);
+  for(let k=0;k<6;k++)await flushAt(T0+4*H+k*31*MIN);
+  const dec=M.db.t.worker_geo_events.filter(e=>!e.eid.startsWith("legacy")).map(e=>e.decision);
+  ok((await S.rows()).filter(r=>r.state==="pending").length===0&&dec.length>=2&&dec.every(d=>/needs_review|ignored|ok|closed|started/.test(d)),`shadow→off: queued two-step events delivered and left for review, not lost (${dec.join(", ")})`);
+  delete process.env.GEO_V2_MODE;
+}
+
+// ================= server rolled back to a version without GPS-1 =================
+{
+  server();await resetPhone();await sync(T0-H);
+  const real=globalThis.fetch;globalThis.fetch=async(u,i)=>{if(!(i?.method)||i.method==="GET"){const r=await real(u,i);const j=await r.json();return new Response(JSON.stringify({regions:j.regions}),{status:200})}return real(u,i)};
+  await sync(T0);net.posts.length=0;await wake(T0+MIN,"enter",SITES.A);
+  eq([net.posts.length,(await S.rows()).filter(r=>r.state==="pending").length>0],[0,true],"rollback: an old server gets nothing in the new format; events stay queued");
+  globalThis.fetch=real;await sync(T0+H);for(let k=0;k<3;k++)await flushAt(T0+H+k*31*MIN);
+  eq(result().shifts.length,1,"server back on GPS-1s → the queued event is delivered");
+}
+
 // ================= nothing stored with coordinates =================
 {
   const raw=JSON.stringify(await S.rows());

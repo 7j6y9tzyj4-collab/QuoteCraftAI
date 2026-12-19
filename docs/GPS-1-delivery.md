@@ -47,6 +47,7 @@ The server judges a position against the event time `at`: usable when `|at − f
 * **`two_step`:** the bare event is sent at once. The first position follows as a supplement (same `id`, `event`, `eid`). After an arrival, one independent second measurement after `dwellMinSec` (and no later than 10 min after the wake) — it must have a **newer** `fixAt`.
 * **`with_fix` (off):** the event is held until its position is attached, then sent as one complete request with `dist`, `acc`, `fixAt`. No position within **60 s** of the wake (incl. after an app restart) → it is sent without one (the server leaves it for the owner's review). Never manufacture a position.
 * **Timeline order (strict, per person):** an event and its *first* position share one place in the timeline (event `seq` = wake time; first position `seq` + 0.0005). The queue is delivered head-of-line in that order: a later event is never sent before an earlier event's first position has been sent or given up (60 s), and a row waiting for a retry (429/5xx/network/409 pending) blocks everything after it. Quarantined rows do not block. Second (dwell) measurements take the place of their own measurement time.
+* **Rejected event:** a position or second measurement is never queued for an event that the server rejected (quarantined); a stray one is dropped. A position whose event the server reports missing is retried at most 5 times, then quarantined — it never blocks the line.
 * **Unsupported server:** until the zone answer contains `mode` and `delivery` (GPS-1s deployed), nothing in the new format is sent; events stay queued (up to 26 h).
 * **Persistence:** every row stays in the queue until explicitly confirmed; times are never replaced on replay.
 
@@ -68,16 +69,19 @@ Queue rows, settings, zones, second measurements and health are keyed by `who` =
 
 Rows older than 26 h are quarantined (the server ignores events older than a day). Quarantined rows are kept 7 days for the health report.
 
-Retry triggers: every wake, every app foreground, network coming back while the app runs (NetInfo), and the background task (`expo-background-task`, iOS decides when, ≥ 15 min). One flush at a time; a trigger during a flush runs one more pass after it.
+Retry triggers: every wake, every app foreground, an in-app timer for the next due row while the JS runs (iOS may suspend it), network coming back while the app runs (NetInfo — rows that waited only because of a network error become due at once; 429/5xx keep their backoff), and the background task (`expo-background-task`, iOS decides when, ≥ 15 min). One flush at a time; a trigger during a flush runs one more pass after it.
 
 ## 6. Old app queue (P3)
-The previous app version kept a queue **with coordinates** in SecureStore. At the first start of the new version (module load, before any sign-in/out) it is bound to the link signed in at that moment (`qc_geo_queue_owner` = owner key), or marked `orphan` if nobody is signed in. It is sent only under that same link, once, in the old format (the server converts it to a distance in memory), with a stable `eid` persisted before the first attempt; then deleted. A read error or broken JSON never deletes it. An orphan queue is never sent.
+The previous app version kept a queue **with coordinates** in SecureStore. At the first start of the new version (module load, before any sign-in/out) it is bound to the link signed in at that moment (`qc_geo_queue_owner` = owner key), or marked `orphan` if nobody is signed in. Retries after a keychain read error reuse the link read at startup, never a later sign-in; after the first run an unbound queue becomes `orphan`. It is sent only under that same link, once, in the old format (the server converts it to a distance in memory), with a stable `eid` persisted before the first attempt; an item is removed only after an explicit `{ok:true}` (4xx that cannot succeed: removed and counted as `legacyDropped`; network/429/5xx/409/no confirmation: kept). A read error or broken JSON never deletes it. An orphan queue is never sent.
 
 ## 7. GPS health (daily, on the phone; sent with `action:"geo_status"` as `health` — stored by the server from GPS-5)
-Events, sent, retries, quarantined, fixes, missing fixes, slow fixes (> 30 s), total fix delay, last error, last successful send, battery at the first and latest check of the day, queued and quarantined rows, app version.
+Events, sent, retries, quarantined, old-queue status (`legacy`: none / pending / orphan / other_person / unbound / unreadable), `legacyDropped`, fixes, missing fixes, slow fixes (> 30 s), total fix delay, last error, last successful send, battery at the first and latest check of the day, queued and quarantined rows, app version.
 
 ## 8. Shadow report and device tests
 Compare start times for legacy and new decisions per visit. Report missing, delayed and over-30-second fixes separately. Test on device: immediate delivery, app suspended, no fix, offline replay (basement), both 409 cases, identity mismatch, kill switch (`GEO_V2_MODE=off` → `with_fix`).
 
-## 9. Server reconciliation
+## 9. Unconfirmed departures (server)
+If a shift of the new app contains a departure that was never confirmed by a position (`exit_awaiting_fix`, `exit_needs_review`, `exit_superseded_by_return`) and the person later arrived again, the server closes the shift **without** an hours record and tells the owner the exact possible exit and return times and the hours if worked throughout; the owner enters the hours. No break is invented and the break/rounding rules are unchanged. These departures are marked as already reported, so the daily review does not repeat them.
+
+## 10. Server reconciliation
 The morning review job runs daily at 13:00 UTC and the evening job at 01:00 UTC (Vercel Hobby: daily jobs, within the hour). Both report unresolved events at least ten minutes old once. Only the evening job handles open shifts. Scheduling and push delivery are best effort.

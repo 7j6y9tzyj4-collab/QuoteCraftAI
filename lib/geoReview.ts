@@ -7,7 +7,8 @@ const dt=(iso:string)=>new Date(iso).toLocaleDateString("en-US",{timeZone:"Ameri
 
 // A missing arrival may have no shift, or a later short visit may already be closed.
 // Read transport decisions, never shadow predictions. No new columns required in off mode.
-const SENT="[review sent] ";
+export const REVIEW_SENT="[review sent] ";
+const SENT=REVIEW_SENT;
 const LEASE=/^\[review (\d+)\] /;
 type Unresolved={token:string;eid:string;event:string;at:string|null;created_at:string;decision:string;reason:string|null};
 export async function remindUnresolved(){

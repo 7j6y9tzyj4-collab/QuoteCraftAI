@@ -137,10 +137,14 @@ export const ACQUIRE_TIMEOUT_MS = 60_000;
  *  - "too_old": quarantine;
  *  - "wait": something earlier is not ready / not due → stop (a later event must never overtake it);
  *  - "idle": nothing to do. */
-export type Step = { kind: "send" | "fix_timeout" | "cleanup" | "too_old"; row: OutboxRow } | { kind: "wait"; row: OutboxRow } | { kind: "idle" };
+export type Step = { kind: "send" | "fix_timeout" | "cleanup" | "too_old" | "orphan_fix"; row: OutboxRow } | { kind: "wait"; row: OutboxRow } | { kind: "idle" };
+/** A position whose event was rejected can never be accepted — it must not block the line (R2). */
+export const MAX_PRIMARY_WAITS = 5;
 export function nextStep(rows: OutboxRow[], who: string, now: number): Step {
+  const rejected = new Set(rows.filter(r => r.who === who && r.kind === "event" && r.state === "quarantine").map(r => r.eid));
   const mine = rows.filter(r => r.who === who && r.state !== "quarantine").sort((a, b) => a.seq - b.seq || (a.kind === "event" ? -1 : 1) || a.createdAt - b.createdAt);
   for (const r of mine) {
+    if (r.kind === "fix" && rejected.has(r.eid)) return { kind: "orphan_fix", row: r };
     if (now - r.createdAt > MAX_AGE_MS) return { kind: "too_old", row: r };
     if (r.kind === "event" && r.fixState === "acquiring" && now - r.firedAt > ACQUIRE_TIMEOUT_MS) return { kind: "fix_timeout", row: r };
     if (r.state === "sent") {
@@ -206,6 +210,15 @@ export function parseLegacy(raw: string | null | undefined, readFailed: boolean)
     return items.length ? { kind: "items", items } : { kind: "empty" };
   } catch { return { kind: "corrupt" }; }
 }
+/** what to report about the old queue in GPS health */
+export type LegacyStatus = "none" | "pending" | "orphan" | "other_person" | "unbound" | "unreadable";
+export function legacyStatus(lr: LegacyRead, owner: string | null, who: string): LegacyStatus {
+  if (lr.kind === "error" || lr.kind === "corrupt") return "unreadable";
+  if (lr.kind !== "items") return "none";
+  if (!owner) return "unbound";
+  if (owner === "orphan") return "orphan";
+  return owner === who ? "pending" : "other_person";
+}
 /** give every old event a stable eid before the first send (the old app drew a new one on each attempt) */
 export function stableLegacy(items: Record<string, unknown>[], rnd: () => string): { items: Record<string, unknown>[]; changed: boolean } {
   let changed = false;
@@ -227,6 +240,7 @@ export type Health = {
   events: number; sent: number; retries: number; quarantined: number;
   fixes: number; missingFix: number; slowFix: number;          // slow = first fresh fix > 30 s after the wake
   fixDelaySumMs: number; lastError: string; lastSentAt: number; batteryStart: number | null; batteryNow: number | null; day: string;
+  legacyDropped?: number;
 };
 export const emptyHealth = (day: string): Health => ({ events: 0, sent: 0, retries: 0, quarantined: 0, fixes: 0, missingFix: 0, slowFix: 0, fixDelaySumMs: 0, lastError: "", lastSentAt: 0, batteryStart: null, batteryNow: null, day });
 /** record how long the first fresh fix took after the wake (contract: target ≤ 30 s) */

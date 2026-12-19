@@ -6,8 +6,8 @@ import * as Battery from "expo-battery";
 import NetInfo from "@react-native-community/netinfo";
 import Constants from "expo-constants";
 import {
-  backoffMs, classify, dwellDue, eventBody, fixBody, nextStep, noteFix, ownerKey, parseConfig, parseLegacy, parseRegions, sampleFields, siteOf,
-  stableLegacy, toSample, type Region, type Sample, type ServerConfig,
+  backoffMs, classify, dwellDue, eventBody, fixBody, legacyStatus, MAX_PRIMARY_WAITS, nextStep, noteFix, ownerKey, parseConfig, parseLegacy, parseRegions,
+  sampleFields, siteOf, stableLegacy, toSample, type Region, type Sample, type ServerConfig,
 } from "./geoProtocol";
 import * as S from "./geoStore";
 
@@ -21,6 +21,7 @@ export const GEO_RETRY_TASK = "qc-geo-retry";
 const TOKEN_KEY = "qc_worker_token";
 const LEGACY_QUEUE_KEY = "qc_geo_queue";        // the old app's queue (WITH coordinates), SecureStore
 const LEGACY_OWNER_KEY = "qc_geo_queue_owner";  // whose it is: bound once, to the link signed in when this version first runs
+const FIRST_RUN_KEY = "qc_geo_gps1_first_run";  // set once this version has run (binding decided)
 const STARTED_KEY = "qc_geo_started";
 const SIG_KEY = "qc_geo_sig";
 // після (пере)запуску зон iOS одразу «визначає стан» кожної зони і може прислати хибний «вийшов» — ці секунди ігноруємо
@@ -100,18 +101,32 @@ async function doFlush() {
     if (st.kind === "too_old") { await S.quarantine(row, "too old"); await S.updateHealth(who, h => ({ ...h, quarantined: h.quarantined + 1 })); continue; }
     if (st.kind === "fix_timeout") { await S.noFix(who, row.eid); continue; }
     if (st.kind === "cleanup") { await S.remove(row.rowid!); continue; }
+    if (st.kind === "orphan_fix") { await S.quarantine(row, "event rejected"); continue; }
     const { status, json } = await post(token, device, { ...row.body, attempts: row.attempts });
     const v = classify(status, json);
     const j = json as { code?: string; error?: string } | null;
     const note = `${status ?? "net"} ${String(j?.code || j?.error || (status && status < 300 ? "unconfirmed" : ""))}`;
     if (v === "ack") { await S.acked(row); await S.updateHealth(who, h => ({ ...h, sent: h.sent + 1, lastSentAt: Date.now() })); continue; }
     if (v === "quarantine") { await S.quarantine(row, note); await S.updateHealth(who, h => ({ ...h, quarantined: h.quarantined + 1, lastError: note })); continue; }
+    // a position whose event the server never got/kept, after several tries → quarantine, the line moves on
+    if (v === "wait_primary" && row.kind === "fix" && row.attempts + 1 >= MAX_PRIMARY_WAITS) { await S.quarantine(row, note); continue; }
     // retry / wait_primary: the row keeps its place; nothing later may overtake it → stop this flush
-    await S.reschedule(row.rowid!, row.attempts + 1, Date.now() + backoffMs(row.attempts), note);
+    await S.reschedule(row.rowid!, row.attempts + 1, Date.now() + backoffMs(row.attempts), status == null ? "net" : note);
     await S.updateHealth(who, h => ({ ...h, retries: h.retries + 1, lastError: note }));
     break;
   }
   await S.pruneQuarantine();
+  await armRetryTimer(who);
+}
+
+/** While the app's JS runs, retry when the earliest waiting row becomes due (iOS may suspend this timer in the background;
+ *  the background task, the next wake and the next foreground cover that). */
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+async function armRetryTimer(who: string) {
+  if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+  const due = await S.nextDue(who);
+  if (due == null) return;
+  retryTimer = setTimeout(() => { retryTimer = null; void flushEvents(); }, Math.max(1000, due - Date.now()));
 }
 
 /** The previous app version kept a queue WITH coordinates in SecureStore. It belongs to the link that was signed in when this
@@ -131,26 +146,37 @@ async function sendLegacyQueue(token: string, device: string, who: string) {
   const st = stableLegacy(lr.items, rnd);
   if (st.changed) { try { await SecureStore.setItemAsync(LEGACY_QUEUE_KEY, JSON.stringify(st.items), OPTS); } catch { return; } }
   const left: Record<string, unknown>[] = [];
+  let dropped = 0;
   for (let i = 0; i < st.items.length; i++) {
-    const { status } = await post(token, device, st.items[i]);
-    if (status == null || status === 429 || status >= 500 || status === 409) { left.push(...st.items.slice(i)); break; }
+    const { status, json } = await post(token, device, st.items[i]);
+    const v = classify(status, json);
+    if (v === "ack") continue;                                        // explicit {ok:true}
+    if (v === "quarantine") { dropped++; continue; }                  // 4xx: cannot succeed (as the old app did) — counted in health
+    left.push(...st.items.slice(i)); break;                           // network / 429 / 5xx / 409 / no confirmation → keep, retry later
   }
+  if (dropped) await S.updateHealth(who, h => ({ ...h, legacyDropped: (h.legacyDropped || 0) + dropped }));
   if (left.length) await SecureStore.setItemAsync(LEGACY_QUEUE_KEY, JSON.stringify(left), OPTS);
   else { await SecureStore.deleteItemAsync(LEGACY_QUEUE_KEY, OPTS); await SecureStore.deleteItemAsync(LEGACY_OWNER_KEY, OPTS); }
 }
 
-/** Bind the old queue to whoever was signed in BEFORE this version started (runs once at module load, before any
- *  sign-in/out in the UI). No link signed in then → "orphan": those old events are never sent under any later link. */
+/** Bind the old queue to whoever was signed in BEFORE this version first ran. The candidate is read ONCE, at module load
+ *  (before any sign-in/out in the UI); retries after a read error reuse that same candidate — never a later sign-in (R3).
+ *  No link signed in then → "orphan". The first-run marker makes the decision permanent across restarts:
+ *  a later start with no binding but with the marker set → "orphan", never the person signed in at that later time. */
+const startupToken: Promise<string | null | undefined> = (async () => { try { return await getToken(); } catch { return undefined; } })();
 let legacyBound: Promise<void> | null = null;
 export function bindLegacyQueue(): Promise<void> {
   if (!legacyBound) legacyBound = (async () => {
     try {
-      if (await SecureStore.getItemAsync(LEGACY_OWNER_KEY, OPTS)) return;
-      const raw = await SecureStore.getItemAsync(LEGACY_QUEUE_KEY, OPTS);
-      if (raw == null) return;
-      const token = await getToken();
-      await SecureStore.setItemAsync(LEGACY_OWNER_KEY, token ? ownerKey(token) : "orphan", OPTS);
-    } catch { legacyBound = null; }   // read failed: try again later, nothing is deleted
+      const owner = await SecureStore.getItemAsync(LEGACY_OWNER_KEY, OPTS);
+      if (owner) return;
+      const firstRunDone = await SecureStore.getItemAsync(FIRST_RUN_KEY, OPTS);
+      const tok = await startupToken;
+      if (tok === undefined) throw new Error("startup token unreadable");   // undecidable now → retry later with the same candidate
+      const candidate = firstRunDone ? "orphan" : tok ? ownerKey(tok) : "orphan";
+      await SecureStore.setItemAsync(LEGACY_OWNER_KEY, candidate, OPTS);
+      await SecureStore.setItemAsync(FIRST_RUN_KEY, "1", OPTS);
+    } catch { legacyBound = null; }   // nothing deleted; the old queue simply waits
   })();
   return legacyBound;
 }
@@ -175,7 +201,7 @@ export async function onWake(id: string, event: "enter" | "exit", live: boolean)
   const s = sampleFor(await position(), site);
   await S.updateHealth(who, h => noteFix(h, firedAt, s));
   if (!s) await S.noFix(who, eid);
-  else if (twoStep) await S.addFix(who, eid, fixBody({ id, event, eid, appVersion: APP_VERSION, sample: s }), { seq: seq + 0.0005, firedAt, first: true });
+  else if (twoStep) { if (!(await S.addFix(who, eid, fixBody({ id, event, eid, appVersion: APP_VERSION, sample: s }), { seq: seq + 0.0005, firedAt, first: true }))) await S.noFix(who, eid); }
   else await S.attachSample(who, eid, sampleFields(s));
   // 3) arrival: an independent second measurement later (newer fixAt), at the next opportunity
   if (twoStep && event === "enter") await S.addDwell(who, { eid, id, firstFixAt: s && s.fixAt >= firedAt ? s.fixAt : null, firedAt });
@@ -242,7 +268,7 @@ export function watchNetwork() {
   if (netSub) return;
   netSub = NetInfo.addEventListener(st => {
     const online = !!st.isConnected && st.isInternetReachable !== false;
-    if (online && !wasOnline) void flushEvents();
+    if (online && !wasOnline) void (async () => { try { const t = await getToken(); if (t) await S.networkBack(ownerKey(t)); } catch {} await flushEvents(); })();
     wasOnline = online;
   });
 }
@@ -320,7 +346,10 @@ export async function reportGeoStatus(status: GeoStatus) {
     const who = ownerKey(token);
     const h = await S.health(who);
     const rs = await S.rows(who);
-    const gpsHealth = { ...h, queued: rs.filter(r => r.state === "pending").length, quarantine: rs.filter(r => r.state === "quarantine").length, appVersion: APP_VERSION };
+    let raw: string | null = null, failed = false, owner: string | null = null;
+    try { raw = await SecureStore.getItemAsync(LEGACY_QUEUE_KEY, OPTS); owner = await SecureStore.getItemAsync(LEGACY_OWNER_KEY, OPTS); } catch { failed = true; }
+    const legacy = legacyStatus(parseLegacy(raw, failed), owner, who);
+    const gpsHealth = { ...h, queued: rs.filter(r => r.state === "pending").length, quarantine: rs.filter(r => r.state === "quarantine").length, legacy, appVersion: APP_VERSION };
     await fetch(`${BASE}/api/worker`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, action: "geo_status", status, health: gpsHealth }) });
   } catch {}
 }

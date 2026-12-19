@@ -71,6 +71,13 @@ eq(step([row("a","event",1,{hold:true,fixState:"acquiring"})]),"wait:eventa","P4
 eq(step([row("a","event",1,{hold:true,fixState:"acquiring"})],t0+61e3),"fix_timeout:eventa","…then goes without it (owner review), never lost");
 eq(step([row("a","event",1,{createdAt:t0-27*3600e3})]),"too_old:eventa","older than 26 h → quarantine");
 eq(P.nextStep([row("a","event",1,{who:"other"})],"w",t0).kind,"idle","P2: another person's rows are never picked");
+eq(step([row("a","event",1,{state:"quarantine"}),row("a","fix",1.0005),row("b","event",3)]),"orphan_fix:fixa","R2: a position of a rejected event is dropped, it never blocks the line");
+ok(P.MAX_PRIMARY_WAITS>=3&&P.MAX_PRIMARY_WAITS<=10,"R2: bounded waiting for a missing primary");
+eq(P.legacyStatus({kind:"items",items:[{}]},"orphan","w"),"orphan","health: orphan old queue is reported");
+eq(P.legacyStatus({kind:"items",items:[{}]},"x","w"),"other_person","health: someone else's old queue");
+eq(P.legacyStatus({kind:"items",items:[{}]},"w","w"),"pending","health: own old queue pending");
+eq(P.legacyStatus({kind:"error"},null,"w"),"unreadable","health: unreadable old queue");
+eq(P.legacyStatus({kind:"absent"},null,"w"),"none","health: none");
 eq(P.ownerKey("token-A")===P.ownerKey("token-B"),false,"different links → different owner keys");
 eq(P.sha256hex("abc"),"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad","SHA-256 test vector");
 eq(P.sha256hex(""),"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","SHA-256 of empty string");
