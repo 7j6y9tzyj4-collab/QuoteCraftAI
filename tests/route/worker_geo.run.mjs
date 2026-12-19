@@ -384,11 +384,12 @@ for(const fix of [{acc:120,fixAt:T0},{acc:5,fixAt:T0-121000}]){
 
 // Evening reconciliation is independent of the presence of an open shift.
 const cron=await import("../../app/api/cron/shifts/route.ts");
-const runCron=async()=>{
+const morning=await import("../../app/api/cron/geo-review/route.ts");
+const runCron=async(route=cron)=>{
   const prev=process.env.CRON_SECRET;
   try{
     process.env.CRON_SECRET="test-only-secret-for-cron";
-    const r=await cron.GET(new NextRequest("http://x/api/cron/shifts",{headers:{authorization:"Bearer "+process.env.CRON_SECRET}}));
+    const r=await route.GET(new NextRequest("http://x/api/cron/shifts",{headers:{authorization:"Bearer "+process.env.CRON_SECRET}}));
     return r.json();
   }finally{if(prev==null)delete process.env.CRON_SECRET;else process.env.CRON_SECRET=prev}
 };
@@ -449,6 +450,57 @@ for(const scenario of ["missing","poor","late","removed","interrupted","off","no
   await sup(e,{dist:30,acc:5,fixAt:T0+60000});
   eq(shifts().length,1,"review reminder does not consume a valid offline measurement");
 }
+// N1: an unresolved evening exit is visible in the morning, even with the phone offline.
+{
+  world();
+  const start=Date.now()-23*3600e3;
+  await post(oldEnter(30,5,start));
+  const e={...bare(),event:"exit",at:iso(start+11*3600e3)};
+  await post(e);
+  evRow(e.eid).created_at=e.at;
+  P.pushes.length=0;
+  const denied=await morning.GET(new NextRequest("http://x/api/cron/geo-review"));
+  eq([denied.status,P.pushes.length],[401,0],"no public review trigger");
+  eq((await runCron(morning)).reviews,1,"morning sends an outstanding review without a phone request");
+  eq([shifts()[0].end_at??null,M.db.t.worker_inbox.length,P.pushes.length],[null,0,1],"morning cannot close a shift older than 14 hours");
+  eq([P.pushes[0].url,P.pushes[0].title.includes("Test site")],["/?screen=pay&sid="+SID,true],"single assignment links to its project");
+  eq((await runCron(morning)).reviews,0,"no duplicate morning alert");
+}
+{
+  world({projects:2});
+  for(const id of [SID,"sid-1"]){
+    const e={...bare(),id};await post(e);evRow(e.eid).created_at=iso(T0);
+  }
+  P.pushes.length=0;
+  eq((await runCron(morning)).reviews,1,"multiple projects share one summary");
+  eq(P.pushes[0].url,"/?screen=pay","do not guess the project");
+  eq((await runCron()).reviews,0,"evening skips events already sent in the morning");
+}
+// N2: compare actual legacy and with_fix transport through the same route.
+for(const [age,accuracy] of [[180000,80],[300000,200]]){
+  const results=[];
+  for(const modern of [false,true]){
+    world();process.env.GEO_V2_MODE="off";
+    const enter=modern?newEnter:oldEnter;
+    const r=await post(enter(40,10,T0,{fixAt:T0-age}));
+    const x=await post(enter(900,accuracy,T0+3600e3,{event:"exit",fixAt:T0+3600e3-age}));
+    results.push([r.j.started,x.j.hours,M.db.t.worker_inbox.length]);
+  }
+  eq(results,[[true,1,1],[true,1,1]],"off parity for both directions, age="+age+" accuracy="+accuracy);
+}
+{
+  world();process.env.GEO_V2_MODE="off";
+  const g=await get("&appVersion=2.0.0");
+  eq([g.params.freshSec,g.params.maxAccM],[300,200],"with_fix advertises legacy sample limits");
+  for(const [age,acc] of [[300001,10],[0,201]]){
+    const r=await post(newEnter(20,acc,T0,{fixAt:T0-age}));
+    eq([r.j.review,shifts().length],[true,0],"out-of-contract sample goes to review");
+  }
+  world();
+  const s=await get("&appVersion=2.0.0");
+  eq([s.params.freshSec,s.params.maxAccM],[120,65],"shadow keeps stricter limits");
+}
+
 // ---------- 11. no coordinates anywhere (every scenario above) ----------
 scanCoords();
 eq(coordLeaks,[],"no phone coordinates stored in any table, in any scenario");

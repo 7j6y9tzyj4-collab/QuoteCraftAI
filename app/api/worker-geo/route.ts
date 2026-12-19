@@ -4,7 +4,7 @@ import {loadLink,workerView,type WorkerLink,type WorkerView} from "@/lib/workerV
 import {geocode} from "@/lib/geo";
 import {sendPush,sendWorkerPush} from "@/lib/push";
 import {rateCheck} from "@/lib/rateLimit";
-import {deviceHash,parseFix,arrivalCheckDist,bindOutcome,finishConfirmed,enterDecision,exitDecision,isSiblingExit,SIBLING_EXIT_MS,eventTime,isLate,exitInsideDist,distM,MAX_ACC_M,type DistFix,type Arrival} from "@/lib/geoCheck";
+import {deviceHash,parseFix,arrivalCheckDist,bindOutcome,finishConfirmed,enterDecision,exitDecision,isSiblingExit,SIBLING_EXIT_MS,eventTime,isLate,exitInsideDist,distM,MAX_ACC_M,MAX_FIX_AGE_MS,type DistFix,type Arrival} from "@/lib/geoCheck";
 import {appInfo,isReliable,parseDistFix,decideV2,confirmV2,legacyEnterGate,resolveHeld,HELD,systemRadius,pickZones,v2Diag,FINAL_CONFIRM,type Zone} from "@/lib/geo-core";
 import {geoSetup,writeV2} from "@/lib/geoServer";
 
@@ -68,7 +68,7 @@ export async function GET(req:NextRequest){
     const c=await coords(z.address);
     if(c)regions.push({id:z.id,lat:c.lat,lng:c.lng,radius:sys});
   }
-  const p=g.params;
+  const p=g.mode==="off"?{...g.params,freshMs:MAX_FIX_AGE_MS,maxAccM:MAX_ACC_M}:g.params;
   return NextResponse.json({regions,mode:g.mode,delivery:g.mode==="off"?"with_fix":"two_step",domain:g.domain,legacyRadius:RADIUS,zonesDropped:dropped,
     params:{radius:p.radius,outer:p.outer,dwellMinSec:p.dwellMinSec,dwellMaxSec:p.dwellMaxSec,freshSec:Math.round(p.freshMs/1000),maxAccM:p.maxAccM}});
 }
@@ -273,8 +273,8 @@ export async function POST(req:NextRequest){
     // Two-step transport is independent of the shadow classifier and the iOS radius.
     // A bare event from a new phone cannot safely be processed as a legacy event.
     // GPS-1 phones in off mode send a complete distance sample in one request.
-    // Use legacy arrival tolerance only there. Bare two-step events still need review.
-    const limits=gs.mode==="off"&&event==="enter"?{...gs.params,maxAccM:MAX_ACC_M}:gs.params;
+    // Use legacy sample limits for both directions only there. Bare two-step events still need review.
+    const limits=gs.mode==="off"?{...gs.params,maxAccM:MAX_ACC_M,freshMs:MAX_FIX_AGE_MS}:gs.params;
     if(app.version&&!resumed&&(!isReliable(distFix,at,limits)||distFix.fixAt!>now+60_000)){
       const review=gs.mode==="off";
       diag.decision=event+(review?"_needs_review":"_awaiting_fix");
