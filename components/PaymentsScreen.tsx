@@ -1388,8 +1388,10 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
     </select></label>
    </section>}
 
-   {sub("hours")&&!cur.own&&(()=>{const pv=planVsFact(cur,linked?.hoursPlan,laborPrefs);return pv?<div className="qmSub"><PlanVsFactBox pvf={pv} prefs={laborPrefs} en={en}/></div>:null})()}
-   {sub("hours")&&!cur.own&&<div className="qmSub"><HoursBudget st={cur} onPatch={update} estimatePlan={linked?.hoursPlan?.manHours}/></div>}
+   {sub("hours")&&!cur.own&&(()=>{const pv=planVsFact(cur,linked?.hoursPlan,laborPrefs);return <>
+    {pv&&<div className="qmSub"><PlanVsFactBox pvf={pv} prefs={laborPrefs} en={en}/></div>}
+    <div className="qmSub"><HoursBudget st={cur} onPatch={update} estimatePlan={linked?.hoursPlan?.manHours} compact={!!pv}/></div>
+   </>})()}
    {sub("profit")&&<ProfitCard st={cur}/>}
 
    {!apple&&<section className="panel">

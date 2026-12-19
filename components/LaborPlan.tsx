@@ -6,7 +6,8 @@ import {useState} from "react";
 import {makeHoursPlan,makeCrewPlan,planForecast,validPlan,teamOf,uniqueMemberIds,type HoursPlan,type LaborPrefs,type PlanVsFact,type PlanMember,type TeamMember} from "@/lib/laborPlan";
 
 const usd=(n:number)=>{const v=Math.round((Number(n)||0)*100)/100;return "$"+v.toLocaleString("en-US",{minimumFractionDigits:v%1?2:0,maximumFractionDigits:2})};
-const fmtN=(n:number)=>(Math.round((Number(n)||0)*10)/10).toLocaleString("en-US");
+/** hours to 2 decimals, like the rest of the app (77.75, not 77.8) */
+const fmtN=(n:number)=>(Math.round((Number(n)||0)*100)/100).toLocaleString("en-US",{maximumFractionDigits:2});
 
 export const LP_TEXT={
   uk:{title:"Години бригади (план)",add:"Додати план годин",remove:"Прибрати план",people:"Людей",days:"Днів",perDay:"Годин на день",
