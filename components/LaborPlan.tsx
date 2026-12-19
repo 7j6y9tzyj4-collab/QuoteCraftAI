@@ -3,7 +3,7 @@
 // the owner's targets in settings, and plan vs fact on a project. Owner-only (noPrint; never in the client's link or PDF).
 // Both interface languages are written here (data-notr).
 import {useState} from "react";
-import {makeHoursPlan,makeCrewPlan,planForecast,validPlan,teamOf,type HoursPlan,type LaborPrefs,type PlanVsFact,type PlanMember,type TeamMember} from "@/lib/laborPlan";
+import {makeHoursPlan,makeCrewPlan,planForecast,validPlan,teamOf,uniqueMemberIds,type HoursPlan,type LaborPrefs,type PlanVsFact,type PlanMember,type TeamMember} from "@/lib/laborPlan";
 
 const usd=(n:number)=>{const v=Math.round((Number(n)||0)*100)/100;return "$"+v.toLocaleString("en-US",{minimumFractionDigits:v%1?2:0,maximumFractionDigits:2})};
 const fmtN=(n:number)=>(Math.round((Number(n)||0)*10)/10).toLocaleString("en-US");
@@ -54,12 +54,12 @@ export function LaborPlanBox({plan,prefs,labor,median,en,onChange,lastCrew}:{pla
   const T=LP_TEXT[en?"en":"uk"];
   const [w,setW]=useState<number|"">(plan?.workers??prefs.crew);const [d,setD]=useState<number|"">(plan?.crew?.length?"":plan?.days??"");const [h,setH]=useState<number|"">(plan?.crew?.length?prefs.dayHours:plan?.hoursPerDay??prefs.dayHours);
   const [open,setOpen]=useState(!!plan);const [mode,setMode]=useState<"simple"|"crew">(plan?.crew?.length?"crew":"simple");
-  const [crew,setCrew]=useState<PlanMember[]>(plan?.crew?.length?plan.crew:teamOf(prefs).map(m=>fromTeamMember(m,"",prefs.dayHours)));
+  const [crew,setCrew]=useState<PlanMember[]>(plan?.crew?.length?uniqueMemberIds(plan.crew):teamOf(prefs).map(m=>fromTeamMember(m,"",prefs.dayHours)));
   const cw=Number(w)>=1?Number(w):prefs.crew,ch=Number(h)>0?Number(h):prefs.dayHours;
   const fitDays=prefs.targetPersonHour>0?Math.round(labor/prefs.targetPersonHour/(cw*ch)*10)/10:0;
   const fitH=prefs.targetPersonHour>0?Math.round(labor/prefs.targetPersonHour):0;
   const set=(nw:number|"",nd:number|"",nh:number|"")=>{setW(nw);setD(nd);setH(nh);const p=makeHoursPlan(Number(nw),Number(nd),Number(nh));onChange(p||undefined)};
-  const setPeople=(next:PlanMember[])=>{setCrew(next);onChange(makeCrewPlan(next)||undefined)};
+  const setPeople=(raw:PlanMember[])=>{const next=uniqueMemberIds(raw);setCrew(next);onChange(makeCrewPlan(next)||undefined)};
   const edit=(id:string,p:Partial<PlanMember>)=>setPeople(crew.map(m=>m.id===id?{...m,...p}:m));
   const switchMode=(m:"simple"|"crew")=>{setMode(m);if(m==="simple")set(w,d,h);else setPeople(crew)};
   const f=validPlan(plan)?planForecast(labor,plan,prefs):null;

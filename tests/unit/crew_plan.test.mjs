@@ -121,4 +121,36 @@ eq(L.cleanTeam([{id:"a",name:"X",rate:30},{id:"a",name:"dup"},{name:"no id"}]).l
   const st4={...st3,crew:[{id:"p1",name:"A",rate:30},{id:"p2",name:"B",rate:30}]};
   eq(L.planVsFact(st4,plan3,L.DEFAULT_LABOR).people[0].used,8,"nobody linked: the member with the same id counts once");
 }
+// GPT review: unique planned ids — repeat crew, id conflicts, swapped links, reopened old plans
+{
+  const D=L.DEFAULT_LABOR;const rateOf=c=>Number(c.rate)||0;
+  // repeat: two members linked to the same team person + an unlinked member whose own id equals that team id
+  const projCrew=[{id:"pm",name:"Я",self:true,rate:0},{id:"x1",name:"Андрій",rate:35,teamId:"andriy"},{id:"x2",name:"Андрій 2",rate:30,teamId:"andriy"},{id:"andriy",name:"Тарас",rate:25}];
+  const rep=L.repeatCrew(projCrew,rateOf);
+  eq(rep.length,4,"repeat: nobody lost");
+  eq(new Set(rep.map(m=>m.id)).size,4,"repeat: every planned person has a unique id");
+  eq(rep[1].id,"andriy","the first manual link keeps the team id");
+  ok(rep[3].id!=="andriy","an unlinked member whose own id equals a link is kept apart");
+  // a saved plan with duplicate ids (made before this rule) is reopened with unique ids
+  const old={workers:2,days:1,hoursPerDay:8,manHours:16,at:"2026-12-01T00:00:00Z",crew:[{id:"andriy",name:"A",self:false,rate:35,days:1,hoursPerDay:8},{id:"andriy",name:"B",self:false,rate:30,days:1,hoursPerDay:8}]};
+  const reopened=L.normPlan(old);
+  eq(reopened.crew.map(m=>m.id),["andriy","andriy~2"],"reopened old plan: duplicate ids made unique, both people kept");
+  eq(old.crew[1].id,"andriy","the stored object itself is not mutated");
+  // editing one person never touches the other
+  const edited=reopened.crew.map(m=>m.id==="andriy~2"?{...m,rate:40}:m);
+  eq(edited.map(m=>m.rate),[35,40],"editing B leaves A unchanged");
+  // makeCrewPlan never keeps duplicate ids
+  eq(new Set(L.makeCrewPlan(old.crew,"2026-12-01T00:00:00Z").crew.map(m=>m.id)).size,2,"makeCrewPlan: unique ids");
+  // one entry of actual hours is never counted twice, even with duplicates in an old plan
+  const st={id:"u",client:"C",project:"P",notes:"",updatedAt:"",labor:[{id:"l",description:"w",amount:5000}],receipts:[],payments:[],
+    crew:[{id:"w1",name:"A",rate:35,teamId:"andriy"}],workLog:[{id:"1",date:"12/02/2026",workerId:"w1",hours:8}]};
+  const pv=L.planVsFact(st,old,D).people;
+  eq(pv.reduce((a,p)=>a+(p.used||0),0),8,"8 actual hours are counted once in total, not 16");
+  // swapped manual links after a repeat: each planned person gets only his own worker
+  const plan=L.makeCrewPlan(rep.map(m=>({...m,days:1,hoursPerDay:8})),"2026-12-01T00:00:00Z");
+  const st2={...st,crew:[{id:"pm",name:"Я",self:true,rate:0},{id:"n1",name:"Тарас",rate:25,teamId:rep[1].id},{id:"n2",name:"Андрій",rate:35,teamId:rep[3].id}],
+    workLog:[{id:"1",date:"12/02/2026",workerId:"n1",hours:6},{id:"2",date:"12/02/2026",workerId:"n2",hours:3}]};
+  const byId=Object.fromEntries(L.planVsFact(st2,plan,D).people.map(p=>[p.id,p.used]));
+  eq([byId[rep[1].id],byId[rep[3].id],byId[rep[2].id]],[6,3,null],"swapped links: 6 h and 3 h to the linked people, nothing to the unlinked one");
+}
 console.log(`crew plan: ${n} checks passed`);

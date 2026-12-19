@@ -50,7 +50,7 @@ import PriceHistory from "@/components/PriceHistory";
 import {rateObservations,rateIntel,rateProposals,rateKey,belowUsual,saveRate,copyProvenance,loadDismissed,saveDismissed,type RateProposal,type PricePort} from "@/lib/priceIntel";
 import {RateHistorySheet,RateProposalCard} from "@/components/PriceIntel";
 import {LaborPlanBox,LaborPrefsEditor} from "@/components/LaborPlan";
-import {DEFAULT_LABOR,finishedRates,validPlan,type HoursPlan} from "@/lib/laborPlan";
+import {DEFAULT_LABOR,finishedRates,validPlan,normPlan,repeatCrew,type HoursPlan} from "@/lib/laborPlan";
 import EstimateChecksPanel,{acceptLabel as ecAcceptLabel} from "@/components/EstimateChecks";
 import {estimateChecks,laborPlanChecks,estimateLabor,applyCheckAction,findingSig,loadCheckMemo,saveCheckMemo,splitDismissed,unseenImportant,checkText,type CheckDraft,type CheckMemo,type Finding} from "@/lib/estimateChecks";
 import {validPrice,bounds,categoryOf} from "@/lib/priceCatalog";
@@ -359,7 +359,7 @@ export default function QuoteCraftApp(){
    setCalcDepositPct(draft.depositPct??25);
    setCalcMatFeePct(draft.matFeePct??(draft.items?.length?0:MAT_FEE_DEFAULT));
    setCalcMeasurementNotes(draft.measurementNotes||"");
-   setCalcHoursPlan(validPlan(draft.hoursPlan)?draft.hoursPlan:undefined);
+   setCalcHoursPlan(validPlan(draft.hoursPlan)?normPlan(draft.hoursPlan):undefined);
    setCalcSaved(load<SavedCalc[]>(CSK,[]));
  },[]);
 
@@ -408,7 +408,7 @@ export default function QuoteCraftApp(){
  const finished=useMemo(()=>{const f=finishedRates(payStatements);return {...f,n:f.rates.length}},[payStatements]);
  // the crew of the most recently updated project, for «repeat the last project's crew» (team id when known, else its own id)
  const lastCrew=useMemo(()=>{const s=[...payStatements].filter(x=>!x.own&&(x.crew||[]).length).sort((a,b)=>String(b.updatedAt||"").localeCompare(String(a.updatedAt||"")))[0];
-   return (s?.crew||[]).map(c=>({id:c.teamId||c.id,name:c.name,self:!!c.self,rate:currentRate(c)}))},[payStatements]);
+   return repeatCrew(s?.crew||[],currentRate)},[payStatements]);
  const ecAll=useMemo(()=>ecDeferred.items.length?[...estimateChecks(ecDeferred,{saved:calcSaved,prices,statements:payStatements}),
    ...laborPlanChecks({...ecDeferred,hoursPlan:calcHoursPlan},{prefs:laborPrefs,finished})]:[],[ecDeferred,calcSaved,prices,payStatements,calcHoursPlan,laborPrefs,finished]);
  // memory per saved estimate; an unsaved draft keeps it in memory only and hands it over when first saved
@@ -846,7 +846,7 @@ export default function QuoteCraftApp(){
    setCalcItems(s.items||[]);setCalcClient(s.client||"");setCalcClientId(s.clientId||"");setCalcProject(s.project||"");setCalcLocationMultiplier(s.locationMultiplier??1);
    setCalcNotes(s.notes??DEFAULT_CALC_NOTES);setCalcDiscountType(s.discountType??"percent");setCalcDiscountValue(Number(s.discountValue)||0);
    setCalcIncludeFinish(s.includeFinish!==false);setCalcShareToken(s.shareToken||"");setCalcQuote(null);
-   setCalcDepositPct(s.depositPct??25);setCalcMatFeePct(s.matFeePct??0);setCalcMeasurementNotes(s.measurementNotes||"");setCalcPhotos([]);setCalcTiers(s.tiers);setCalcHoursPlan(validPlan(s.hoursPlan)?s.hoursPlan:undefined);
+   setCalcDepositPct(s.depositPct??25);setCalcMatFeePct(s.matFeePct??0);setCalcMeasurementNotes(s.measurementNotes||"");setCalcPhotos([]);setCalcTiers(s.tiers);setCalcHoursPlan(validPlan(s.hoursPlan)?normPlan(s.hoursPlan):undefined);
    setCalcSavedId(s.id);setCalcSavedAt(s.updatedAt);setCalcPrompt("");setCalcMessage("");
    setScreen("calc");
  }

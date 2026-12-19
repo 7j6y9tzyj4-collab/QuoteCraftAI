@@ -40,7 +40,7 @@ export const teamOf=(p:LaborPrefs)=>p.team&&p.team.length?p.team:DEFAULT_TEAM;
 /** the team plus people added only to this project's estimate plan, so they can be linked on the project too */
 export function teamWithPlan(team:TeamMember[],plan?:{crew?:PlanMember[]}|null):TeamMember[]{
   const out=[...team];
-  for(const m of plan?.crew||[])if(!m.self&&m.id&&!out.some(t=>t.id===m.id))out.push({id:m.id,name:m.name,self:false,rate:Number(m.rate)||0});
+  for(const m of normPlan(plan)?.crew||[])if(!m.self&&m.id&&!out.some(t=>t.id===m.id))out.push({id:m.id,name:m.name,self:false,rate:Number(m.rate)||0});
   return out;
 }
 
@@ -57,9 +57,31 @@ export function makeHoursPlan(workers:number,days:number,hoursPerDay:number,at=n
 }
 export const validPlan=(p:HoursPlan|undefined|null):p is HoursPlan=>!!p&&Number(p.manHours)>0&&Number(p.workers)>=1;
 const memberHours=(m:PlanMember)=>r2((Number(m.days)||0)*(Number(m.hoursPerDay)||0));
+/** plan people always have unique ids: the first keeps its id, a later duplicate gets "<id>~2", "<id>~3"… (old saved plans too).
+ *  Editing or removing one person can never touch another, and each person is a separate line in plan vs fact. */
+export function uniqueMemberIds<T extends {id:string}>(list:T[]):T[]{
+  const used=new Set<string>();
+  return (list||[]).map(m=>{let id=String(m.id||"p");if(used.has(id)){let k=2;while(used.has(`${id}~${k}`))k++;id=`${id}~${k}`}used.add(id);return id===m.id?m:{...m,id}});
+}
+/** a saved plan read back: per-person ids made unique (plans saved before this rule may hold duplicates) */
+export function normPlan<P extends {crew?:PlanMember[]}|null|undefined>(p:P):P{
+  return p&&p.crew&&p.crew.length?{...p,crew:uniqueMemberIds(p.crew)}:p;
+}
+/** «repeat the last project's crew»: a manual team link wins (its team id), others keep their project id; no one is lost */
+export function repeatCrew(crew:{id:string;name:string;self?:boolean;teamId?:string}[],rateOf:(c:any)=>number):TeamMember[]{
+  const taken=new Set(crew.filter(c=>c.teamId).map(c=>c.teamId as string));
+  const first=new Set<string>();
+  const out=crew.map(c=>{
+    let id=c.teamId&&!first.has(c.teamId)?c.teamId:c.id;
+    if(c.teamId&&id===c.teamId)first.add(c.teamId);
+    else if(taken.has(id))id=`${id}~m`;                 // an unlinked member's own id equal to someone's link → kept apart
+    return {id,name:c.name,self:!!c.self,rate:rateOf(c)};
+  });
+  return uniqueMemberIds(out);
+}
 /** a per-person plan: people with their own days, hours and rates; null when nobody has hours */
 export function makeCrewPlan(crew:PlanMember[],at=new Date().toISOString()):HoursPlan|null{
-  const people=(crew||[]).filter(m=>m&&m.id).map(m=>({id:String(m.id),name:String(m.name||""),self:!!m.self,rate:Math.max(0,Number(m.rate)||0),
+  const people=uniqueMemberIds((crew||[]).filter(m=>m&&m.id)).map(m=>({id:String(m.id),name:String(m.name||""),self:!!m.self,rate:Math.max(0,Number(m.rate)||0),
     days:Math.max(0,Number(m.days)||0),hoursPerDay:Math.max(0,Math.min(24,Number(m.hoursPerDay)||0))}));
   const working=people.filter(m=>memberHours(m)>0);
   if(!working.length)return null;
@@ -148,7 +170,7 @@ export type PlanVsFact={plan:number;source:"project"|"estimate";beforeWork:boole
 export function planVsFact(s:Statement,estimatePlan:HoursPlan|null|undefined,prefs:LaborPrefs):PlanVsFact|null{
   if(!s||s.own)return null;
   const own=Number(s.hoursPlan)>0;
-  const est=validPlan(estimatePlan)?estimatePlan:null;
+  const est=validPlan(estimatePlan)?normPlan(estimatePlan):null;
   if(!own&&!est)return null;
   const plan=own?r2(Number(s.hoursPlan)):est!.manHours;
   const log=s.workLog||[];
@@ -174,13 +196,18 @@ export function planVsFact(s:Statement,estimatePlan:HoursPlan|null|undefined,pre
     // the «only helper on each side» fallback never overrides a known identity: a helper linked to someone else stays unmatched
     // fallback only when the project has exactly one helper in all and he is not linked to anyone
     const allHelpers=crew.filter(c=>!c.self);const helpersReal=allHelpers.length===1&&!allHelpers[0].teamId?allHelpers:[];
+    // each worker goes to at most one planned person: an explicit link first; his own id only if he is unlinked
+    // and nobody is linked to that id — one entry of actual hours is never counted twice
+    const planIds=new Set(est.crew.map(m=>m.id));const selfPlan=est.crew.find(m=>m.self)?.id;
+    const target=(c:{id:string;self?:boolean;teamId?:string})=>c.self?selfPlan
+      :c.teamId?(planIds.has(c.teamId)?c.teamId:undefined)
+      :planIds.has(c.id)&&!crew.some(o=>o.teamId===c.id)?c.id:undefined;
     for(const m of est.crew){
       const h=r2((Number(m.days)||0)*(Number(m.hoursPerDay)||0));if(!(h>0))continue;
       // a helper: his team id, or — for a crew repeated from a project — that project member's own id
       // an explicit link wins: if anyone is linked to this planned person, only they count; a member's own id is used only
       // when nobody is linked and he himself is unlinked — so one worker's hours are never counted twice
-      const linked=crew.filter(c=>!c.self&&c.teamId===m.id);
-      const match=m.self?crew.filter(c=>c.self):linked.length?linked:crew.filter(c=>!c.self&&!c.teamId&&c.id===m.id);
+      const match=crew.filter(c=>target(c)===m.id);
       const pick=match.length?match:(!m.self&&helpersPlan.length===1&&helpersReal.length===1?helpersReal:[]);
       const ids=new Set(pick.map(c=>c.id));
       const u=pick.length?r2(log.filter(w=>ids.has(w.workerId)).reduce((a,w)=>a+(Number(w.hours)||0),0)):null;
