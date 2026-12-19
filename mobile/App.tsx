@@ -8,7 +8,7 @@ import { WebView as RNWebView, type WebViewProps } from "react-native-webview";
 // сайти, яким дозволено слати команди застосунку
 const TRUSTED_ORIGINS = ["https://quotecraftai-app.vercel.app", "https://quotemaister.com"];
 const WebView = RNWebView as unknown as ComponentType<WebViewProps & { ref?: unknown }>;
-import { BASE, clearToken, deviceId, getToken, reportGeoStatus, setToken, stopGeofences, syncGeofences, type GeoStatus } from "./geo";
+import { BASE, clearOwnerGpsToken, lastZonesHttp, clearToken, deviceId, getOwnerGpsToken, getToken, reportGeoStatus, setOwnerGpsToken, setToken, stopGeofences, syncGeofences, type GeoStatus } from "./geo";
 import { docScanAvailable, scanDocument, scanRoom, scanSupported } from "./modules/qc-scan";
 import BeforeAfter from "./BeforeAfter";
 import { ownerOnSite, ownerSiteDone, stopOwnerGeofences, syncOwnerGeofences, type OwnerSite } from "./ownerGeo";
@@ -16,7 +16,7 @@ import { onPushOpen, pushEnable, pushStatus, type PushState } from "./push";
 import { NativeOAuthGate, OAUTH_RETURN, type ShellCtx } from "./oauthCallback";
 
 // сайт дізнається, що LiDAR-сканер вбудований у застосунок (iPhone з LiDAR), і не просить відкривати QuoteMaister Scan
-const NATIVE_FLAGS = `window.__QC_NATIVE_SCAN=${scanSupported() ? "true" : "false"};window.__QC_NATIVE_PUSH=true;window.__QC_NATIVE_DOCSCAN=${docScanAvailable() ? "true" : "false"};window.__QC_NATIVE_OWNERGEO=true;window.__QC_NATIVE_OAUTH=2;window.__QC_NATIVE_ONSITE=true;window.__QC_NATIVE_BA=true;true;`;
+const NATIVE_FLAGS = `window.__QC_NATIVE_SCAN=${scanSupported() ? "true" : "false"};window.__QC_NATIVE_PUSH=true;window.__QC_NATIVE_DOCSCAN=${docScanAvailable() ? "true" : "false"};window.__QC_NATIVE_OWNERGEO=true;window.__QC_NATIVE_OWNERGPS=true;window.__QC_NATIVE_OAUTH=2;window.__QC_NATIVE_ONSITE=true;window.__QC_NATIVE_BA=true;true;`;
 
 // QuoteMaister на телефоні: всі екрани — це сайт (оновлюється без App Store),
 // а застосунок додає те, чого сайт не вміє: геозони об'єктів для помічника.
@@ -54,6 +54,21 @@ export default function App() {
     return () => sub.remove();
   }, [mode, refreshGeo]);
 
+  // GPS-7b: власник з GPS-токеном — ті самі зони GPS-1 (тестовий режим на сервері: години не записуються)
+  const refreshOwnerGps = useCallback(async () => {
+    if (!(await getOwnerGpsToken())) return;
+    await stopOwnerGeofences();
+    const st = await syncGeofences();
+    // the server no longer knows this token (revoked) → back to the old reminders; the site may hand out a new token
+    if (st === "error" && (lastZonesHttp === 404 || lastZonesHttp === 426)) { await stopGeofences(); await clearOwnerGpsToken(); }
+  }, []);
+  useEffect(() => {
+    if (mode !== "owner") return;
+    void refreshOwnerGps();
+    const sub = AppState.addEventListener("change", s => { if (s === "active") void refreshOwnerGps(); });
+    return () => sub.remove();
+  }, [mode, refreshOwnerGps]);
+
   // повернувся в застосунок — сторінці кажемо підтягнути свіжі дані (WebView сам цього не помічає)
   useEffect(() => {
     const sub = AppState.addEventListener("change", s => {
@@ -68,7 +83,7 @@ export default function App() {
     if (!t) { setErr("Встав посилання на свій кабінет (його надсилає власник)."); return; }
     await setToken(t); await SecureStore.setItemAsync(MODE_KEY, "worker"); setTok(t); setErr(""); setMode("worker");
   }
-  async function signOut() { dropOAuth(); await stopGeofences(); await stopOwnerGeofences(); await clearToken(); await SecureStore.deleteItemAsync(MODE_KEY); setTok(""); setGeo(null); setMode(null); }
+  async function signOut() { dropOAuth(); await stopGeofences(); await stopOwnerGeofences(); await clearToken(); await clearOwnerGpsToken(); await SecureStore.deleteItemAsync(MODE_KEY); setTok(""); setGeo(null); setMode(null); }
 
   // «📡 Сканувати LiDAR» на сайті → вбудований сканер; результат відправляється на сервер, сайт забирає його сам
   async function startScan(tok: string) {
@@ -185,6 +200,10 @@ export default function App() {
               .map((x: OwnerSite) => ({ id: x.id, lat: x.lat, lng: x.lng, radius: x.radius, title: String(x.title || "").slice(0, 80) }));
             void syncOwnerGeofences(sites);
           } catch {}
+        }
+        else if (d.startsWith("qc:ownergps:") && owner && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(d.slice(12))) {
+          // the site (signed-in owner) got the owner's service GPS token from the server → one set of zones from now on
+          void (async () => { const cur = await getOwnerGpsToken(); if (cur !== d.slice(12)) await setOwnerGpsToken(d.slice(12)); await refreshOwnerGps(); })();
         }
         else if (d === "qc:onsite" && owner) void tellOnSite();
         else if (d.startsWith("qc:onsite:done:") && owner && d.length < 300) void ownerSiteDone(d.slice(15)).then(tellOnSite);

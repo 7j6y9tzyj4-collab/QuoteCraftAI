@@ -16,6 +16,7 @@
       "expo-battery": ["./tests/mobile/mocks/expo-battery.ts"],
       "expo-constants": ["./tests/mobile/mocks/expo-constants.ts"],
       "@react-native-community/netinfo": ["./tests/mobile/mocks/netinfo.ts"],
+      "expo-notifications": ["./tests/mobile/mocks/expo-notifications.ts"],
       "@/*": ["./*"]
     }
   }

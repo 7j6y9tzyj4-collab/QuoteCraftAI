@@ -2,6 +2,7 @@ import * as Location from "expo-location";
 import * as TaskManager from "expo-task-manager";
 import * as SecureStore from "expo-secure-store";
 import * as Notifications from "expo-notifications";
+import { getOwnerGpsToken, setWakeHook } from "./geo";
 
 // 📍 Нагадування власнику: «Ви приїхали до клієнта — почати облік часу?» і, коли поїхав, — скільки був на об'єкті.
 // Зони (адреси активних проєктів) надсилає сайт; телефон сам помічає приїзд/від'їзд, навіть коли застосунок закритий.
@@ -26,33 +27,44 @@ async function notify(title: string, body: string, sid: string) {
   } catch {}
 }
 
-TaskManager.defineTask<{ eventType: Location.GeofencingEventType; region: Location.LocationRegion }>(OWNER_GEO_TASK, async ({ data, error }) => {
-  const id = data?.region?.identifier;
-  if (error || !id) return;
+/** One zone event for the owner reminders. `id` may list several projects at one address ("sid1,sid2", GPS zones) —
+ *  the first one the site named is used. Same rules as before (once a day per site; "you left" after ≥ 30 min). */
+export async function ownerZoneEvent(id: string, enter: boolean) {
   const sites = await read<Sites>(SITES_KEY, {});
-  const title = sites[id];
-  if (!title) return;
+  const sid = id.split(",").find(x => sites[x]);
+  if (!sid) return;
+  const title = sites[sid];
   const state = await read<State>(STATE_KEY, {});
   const now = Date.now();
   const day = new Date(now).toDateString();
-  const cur = state[id] && state[id].day === day ? state[id] : null;
-  if (data.eventType === Location.GeofencingEventType.Enter) {
+  const cur = state[sid] && state[sid].day === day ? state[sid] : null;
+  if (enter) {
     // раз на день на об'єкт: вийшов до машини й повернувся — вдруге не турбуємо
     const told = cur ? cur.told : false;
-    state[id] = { day, first: cur ? cur.first : now, in: now, told: true, out: 0, done: cur ? cur.done : false };
+    state[sid] = { day, first: cur ? cur.first : now, in: now, told: true, out: 0, done: cur ? cur.done : false };
     await write(STATE_KEY, state);
-    if (!told) await notify(`📍 Ви на об'єкті: ${title}`, "Почати облік часу? Натисніть, щоб відкрити проєкт.", id);
-  } else if (data.eventType === Location.GeofencingEventType.Exit) {
+    if (!told) await notify(`📍 Ви на об'єкті: ${title}`, "Почати облік часу? Натисніть, щоб відкрити проєкт.", sid);
+  } else {
     if (!cur || !cur.in) return;
     const stayed = now - cur.in;
-    state[id] = { ...cur, in: 0, out: now };
+    state[sid] = { ...cur, in: 0, out: now };
     await write(STATE_KEY, state);
     // коротка відлучка (до машини) або проїздом — мовчимо
     if (stayed < 30 * 60000) return;
     const hours = Math.round(((now - cur.first) / 3600000) * 4) / 4;
-    await notify(`⏹ Ви поїхали: ${title}`, `На об'єкті з ${hm(cur.first)} до ${hm(now)} — приблизно ${hours} год. Записати години?`, id);
+    await notify(`⏹ Ви поїхали: ${title}`, `На об'єкті з ${hm(cur.first)} до ${hm(now)} — приблизно ${hours} год. Записати години?`, sid);
   }
+}
+
+// the old separate owner zones (used until the owner's GPS token exists)
+TaskManager.defineTask<{ eventType: Location.GeofencingEventType; region: Location.LocationRegion }>(OWNER_GEO_TASK, async ({ data, error }) => {
+  const id = data?.region?.identifier;
+  if (error || !id) return;
+  if (data.eventType === Location.GeofencingEventType.Enter) await ownerZoneEvent(id, true);
+  else if (data.eventType === Location.GeofencingEventType.Exit) await ownerZoneEvent(id, false);
 });
+// GPS-7b: with the owner's GPS token the same reminders come from the shared GPS zones (geo.ts)
+setWakeHook((id, event) => ownerZoneEvent(id, event === "enter"));
 
 /** Сайт надіслав список об'єктів → оновити зони. Порожній список — вимкнути. */
 export async function syncOwnerGeofences(list: OwnerSite[]): Promise<void> {
@@ -60,6 +72,14 @@ export async function syncOwnerGeofences(list: OwnerSite[]): Promise<void> {
     const sites = list.filter(s => s && typeof s.id === "string" && Number.isFinite(s.lat) && Number.isFinite(s.lng)).slice(0, 15);
     const running = await Location.hasStartedGeofencingAsync(OWNER_GEO_TASK);
     if (!sites.length) { if (running) await Location.stopGeofencingAsync(OWNER_GEO_TASK); await write(SITES_KEY, {}); return; }
+    // GPS-7b: the owner's GPS zones (geo.ts) are on → keep only the names for the reminders; never a second set of zones
+    if (await getOwnerGpsToken()) {
+      const names: Sites = {};
+      for (const s of sites) names[s.id] = String(s.title || "клієнт").slice(0, 40);
+      await write(SITES_KEY, names);
+      if (running) await Location.stopGeofencingAsync(OWNER_GEO_TASK);
+      return;
+    }
     const fg = await Location.requestForegroundPermissionsAsync();
     if (fg.status !== "granted") return;
     const bg = await Location.requestBackgroundPermissionsAsync();

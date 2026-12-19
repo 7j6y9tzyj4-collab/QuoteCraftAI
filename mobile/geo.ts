@@ -34,6 +34,22 @@ export const getToken = () => SecureStore.getItemAsync(TOKEN_KEY, OPTS);
 export const setToken = (t: string) => SecureStore.setItemAsync(TOKEN_KEY, t, OPTS);
 /** sign-out: the link token goes, the queued events stay (bound to that person; sent when the same link signs in again) */
 export const clearToken = () => SecureStore.deleteItemAsync(TOKEN_KEY, OPTS);
+/** GPS-7b: the owner's service GPS token (from /api/owner-geo/link via the site). Kept apart from the helper token. */
+const OWNER_GPS_KEY = "qc_owner_gps_token";
+export const getOwnerGpsToken = () => SecureStore.getItemAsync(OWNER_GPS_KEY, OPTS);
+export const setOwnerGpsToken = (t: string) => SecureStore.setItemAsync(OWNER_GPS_KEY, t, OPTS);
+export const clearOwnerGpsToken = () => SecureStore.deleteItemAsync(OWNER_GPS_KEY, OPTS);
+/** The token GPS works with: a helper's link in helper mode, otherwise the owner's service GPS token. Both are readable in the
+ *  background (AFTER_FIRST_UNLOCK); the app never holds both (sign-out clears both, owner mode starts after sign-out). */
+export async function gpsToken(): Promise<string | null> {
+  const w = await getToken();
+  if (w) return w;
+  return await getOwnerGpsToken();
+}
+/** GPS-7b: one set of zones for the whole app. In owner mode the old owner reminders hook into the same geofence wakes
+ *  (ownerGeo.ts registers this) instead of running a second set of zones. */
+let wakeHook: ((id: string, event: "enter" | "exit") => Promise<void>) | null = null;
+export function setWakeHook(fn: typeof wakeHook) { wakeHook = fn; }
 
 const DEVICE_KEY = "qc_device_id";
 const rnd = () => Array.from({ length: 32 }, () => "0123456789abcdef"[Math.floor(Math.random() * 16)]).join("");
@@ -85,7 +101,7 @@ async function post(token: string, device: string, body: Record<string, unknown>
 }
 
 async function doFlush() {
-  const token = await getToken();
+  const token = await gpsToken();
   if (!token) return;                                    // signed out: nothing is sent, nothing is deleted
   const who = ownerKey(token);
   const device = await deviceId();
@@ -188,7 +204,7 @@ void bindLegacyQueue();
 // ---------- a geofence wake ----------
 export async function onWake(id: string, event: "enter" | "exit", live: boolean) {
   const firedAt = Date.now();
-  const token = await getToken();
+  const token = await gpsToken();
   if (!token) return;
   const who = ownerKey(token);
   const cfg = await config(who);
@@ -214,7 +230,7 @@ export async function onWake(id: string, event: "enter" | "exit", live: boolean)
 
 /** Second measurements that are due (app opened, another wake, background retry). */
 export async function takeDueDwells() {
-  const token = await getToken();
+  const token = await gpsToken();
   if (!token) return;
   const who = ownerKey(token);
   const cfg = await config(who);
@@ -242,6 +258,8 @@ TaskManager.defineTask<{ eventType: Location.GeofencingEventType; region: Locati
   const settling = Date.now() - started < SETTLE_MS;
   if (settling && event === "exit") return;
   try { await onWake(data.region.identifier, event, !settling); } catch { /* the event row is written first; retried later */ }
+  // owner mode: the reminders ("you are at the client" / "you left") ride on the same wake — no second set of zones
+  if (wakeHook) try { if (!(await getToken()) && (await getOwnerGpsToken())) await wakeHook(data.region.identifier, event); } catch {}
   try { await takeDueDwells(); await flushEvents(); } catch {}
 });
 
@@ -258,7 +276,7 @@ async function ensureRetryTask() {
 }
 async function noteBattery() {
   try {
-    const token = await getToken(); if (!token) return;
+    const token = await gpsToken(); if (!token) return;
     const b = Math.round((await Battery.getBatteryLevelAsync()) * 100);
     if (b >= 0) await S.updateHealth(ownerKey(token), h => ({ ...h, batteryStart: h.batteryStart ?? b, batteryNow: b }));
   } catch {}
@@ -271,17 +289,19 @@ export function watchNetwork() {
   if (netSub) return;
   netSub = NetInfo.addEventListener(st => {
     const online = !!st.isConnected && st.isInternetReachable !== false;
-    if (online && !wasOnline) void (async () => { try { const t = await getToken(); if (t) await S.networkBack(ownerKey(t)); } catch {} await flushEvents(); })();
+    if (online && !wasOnline) void (async () => { try { const t = await gpsToken(); if (t) await S.networkBack(ownerKey(t)); } catch {} await flushEvents(); })();
     wasOnline = online;
   });
 }
 
 export type GeoStatus = "on" | "no-permission" | "no-sites" | "error";
+/** HTTP status of the last zones request (null = no answer) — the owner falls back to the old reminders on 404/426 */
+export let lastZonesHttp: number | null = null;
 
 /** Оновити список зон і налаштування з сервера та ввімкнути стеження за входом/виходом. */
 export async function syncGeofences(): Promise<GeoStatus> {
   try {
-    const token = await getToken();
+    const token = await gpsToken();
     if (!token) return "error";
     const who = ownerKey(token);
     const fg = await Location.requestForegroundPermissionsAsync();
@@ -291,7 +311,9 @@ export async function syncGeofences(): Promise<GeoStatus> {
     watchNetwork();
     await ensureRetryTask();
     await noteBattery();
+    lastZonesHttp = null;
     const r = await fetch(`${BASE}/api/worker-geo?token=${encodeURIComponent(token)}&appVersion=${encodeURIComponent(APP_VERSION)}`);
+    lastZonesHttp = r.status;
     if (!r.ok) { void flushEvents(); return "error"; }
     const j = await r.json();
     const cfg = parseConfig(j);
@@ -344,7 +366,7 @@ export async function stopGeofences() {
 /** Повідомити сервер, чи працює автоматичний облік (+ денний звіт «Стан GPS»; сервер поки зберігає лише статус). */
 export async function reportGeoStatus(status: GeoStatus) {
   try {
-    const token = await getToken();
+    const token = await getToken();                       // helper only (the owner's token is refused by /api/worker)
     if (!token) return;
     const who = ownerKey(token);
     const h = await S.health(who);

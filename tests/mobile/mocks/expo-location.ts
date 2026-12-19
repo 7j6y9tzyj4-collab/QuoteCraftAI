@@ -2,10 +2,11 @@ export enum GeofencingEventType{Enter=1,Exit=2}
 export enum Accuracy{Lowest=1,Low=2,Balanced=3,High=4,Highest=5,BestForNavigation=6}
 export type LocationObject={coords:{latitude:number;longitude:number;accuracy:number|null};timestamp:number};
 export type LocationRegion={identifier?:string};
-export const loc:{next:()=>Promise<LocationObject|null>;started:boolean;regions:unknown[]}={next:async()=>null,started:false,regions:[]};
+export const loc:{next:()=>Promise<LocationObject|null>;started:boolean;regions:unknown[];byTask:Map<string,unknown[]>}={next:async()=>null,started:false,regions:[],byTask:new Map()};
 export async function getCurrentPositionAsync(_o?:unknown){const p=await loc.next();if(!p)throw new Error("no fix");return p}
 export async function requestForegroundPermissionsAsync(){return {status:"granted"}}
 export async function requestBackgroundPermissionsAsync(){return {status:"granted"}}
-export async function hasStartedGeofencingAsync(_t:string){return loc.started}
-export async function startGeofencingAsync(_t:string,r:unknown[]){loc.started=true;loc.regions=r}
-export async function stopGeofencingAsync(_t:string){loc.started=false}
+/** per task (the whole app shares iOS's 20-region limit); `started`/`regions` mirror the last change for older tests */
+export async function hasStartedGeofencingAsync(t:string){return loc.byTask.has(t)||(t==="qc-geofence"&&loc.started&&!loc.byTask.size)}
+export async function startGeofencingAsync(t:string,r:unknown[]){loc.started=true;loc.regions=r;loc.byTask.set(t,r)}
+export async function stopGeofencingAsync(t:string){loc.byTask.delete(t);loc.started=loc.byTask.size>0}
