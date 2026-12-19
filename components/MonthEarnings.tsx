@@ -39,7 +39,9 @@ export function workEarnings(list:Statement[],month:string){
         const part=(w:number,wBefore:number,wAll:number)=>wAll>0?r2(r2(base*(wBefore+w)/wAll)-r2(base*wBefore/wAll)):0;
         const datedAll=rated?datedOf(log):0;
         const byRate=rated&&datedAll<base;
-        const e=rated?(byRate?r2(datedOf(inM)):part(datedOf(inM),datedOf(before),datedAll)):part(hM,hoursOf(before),denom);
+        // dated earnings are also cumulative (rounded running totals, capped at the work value), so monthly rounding never adds a cent
+        const cum=(x:number)=>Math.min(r2(x),base);
+        const e=rated?(byRate?r2(cum(datedOf(before)+datedOf(inM))-cum(datedOf(before))):part(datedOf(inM),datedOf(before),datedAll)):part(hM,hoursOf(before),denom);
         const hc=r2(inM.filter(x=>!me.has(x.workerId)&&crew.length).reduce((a,x)=>a+(Number(x.hours)||0)*rateOn(crew.find(c=>c.id===x.workerId),x.date,x),0));
         const mh=r2(inM.filter(x=>me.has(x.workerId)||!crew.length).reduce((a,x)=>a+(Number(x.hours)||0),0));
         earned=r2(earned+e);helpers=r2(helpers+hc);myHours=r2(myHours+mh);if(t.balance>0.5)unpaid=r2(unpaid+t.balance);
