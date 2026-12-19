@@ -31,9 +31,15 @@ export function workEarnings(list:Statement[],month:string){
         // by my rate (project still going): each hour at my rate in force on its day, so a later raise does not reprice past months;
         // the whole project never earns more than its work value — if dated rates exceed it, the value is split by dated amounts
         const datedOf=(xs:typeof log)=>xs.reduce((a,x)=>a+(Number(x.hours)||0)*rateOn(owner,x.date),0);
-        const datedAll=!finished&&owner?datedOf(log):0,datedM=datedAll>0?datedOf(inM):0; // from the rate history, even if today's rate is $0
-        const byRate=datedAll>0&&datedAll<base;
-        const e=datedAll>0?(byRate?r2(datedM):r2(base*datedM/datedAll)):r2(base*share);
+        const hoursOf=(xs:typeof log)=>xs.reduce((a,x)=>a+(Number(x.hours)||0),0);
+        // the owner is priced by a rate (today or in the history, even $0) → dated earnings; never had a rate → hours split as before
+        const rated=!finished&&!!owner&&(currentRate(owner)>0||(owner.rateHistory||[]).length>0);
+        const before=log.filter(x=>ym(x.date)<month);
+        // a split of the project value is cumulative, so months add up to the value exactly (never a cent over)
+        const part=(w:number,wBefore:number,wAll:number)=>wAll>0?r2(r2(base*(wBefore+w)/wAll)-r2(base*wBefore/wAll)):0;
+        const datedAll=rated?datedOf(log):0;
+        const byRate=rated&&datedAll<base;
+        const e=rated?(byRate?r2(datedOf(inM)):part(datedOf(inM),datedOf(before),datedAll)):part(hM,hoursOf(before),denom);
         const hc=r2(inM.filter(x=>!me.has(x.workerId)&&crew.length).reduce((a,x)=>a+(Number(x.hours)||0)*rateOn(crew.find(c=>c.id===x.workerId),x.date,x),0));
         const mh=r2(inM.filter(x=>me.has(x.workerId)||!crew.length).reduce((a,x)=>a+(Number(x.hours)||0),0));
         earned=r2(earned+e);helpers=r2(helpers+hc);myHours=r2(myHours+mh);if(t.balance>0.5)unpaid=r2(unpaid+t.balance);

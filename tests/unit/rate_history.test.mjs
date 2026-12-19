@@ -143,4 +143,21 @@ const acc=(s,id="a")=>S.crewSummary(s).rows.find(r=>r.id===id).accrued;
   const z=S.rateChange({...base,crew:[owner]},"me",0,"2026-12-01").member;const st={...base,crew:[z]};
   eq([workEarnings([st],"2026-11").earned,workEarnings([st],"2026-12").earned],[280,0],"$0 from Dec 1: November stays $280, December $0 (not half the project)");
 }
+// GPT review: owner at $0 for all hours → $0 (not the whole project); cumulative split never a cent over
+{
+  const {workEarnings}=await import("../../components/MonthEarnings.tsx");
+  const base={id:"v",client:"C",project:"P",notes:"",updatedAt:"",labor:[{id:"l",description:"w",amount:10000}],receipts:[],payments:[],
+    workLog:[{id:"n",date:"11/20/2026",workerId:"me",hours:8}]};
+  const z=S.rateChange({...base,crew:[{id:"me",name:"Я",rate:35,self:true}]},"me",0,"2026-11-01").member;
+  eq(workEarnings([{...base,crew:[z]}],"2026-11").earned,0,"all hours at $0 → $0, not $10,000");
+  // thirds: $100 over 3 equal months must add up to exactly $100.00
+  const th={id:"t",client:"C",project:"P",notes:"",updatedAt:"",labor:[{id:"l",description:"w",amount:100}],receipts:[],payments:[],
+    crew:[{id:"me",name:"Я",rate:50,self:true}],
+    workLog:[{id:"a",date:"10/10/2026",workerId:"me",hours:1},{id:"b",date:"11/10/2026",workerId:"me",hours:1},{id:"c",date:"12/10/2026",workerId:"me",hours:1}]};
+  const tot=["2026-10","2026-11","2026-12"].reduce((a,m)=>a+workEarnings([th],m).earned,0);
+  eq(Math.round(tot*100)/100,100,"dated $150 > $100 → split 3 ways adds up to exactly $100.00");
+  const done={...th,crew:[{id:"me",name:"Я",rate:0,self:true}],status:"done"};
+  const tot2=["2026-10","2026-11","2026-12"].reduce((a,m)=>a+workEarnings([done],m).earned,0);
+  eq(Math.round(tot2*100)/100,100,"finished project split by hours also adds up to exactly $100.00");
+}
 console.log(`rate history: ${n} checks passed`);
