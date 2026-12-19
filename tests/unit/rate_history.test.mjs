@@ -276,3 +276,15 @@ console.log(`rate history (Codex 94a5bd9): ${n} checks passed`);
   eq([u.rate,u.share],[null,50],"never a rate: «50% вартості роботи» as before");
 }
 console.log(`rate history (GPT 14d5757): ${n} checks passed`);
+// Codex 1699f14 / GPT: the percentage shown matches the amount ($1,000 of $1,000 → 100%, not 16%)
+{
+  const {workEarnings}=await import("../../components/MonthEarnings.tsx");
+  const capped={id:"k2",client:"C",project:"P",notes:"",updatedAt:"",labor:[{id:"l",description:"w",amount:1000}],receipts:[],payments:[],
+    crew:[{id:"me",name:"Я",rate:100,self:true}],workLog:[{id:"n",date:"11/20/2026",workerId:"me",hours:16}]};
+  const r=workEarnings([capped],"2026-11").rows[0];
+  eq([r.earned,r.share],[1000,100],"capped: $1,000 = 100% of the work value");
+  const two={...capped,workLog:[{id:"n",date:"11/20/2026",workerId:"me",hours:12},{id:"d",date:"12/05/2026",workerId:"me",hours:4}]};
+  const n2=workEarnings([two],"2026-11").rows[0],d2=workEarnings([two],"2026-12").rows[0];
+  eq([n2.share+d2.share,Math.round((n2.earned+d2.earned)*100)/100],[100,1000],"split across months: 75% + 25% = 100%, $1,000");
+}
+console.log(`rate history (Codex 1699f14): ${n} checks passed`);
