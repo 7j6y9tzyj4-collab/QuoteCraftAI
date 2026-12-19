@@ -24,7 +24,9 @@ export const recAmt=(r:Receipt)=>r.kind==="deposit"?0:(Number(r.amount)||0);
 /** депозити, що ще не повернулись */
 export const pendingDeposits=(s:Statement)=>(s.receipts||[]).filter(r=>r.kind==="deposit"&&!r.back);
 /** a rate in force from a day on ("" = from the very beginning) */
-export type RateStep={from:string;rate:number};
+/** a step of the rate history; `id` makes independent changes from two devices merge (merge3 merges by id) */
+export type RateStep={id?:string;from:string;rate:number};
+export const stepId=(from:string)=>`rs:${from||"base"}`;
 export type CrewMember={id:string;name:string;rate:number;/** rate history by date: hours are paid at the rate in force on their day */rateHistory?:RateStep[];/** це я — мої години рахуються, але не входять у витрати на помічників */self?:boolean};
 export type WorkEntry={id:string;/** rate fixed for this entry (overrides the rate history) */rate?:number;/** id запису помічника (worker_inbox) */inbox?:string;date:string;workerId:string;hours:number;/** фіксована доплата в $ (не години): трак, бензин, премія — додається до зарплати помічника */amount?:number;note?:string;/** хто записав (помічник за посиланням); нема — записав власник */by?:string;at?:string};
 /** запис від помічника, доданий за останні 36 год */
@@ -283,6 +285,17 @@ export function rateOn(c:CrewMember|undefined,date:string,entry?:{rate?:number})
   for(const st of steps)if(!st.from||(d&&st.from<=d))r=Number(st.rate)||0;
   return r;
 }
+/** hours with no rate ever chosen: before the first effective step when the owner's starting rate was unset ($0 seed),
+ *  or a member without history whose rate is $0. An explicit $0 change (with a date) or an entry's own rate is a set rate. */
+export function isUnsetRate(c:CrewMember|undefined,date:string,entry?:{rate?:number}):boolean{
+  if(entry&&typeof entry.rate==="number"&&Number.isFinite(entry.rate)&&entry.rate>=0)return false;
+  if(!c)return true;
+  const steps=(c.rateHistory||[]).filter(x=>x&&Number.isFinite(Number(x.rate))).slice().sort((a,b)=>String(a.from).localeCompare(String(b.from)));
+  if(!steps.length)return !(Number(c.rate)>0);
+  const d=isoDay(date);let cur=steps[0];
+  for(const st of steps)if(!st.from||(d&&st.from<=d))cur=st;
+  return !cur.from&&!(Number(cur.rate)>0);
+}
 export type RateChangeRow={id:string;date:string;hours:number;from:number;to:number;diff:number};
 /** what a rate change from a day would do: the member with the new history, and the entries whose pay would change.
  *  The first change keeps the old rate for everything before the day ("" step), so past hours stay as they were. */
@@ -293,8 +306,8 @@ export function rateChange(s:Statement,memberId:string,newRate:number,fromDay:st
   if(!c||!day||!(Number(newRate)>=0))return null;
   const rate=r2(Number(newRate));
   const seed=Number(c.rate)||Number(baseline)||0;
-  const hist=(c.rateHistory&&c.rateHistory.length?c.rateHistory:[{from:"",rate:seed}]).filter(x=>x.from!==day);
-  const nextHist=[...hist,{from:day,rate}].sort((a,b)=>String(a.from).localeCompare(String(b.from)));
+  const hist=(c.rateHistory&&c.rateHistory.length?c.rateHistory:[{from:"",rate:seed}]).filter(x=>x.from!==day).map(x=>({...x,id:x.id||stepId(x.from)}));
+  const nextHist=[...hist,{id:stepId(day),from:day,rate}].sort((a,b)=>String(a.from).localeCompare(String(b.from)));
   const today=new Date().toLocaleDateString("sv-SE",{timeZone:"America/Chicago"});
   const member:CrewMember={...c,rateHistory:nextHist};member.rate=rateOn(member,today);
   const rows:RateChangeRow[]=[];
