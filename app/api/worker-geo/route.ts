@@ -1,6 +1,6 @@
 import {NextRequest,NextResponse,after} from "next/server";
 import {supabaseAdmin} from "@/lib/supabaseAdmin";
-import {loadLink,workerView,type WorkerLink,type WorkerView} from "@/lib/workerView";
+import {loadLink,workerView,ownerView,type WorkerLink,type WorkerView} from "@/lib/workerView";
 import {geocode} from "@/lib/geo";
 import {sendPush,sendWorkerPush} from "@/lib/push";
 import {rateCheck} from "@/lib/rateLimit";
@@ -45,10 +45,12 @@ function pickSid(v:WorkerView,sids:string[]){
 }
 
 export async function GET(req:NextRequest){
-  const link=await loadLink(String(req.nextUrl.searchParams.get("token")||""));
+  const link=await loadLink(String(req.nextUrl.searchParams.get("token")||""),"gps");
   if(!link)return NextResponse.json({error:"bad link"},{status:404});
-  const v=await workerView(link);
   const app=appInfo({appVersion:req.nextUrl.searchParams.get("appVersion")});
+  // GPS-7a: the owner's self link exists only for the new protocol; its zones are the owner's own sites
+  if(link.self&&!app.version)return NextResponse.json({error:"app update required"},{status:426});
+  const v=(link.self?await ownerView(link):await workerView(link)) as WorkerView;
   // OLD app (no appVersion): exactly the old answer — the old radius, the old zone count. Its own in-zone check uses this radius,
   // so changing it would change real hours.
   if(!app.version){
@@ -139,11 +141,15 @@ export async function POST(req:NextRequest){
   let saved:{token:string;eid:string}|null=null; // id події — якщо обробка впаде, знімаємо його, щоб телефон міг повторити
   try{
     const b=await req.json();
-    const link=await loadLink(String(b?.token||""));
+    const link=await loadLink(String(b?.token||""),"gps");
     if(!link)return NextResponse.json({error:"bad link"},{status:404});
     const app=appInfo(b);
+    // GPS-7a: the owner's self link — new protocol only; its projects are the owner's own sites (decided on the server)
+    if(link.self&&!app.version)return NextResponse.json({error:"app update required"},{status:426});
+    const selfView=link.self?await ownerView(link):null;
+    const allowed=selfView?selfView.projects.map(p=>p.sid):link.projects;
     const requested=String(b?.id||"").split(",").filter(Boolean);
-    let sids=requested.filter(x=>link.projects.includes(x));
+    let sids=requested.filter(x=>allowed.includes(x));
     let event:""|"enter"|"exit"=b?.event==="enter"?"enter":b?.event==="exit"?"exit":"";
     if(!(app.supplement?requested:sids).length||!event)return NextResponse.json({error:"bad event"},{status:400});
     // захист: частота подій з одного посилання. Облік недоступний → 503 (телефон повторить), а не «пропустити» і не 4xx (подія загубилась би)
@@ -169,7 +175,8 @@ export async function POST(req:NextRequest){
       bound=dev;newlyBound=true;
     }
     if(bound&&bound!==dev)return NextResponse.json({error:"device mismatch"},{status:403});
-    if(newlyBound)await sendPush(link.user_id,{title:`📱 ${link.worker}`,body:"Телефон помічника прив'язано до його посилання. Якщо це не його телефон — створи нове посилання.",url:"/",tag:`bind-${link.token}`}).catch(()=>{});
+    if(newlyBound&&link.self)await sendPush(link.user_id,{title:"📱 GPS-облік власника",body:"Твій телефон прив'язано до твого GPS-обліку (тестовий режим: години не записуються).",url:"/?screen=pay"});
+    else if(newlyBound)await sendPush(link.user_id,{title:`📱 ${link.worker}`,body:"Телефон помічника прив'язано до його посилання. Якщо це не його телефон — створи нове посилання.",url:"/",tag:`bind-${link.token}`}).catch(()=>{});
     // захист від повтору: кожна подія має свій id, повторно її не обробляємо
     const eid=typeof b?.eid==="string"&&/^[A-Za-z0-9-]{8,64}$/.test(b.eid)?b.eid:"";
     if(bound&&!eid)return NextResponse.json({error:"event id required"},{status:400});
@@ -191,7 +198,7 @@ export async function POST(req:NextRequest){
       const idr=idq.error?null:(idq.data as {assignment_ref?:string|null;domain?:string|null;fix_at?:string|null;zone?:string|null;confirm_v2?:string|null}|null);
       const storedRef=idr?.assignment_ref||null;
       if(event!==ev||(storedRef&&requested.join(",")!==storedRef))return NextResponse.json({error:"event identity mismatch",code:"identity_mismatch"},{status:409});
-      const storedSids=storedRef?storedRef.split(",").filter(x=>link.projects.includes(x)):[];
+      const storedSids=storedRef?storedRef.split(",").filter(x=>allowed.includes(x)):[];
       const firstAt=r0.at?Date.parse(String(r0.at)):null;
       const next=parseDistFix(b);
       const g=await geoSetup(link.user_id,link.token);
@@ -216,7 +223,7 @@ export async function POST(req:NextRequest){
       }
       // (b) a held real event
       const held=r0.decision||"";
-      if(HELD.includes(held)){
+      if(HELD.includes(held)&&!link.self){   // an owner event is never held (GPS-7a: test only)
         const setDecision=async(to:string)=>{const {data:cl,error:ce}=await supabaseAdmin.from("worker_geo_events").update({decision:to}).eq("token",link.token).eq("eid",eid).eq("decision",held).select("eid");
           if(ce)throw ce;return (cl||[]).length>0};
         const result=resolveHeld({event:ev,mode:g.mode,firstAt,primaryFixAt:idr?.fix_at&&!sameFix?Date.parse(idr.fix_at):null,
@@ -288,7 +295,7 @@ export async function POST(req:NextRequest){
     const late=isLate(et)?` · отримано о ${tm(new Date(now).toISOString())} (записано о ${tm(atIso)})`:"";
     diag.late_min=et.lateMin;diag.live=b?.live===true;
     if(et.reason)diag.reason=et.reason;
-    const v=await workerView(link);
+    const v=(selfView||await workerView(link)) as WorkerView;
     const addr=v.projects.find(p=>sids.includes(p.sid)&&n(p.address).length>=5)?.address||"";
     const site=fix&&addr?await coords(addr):null;
     // one distance for both app versions: old → computed from its coordinates; new → the phone's own distance (no coordinates sent)
@@ -303,6 +310,14 @@ export async function POST(req:NextRequest){
       v2fields={...v2Diag(d2,{app,domain:gs.domain,assignment:sids.join(",")}),fix_at:distFix?.fixAt!=null?new Date(distFix.fixAt).toISOString():null};
       const att=Number(b?.attempts);if(Number.isInteger(att)&&att>=0&&att<1000)v2fields.attempts=att;
       if(gs.mode==="live")v2fields.reason_v2=`${v2fields.reason_v2||""} · live not enabled in this version: real decision by the old rules`;
+    }
+    // GPS-7a: the owner's events are TEST DATA ONLY until owner live accounting exists (GPS-7c, separate permission):
+    // diagnostics and test intervals, never a shift, an inbox entry, hours in "Me", pay, statistics or a push — whatever the
+    // mode (also "live": the helpers' live switch does not reach the owner). The kill switch (off) keeps only the receipt.
+    if(link.self){
+      diag.decision=gs.mode==="off"?"self_off":"self_shadow";
+      diag.reason="owner GPS (GPS-7a): test only — no shift, no hours";
+      return await done(NextResponse.json({ok:true,shadow:true}));
     }
     const name=(sid:string)=>v.projects.find(p=>p.sid===sid)?.client||"";
     const openRows=must(await supabaseAdmin.from("worker_shifts").select("*").eq("token",link.token).is("end_at",null).order("start_at",{ascending:false}).limit(1));

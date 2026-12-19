@@ -8,7 +8,7 @@ import {supabase} from "@/lib/supabase";
 // 🍏 «Ще» → «👁 Як бачить помічник»: відкрити кабінет помічника (той самий, що в нього на телефоні) без пересилання посилань.
 export default function WorkerPreviewRows({user}:{user:User|null}){
   const [links,setLinks]=useState<{token:string;worker:string}[]>([]);
-  useEffect(()=>{if(!user)return;supabase.from("worker_links").select("token,worker,revoked").eq("user_id",user.id).then(({data}:{data:{token:string;worker:string;revoked:boolean}[]|null})=>setLinks((data||[]).filter(l=>!l.revoked&&String(l.worker||"").trim())))},[user]);
+  useEffect(()=>{if(!user)return;supabase.from("worker_links").select("*").eq("user_id",user.id).then(({data}:{data:{token:string;worker:string;revoked:boolean;self?:boolean}[]|null})=>setLinks((data||[]).filter(l=>!l.revoked&&!l.self&&String(l.worker||"").trim())))},[user]);
   if(!links.length)return null;
   // demo grouped list (caption + rows); opens the helper's cabinet as he sees it
   return <><div className="qm2-caption">Помічники</div>

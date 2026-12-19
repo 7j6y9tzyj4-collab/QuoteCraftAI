@@ -14,7 +14,7 @@ export default function WorkerLinks({user,st}:{user:User|null;st:Statement}){
   const [msg,setMsg]=useState("");
   const [busy,setBusy]=useState("");
   const helpers=(st.crew||[]).filter(c=>!c.self&&c.name.trim());
-  useEffect(()=>{if(!user)return;supabase.from("worker_links").select("token,worker,rate,projects,revoked").eq("user_id",user.id).then(({data}:{data:Link[]|null})=>setLinks(data||[]))},[user,st.id]);
+  useEffect(()=>{if(!user)return;supabase.from("worker_links").select("*").eq("user_id",user.id).then(({data}:{data:(Link&{self?:boolean})[]|null})=>setLinks((data||[]).filter(l=>!l.self)))},[user,st.id]);
   if(!user||!helpers.length)return null;
   async function share(name:string,rate:number){
     if(!user)return;setBusy(name);setMsg("");

@@ -3,13 +3,13 @@
 // the new table is missing and writes to the new columns fail (like PostgREST would), so fail-safe paths are exercised.
 type Row=Record<string,any>;
 const NEW_EVENT_COLS=["phone_fired_at","fix_at","attempts","app_version","domain","assignment_ref","zone","decision_v2","reason_v2","confirm_v2","confirm_reason_v2"];
-export const db:{migrated:boolean;t:Record<string,Row[]>;log:string[]}={migrated:true,t:{},log:[]};
-export function reset(migrated=true){db.migrated=migrated;db.t={worker_links:[],worker_geo_events:[],worker_shifts:[],worker_inbox:[],worker_gaps:[],geo_cache:[],geo_settings:[]};db.log=[]}
+export const db:{migrated:boolean;gps7a:boolean;t:Record<string,Row[]>;log:string[]}={migrated:true,gps7a:true,t:{},log:[]};
+export function reset(migrated=true,gps7a=migrated){db.migrated=migrated;db.gps7a=gps7a;db.t={worker_links:[],worker_geo_events:[],worker_shifts:[],worker_inbox:[],worker_gaps:[],geo_cache:[],geo_settings:[]};db.log=[]}
 reset();
 let seq=1;
 /** fault injection: return true for a SELECT that should fail with a timeout */
 export const faults:{select:((table:string,cols:string[])=>boolean)|null}={select:null};
-const missingCol=(table:string,cols:string[])=>!db.migrated&&table==="worker_geo_events"&&cols.some(c=>NEW_EVENT_COLS.includes(c));
+const missingCol=(table:string,cols:string[])=>(!db.migrated&&table==="worker_geo_events"&&cols.some(c=>NEW_EVENT_COLS.includes(c)))||(!db.gps7a&&table==="worker_links"&&cols.some(c=>c==="self"||c==="gps_domain"));
 const missingTable=(table:string)=>!db.migrated&&table==="geo_settings";
 const err=(code:string,message:string)=>({code,message});
 
@@ -18,7 +18,8 @@ class Q{
   payload:any=null;cols:string[]=[];ret=false;opts:any={};
   constructor(public table:string){}
   select(c="*"){if(this.op==="select")this.cols=c==="*"?[]:c.split(",").map(s=>s.trim());else this.ret=true;return this}
-  eq(c:string,v:any){this.f.push(r=>r[c]===v);return this}
+  fc:string[]=[];
+  eq(c:string,v:any){this.fc.push(c);this.f.push(r=>r[c]===v);return this}
   is(c:string,v:any){this.f.push(r=>(r[c]??null)===v);return this}
   in(c:string,v:any[]){this.f.push(r=>v.includes(r[c]));return this}
   not(c:string,_o:string,_v:any){this.f.push(r=>r[c]!=null);return this}
@@ -39,7 +40,7 @@ class Q{
   async run():Promise<{data:any;error:any}>{
     if(missingTable(this.table))return {data:null,error:err("42P01",`relation ${this.table} does not exist`)};
     if(this.op==="select"&&faults.select?.(this.table,this.cols))return {data:null,error:err("57014","canceling statement due to statement timeout")};
-    if(this.op==="select"&&missingCol(this.table,this.cols))return {data:null,error:err("42703","column does not exist")};
+    if(this.op==="select"&&missingCol(this.table,[...this.cols,...this.fc]))return {data:null,error:err("42703","column does not exist")};
     const all=this.rows();let hit=all.filter(r=>this.f.every(f=>f(r)));
     if(this.op==="select"){
       if(this.ord){const {c,asc}=this.ord;hit=[...hit].sort((a,b)=>(String(a[c])<String(b[c])?-1:1)*(asc?1:-1))}
@@ -97,6 +98,17 @@ async function rpc(name:string,a:any):Promise<{data:any;error:any}>{
     db.t.worker_inbox=db.t.worker_inbox.filter(x=>x.shift!==s.id);s.end_at=null;s.hours=null;
     return {data:true,error:null};
   }
+  if(name==="owner_self_link"){
+    // mirrors supabase/migrations/20261220120000_gps7a_owner_self.sql (one active self link per user and domain)
+    if(!db.migrated)return {data:null,error:err("PGRST202","Could not find the function public.owner_self_link")};
+    const l=db.t.worker_links.find(x=>x.user_id===a.p_user&&x.self===true&&!x.revoked&&(x.gps_domain||"renovation")===a.p_domain);
+    if(l)return {data:l.token,error:null};
+    const token=`${String(seq++).padStart(8,"0")}-5e1f-4000-8000-000000000000`;
+    db.t.worker_links.push({token,user_id:a.p_user,worker:"Я",rate:0,projects:[],revoked:false,self:true,gps_domain:a.p_domain,geo_device:null});
+    return {data:token,error:null};
+  }
   return {data:null,error:err("42883",`no rpc ${name}`)};
 }
-export const supabaseAdmin={from:(t:string)=>new Q(t),rpc};
+/** auth double: a JWT "jwt:<uid>" belongs to <uid> */
+const auth={async getUser(jwt:string){const m=/^jwt:(.+)$/.exec(String(jwt||""));return {data:{user:m?{id:m[1]}:null},error:m?null:{message:"bad jwt"}}}};
+export const supabaseAdmin={from:(t:string)=>new Q(t),rpc,auth};
