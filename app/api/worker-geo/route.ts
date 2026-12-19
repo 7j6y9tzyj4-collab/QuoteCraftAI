@@ -140,15 +140,15 @@ export async function POST(req:NextRequest){
       if(!eid)return NextResponse.json({error:"event id required"},{status:400});
       const {data:row,error:re0}=await supabaseAdmin.from("worker_geo_events").select("event,at,decision,status,dist_m,acc_m").eq("token",link.token).eq("eid",eid).maybeSingle();
       if(re0)return NextResponse.json({error:"try again"},{status:503});
-      if(!row)return NextResponse.json({error:"event not received yet"},{status:409});            // the phone keeps it and retries later
+      if(!row)return NextResponse.json({error:"event not received yet",code:"primary_missing"},{status:409});            // the phone keeps it and retries later
       const r0=row as {event?:string;at?:string|null;decision?:string|null;status?:string|null;dist_m?:number|null;acc_m?:number|null};
-      if(r0.status!=="processed")return NextResponse.json({error:"event still being processed"},{status:409});
+      if(r0.status!=="processed")return NextResponse.json({error:"event still being processed",code:"primary_pending"},{status:409});
       const ev:"enter"|"exit"=r0.event==="exit"?"exit":"enter";
       // identity stored with the event (new columns). Missing → nothing can be resolved automatically.
       const idq=await supabaseAdmin.from("worker_geo_events").select("assignment_ref,domain,fix_at,zone,confirm_v2").eq("token",link.token).eq("eid",eid).maybeSingle();
       const idr=idq.error?null:(idq.data as {assignment_ref?:string|null;domain?:string|null;fix_at?:string|null;zone?:string|null;confirm_v2?:string|null}|null);
       const storedRef=idr?.assignment_ref||null;
-      if(event!==ev||(storedRef&&requested.join(",")!==storedRef))return NextResponse.json({error:"event identity mismatch"},{status:409});
+      if(event!==ev||(storedRef&&requested.join(",")!==storedRef))return NextResponse.json({error:"event identity mismatch",code:"identity_mismatch"},{status:409});
       const storedSids=storedRef?storedRef.split(",").filter(x=>link.projects.includes(x)):[];
       const firstAt=r0.at?Date.parse(String(r0.at)):null;
       const next=parseDistFix(b);
