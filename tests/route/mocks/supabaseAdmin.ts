@@ -1,0 +1,88 @@
+// In-memory stand-in for the Supabase admin client — just enough of the query builder and RPCs used by
+// app/api/worker-geo/route.ts. `db.migrated=false` simulates production before the GPS-1s migration:
+// the new table is missing and writes to the new columns fail (like PostgREST would), so fail-safe paths are exercised.
+type Row=Record<string,any>;
+const NEW_EVENT_COLS=["phone_fired_at","fix_at","attempts","app_version","domain","assignment_ref","zone","decision_v2","reason_v2","confirm_v2","confirm_reason_v2"];
+export const db:{migrated:boolean;t:Record<string,Row[]>;log:string[]}={migrated:true,t:{},log:[]};
+export function reset(migrated=true){db.migrated=migrated;db.t={worker_links:[],worker_geo_events:[],worker_shifts:[],worker_inbox:[],worker_gaps:[],geo_cache:[],geo_settings:[]};db.log=[]}
+reset();
+let seq=1;
+const missingCol=(table:string,cols:string[])=>!db.migrated&&table==="worker_geo_events"&&cols.some(c=>NEW_EVENT_COLS.includes(c));
+const missingTable=(table:string)=>!db.migrated&&table==="geo_settings";
+const err=(code:string,message:string)=>({code,message});
+
+class Q{
+  f:((r:Row)=>boolean)[]=[];ord:{c:string;asc:boolean}|null=null;lim:number|null=null;op:"select"|"update"|"insert"|"upsert"|"delete"="select";
+  payload:any=null;cols:string[]=[];ret=false;opts:any={};
+  constructor(public table:string){}
+  select(c="*"){if(this.op==="select")this.cols=c==="*"?[]:c.split(",").map(s=>s.trim());else this.ret=true;return this}
+  eq(c:string,v:any){this.f.push(r=>r[c]===v);return this}
+  is(c:string,v:any){this.f.push(r=>(r[c]??null)===v);return this}
+  in(c:string,v:any[]){this.f.push(r=>v.includes(r[c]));return this}
+  not(c:string,_o:string,_v:any){this.f.push(r=>r[c]!=null);return this}
+  gte(c:string,v:any){this.f.push(r=>r[c]!=null&&String(r[c])>=String(v));return this}
+  lte(c:string,v:any){this.f.push(r=>r[c]!=null&&String(r[c])<=String(v));return this}
+  lt(c:string,v:any){this.f.push(r=>r[c]!=null&&String(r[c])<String(v));return this}
+  order(c:string,o:{ascending:boolean}){this.ord={c,asc:o.ascending};return this}
+  limit(n:number){this.lim=n;return this}
+  update(p:Row){this.op="update";this.payload=p;return this}
+  insert(p:Row){this.op="insert";this.payload=p;return this}
+  upsert(p:Row,o:any){this.op="upsert";this.payload=p;this.opts=o||{};return this}
+  delete(){this.op="delete";return this}
+  async maybeSingle(){const r=await this.run();if(r.error)return r;return {data:(r.data||[])[0]??null,error:null}}
+  async single(){const r=await this.run();if(r.error)return r;return {data:(r.data||[])[0]??null,error:(r.data||[]).length?null:err("PGRST116","no rows")}}
+  then(res:any,rej:any){return this.run().then(res,rej)}
+  rows(){return db.t[this.table]||(db.t[this.table]=[])}
+  async run():Promise<{data:any;error:any}>{
+    if(missingTable(this.table))return {data:null,error:err("42P01",`relation ${this.table} does not exist`)};
+    if(this.op==="select"&&missingCol(this.table,this.cols))return {data:null,error:err("42703","column does not exist")};
+    const all=this.rows();let hit=all.filter(r=>this.f.every(f=>f(r)));
+    if(this.op==="select"){
+      if(this.ord){const {c,asc}=this.ord;hit=[...hit].sort((a,b)=>(String(a[c])<String(b[c])?-1:1)*(asc?1:-1))}
+      if(this.lim!=null)hit=hit.slice(0,this.lim);
+      return {data:hit.map(r=>({...r})),error:null};
+    }
+    if(this.op==="update"){
+      if(missingCol(this.table,Object.keys(this.payload)))return {data:null,error:err("42703","column does not exist")};
+      for(const r of hit)Object.assign(r,this.payload);db.log.push(`update ${this.table} ${Object.keys(this.payload).join(",")}`);
+      return {data:this.ret?hit.map(r=>({...r})):null,error:null};
+    }
+    if(this.op==="delete"){db.t[this.table]=all.filter(r=>!hit.includes(r));return {data:null,error:null}}
+    if(this.op==="insert"||this.op==="upsert"){
+      const row={id:`row-${seq++}`,created_at:new Date().toISOString(),...this.payload};
+      if(this.table==="worker_shifts"&&all.some(r=>r.token===row.token&&r.end_at==null))return {data:null,error:err("23505","one open shift")};
+      if(this.op==="upsert"&&this.table==="worker_gaps"&&all.some(r=>r.token===row.token&&r.from_at===row.from_at))return {data:[],error:null};
+      all.push(row);db.log.push(`insert ${this.table}`);
+      return {data:this.ret?[{...row}]:null,error:null};
+    }
+    return {data:null,error:null};
+  }
+}
+
+async function rpc(name:string,a:any):Promise<{data:any;error:any}>{
+  const ev=db.t.worker_geo_events;
+  if(name==="begin_geo_event"){
+    const r=ev.find(x=>x.token===a.p_token&&x.eid===a.p_eid);
+    if(r)return {data:r.status==="processed"?"duplicate":"busy",error:null};
+    ev.push({token:a.p_token,eid:a.p_eid,event:a.p_event,at:a.p_at,status:"pending",created_at:new Date().toISOString()});
+    return {data:"new",error:null};
+  }
+  if(name==="finish_geo_event"){
+    const r=ev.find(x=>x.token===a.p_token&&x.eid===a.p_eid);if(!r)return {data:false,error:null};
+    if(a.p_ok){r.status="processed";return {data:true,error:null}}
+    if(r.status==="pending"){db.t.worker_geo_events=ev.filter(x=>x!==r);return {data:true,error:null}}
+    return {data:false,error:null};
+  }
+  if(name==="bind_geo_device"){
+    const l=db.t.worker_links.find(x=>x.token===a.p_token);if(!l)return {data:null,error:null};
+    if(!l.geo_device)l.geo_device=a.p_device_hash;return {data:l.geo_device,error:null};
+  }
+  if(name==="close_shift"){
+    const s=db.t.worker_shifts.find(x=>x.id===a.p_shift);if(!s||s.end_at!=null)return {data:false,error:null};
+    s.end_at=a.p_end;s.hours=a.p_hours;if(a.p_inbox)db.t.worker_inbox.push({shift:s.id,...a.p_inbox});
+    return {data:true,error:null};
+  }
+  if(name==="reopen_shift")return {data:false,error:null};
+  return {data:null,error:err("42883",`no rpc ${name}`)};
+}
+export const supabaseAdmin={from:(t:string)=>new Q(t),rpc};

@@ -4,7 +4,9 @@ import {loadLink,workerView,type WorkerLink,type WorkerView} from "@/lib/workerV
 import {geocode} from "@/lib/geo";
 import {sendPush,sendWorkerPush} from "@/lib/push";
 import {rateCheck} from "@/lib/rateLimit";
-import {deviceHash,parseFix,arrivalCheck,bindOutcome,finishConfirmed,enterDecision,exitDecision,isSiblingExit,SIBLING_EXIT_MS,eventTime,isLate,exitInsideSite} from "@/lib/geoCheck";
+import {deviceHash,parseFix,arrivalCheckDist,bindOutcome,finishConfirmed,enterDecision,exitDecision,isSiblingExit,SIBLING_EXIT_MS,eventTime,isLate,exitInsideDist,distM,MAX_ACC_M,type DistFix,type Arrival} from "@/lib/geoCheck";
+import {appInfo,parseDistFix,decideV2,confirmV2,legacyEnterGate,systemRadius,pickZones,v2Diag} from "@/lib/geo-core";
+import {geoSetup,writeV2} from "@/lib/geoServer";
 
 export const runtime="nodejs";
 export const maxDuration=30;
@@ -45,12 +47,30 @@ export async function GET(req:NextRequest){
   const link=await loadLink(String(req.nextUrl.searchParams.get("token")||""));
   if(!link)return NextResponse.json({error:"bad link"},{status:404});
   const v=await workerView(link);
-  const regions:{id:string;lat:number;lng:number;radius:number}[]=[];
-  for(const g of groups(v).slice(0,20)){
-    const c=await coords(g.address);
-    if(c)regions.push({id:g.sids.join(","),lat:c.lat,lng:c.lng,radius:RADIUS});
+  const app=appInfo({appVersion:req.nextUrl.searchParams.get("appVersion")});
+  // OLD app (no appVersion): exactly the old answer — the old radius, the old zone count. Its own in-zone check uses this radius,
+  // so changing it would change real hours.
+  if(!app.version){
+    const regions:{id:string;lat:number;lng:number;radius:number}[]=[];
+    for(const g of groups(v).slice(0,20)){
+      const c=await coords(g.address);
+      if(c)regions.push({id:g.sids.join(","),lat:c.lat,lng:c.lng,radius:RADIUS});
+    }
+    return NextResponse.json({regions});
   }
-  return NextResponse.json({regions});
+  // NEW app: mode + parameters from the server (switchable without reinstalling); zones ordered by today's schedule, ≤ 18 (iOS limit 20 per app)
+  const g=await geoSetup(link.user_id,link.token);
+  const sys=systemRadius({mode:g.mode,params:g.params,legacyRadius:RADIUS,shadowOuter:g.shadowOuter});
+  const todaySids=new Set(v.today.map(j=>j.sid).filter(Boolean) as string[]);
+  const {zones,dropped}=pickZones(groups(v).map(x=>({...x,id:x.sids.join(","),today:x.sids.some(sid=>todaySids.has(sid))})),Date.now(),g.params.maxZones);
+  const regions:{id:string;lat:number;lng:number;radius:number}[]=[];
+  for(const z of zones){
+    const c=await coords(z.address);
+    if(c)regions.push({id:z.id,lat:c.lat,lng:c.lng,radius:sys});
+  }
+  const p=g.params;
+  return NextResponse.json({regions,mode:g.mode,domain:g.domain,legacyRadius:RADIUS,zonesDropped:dropped,
+    params:{radius:p.radius,outer:p.outer,dwellMinSec:p.dwellMinSec,dwellMaxSec:p.dwellMaxSec,freshSec:Math.round(p.freshMs/1000),maxAccM:p.maxAccM}});
 }
 
 /** Закрити зміну атомарно (одна транзакція: зміна + запис годин) і лише раз: повторна подія нічого не дублює. */
@@ -73,6 +93,7 @@ async function finish(link:WorkerLink,shift:any,endIso:string,who:string,late=""
 }
 
 export async function POST(req:NextRequest){
+  let claimed:{token:string;eid:string}|null=null; // a deferred arrival claimed by a supplement — released again if processing fails
   let saved:{token:string;eid:string}|null=null; // id події — якщо обробка впаде, знімаємо його, щоб телефон міг повторити
   try{
     const b=await req.json();
@@ -108,7 +129,40 @@ export async function POST(req:NextRequest){
     // захист від повтору: кожна подія має свій id, повторно її не обробляємо
     const eid=typeof b?.eid==="string"&&/^[A-Za-z0-9-]{8,64}$/.test(b.eid)?b.eid:"";
     if(bound&&!eid)return NextResponse.json({error:"event id required"},{status:400});
-    if(eid){
+    // ---- GPS 2.0: a later position for an event already received (same eid) ----
+    // Never a second event: it only adds diagnostics, and — when an arrival from beyond the OLD zone was held back
+    // (deferred, see legacyEnterGate) — a newer position inside the old zone lets that one arrival go through, once.
+    const app=appInfo(b);
+    let resumed:{at:number;fix:DistFix}|null=null;
+    if(app.supplement){
+      if(!eid)return NextResponse.json({error:"event id required"},{status:400});
+      const {data:row,error:re0}=await supabaseAdmin.from("worker_geo_events").select("event,at,decision").eq("token",link.token).eq("eid",eid).maybeSingle();
+      if(re0)return NextResponse.json({error:"try again"},{status:503});
+      if(!row)return NextResponse.json({error:"event not received yet"},{status:409});   // the phone keeps it and retries later
+      const ev=(row as {event?:string}).event==="exit"?"exit":"enter";
+      const firstAt=(row as {at?:string|null}).at?Date.parse(String((row as {at?:string}).at)):null;
+      const next=parseDistFix(b);
+      const g=await geoSetup(link.user_id,link.token);
+      if(g.mode!=="off"){
+        // first position time: stored fix_at (new column) or the event time
+        const fr=await supabaseAdmin.from("worker_geo_events").select("fix_at,confirm_v2").eq("token",link.token).eq("eid",eid).maybeSingle();
+        const fd=fr.error?null:(fr.data as {fix_at?:string|null;confirm_v2?:string|null}|null);
+        if(fd&&fd.confirm_v2==null){
+          const firstFixAt=fd.fix_at?Date.parse(fd.fix_at):firstAt;
+          const c=confirmV2({event:ev,first:{dist:0,acc:0,fixAt:firstFixAt},next,nextAt:Date.now(),prm:g.params});
+          try{await supabaseAdmin.from("worker_geo_events").update({confirm_v2:c.result,confirm_reason_v2:c.reason}).eq("token",link.token).eq("eid",eid).is("confirm_v2",null)}catch{}
+        }
+      }
+      const legacyInside=!!next&&next.fixAt!=null&&next.acc<=MAX_ACC_M&&next.dist-next.acc<=RADIUS;
+      if(ev==="enter"&&(row as {decision?:string}).decision==="deferred_outside_legacy"&&legacyInside&&firstAt!=null&&next!.fixAt!>firstAt&&next!.fixAt!-firstAt<=60*60e3){
+        // claim once: a repeated supplement finds the decision already changed and does nothing
+        const {data:cl,error:ce}=await supabaseAdmin.from("worker_geo_events").update({decision:"deferred_resumed"}).eq("token",link.token).eq("eid",eid).eq("decision","deferred_outside_legacy").select("eid");
+        if(ce)return NextResponse.json({error:"try again"},{status:503});
+        if((cl||[]).length){resumed={at:firstAt,fix:next!};claimed={token:link.token,eid}}
+      }
+      if(!resumed)return NextResponse.json({ok:true,supplemented:true});
+    }
+    if(eid&&!resumed){
       // pending → processed: подія позначається обробленою лише ПІСЛЯ обробки; якщо сервер впав посередині,
       // «pending» через 2 хв забирає повтор з телефона (не вважається дублікатом)
       const evAt=Date.parse(String(b?.at||""));
@@ -123,30 +177,49 @@ export async function POST(req:NextRequest){
     }
     // координати з події (новий застосунок): перевіряємо, що «прийшов» справді біля об'єкта
     const diag:Record<string,string|number|boolean|null>={};
+    let v2fields:Record<string,string|number|null>={};   // GPS 2.0 test-mode diagnostics (written separately, best effort)
     // подію обробили (будь-яке рішення, навіть «проігноровано» чи 422) — позначаємо її processed
     // телефон отримує «ок» лише коли подію позначено processed; інакше 503 — подія лишається в черзі телефона,
     // а повтор (після 2 хв «pending») обробляється ідемпотентно (зміна вже відкрита/закрита, перерва вже записана)
     const done=async(r:NextResponse)=>{
       // GPS-0 diagnostics (best effort; distance/accuracy only, never raw coordinates)
-      if(saved)try{
+      const tgt=saved||(resumed&&eid?{token:link.token,eid}:null);   // a resumed (deferred) arrival records its outcome on its own row
+      if(tgt)try{
+        if(diag.decision==null&&!saved)diag.decision="deferred_resumed";
         if(diag.decision==null){const j:any=await r.clone().json().catch(()=>null);
           diag.decision=j?.ignored||(j?.started?"started":j?.rejoined?"rejoined":j?.hours!=null?"closed":j?.stale?"stale":j?.orphanExit?"orphan_exit":j?.error||"ok")}
-        await supabaseAdmin.from("worker_geo_events").update(diag).eq("token",saved.token).eq("eid",saved.eid)}catch{}
+        if(!saved&&diag.decision==="deferred_resumed"){const j:any=await r.clone().json().catch(()=>null);diag.decision=j?.started?"deferred_resumed_started":`deferred_resumed_${j?.ignored||j?.error||"ok"}`.slice(0,80)}
+        await supabaseAdmin.from("worker_geo_events").update(diag).eq("token",tgt.token).eq("eid",tgt.eid)}catch{}
+      if(saved)await writeV2(saved.token,saved.eid,v2fields);
       if(saved){const res=await supabaseAdmin.rpc("finish_geo_event",{p_token:saved.token,p_eid:saved.eid,p_ok:true});
         // успіх лише коли база явно підтвердила (true = рядок події справді позначено processed)
         if(!finishConfirmed(res)){console.error("finish_geo_event not confirmed");return NextResponse.json({error:"not confirmed, try again"},{status:503})}}
       return r};
     // помилка читання бази ≠ «нічого не знайдено»: кидаємо, щоб не відкрити/закрити зміну навмання (→ 500, телефон повторить)
     const must=<T,>(res:{data:T;error:unknown})=>{if(res.error)throw new Error("db read failed");return res.data};
-    const fix=parseFix(b);
+    const fix=parseFix(b);   // OLD app: coordinates — turned into a distance here, in memory only, never stored
     // the phone's own time is kept (never silently replaced by "now"); late deliveries are labelled for the owner
-    const now=Date.now();const et=eventTime(b?.at,now);const at=et.at;
+    const now=Date.now();const et=eventTime(resumed?new Date(resumed.at).toISOString():b?.at,now);const at=et.at;
     const atIso=new Date(at).toISOString();
     const late=isLate(et)?` · отримано о ${tm(new Date(now).toISOString())} (записано о ${tm(atIso)})`:"";
     diag.late_min=et.lateMin;diag.live=b?.live===true;
-    if(fix){diag.acc_m=Math.round(fix.acc);if(fix.fixAt!=null)diag.fix_age_s=Math.round(Math.abs(at-fix.fixAt)/1000)}
     if(et.reason)diag.reason=et.reason;
     const v=await workerView(link);
+    const addr=v.projects.find(p=>sids.includes(p.sid)&&n(p.address).length>=5)?.address||"";
+    const site=fix&&addr?await coords(addr):null;
+    // one distance for both app versions: old → computed from its coordinates; new → the phone's own distance (no coordinates sent)
+    const distFix:DistFix|null=resumed?resumed.fix:fix&&site?{dist:Math.round(distM(fix,site)),acc:fix.acc,fixAt:fix.fixAt}:fix?null:parseDistFix(b);
+    if(distFix){diag.acc_m=Math.round(distFix.acc);if(distFix.fixAt!=null)diag.fix_age_s=Math.round(Math.abs(at-distFix.fixAt)/1000)}
+    else if(fix){diag.acc_m=Math.round(fix.acc);if(fix.fixAt!=null)diag.fix_age_s=Math.round(Math.abs(at-fix.fixAt)/1000)}
+    // GPS 2.0 in test mode: what the new rules would decide — diagnostics only, the real decision below is the old one
+    const gs=await geoSetup(link.user_id,link.token);
+    const appRegion=app.version?systemRadius({mode:gs.mode,params:gs.params,legacyRadius:RADIUS,shadowOuter:gs.shadowOuter}):RADIUS;
+    if(gs.mode!=="off"&&!resumed){
+      const d2=decideV2(event,distFix,at,gs.params);
+      v2fields={...v2Diag(d2,{app,domain:gs.domain,assignment:sids.join(",")}),fix_at:distFix?.fixAt!=null?new Date(distFix.fixAt).toISOString():null};
+      const att=Number(b?.attempts);if(Number.isInteger(att)&&att>=0&&att<1000)v2fields.attempts=att;
+      if(gs.mode==="live")v2fields.reason_v2=`${v2fields.reason_v2||""} · live not enabled in this version: real decision by the old rules`;
+    }
     const name=(sid:string)=>v.projects.find(p=>p.sid===sid)?.client||"";
     const openRows=must(await supabaseAdmin.from("worker_shifts").select("*").eq("token",link.token).is("end_at",null).order("start_at",{ascending:false}).limit(1));
     const open=(openRows||[])[0] as any;
@@ -158,10 +231,9 @@ export async function POST(req:NextRequest){
       return done(NextResponse.json({ok:true,ignored:"older than a day"}));
     }
 
-    if(event==="exit"){
+    if(event==="exit"&&!resumed){
       // GPS-0: the phone's own fresh, accurate position clearly inside the zone → drift, not a departure
-      const xaddr=v.projects.find(p=>sids.includes(p.sid)&&n(p.address).length>=5)?.address||"";
-      const place=exitInsideSite(fix,fix&&xaddr?await coords(xaddr):null,RADIUS,at);
+      const place=exitInsideDist(distFix,RADIUS,at);
       if(place.dist!=null)diag.dist_m=place.dist;
       if(!open||!sids.includes(open.sid)){
         // пішов, а приїзд телефон не зловив — не мовчимо: власник має знати час виходу, щоб вписати години
@@ -215,9 +287,14 @@ export async function POST(req:NextRequest){
 
     // ---- enter ----
     // «прийшов» з координатами далеко від об'єкта (підробка / стара подія) — зміну не відкриваємо
-    const addr=v.projects.find(p=>sids.includes(p.sid)&&n(p.address).length>=5)?.address||"";
-    const site=fix&&addr?await coords(addr):null;
-    const chk=arrivalCheck(fix,site,RADIUS,at);
+    const chk:Arrival=arrivalCheckDist(distFix,RADIUS,at);
+    if(chk.dist!=null)diag.dist_m=chk.dist;
+    // NEW app with a larger iOS region than the old one: an arrival from beyond the old zone does not open a real shift
+    // (the old app would not have fired there). It is held and resumed only by a newer position inside the old zone.
+    if(!resumed&&legacyEnterGate({appRegionRadius:appRegion,legacyRadius:RADIUS,fix:distFix})==="defer"){
+      diag.decision="deferred_outside_legacy";diag.reason=`new app region ${appRegion} m; ${distFix?.dist} ± ${distFix?.acc} m is outside the old ${RADIUS} m zone`;
+      return done(NextResponse.json({ok:true,deferred:true}));
+    }
     if(!chk.ok){console.warn("geo enter rejected:",chk.reason);return done(NextResponse.json({error:"location does not match the site"},{status:422}))}
     // порядок подій: стара подія з офлайн-черги не закриває новішу зміну і не відкриває зміну «в минулому»
     const lastAnyRows=open?[]:must(await supabaseAdmin.from("worker_shifts").select("end_at").eq("token",link.token).not("end_at","is",null).order("end_at",{ascending:false}).limit(1));
@@ -256,7 +333,7 @@ export async function POST(req:NextRequest){
       }
     }
     const sid=pickSid(v,sids);
-    const {data:row,error}=await supabaseAdmin.from("worker_shifts").insert({token:link.token,user_id:link.user_id,sid,worker:link.worker,start_at:atIso,start_dist_m:chk.dist??0,start_lat:fix?.lat??null,start_lng:fix?.lng??null,start_acc:fix?.acc??null,site_lat:site?.lat??null,site_lng:site?.lng??null,start_verified:chk.verified,source:"geo"}).select("id").single();
+    const {data:row,error}=await supabaseAdmin.from("worker_shifts").insert({token:link.token,user_id:link.user_id,sid,worker:link.worker,start_at:atIso,start_dist_m:chk.dist??0,start_lat:null,start_lng:null,start_acc:distFix?distFix.acc:fix?.acc??null,site_lat:site?.lat??null,site_lng:site?.lng??null,start_verified:chk.verified,source:"geo"}).select("id").single();
     // дві події «прийшов» одночасно (стартова перевірка + iOS) — друга натикається на унікальний індекс: зміна вже йде
     if(error&&(error as any).code==="23505")return done(NextResponse.json({ok:true,ignored:"already on site"}));
     if(error)throw error;
@@ -267,6 +344,7 @@ export async function POST(req:NextRequest){
   }catch(e){
     // помилка обробки — знімаємо «pending», щоб повтор з телефона одразу обробив подію
     if(saved)await supabaseAdmin.rpc("finish_geo_event",{p_token:saved.token,p_eid:saved.eid,p_ok:false});
+    if(claimed)try{await supabaseAdmin.from("worker_geo_events").update({decision:"deferred_outside_legacy"}).eq("token",claimed.token).eq("eid",claimed.eid).eq("decision","deferred_resumed")}catch{}
     return NextResponse.json({error:e instanceof Error?e.message:"error"},{status:500});
   }
 }

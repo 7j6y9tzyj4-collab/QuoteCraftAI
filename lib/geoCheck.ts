@@ -42,12 +42,18 @@ export const VERIFY_MARGIN_M=150, REJECT_MARGIN_M=1000, MAX_ACC_M=200, MAX_FIX_A
 export type Arrival={ok:boolean;verified:boolean;dist:number|null;reason?:string};
 export function arrivalCheck(fix:Fix|null,site:{lat:number;lng:number}|null,radius:number,eventAt:number=Date.now()):Arrival{
   if(!fix||!site)return {ok:true,verified:false,dist:null,reason:!fix?"no fix":"site not geocoded"};
-  const dist=Math.round(distM(fix,site));
-  const fresh=fix.fixAt!=null&&Math.abs(eventAt-fix.fixAt)<=MAX_FIX_AGE_MS;
-  const accurate=fix.acc<=MAX_ACC_M;
+  return arrivalCheckDist({dist:Math.round(distM(fix,site)),acc:fix.acc,fixAt:fix.fixAt},radius,eventAt);
+}
+/** the same check from a distance the phone already computed (new app — no coordinates leave the phone) */
+export type DistFix={dist:number;acc:number;fixAt:number|null};
+export function arrivalCheckDist(d:DistFix|null,radius:number,eventAt:number=Date.now()):Arrival{
+  if(!d)return {ok:true,verified:false,dist:null,reason:"no fix"};
+  const dist=Math.round(d.dist);
+  const fresh=d.fixAt!=null&&Math.abs(eventAt-d.fixAt)<=MAX_FIX_AGE_MS;
+  const accurate=d.acc<=MAX_ACC_M;
   if(!fresh||!accurate)return {ok:true,verified:false,dist,reason:!fresh?"stale fix":"inaccurate fix"};
-  if(dist<=radius+fix.acc+VERIFY_MARGIN_M)return {ok:true,verified:true,dist};
-  if(dist>radius+fix.acc+REJECT_MARGIN_M)return {ok:false,verified:false,dist,reason:`far from site: ${dist} m`};
+  if(dist<=radius+d.acc+VERIFY_MARGIN_M)return {ok:true,verified:true,dist};
+  if(dist>radius+d.acc+REJECT_MARGIN_M)return {ok:false,verified:false,dist,reason:`far from site: ${dist} m`};
   return {ok:true,verified:false,dist,reason:"between verify and reject distance"};
 }
 
@@ -108,12 +114,16 @@ export type ExitPlace={inside:boolean;dist:number|null;reason:string};
 export function exitInsideSite(fix:Fix|null,site:{lat:number;lng:number}|null,radius:number,eventAt:number):ExitPlace{
   if(!fix)return {inside:false,dist:null,reason:"no fix"};
   if(!site)return {inside:false,dist:null,reason:"site not geocoded"};
-  const dist=Math.round(distM(fix,site));
+  return exitInsideDist({dist:Math.round(distM(fix,site)),acc:fix.acc,fixAt:fix.fixAt},radius,eventAt);
+}
+/** the same check from a distance the phone already computed */
+export function exitInsideDist(d:DistFix|null,radius:number,eventAt:number):ExitPlace{
+  if(!d)return {inside:false,dist:null,reason:"no fix"};
+  const dist=Math.round(d.dist);
   // only a position measured AFTER the exit fired counts: a cached on-site fix from before a real departure must never keep the shift open.
   // The current app stamps `at` only after its location lookup (up to 8 s), so a fix up to 10 s before `at` is still post-exit.
-  // GPS-1 (new app build) will send the exact firing time and this slack can shrink.
-  if(fix.fixAt==null||fix.fixAt<eventAt-EXIT_FIX_CLOCK_SLACK_MS||fix.fixAt-eventAt>EXIT_FIX_MAX_AGE_MS)return {inside:false,dist,reason:"fix not taken after the exit"};
-  if(fix.acc>EXIT_FIX_MAX_ACC_M)return {inside:false,dist,reason:"inaccurate fix"};
-  if(dist+fix.acc<=radius)return {inside:true,dist,reason:"phone inside the site zone"};
+  if(d.fixAt==null||d.fixAt<eventAt-EXIT_FIX_CLOCK_SLACK_MS||d.fixAt-eventAt>EXIT_FIX_MAX_AGE_MS)return {inside:false,dist,reason:"fix not taken after the exit"};
+  if(d.acc>EXIT_FIX_MAX_ACC_M)return {inside:false,dist,reason:"inaccurate fix"};
+  if(dist+d.acc<=radius)return {inside:true,dist,reason:"phone inside the site zone"};
   return {inside:false,dist,reason:"outside or unclear"};
 }
