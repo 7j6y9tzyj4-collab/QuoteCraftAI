@@ -3,31 +3,35 @@ import * as TaskManager from "expo-task-manager";
 import * as SecureStore from "expo-secure-store";
 import * as BackgroundTask from "expo-background-task";
 import * as Battery from "expo-battery";
+import NetInfo from "@react-native-community/netinfo";
 import Constants from "expo-constants";
 import {
-  backoffMs, classify, dwellDue, eventBody, fixBody, MAX_AGE_MS, noteFix, parseConfig, parseRegions, sendable, siteOf, toSample,
-  type Region, type Sample, type ServerConfig,
+  backoffMs, classify, dwellDue, eventBody, fixBody, nextStep, noteFix, ownerKey, parseConfig, parseLegacy, parseRegions, sampleFields, siteOf,
+  stableLegacy, toSample, type Region, type Sample, type ServerConfig,
 } from "./geoProtocol";
-import { ack, addDwell, allRows, dropDwell, dwells, enqueue, health, kvGet, kvSet, pruneQuarantine, quarantine, reschedule, updateHealth } from "./geoStore";
+import * as S from "./geoStore";
 
-// 📍 Геозони об'єктів помічника (GPS-1): телефон помічає «зайшов / вийшов», СПЕРШУ зберігає подію в черзі (SQLite),
-// одразу надсилає, окремо бере позицію й надсилає її відстанню до об'єкта. Координати телефона не зберігаються й не надсилаються.
+// 📍 Геозони об'єктів помічника (GPS-1). При пробудженні геозони подію СПЕРШУ записано в чергу (SQLite), і лише потім
+// телефон бере позицію й перетворює її на відстань до об'єкта. Черга йде строго по хронології: наступна подія не
+// обганяє першу позицію попередньої. Координати телефона й токен посилання в черзі не зберігаються.
 // Контракт: docs/GPS-1-delivery.md. Чиста логіка — ./geoProtocol.ts (покрита тестами).
 export const BASE = "https://quotecraftai-app.vercel.app";
 export const GEO_TASK = "qc-geofence";
 export const GEO_RETRY_TASK = "qc-geo-retry";
 const TOKEN_KEY = "qc_worker_token";
-const LEGACY_QUEUE_KEY = "qc_geo_queue";      // the old app's queue (with coordinates) — sent once in the old format, then deleted
+const LEGACY_QUEUE_KEY = "qc_geo_queue";        // the old app's queue (WITH coordinates), SecureStore
+const LEGACY_OWNER_KEY = "qc_geo_queue_owner";  // whose it is: bound once, to the link signed in when this version first runs
 const STARTED_KEY = "qc_geo_started";
 const SIG_KEY = "qc_geo_sig";
 // після (пере)запуску зон iOS одразу «визначає стан» кожної зони і може прислати хибний «вийшов» — ці секунди ігноруємо
 const SETTLE_MS = 90 * 1000;
-const FIX_TIMEOUT_MS = 20_000;               // iOS gives ~30 s in the background after a region event
+const FIX_TIMEOUT_MS = 20_000;                 // iOS gives ~30 s in the background after a region event
 const OPTS: SecureStore.SecureStoreOptions = { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK };
 export const APP_VERSION = `${Constants.expoConfig?.version || "0"}-gps1`;
 
 export const getToken = () => SecureStore.getItemAsync(TOKEN_KEY, OPTS);
 export const setToken = (t: string) => SecureStore.setItemAsync(TOKEN_KEY, t, OPTS);
+/** sign-out: the link token goes, the queued events stay (bound to that person; sent when the same link signs in again) */
 export const clearToken = () => SecureStore.deleteItemAsync(TOKEN_KEY, OPTS);
 
 const DEVICE_KEY = "qc_device_id";
@@ -39,9 +43,11 @@ export async function deviceId(): Promise<string> {
   return d;
 }
 
-const CFG_KEY = "cfg", REGIONS_KEY = "regions";
-const config = () => kvGet<ServerConfig>(CFG_KEY, parseConfig(null));
-const regions = () => kvGet<Region[]>(REGIONS_KEY, []);
+const config = (who: string) => S.kvGet<ServerConfig>(who, "cfg", parseConfig(null));
+const regions = (who: string) => S.kvGet<Region[]>(who, "regions", []);
+let seqN = 0;
+/** timeline position: the wake time, unique within this process */
+const seqOf = (t: number) => t + (seqN = (seqN + 1) % 1000) / 1e6;
 
 /** current position (fresh, with a timeout). Returned only to be turned into a distance — never stored. */
 async function position(): Promise<Location.LocationObject | null> {
@@ -57,104 +63,145 @@ const sampleFor = (p: Location.LocationObject | null, site: Region | null): Samp
 
 // ---------- sending ----------
 let flushing: Promise<void> | null = null;
-/** Send everything that is due, oldest first; a position never before its own event is acknowledged. One flush at a time. */
+let again = false;
+/** Deliver the current person's queue strictly in timeline order. One flush at a time; a call during a flush runs one more pass after it. */
 export function flushEvents(): Promise<void> {
-  if (!flushing) flushing = doFlush().finally(() => { flushing = null; });
+  if (flushing) { again = true; return flushing; }
+  flushing = (async () => {
+    try { do { again = false; await doFlush(); } while (again); }
+    finally { flushing = null; }
+  })();
   return flushing;
 }
+
+async function post(token: string, device: string, body: Record<string, unknown>): Promise<{ status: number | null; json: unknown }> {
+  try {
+    const r = await fetch(`${BASE}/api/worker-geo`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, device, ...body }) });
+    let json: unknown = null;
+    try { json = await r.json(); } catch { json = null; }
+    return { status: r.status, json };
+  } catch { return { status: null, json: null }; }
+}
+
 async function doFlush() {
   const token = await getToken();
-  if (!token) return;
+  if (!token) return;                                    // signed out: nothing is sent, nothing is deleted
+  const who = ownerKey(token);
   const device = await deviceId();
-  await sendLegacyQueue(token, device);
-  // a position becomes sendable only after its own event is acknowledged → a few passes in one flush
-  let offline = false;
-  for (let pass = 0; pass < 3 && !offline; pass++) {
+  await bindLegacyQueue();
+  await sendLegacyQueue(token, device, who);
+  const cfg = await config(who);
+  if (!cfg.supported) return;                            // the server does not speak GPS-1 yet → keep everything queued
+  for (let guard = 0; guard < 500; guard++) {
     const now = Date.now();
-    const list = sendable(await allRows(), now);
-    if (!list.length) break;
-    let acked = false;
-    for (const row of list) {
-      if (now - row.createdAt > MAX_AGE_MS) { await quarantine(row.rowid!, "too old"); await updateHealth(h => ({ ...h, quarantined: h.quarantined + 1 })); continue; }
-      let status: number | null = null, body: unknown = null;
-      try {
-        const r = await fetch(`${BASE}/api/worker-geo`, { method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ token, device, ...row.body, attempts: row.attempts }) });
-        status = r.status; body = await r.json().catch(() => null);
-      } catch (e) { body = { error: e instanceof Error ? e.message : "network" }; }
-      const v = classify(status, body);
-      const note = `${status ?? "net"} ${String((body as { code?: string; error?: string } | null)?.code || (body as { error?: string } | null)?.error || "")}`;
-      if (v === "ack") { acked = true; await ack(row.rowid!); await updateHealth(h => ({ ...h, sent: h.sent + 1, lastSentAt: Date.now() })); continue; }
-      if (v === "quarantine") { await quarantine(row.rowid!, note); await updateHealth(h => ({ ...h, quarantined: h.quarantined + 1, lastError: note })); continue; }
-      // retry / wait_primary: keep it, try later; on a network error stop (the rest would fail too)
-      await reschedule(row.rowid!, row.attempts + 1, Date.now() + backoffMs(row.attempts), note);
-      await updateHealth(h => ({ ...h, retries: h.retries + 1, lastError: note }));
-      if (status == null) { offline = true; break; }
-    }
-    if (!acked) break;
+    const st = nextStep(await S.rows(who), who, now);
+    if (st.kind === "idle" || st.kind === "wait") break;
+    const row = st.row;
+    if (st.kind === "too_old") { await S.quarantine(row, "too old"); await S.updateHealth(who, h => ({ ...h, quarantined: h.quarantined + 1 })); continue; }
+    if (st.kind === "fix_timeout") { await S.noFix(who, row.eid); continue; }
+    if (st.kind === "cleanup") { await S.remove(row.rowid!); continue; }
+    const { status, json } = await post(token, device, { ...row.body, attempts: row.attempts });
+    const v = classify(status, json);
+    const j = json as { code?: string; error?: string } | null;
+    const note = `${status ?? "net"} ${String(j?.code || j?.error || (status && status < 300 ? "unconfirmed" : ""))}`;
+    if (v === "ack") { await S.acked(row); await S.updateHealth(who, h => ({ ...h, sent: h.sent + 1, lastSentAt: Date.now() })); continue; }
+    if (v === "quarantine") { await S.quarantine(row, note); await S.updateHealth(who, h => ({ ...h, quarantined: h.quarantined + 1, lastError: note })); continue; }
+    // retry / wait_primary: the row keeps its place; nothing later may overtake it → stop this flush
+    await S.reschedule(row.rowid!, row.attempts + 1, Date.now() + backoffMs(row.attempts), note);
+    await S.updateHealth(who, h => ({ ...h, retries: h.retries + 1, lastError: note }));
+    break;
   }
-  await pruneQuarantine();
+  await S.pruneQuarantine();
 }
 
-/** The previous app version queued events WITH coordinates in SecureStore. Send them once in that old format
- *  (the server turns them into a distance in memory), then delete the old queue so no coordinates stay on the phone. */
-async function sendLegacyQueue(token: string, device: string) {
-  let q: Record<string, unknown>[] = [];
-  try { q = JSON.parse((await SecureStore.getItemAsync(LEGACY_QUEUE_KEY, OPTS)) || "[]"); } catch { q = []; }
-  if (!q.length) { await SecureStore.deleteItemAsync(LEGACY_QUEUE_KEY, OPTS).catch(() => {}); return; }
+/** The previous app version kept a queue WITH coordinates in SecureStore. It belongs to the link that was signed in when this
+ *  version first ran (bound once). Sent once in the old format (the server turns it into a distance in memory), then deleted.
+ *  A read error or broken JSON never deletes it; it is never sent under another person's token. */
+async function sendLegacyQueue(token: string, device: string, who: string) {
+  let raw: string | null = null, failed = false;
+  try { raw = await SecureStore.getItemAsync(LEGACY_QUEUE_KEY, OPTS); } catch { failed = true; }
+  const lr = parseLegacy(raw, failed);
+  if (lr.kind === "absent" || lr.kind === "error" || lr.kind === "corrupt") return;
+  let owner: string | null = null;
+  try { owner = await SecureStore.getItemAsync(LEGACY_OWNER_KEY, OPTS); } catch { return; }
+  // not bound yet (binding runs at app start) or bound to someone else / to nobody ("orphan") → never under this token
+  if (!owner || owner !== who) return;
+  if (lr.kind === "empty") { await SecureStore.deleteItemAsync(LEGACY_QUEUE_KEY, OPTS); await SecureStore.deleteItemAsync(LEGACY_OWNER_KEY, OPTS); return; }
+  // stable eids first (persisted), so a retry is recognised as the same event
+  const st = stableLegacy(lr.items, rnd);
+  if (st.changed) { try { await SecureStore.setItemAsync(LEGACY_QUEUE_KEY, JSON.stringify(st.items), OPTS); } catch { return; } }
   const left: Record<string, unknown>[] = [];
-  for (let i = 0; i < q.length; i++) {
-    let status: number | null = null;
-    try { status = (await fetch(`${BASE}/api/worker-geo`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, device, ...q[i], eid: q[i].eid || rnd() }) })).status; } catch {}
-    if (status == null || status === 429 || status >= 500) { left.push(...q.slice(i)); break; }
+  for (let i = 0; i < st.items.length; i++) {
+    const { status } = await post(token, device, st.items[i]);
+    if (status == null || status === 429 || status >= 500 || status === 409) { left.push(...st.items.slice(i)); break; }
   }
   if (left.length) await SecureStore.setItemAsync(LEGACY_QUEUE_KEY, JSON.stringify(left), OPTS);
-  else await SecureStore.deleteItemAsync(LEGACY_QUEUE_KEY, OPTS);
+  else { await SecureStore.deleteItemAsync(LEGACY_QUEUE_KEY, OPTS); await SecureStore.deleteItemAsync(LEGACY_OWNER_KEY, OPTS); }
 }
 
+/** Bind the old queue to whoever was signed in BEFORE this version started (runs once at module load, before any
+ *  sign-in/out in the UI). No link signed in then → "orphan": those old events are never sent under any later link. */
+let legacyBound: Promise<void> | null = null;
+export function bindLegacyQueue(): Promise<void> {
+  if (!legacyBound) legacyBound = (async () => {
+    try {
+      if (await SecureStore.getItemAsync(LEGACY_OWNER_KEY, OPTS)) return;
+      const raw = await SecureStore.getItemAsync(LEGACY_QUEUE_KEY, OPTS);
+      if (raw == null) return;
+      const token = await getToken();
+      await SecureStore.setItemAsync(LEGACY_OWNER_KEY, token ? ownerKey(token) : "orphan", OPTS);
+    } catch { legacyBound = null; }   // read failed: try again later, nothing is deleted
+  })();
+  return legacyBound;
+}
+void bindLegacyQueue();
+
 // ---------- a geofence wake ----------
-async function onWake(id: string, event: "enter" | "exit", live: boolean) {
+export async function onWake(id: string, event: "enter" | "exit", live: boolean) {
   const firedAt = Date.now();
-  const cfg = await config();
-  const site = siteOf(await regions(), id);
+  const token = await getToken();
+  if (!token) return;
+  const who = ownerKey(token);
+  const cfg = await config(who);
+  const site = siteOf(await regions(who), id);
   const eid = rnd();
-  await updateHealth(h => ({ ...h, events: h.events + 1 }));
-  if (cfg.delivery === "two_step") {
-    // 1) persist the bare event and send it right away — nothing waits for GPS
-    await enqueue(eid, "event", eventBody({ id, event, eid, firedAt, live, appVersion: APP_VERSION }), firedAt);
-    const sending = flushEvents();
-    // 2) a position right after the wake, as a distance, with the same eid
-    const s = sampleFor(await position(), site);
-    await updateHealth(h => noteFix(h, firedAt, s));
-    if (s) await enqueue(eid, "fix", fixBody({ id, event, eid, appVersion: APP_VERSION, sample: s }));
-    // 3) arrival: an independent second measurement later (newer fixAt), taken at the next opportunity
-    if (event === "enter") await addDwell({ eid, id, firstFixAt: s && s.fixAt >= firedAt ? s.fixAt : null, firedAt });
-    await sending;
-  } else {
-    // with_fix (server says "off", or an old/unknown server): one complete request
-    const s = sampleFor(await position(), site);
-    await updateHealth(h => noteFix(h, firedAt, s));
-    await enqueue(eid, "event", eventBody({ id, event, eid, firedAt, live, appVersion: APP_VERSION, sample: s }), firedAt);
-  }
+  const seq = seqOf(firedAt);
+  const twoStep = cfg.delivery === "two_step";
+  // 1) the event is persisted FIRST (no position yet) — if iOS ends the app now, it is still in the queue
+  await S.addEvent(who, eid, eventBody({ id, event, eid, firedAt, live, appVersion: APP_VERSION }), { firedAt, seq, hold: !twoStep, fixState: "acquiring" });
+  await S.updateHealth(who, h => ({ ...h, events: h.events + 1 }));
+  const sending = twoStep ? flushEvents() : null;          // two-step: the bare event goes out at once
+  // 2) position → a distance for this site
+  const s = sampleFor(await position(), site);
+  await S.updateHealth(who, h => noteFix(h, firedAt, s));
+  if (!s) await S.noFix(who, eid);
+  else if (twoStep) await S.addFix(who, eid, fixBody({ id, event, eid, appVersion: APP_VERSION, sample: s }), { seq: seq + 0.0005, firedAt, first: true });
+  else await S.attachSample(who, eid, sampleFields(s));
+  // 3) arrival: an independent second measurement later (newer fixAt), at the next opportunity
+  if (twoStep && event === "enter") await S.addDwell(who, { eid, id, firstFixAt: s && s.fixAt >= firedAt ? s.fixAt : null, firedAt });
+  if (sending) await sending;
   await flushEvents();
 }
 
 /** Second measurements that are due (app opened, another wake, background retry). */
-async function takeDueDwells() {
-  const cfg = await config();
+export async function takeDueDwells() {
+  const token = await getToken();
+  if (!token) return;
+  const who = ownerKey(token);
+  const cfg = await config(who);
   if (cfg.delivery !== "two_step") return;
-  const list = await dwells();
+  const list = await S.dwells(who);
   if (!list.length) return;
   const now = Date.now();
+  for (const d of list) if (dwellDue(d, now, cfg) === "expired") await S.dropDwell(who, d.eid);
   const due = list.filter(d => dwellDue(d, now, cfg) === "now");
-  for (const d of list) if (dwellDue(d, now, cfg) === "expired") await dropDwell(d.eid);
   if (!due.length) return;
   const p = await position();
-  const all = await regions();
+  const all = await regions(who);
   for (const d of due) {
     const s = sampleFor(p, siteOf(all, d.id));
-    if (s && (d.firstFixAt == null || s.fixAt > d.firstFixAt)) await enqueue(d.eid, "fix", fixBody({ id: d.id, event: "enter", eid: d.eid, appVersion: APP_VERSION, sample: s }));
-    await dropDwell(d.eid);
+    if (s && (d.firstFixAt == null || s.fixAt > d.firstFixAt)) await S.addFix(who, d.eid, fixBody({ id: d.id, event: "enter", eid: d.eid, appVersion: APP_VERSION, sample: s }), { seq: seqOf(s.fixAt), firedAt: d.firedAt, first: false });
+    await S.dropDwell(who, d.eid);
   }
 }
 
@@ -165,7 +212,7 @@ TaskManager.defineTask<{ eventType: Location.GeofencingEventType; region: Locati
   const started = Number((await SecureStore.getItemAsync(STARTED_KEY, OPTS)) || 0);
   const settling = Date.now() - started < SETTLE_MS;
   if (settling && event === "exit") return;
-  try { await onWake(data.region.identifier, event, !settling); } catch { /* the event is in the queue if enqueue succeeded; retried later */ }
+  try { await onWake(data.region.identifier, event, !settling); } catch { /* the event row is written first; retried later */ }
   try { await takeDueDwells(); await flushEvents(); } catch {}
 });
 
@@ -181,7 +228,23 @@ async function ensureRetryTask() {
   } catch {}
 }
 async function noteBattery() {
-  try { const b = Math.round((await Battery.getBatteryLevelAsync()) * 100); if (b >= 0) await updateHealth(h => ({ ...h, batteryStart: h.batteryStart ?? b, batteryNow: b })); } catch {}
+  try {
+    const token = await getToken(); if (!token) return;
+    const b = Math.round((await Battery.getBatteryLevelAsync()) * 100);
+    if (b >= 0) await S.updateHealth(ownerKey(token), h => ({ ...h, batteryStart: h.batteryStart ?? b, batteryNow: b }));
+  } catch {}
+}
+
+// network back (while iOS lets the app run) → send at once
+let netSub: (() => void) | null = null;
+let wasOnline = true;
+export function watchNetwork() {
+  if (netSub) return;
+  netSub = NetInfo.addEventListener(st => {
+    const online = !!st.isConnected && st.isInternetReachable !== false;
+    if (online && !wasOnline) void flushEvents();
+    wasOnline = online;
+  });
 }
 
 export type GeoStatus = "on" | "no-permission" | "no-sites" | "error";
@@ -191,20 +254,22 @@ export async function syncGeofences(): Promise<GeoStatus> {
   try {
     const token = await getToken();
     if (!token) return "error";
+    const who = ownerKey(token);
     const fg = await Location.requestForegroundPermissionsAsync();
     if (fg.status !== "granted") return "no-permission";
     const bg = await Location.requestBackgroundPermissionsAsync();
     if (bg.status !== "granted") return "no-permission";
+    watchNetwork();
     await ensureRetryTask();
     await noteBattery();
-    void flushEvents();                                                     // anything waiting goes out first
     const r = await fetch(`${BASE}/api/worker-geo?token=${encodeURIComponent(token)}&appVersion=${encodeURIComponent(APP_VERSION)}`);
-    if (!r.ok) return "error";
+    if (!r.ok) { void flushEvents(); return "error"; }
     const j = await r.json();
     const cfg = parseConfig(j);
     const list = parseRegions(j, 20);
-    await kvSet(CFG_KEY, cfg);
-    await kvSet(REGIONS_KEY, list);
+    await S.kvSet(who, "cfg", cfg);
+    await S.kvSet(who, "regions", list);
+    void flushEvents();
     const geo = list.map(x => ({ identifier: x.id, latitude: x.lat, longitude: x.lng, radius: x.radius, notifyOnEnter: true, notifyOnExit: true }));
     if (!geo.length) {
       if (await Location.hasStartedGeofencingAsync(GEO_TASK)) await Location.stopGeofencingAsync(GEO_TASK);
@@ -219,7 +284,7 @@ export async function syncGeofences(): Promise<GeoStatus> {
       await SecureStore.setItemAsync(SIG_KEY, sig, OPTS);
     }
     // уже стоїть на об'єкті — входу в зону не буде, тож повідомити зараз (одним повним запитом: позиція вже є)
-    await enterIfInside(list, cfg);
+    await enterIfInside(who, list, cfg);
     await takeDueDwells();
     await flushEvents();
     return "on";
@@ -227,7 +292,8 @@ export async function syncGeofences(): Promise<GeoStatus> {
 }
 
 /** Phone inside a zone right now (app opened on site): one complete "enter" with the distance (no coordinates). */
-async function enterIfInside(list: Region[], cfg: ServerConfig) {
+async function enterIfInside(who: string, list: Region[], cfg: ServerConfig) {
+  if (!cfg.supported) return;
   const p = await position();
   if (!p) return;
   const at = Date.now();
@@ -236,7 +302,7 @@ async function enterIfInside(list: Region[], cfg: ServerConfig) {
     // same acceptance as the previous app (fresh, accuracy ≤ 150 m, inside the zone); the server judges the rest
     if (!s || Math.abs(at - s.fixAt) > cfg.freshSec * 1000 || s.acc > 150 || s.dist > g.radius) continue;
     const eid = rnd();
-    await enqueue(eid, "event", eventBody({ id: g.id, event: "enter", eid, firedAt: at, live: false, appVersion: APP_VERSION, sample: s }), at);
+    await S.addEvent(who, eid, eventBody({ id: g.id, event: "enter", eid, firedAt: at, live: false, appVersion: APP_VERSION, sample: s }), { firedAt: at, seq: seqOf(at), hold: false, fixState: "queued" });
     break;
   }
 }
@@ -251,9 +317,10 @@ export async function reportGeoStatus(status: GeoStatus) {
   try {
     const token = await getToken();
     if (!token) return;
-    const h = await health();
-    const rows = await allRows();
-    const gpsHealth = { ...h, queued: rows.filter(r => r.state === "pending").length, quarantine: rows.filter(r => r.state === "quarantine").length, appVersion: APP_VERSION };
+    const who = ownerKey(token);
+    const h = await S.health(who);
+    const rs = await S.rows(who);
+    const gpsHealth = { ...h, queued: rs.filter(r => r.state === "pending").length, quarantine: rs.filter(r => r.state === "quarantine").length, appVersion: APP_VERSION };
     await fetch(`${BASE}/api/worker`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, action: "geo_status", status, health: gpsHealth }) });
   } catch {}
 }

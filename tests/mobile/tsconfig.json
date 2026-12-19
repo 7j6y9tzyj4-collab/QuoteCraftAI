@@ -1,0 +1,22 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "baseUrl": "../..",
+    "paths": {
+      "@/lib/supabaseAdmin": ["./tests/route/mocks/supabaseAdmin.ts"],
+      "@/lib/workerView": ["./tests/route/mocks/workerView.ts"],
+      "@/lib/geo": ["./tests/route/mocks/geo.ts"],
+      "@/lib/push": ["./tests/route/mocks/push.ts"],
+      "@/lib/rateLimit": ["./tests/route/mocks/rateLimit.ts"],
+      "expo-sqlite": ["./tests/mobile/mocks/expo-sqlite.ts"],
+      "expo-location": ["./tests/mobile/mocks/expo-location.ts"],
+      "expo-task-manager": ["./tests/mobile/mocks/expo-task-manager.ts"],
+      "expo-secure-store": ["./tests/mobile/mocks/expo-secure-store.ts"],
+      "expo-background-task": ["./tests/mobile/mocks/expo-background-task.ts"],
+      "expo-battery": ["./tests/mobile/mocks/expo-battery.ts"],
+      "expo-constants": ["./tests/mobile/mocks/expo-constants.ts"],
+      "@react-native-community/netinfo": ["./tests/mobile/mocks/netinfo.ts"],
+      "@/*": ["./*"]
+    }
+  }
+}

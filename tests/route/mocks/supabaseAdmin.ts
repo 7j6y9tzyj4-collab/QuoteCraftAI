@@ -83,7 +83,17 @@ async function rpc(name:string,a:any):Promise<{data:any;error:any}>{
     s.end_at=a.p_end;s.hours=a.p_hours;if(a.p_inbox)db.t.worker_inbox.push({shift:s.id,...a.p_inbox});
     return {data:true,error:null};
   }
-  if(name==="reopen_shift")return {data:false,error:null};
+  if(name==="reopen_shift"){
+    // mirrors supabase/migrations/20261210230000_audit_round7.sql reopen_shift(p_shift, p_token, p_at)
+    const sh=db.t.worker_shifts,s=sh.find(x=>x.id===a.p_shift&&x.token===a.p_token&&x.end_at!=null&&x.source==="geo");
+    if(!s||!a.p_at)return {data:false,error:null};
+    const at=Date.parse(a.p_at),end=Date.parse(s.end_at);
+    if(at<end||at-end>=20*60e3)return {data:false,error:null};
+    if(sh.some(x=>x.token===a.p_token&&x.id!==s.id&&x.end_at!=null&&Date.parse(x.end_at)>end))return {data:false,error:null};
+    if(sh.some(x=>x.token===a.p_token&&x.end_at==null))return {data:false,error:null};
+    db.t.worker_inbox=db.t.worker_inbox.filter(x=>x.shift!==s.id);s.end_at=null;s.hours=null;
+    return {data:true,error:null};
+  }
   return {data:null,error:err("42883",`no rpc ${name}`)};
 }
 export const supabaseAdmin={from:(t:string)=>new Q(t),rpc};

@@ -5,6 +5,8 @@
 export type Delivery = "two_step" | "with_fix";
 export type ServerConfig = {
   mode: "off" | "shadow" | "live" | "unknown";
+  /** the server speaks the GPS-1 protocol (mode + delivery in its zone answer). Until then nothing in the new format is sent. */
+  supported: boolean;
   delivery: Delivery;
   freshSec: number;      // a position older than this (vs. the event) is not a usable sample
   maxAccM: number;       // a position less accurate than this is not a usable sample
@@ -20,7 +22,7 @@ export function parseConfig(j: unknown): ServerConfig {
   // two-step only when the server says so explicitly; an old or unknown server gets one complete request
   const delivery: Delivery = o.delivery === "two_step" && mode !== "off" && mode !== "unknown" ? "two_step" : "with_fix";
   return {
-    mode, delivery,
+    mode, delivery, supported: mode !== "unknown" && (o.delivery === "two_step" || o.delivery === "with_fix"),
     freshSec: num(p.freshSec, 120, 10, 600),
     maxAccM: num(p.maxAccM, 65, 10, 500),
     dwellMinSec: num(p.dwellMinSec, 180, 60, 900),
@@ -66,35 +68,48 @@ export function usable(s: Sample | null, at: number, now: number, cfg: ServerCon
 }
 
 // ---------- outbox ----------
-/** One row of the phone queue. `body` never contains coordinates (checked by assertNoCoords). */
+/** One row of the phone queue. `body` never contains coordinates (checked by assertNoCoords).
+ *  `who` = hash of the worker link token: rows of one person are never sent under another person's token.
+ *  `seq` orders the timeline: an event and its FIRST position share the event's place (event seq, fix seq + 0.5),
+ *  so a later event is never delivered before an earlier event's first position. */
 export type OutboxKind = "event" | "fix";
-export type OutboxRow = { rowid?: number; eid: string; kind: OutboxKind; body: Record<string, unknown>; attempts: number; nextAt: number; state: "pending" | "quarantine"; createdAt: number; note?: string };
+export type FixState = "acquiring" | "queued" | "none";
+export type OutboxRow = {
+  rowid?: number; who: string; eid: string; kind: OutboxKind; seq: number; body: Record<string, unknown>;
+  attempts: number; nextAt: number; state: "pending" | "sent" | "quarantine"; createdAt: number; firedAt: number;
+  /** events only: is the first position still being measured / queued / not available */ fixState: FixState | null;
+  /** events only: with_fix — do not send before the position is attached (or the wait timed out) */ hold: boolean;
+  note?: string;
+};
 
 const COORD_KEYS = /^(lat|lng|lon|latitude|longitude|coords?)$/i;
 export function assertNoCoords(body: Record<string, unknown>): void {
   for (const k of Object.keys(body)) if (COORD_KEYS.test(k)) throw new Error(`coordinates must not be queued: ${k}`);
 }
 
-export type EventInput = { id: string; event: "enter" | "exit"; eid: string; firedAt: number; live: boolean; appVersion: string; sample?: Sample | null; attempts?: number };
-/** primary event. with_fix → carries the sample; two_step → bare (the sample follows as a supplement) */
+export type EventInput = { id: string; event: "enter" | "exit"; eid: string; firedAt: number; live: boolean; appVersion: string; sample?: Sample | null };
+/** primary event. with_fix → carries the sample (attached when measured); two_step → bare (the sample follows as a supplement) */
 export function eventBody(e: EventInput): Record<string, unknown> {
   const b: Record<string, unknown> = { id: e.id, event: e.event, eid: e.eid, at: new Date(e.firedAt).toISOString(), firedAt: e.firedAt, live: e.live, appVersion: e.appVersion };
-  if (e.sample) { b.dist = e.sample.dist; b.acc = e.sample.acc; b.fixAt = e.sample.fixAt; }
+  if (e.sample) Object.assign(b, sampleFields(e.sample));
   assertNoCoords(b);
   return b;
 }
+export const sampleFields = (s: Sample) => ({ dist: s.dist, acc: s.acc, fixAt: s.fixAt });
 /** a later position for the same event (same id, event type and eid — the server checks the identity) */
 export function fixBody(e: { id: string; event: "enter" | "exit"; eid: string; appVersion: string; sample: Sample }): Record<string, unknown> {
-  const b: Record<string, unknown> = { id: e.id, event: e.event, eid: e.eid, supplement: true, appVersion: e.appVersion, dist: e.sample.dist, acc: e.sample.acc, fixAt: e.sample.fixAt };
+  const b: Record<string, unknown> = { id: e.id, event: e.event, eid: e.eid, supplement: true, appVersion: e.appVersion, ...sampleFields(e.sample) };
   assertNoCoords(b);
   return b;
 }
 
 export type Verdict = "ack" | "retry" | "wait_primary" | "quarantine";
-/** What to do with a queued row after the server answered (G1: 409s are told apart by `code`). */
+/** What to do with a queued row after the server answered (G1: 409s are told apart by `code`).
+ *  Success needs an explicit confirmation: 2xx with a JSON object {ok:true}. Anything else (204, HTML, null, {ok:false},
+ *  broken JSON) is NOT a confirmation — the row stays and is retried (bounded by MAX_AGE_MS). */
 export function classify(status: number | null, body: unknown): Verdict {
   if (status == null) return "retry";                               // network error / timeout
-  if (status >= 200 && status < 300) return "ack";                  // incl. ignored / awaiting / review / duplicate — all processed
+  if (status >= 200 && status < 300) return body !== null && typeof body === "object" && (body as { ok?: unknown }).ok === true ? "ack" : "retry";
   const code = (body as { code?: unknown } | null)?.code;
   const err = String((body as { error?: unknown } | null)?.error || "");
   if (status === 409) {
@@ -112,13 +127,90 @@ export function backoffMs(attempts: number): number {
 }
 /** A row older than this is given up (the server ignores events older than a day anyway) — quarantined, not deleted silently. */
 export const MAX_AGE_MS = 26 * 3600e3;
+/** How long the queue waits for an event's first position (iOS ~30 s in the background). Then the event goes without it (server → review). */
+export const ACQUIRE_TIMEOUT_MS = 60_000;
 
-/** Send order: oldest first, and a fix never before its own event has been acknowledged. */
-export function sendable(rows: OutboxRow[], now: number): OutboxRow[] {
-  const pendingEvents = new Set(rows.filter(r => r.kind === "event" && r.state === "pending").map(r => r.eid));
-  return rows
-    .filter(r => r.state === "pending" && r.nextAt <= now && !(r.kind === "fix" && pendingEvents.has(r.eid)))
-    .sort((a, b) => a.createdAt - b.createdAt || (a.kind === "event" ? -1 : 1));
+/** Next step for the queue of ONE person, strictly in timeline order (head-of-line):
+ *  - "send": the next row to deliver;
+ *  - "fix_timeout": the first position of this event did not come in time → mark it unavailable (and release a with_fix hold);
+ *  - "cleanup": an acknowledged event whose first position is settled → remove;
+ *  - "too_old": quarantine;
+ *  - "wait": something earlier is not ready / not due → stop (a later event must never overtake it);
+ *  - "idle": nothing to do. */
+export type Step = { kind: "send" | "fix_timeout" | "cleanup" | "too_old"; row: OutboxRow } | { kind: "wait"; row: OutboxRow } | { kind: "idle" };
+export function nextStep(rows: OutboxRow[], who: string, now: number): Step {
+  const mine = rows.filter(r => r.who === who && r.state !== "quarantine").sort((a, b) => a.seq - b.seq || (a.kind === "event" ? -1 : 1) || a.createdAt - b.createdAt);
+  for (const r of mine) {
+    if (now - r.createdAt > MAX_AGE_MS) return { kind: "too_old", row: r };
+    if (r.kind === "event" && r.fixState === "acquiring" && now - r.firedAt > ACQUIRE_TIMEOUT_MS) return { kind: "fix_timeout", row: r };
+    if (r.state === "sent") {
+      if (r.fixState === "acquiring") return { kind: "wait", row: r };   // its first position is still being measured
+      return { kind: "cleanup", row: r };
+    }
+    if (r.kind === "event" && r.hold && r.fixState === "acquiring") return { kind: "wait", row: r };
+    if (r.nextAt > now) return { kind: "wait", row: r };
+    return { kind: "send", row: r };
+  }
+  return { kind: "idle" };
+}
+
+// ---------- owner key ----------
+/** SHA-256 (hex) of a string — used to bind queue rows to a person without storing the link token. */
+export function sha256hex(msg: string): string {
+  const K = [0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+    0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+    0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+    0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+  const bytes: number[] = [];
+  for (const ch of msg) {                               // UTF-8
+    const c = ch.codePointAt(0)!;
+    if (c < 0x80) bytes.push(c);
+    else if (c < 0x800) bytes.push(0xc0 | (c >> 6), 0x80 | (c & 63));
+    else if (c < 0x10000) bytes.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+    else bytes.push(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 63), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+  }
+  const bitLen = bytes.length * 8;
+  bytes.push(0x80); while (bytes.length % 64 !== 56) bytes.push(0);
+  for (let i = 7; i >= 0; i--) bytes.push(i >= 4 ? 0 : (bitLen >>> (i * 8)) & 0xff);
+  let [a0, b0, c0, d0, e0, f0, g0, h0] = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+  const w = new Array<number>(64);
+  const rotr = (x: number, n: number) => (x >>> n) | (x << (32 - n));
+  for (let off = 0; off < bytes.length; off += 64) {
+    for (let i = 0; i < 16; i++) w[i] = (bytes[off + 4 * i] << 24) | (bytes[off + 4 * i + 1] << 16) | (bytes[off + 4 * i + 2] << 8) | bytes[off + 4 * i + 3];
+    for (let i = 16; i < 64; i++) {
+      const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3), s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;
+    }
+    let a = a0, b = b0, c = c0, d = d0, e = e0, f = f0, g = g0, h = h0;
+    for (let i = 0; i < 64; i++) {
+      const t1 = (h + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + w[i]) | 0;
+      const t2 = ((rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+      h = g; g = f; f = e; e = (d + t1) | 0; d = c; c = b; b = a; a = (t1 + t2) | 0;
+    }
+    a0 = (a0 + a) | 0; b0 = (b0 + b) | 0; c0 = (c0 + c) | 0; d0 = (d0 + d) | 0; e0 = (e0 + e) | 0; f0 = (f0 + f) | 0; g0 = (g0 + g) | 0; h0 = (h0 + h) | 0;
+  }
+  return [a0, b0, c0, d0, e0, f0, g0, h0].map(x => (x >>> 0).toString(16).padStart(8, "0")).join("");
+}
+export const ownerKey = (token: string) => sha256hex("qc-geo-owner:" + token).slice(0, 32);
+
+// ---------- the previous app's queue (SecureStore, with coordinates) ----------
+/** Read result of the old queue. A read error or broken JSON is NEVER treated as "empty" — nothing is deleted then. */
+export type LegacyRead = { kind: "absent" } | { kind: "empty" } | { kind: "error" } | { kind: "corrupt" } | { kind: "items"; items: Record<string, unknown>[] };
+export function parseLegacy(raw: string | null | undefined, readFailed: boolean): LegacyRead {
+  if (readFailed) return { kind: "error" };
+  if (raw == null) return { kind: "absent" };
+  try {
+    const v = JSON.parse(raw);
+    if (!Array.isArray(v)) return { kind: "corrupt" };
+    const items = v.filter(x => x && typeof x === "object") as Record<string, unknown>[];
+    return items.length ? { kind: "items", items } : { kind: "empty" };
+  } catch { return { kind: "corrupt" }; }
+}
+/** give every old event a stable eid before the first send (the old app drew a new one on each attempt) */
+export function stableLegacy(items: Record<string, unknown>[], rnd: () => string): { items: Record<string, unknown>[]; changed: boolean } {
+  let changed = false;
+  const out = items.map(x => { if (typeof x.eid === "string" && /^[A-Za-z0-9-]{8,64}$/.test(x.eid)) return x; changed = true; return { ...x, eid: rnd() }; });
+  return { items: out, changed };
 }
 
 // ---------- dwell (second measurement after an arrival) ----------

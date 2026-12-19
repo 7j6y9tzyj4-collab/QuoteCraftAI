@@ -43,17 +43,22 @@ Refresh on app start, on every foreground, and after sign-in. Keep the last good
 The server judges a position against the event time `at`: usable when `|at − fixAt| ≤ freshSec` and `acc ≤ maxAccM`, and `fixAt` not in the future.
 
 ## 4. Delivery flow
-* **On wake:** persist the event first, then send it, then request a position immediately. Target the first fresh measurement within **30 s** of `firedAt` (iOS cannot guarantee it — record the actual delay and missing fixes in GPS health; a cached position from before the wake does not satisfy the latency target).
-* **`two_step`:** send the bare event without waiting for GPS. Send the first position as a supplement (same `id`, `event`, `eid`). After an arrival, take one independent second measurement after `dwellMinSec` (and no later than 10 min after the wake) — it must have a **newer** `fixAt`.
-* **`with_fix` (off / unknown server):** one complete request with `dist`, `acc`, `fixAt`. If no position is available, still send the event without them (the server leaves it for the owner's review). Never manufacture a position.
-* **Order:** a position is sent only after its own event has been acknowledged.
-* **Persistence:** every row stays in the queue until acknowledged; times are never replaced on replay.
+* **On wake (both modes):** first persist the event (without a position) in the queue, then request a position. If iOS ends the app while measuring, the event is still queued. Target the first fresh measurement within **30 s** of `firedAt` (iOS cannot guarantee it — record the actual delay and missing fixes in GPS health; a cached position from before the wake does not satisfy the latency target).
+* **`two_step`:** the bare event is sent at once. The first position follows as a supplement (same `id`, `event`, `eid`). After an arrival, one independent second measurement after `dwellMinSec` (and no later than 10 min after the wake) — it must have a **newer** `fixAt`.
+* **`with_fix` (off):** the event is held until its position is attached, then sent as one complete request with `dist`, `acc`, `fixAt`. No position within **60 s** of the wake (incl. after an app restart) → it is sent without one (the server leaves it for the owner's review). Never manufacture a position.
+* **Timeline order (strict, per person):** an event and its *first* position share one place in the timeline (event `seq` = wake time; first position `seq` + 0.0005). The queue is delivered head-of-line in that order: a later event is never sent before an earlier event's first position has been sent or given up (60 s), and a row waiting for a retry (429/5xx/network/409 pending) blocks everything after it. Quarantined rows do not block. Second (dwell) measurements take the place of their own measurement time.
+* **Unsupported server:** until the zone answer contains `mode` and `delivery` (GPS-1s deployed), nothing in the new format is sent; events stay queued (up to 26 h).
+* **Persistence:** every row stays in the queue until explicitly confirmed; times are never replaced on replay.
+
+## 4a. Person binding (P2)
+Queue rows, settings, zones, second measurements and health are keyed by `who` = SHA-256 of the link token (the token itself is never stored in the queue). Only the signed-in person's rows are sent, with that person's token. Sign-out removes the token, not the queued events; they are sent when the same link signs in again.
 
 ## 5. Server answers and what the phone does (G1)
 
 | Status | Body | Phone action |
 |---|---|---|
-| 2xx | `{ok:true, …}` — `started`, `hours`, `ignored`, `awaiting`, `deferred`, `review`, `supplemented`, `orphanExit`, `rejoined`, `stale` | **Acknowledge** — remove the row. All of these mean "processed" (held / review states are the server's business). |
+| 2xx | JSON object with `ok:true` — `started`, `hours`, `ignored`, `awaiting`, `deferred`, `review`, `supplemented`, `orphanExit`, `rejoined`, `stale` | **Acknowledge.** All of these mean "processed" (held / review states are the server's business). |
+| 2xx without a JSON `{ok:true}` (204, HTML, `null`, `{ok:false}`, broken JSON) | — | **Not a confirmation → retry** (bounded backoff, max age 26 h). |
 | 409 | `code:"primary_missing"` (`error:"event not received yet"`) | **Retry later** — after the primary event is delivered. |
 | 409 | `code:"primary_pending"` (`error:"event still being processed"`) | **Retry later.** |
 | 409 | `code:"identity_mismatch"` (`error:"event identity mismatch"`) | **Quarantine** — never retry; keep for the GPS health report. |
@@ -63,10 +68,10 @@ The server judges a position against the event time `at`: usable when `|at − f
 
 Rows older than 26 h are quarantined (the server ignores events older than a day). Quarantined rows are kept 7 days for the health report.
 
-Retry triggers: every wake, every app foreground, and the background task (`expo-background-task`, iOS decides when, ≥ 15 min).
+Retry triggers: every wake, every app foreground, network coming back while the app runs (NetInfo), and the background task (`expo-background-task`, iOS decides when, ≥ 15 min). One flush at a time; a trigger during a flush runs one more pass after it.
 
-## 6. Old app queue
-The previous app version kept a queue **with coordinates** in SecureStore. On first start the new version sends those events once in the old format (the server converts them to a distance in memory) and deletes the old queue.
+## 6. Old app queue (P3)
+The previous app version kept a queue **with coordinates** in SecureStore. At the first start of the new version (module load, before any sign-in/out) it is bound to the link signed in at that moment (`qc_geo_queue_owner` = owner key), or marked `orphan` if nobody is signed in. It is sent only under that same link, once, in the old format (the server converts it to a distance in memory), with a stable `eid` persisted before the first attempt; then deleted. A read error or broken JSON never deletes it. An orphan queue is never sent.
 
 ## 7. GPS health (daily, on the phone; sent with `action:"geo_status"` as `health` — stored by the server from GPS-5)
 Events, sent, retries, quarantined, fixes, missing fixes, slow fixes (> 30 s), total fix delay, last error, last successful send, battery at the first and latest check of the day, queued and quarantined rows, app version.

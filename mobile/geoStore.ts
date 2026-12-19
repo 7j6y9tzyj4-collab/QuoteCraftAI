@@ -1,66 +1,111 @@
 import * as SQLite from "expo-sqlite";
-import { assertNoCoords, emptyHealth, type Dwell, type Health, type OutboxKind, type OutboxRow } from "./geoProtocol";
+import { assertNoCoords, emptyHealth, type Dwell, type FixState, type Health, type OutboxRow } from "./geoProtocol";
 
 // 📦 GPS-1 durable queue on the phone (SQLite). Survives app kills and reboots.
-// Holds ONLY distances, accuracy, times and ids — never the phone's coordinates (assertNoCoords on every write).
+// Holds ONLY distances, accuracy, times and ids — never the phone's coordinates (assertNoCoords on every write)
+// and never the link token: rows, settings, dwell and health are keyed by `who` = hash of the token (ownerKey).
 // Site coordinates (job addresses from the server, not the person) are kept in `kv` for distance calculation.
 
 let dbp: Promise<SQLite.SQLiteDatabase> | null = null;
 function db(): Promise<SQLite.SQLiteDatabase> {
   if (!dbp) dbp = (async () => {
-    const d = await SQLite.openDatabaseAsync("qc_geo.db");
+    const d = await SQLite.openDatabaseAsync("qc_geo_v1.db");
     await d.execAsync(`
       PRAGMA journal_mode = WAL;
-      CREATE TABLE IF NOT EXISTS outbox (rowid INTEGER PRIMARY KEY AUTOINCREMENT, eid TEXT NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL,
-        attempts INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'pending', created_at INTEGER NOT NULL, note TEXT);
-      CREATE UNIQUE INDEX IF NOT EXISTS outbox_one ON outbox (eid, kind, created_at);
-      CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS dwell (eid TEXT PRIMARY KEY, id TEXT NOT NULL, first_fix_at INTEGER, fired_at INTEGER NOT NULL);`);
+      CREATE TABLE IF NOT EXISTS outbox (rowid INTEGER PRIMARY KEY AUTOINCREMENT, who TEXT NOT NULL, eid TEXT NOT NULL, kind TEXT NOT NULL,
+        seq REAL NOT NULL, body TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0,
+        state TEXT NOT NULL DEFAULT 'pending', created_at INTEGER NOT NULL, fired_at INTEGER NOT NULL,
+        fix_state TEXT, hold INTEGER NOT NULL DEFAULT 0, note TEXT);
+      CREATE UNIQUE INDEX IF NOT EXISTS outbox_event ON outbox (who, eid) WHERE kind = 'event';
+      CREATE INDEX IF NOT EXISTS outbox_who ON outbox (who, seq);
+      CREATE TABLE IF NOT EXISTS kv (who TEXT NOT NULL, k TEXT NOT NULL, v TEXT NOT NULL, PRIMARY KEY (who, k));
+      CREATE TABLE IF NOT EXISTS dwell (who TEXT NOT NULL, eid TEXT NOT NULL, id TEXT NOT NULL, first_fix_at INTEGER, fired_at INTEGER NOT NULL, PRIMARY KEY (who, eid));`);
     return d;
   })().catch(e => { dbp = null; throw e; });
   return dbp;
 }
 
-export async function enqueue(eid: string, kind: OutboxKind, body: Record<string, unknown>, now = Date.now()): Promise<void> {
+/** the event is written BEFORE any position is taken (P4) */
+export async function addEvent(who: string, eid: string, body: Record<string, unknown>, o: { firedAt: number; seq: number; hold: boolean; fixState: FixState }) {
   assertNoCoords(body);
   const d = await db();
-  await d.runAsync("INSERT OR IGNORE INTO outbox (eid, kind, body, attempts, next_at, state, created_at) VALUES (?, ?, ?, 0, ?, 'pending', ?)", eid, kind, JSON.stringify(body), now, now);
+  await d.runAsync("INSERT OR IGNORE INTO outbox (who, eid, kind, seq, body, attempts, next_at, state, created_at, fired_at, fix_state, hold) VALUES (?, ?, 'event', ?, ?, 0, 0, 'pending', ?, ?, ?, ?)",
+    who, eid, o.seq, JSON.stringify(body), Date.now(), o.firedAt, o.fixState, o.hold ? 1 : 0);
 }
-type Raw = { rowid: number; eid: string; kind: string; body: string; attempts: number; next_at: number; state: string; created_at: number; note: string | null };
-export async function allRows(): Promise<OutboxRow[]> {
+/** with_fix: put the measured distance into the not-yet-sent event (atomic; only while still pending) */
+export async function attachSample(who: string, eid: string, fields: Record<string, unknown>) {
+  assertNoCoords(fields);
   const d = await db();
-  const rows = await d.getAllAsync<Raw>("SELECT rowid, eid, kind, body, attempts, next_at, state, created_at, note FROM outbox ORDER BY created_at, rowid");
-  return rows.map(r => ({ rowid: r.rowid, eid: r.eid, kind: r.kind === "fix" ? "fix" : "event", body: JSON.parse(r.body), attempts: r.attempts, nextAt: r.next_at, state: r.state === "quarantine" ? "quarantine" : "pending", createdAt: r.created_at, note: r.note || undefined }));
+  await d.withExclusiveTransactionAsync(async tx => {
+    const r = await tx.getFirstAsync<{ rowid: number; body: string }>("SELECT rowid, body FROM outbox WHERE who = ? AND eid = ? AND kind = 'event' AND state = 'pending'", who, eid);
+    if (!r) return;
+    await tx.runAsync("UPDATE outbox SET body = ?, fix_state = 'queued', hold = 0 WHERE rowid = ?", JSON.stringify({ ...JSON.parse(r.body), ...fields }), r.rowid);
+  });
 }
-export async function ack(rowid: number) { const d = await db(); await d.runAsync("DELETE FROM outbox WHERE rowid = ?", rowid); }
+/** two_step: queue the first position right behind its event (same timeline place) and mark the event's position as queued */
+export async function addFix(who: string, eid: string, body: Record<string, unknown>, o: { seq: number; firedAt: number; first: boolean }) {
+  assertNoCoords(body);
+  const d = await db();
+  await d.withExclusiveTransactionAsync(async tx => {
+    await tx.runAsync("INSERT INTO outbox (who, eid, kind, seq, body, attempts, next_at, state, created_at, fired_at) VALUES (?, ?, 'fix', ?, ?, 0, 0, 'pending', ?, ?)",
+      who, eid, o.seq, JSON.stringify(body), Date.now(), o.firedAt);
+    if (o.first) await tx.runAsync("UPDATE outbox SET fix_state = 'queued' WHERE who = ? AND eid = ? AND kind = 'event' AND fix_state = 'acquiring'", who, eid);
+  });
+}
+/** the first position did not come (none / timed out): the event may go without it, the line moves on */
+export async function noFix(who: string, eid: string) {
+  const d = await db(); await d.runAsync("UPDATE outbox SET fix_state = 'none', hold = 0 WHERE who = ? AND eid = ? AND kind = 'event' AND fix_state = 'acquiring'", who, eid);
+}
+
+type Raw = { rowid: number; who: string; eid: string; kind: string; seq: number; body: string; attempts: number; next_at: number; state: string; created_at: number; fired_at: number; fix_state: string | null; hold: number; note: string | null };
+export async function rows(who?: string): Promise<OutboxRow[]> {
+  const d = await db();
+  const raw = who
+    ? await d.getAllAsync<Raw>("SELECT * FROM outbox WHERE who = ? ORDER BY seq, rowid", who)
+    : await d.getAllAsync<Raw>("SELECT * FROM outbox ORDER BY seq, rowid");
+  return raw.map(r => ({
+    rowid: r.rowid, who: r.who, eid: r.eid, kind: r.kind === "fix" ? "fix" : "event", seq: r.seq, body: JSON.parse(r.body), attempts: r.attempts, nextAt: r.next_at,
+    state: r.state === "quarantine" ? "quarantine" : r.state === "sent" ? "sent" : "pending", createdAt: r.created_at, firedAt: r.fired_at,
+    fixState: (r.fix_state as FixState | null) ?? null, hold: r.hold === 1, note: r.note || undefined,
+  }));
+}
+/** acknowledged: a fix is removed; an event stays as "sent" until its first position is settled (keeps the timeline) */
+export async function acked(row: OutboxRow) {
+  const d = await db();
+  if (row.kind === "fix" || row.fixState !== "acquiring") await d.runAsync("DELETE FROM outbox WHERE rowid = ?", row.rowid!);
+  else await d.runAsync("UPDATE outbox SET state = 'sent', note = NULL WHERE rowid = ?", row.rowid!);
+}
+export async function remove(rowid: number) { const d = await db(); await d.runAsync("DELETE FROM outbox WHERE rowid = ?", rowid); }
 export async function reschedule(rowid: number, attempts: number, nextAt: number, note: string) {
   const d = await db(); await d.runAsync("UPDATE outbox SET attempts = ?, next_at = ?, note = ? WHERE rowid = ?", attempts, nextAt, note.slice(0, 200), rowid);
 }
-export async function quarantine(rowid: number, note: string) {
-  const d = await db(); await d.runAsync("UPDATE outbox SET state = 'quarantine', note = ? WHERE rowid = ?", note.slice(0, 200), rowid);
+/** a quarantined event takes its positions with it (they could never be accepted) */
+export async function quarantine(row: OutboxRow, note: string) {
+  const d = await db();
+  if (row.kind === "event") await d.runAsync("UPDATE outbox SET state = 'quarantine', note = ? WHERE who = ? AND eid = ?", note.slice(0, 200), row.who, row.eid);
+  else await d.runAsync("UPDATE outbox SET state = 'quarantine', note = ? WHERE rowid = ?", note.slice(0, 200), row.rowid!);
 }
 /** quarantined rows are kept a week for the health report, then removed */
 export async function pruneQuarantine(now = Date.now()) {
   const d = await db(); await d.runAsync("DELETE FROM outbox WHERE state = 'quarantine' AND created_at < ?", now - 7 * 864e5);
 }
 
-export async function kvGet<T>(k: string, empty: T): Promise<T> {
-  try { const d = await db(); const r = await d.getFirstAsync<{ v: string }>("SELECT v FROM kv WHERE k = ?", k); return r ? (JSON.parse(r.v) as T) : empty; } catch { return empty; }
+export async function kvGet<T>(who: string, k: string, empty: T): Promise<T> {
+  try { const d = await db(); const r = await d.getFirstAsync<{ v: string }>("SELECT v FROM kv WHERE who = ? AND k = ?", who, k); return r ? (JSON.parse(r.v) as T) : empty; } catch { return empty; }
 }
-export async function kvSet(k: string, v: unknown) { const d = await db(); await d.runAsync("INSERT OR REPLACE INTO kv (k, v) VALUES (?, ?)", k, JSON.stringify(v)); }
+export async function kvSet(who: string, k: string, v: unknown) { const d = await db(); await d.runAsync("INSERT OR REPLACE INTO kv (who, k, v) VALUES (?, ?, ?)", who, k, JSON.stringify(v)); }
 
-export async function addDwell(x: Dwell) { const d = await db(); await d.runAsync("INSERT OR REPLACE INTO dwell (eid, id, first_fix_at, fired_at) VALUES (?, ?, ?, ?)", x.eid, x.id, x.firstFixAt, x.firedAt); }
-export async function dwells(): Promise<Dwell[]> {
+export async function addDwell(who: string, x: Dwell) { const d = await db(); await d.runAsync("INSERT OR REPLACE INTO dwell (who, eid, id, first_fix_at, fired_at) VALUES (?, ?, ?, ?, ?)", who, x.eid, x.id, x.firstFixAt, x.firedAt); }
+export async function dwells(who: string): Promise<Dwell[]> {
   const d = await db();
-  return (await d.getAllAsync<{ eid: string; id: string; first_fix_at: number | null; fired_at: number }>("SELECT eid, id, first_fix_at, fired_at FROM dwell"))
+  return (await d.getAllAsync<{ eid: string; id: string; first_fix_at: number | null; fired_at: number }>("SELECT eid, id, first_fix_at, fired_at FROM dwell WHERE who = ?", who))
     .map(r => ({ eid: r.eid, id: r.id, firstFixAt: r.first_fix_at, firedAt: r.fired_at }));
 }
-export async function dropDwell(eid: string) { const d = await db(); await d.runAsync("DELETE FROM dwell WHERE eid = ?", eid); }
+export async function dropDwell(who: string, eid: string) { const d = await db(); await d.runAsync("DELETE FROM dwell WHERE who = ? AND eid = ?", who, eid); }
 
-const HEALTH = "health";
 const today = () => new Date().toISOString().slice(0, 10);
-export async function health(): Promise<Health> {
-  const h = await kvGet<Health | null>(HEALTH, null);
+export async function health(who: string): Promise<Health> {
+  const h = await kvGet<Health | null>(who, "health", null);
   return h && h.day === today() ? h : emptyHealth(today());   // a fresh report each day
 }
-export async function updateHealth(f: (h: Health) => Health) { try { await kvSet(HEALTH, f(await health())); } catch { /* health is best effort */ } }
+export async function updateHealth(who: string, f: (h: Health) => Health) { try { await kvSet(who, "health", f(await health(who))); } catch { /* best effort */ } }
