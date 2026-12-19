@@ -31,7 +31,7 @@ export function workEarnings(list:Statement[],month:string){
         // by my rate (project still going): each hour at my rate in force on its day, so a later raise does not reprice past months;
         // the whole project never earns more than its work value — if dated rates exceed it, the value is split by dated amounts
         const datedOf=(xs:typeof log)=>xs.reduce((a,x)=>a+(Number(x.hours)||0)*rateOn(owner,x.date),0);
-        const datedAll=!finished&&myRate>0?datedOf(log):0,datedM=datedAll>0?datedOf(inM):0;
+        const datedAll=!finished&&owner?datedOf(log):0,datedM=datedAll>0?datedOf(inM):0; // from the rate history, even if today's rate is $0
         const byRate=datedAll>0&&datedAll<base;
         const e=datedAll>0?(byRate?r2(datedM):r2(base*datedM/datedAll)):r2(base*share);
         const hc=r2(inM.filter(x=>!me.has(x.workerId)&&crew.length).reduce((a,x)=>a+(Number(x.hours)||0)*rateOn(crew.find(c=>c.id===x.workerId),x.date,x),0));

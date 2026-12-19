@@ -134,4 +134,13 @@ const acc=(s,id="a")=>S.crewSummary(s).rows.find(r=>r.id===id).accrued;
   const cut=S.rateChange({...base,crew:[owner]},"me",50,"2026-12-01").member;
   eq([workEarnings([{...base,crew:[cut]}],"2026-11").earned,workEarnings([{...base,crew:[cut]}],"2026-12").earned],[666.67,333.33],"dated $800 + $400 = $1,200 > $1,000 after discount → the $1,000 is split 2:1 by dated amounts");
 }
+// a rate cut to $0 keeps earlier months at their own dated rate
+{
+  const {workEarnings}=await import("../../components/MonthEarnings.tsx");
+  const owner={id:"me",name:"Я",rate:35,self:true};
+  const base={id:"y",client:"C",project:"P",notes:"",updatedAt:"",labor:[{id:"l",description:"w",amount:10000}],receipts:[],payments:[],
+    workLog:[{id:"n",date:"11/20/2026",workerId:"me",hours:8},{id:"d",date:"12/05/2026",workerId:"me",hours:8}]};
+  const z=S.rateChange({...base,crew:[owner]},"me",0,"2026-12-01").member;const st={...base,crew:[z]};
+  eq([workEarnings([st],"2026-11").earned,workEarnings([st],"2026-12").earned],[280,0],"$0 from Dec 1: November stays $280, December $0 (not half the project)");
+}
 console.log(`rate history: ${n} checks passed`);
