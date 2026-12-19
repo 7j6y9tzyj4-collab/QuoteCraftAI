@@ -139,7 +139,7 @@ const ev=(event,at,ref="sid-A",dv,cv)=>({event,at,assignment_ref:ref,decision_v2
   const direct=files.filter(f=>/from\("worker_links"\)\.select\([^)]*\)\.eq\("token"/.test(readFileSync(f,"utf8")));
   eq(direct.sort(),["app/api/cron/shifts/route.ts","app/api/worker-geo/route.ts","app/api/worker/route.ts","lib/aiGuard.ts","lib/geoReview.ts","lib/workerView.ts"].sort(),"every direct token lookup is known and reviewed");
   const cron=readFileSync("app/api/cron/shifts/route.ts","utf8"),rv=readFileSync("lib/geoReview.ts","utf8");
-  ok(/\.self\)continue/.test(cron)&&/\.self\)continue/.test(rv),"crons skip self links");
+  ok(/\.self&&!\(link as \{self_live_since\?:string\|null\}\)\.self_live_since\)\)?continue/.test(cron)&&/\.self&&!\(link as \{self_live_since\?:string\|null\}\)\.self_live_since\)\)continue/.test(rv),"crons skip the owner's link while it is in test mode");
   ok(!/self:\s*b\??\.self|b\?\.self|body\.self/.test(readFileSync("app/api/worker-geo/route.ts","utf8")),"the GPS route never reads self from the request");
 }
 

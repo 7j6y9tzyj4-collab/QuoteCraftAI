@@ -9,3 +9,10 @@ export function usableLink<T extends LinkRow>(row:T|null|undefined,purpose:LinkP
   return row;
 }
 export const isSelfLink=(row:LinkRow|null|undefined)=>row?.self===true;
+/** The owner's own GPS writes REAL hours only from `self_live_since` on (set by the server with the owner's permission);
+ *  before it — and for any event older than it — owner events stay test data. Helpers are unaffected. */
+export function selfLive(row:{self?:boolean|null;self_live_since?:string|null}|null|undefined,at:number):boolean{
+  if(row?.self!==true)return false;
+  const since=row.self_live_since?Date.parse(row.self_live_since):NaN;
+  return Number.isFinite(since)&&Number.isFinite(at)&&at>=since;
+}

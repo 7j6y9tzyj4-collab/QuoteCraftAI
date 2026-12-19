@@ -280,7 +280,7 @@ const dayOf=t=>new Date(t).toLocaleDateString("sv-SE",{timeZone:"America/Chicago
   const legacyEnter=(at,extra={})=>({event:"enter",eid:eid(),at:iso(at),lat:SITE.lat+20/111195,lng:SITE.lng,acc:8,fixAt:at,id:"sid-A",...extra});
   const r=await R.POST(new NextRequest("http://x/api/worker-geo",{method:"POST",body:JSON.stringify({token:HELPER,device:"device-helper-000001",...legacyEnter(T0)})}));
   eq([r.status,M.db.t.worker_shifts.length],[200,1],"no self column yet: the helper's arrival still opens his shift");
-  M.db.t.worker_geo_events.push({token:HELPER,eid:"help-held-000001",event:"exit",decision:"exit_awaiting_fix",status:"processed",reason:null,at:iso(NOW-H),created_at:iso(NOW-H)});
+  M.db.t.worker_geo_events.push({token:HELPER,eid:"help-held-000001",event:"exit",decision:"exit_awaiting_fix",status:"processed",reason:null,assignment_ref:"sid-A",at:iso(NOW-H),created_at:iso(NOW-H)});
   eq(await GR.remindUnresolved(),1,"no self column yet: the review still reaches the helper's held event");
   eq((await visits("jwt:"+OWNER,"2026-12-18")).status,404,"no self column yet: test intervals not available (no error)");
 }

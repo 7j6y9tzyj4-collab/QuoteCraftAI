@@ -43,7 +43,7 @@ async function resetPhone(token=TOKEN_A){
   SS.store.clear();SS.fail.get.clear();SS.fail.set.clear();
   const d=await SQ.openDatabaseAsync("qc_geo_v1.db");try{await d.execAsync("DELETE FROM outbox; DELETE FROM kv; DELETE FROM dwell;")}catch{}
   if(token)SS.store.set("qc_worker_token",token);
-  net.online=true;net.force=null;net.posts.length=0;LOC.loc.started=false;
+  net.online=true;net.force=null;net.posts.length=0;LOC.loc.started=false;LOC.loc.byTask.clear();
 }
 function server({mode,tokens=[TOKEN_A]}={}){
   M.reset(true);PU.pushes.length=0;if(mode)process.env.GEO_V2_MODE=mode;else delete process.env.GEO_V2_MODE;
@@ -436,6 +436,7 @@ for(const [name,set] of [["push returns 0",()=>{PU.pushCtl.result=0}],["push thr
 {
   // a superseded exit left unreported is picked up by the cron
   server();await resetPhone();await sync(T0-H);
+  M.db.t.worker_shifts.push({id:"sh-sup",token:TOKEN_A,user_id:OWNER,sid:"sid-A",worker:"W",start_at:new RealDate(T0-H).toISOString(),end_at:null,source:"geo"});   // the exit belongs to an open shift of that site
   M.db.t.worker_geo_events.push({token:TOKEN_A,eid:"superseded-000001",event:"exit",decision:"exit_superseded_by_return",status:"processed",reason:null,assignment_ref:"sid-A",at:new RealDate(T0).toISOString(),created_at:new RealDate(T0).toISOString()});
   clock.t=T0+30*H;PU.pushes.length=0;
   eq(await GR.remindUnresolved(),1,"S2: exit_superseded_by_return without a notification → cron notifies");

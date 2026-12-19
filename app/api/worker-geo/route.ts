@@ -1,6 +1,7 @@
-import {NextRequest,NextResponse,after} from "next/server";
+import {NextRequest,NextResponse} from "next/server";
 import {supabaseAdmin} from "@/lib/supabaseAdmin";
 import {loadLink,workerView,ownerView,type WorkerLink,type WorkerView} from "@/lib/workerView";
+import {selfLive} from "@/lib/linkGuard";
 import {geocode} from "@/lib/geo";
 import {sendPush,sendWorkerPush} from "@/lib/push";
 import {rateCheck} from "@/lib/rateLimit";
@@ -98,7 +99,7 @@ async function doubtfulExits(token:string,sid:string,fromIso:string,toIso:string
   if(error){if(missingColumn(error))return [];throw new Error("doubtful exits read failed")}
   if((data||[]).length>=SCAN_MAX)throw new Error("doubtful exits: too many rows");
   const onSite=(ref?:string|null)=>!!ref&&ref.split(",").includes(sid);
-  const rows=((data||[]) as {eid:string;at:string;decision:string;reason?:string|null;assignment_ref?:string|null}[]).filter(r=>!r.assignment_ref||onSite(r.assignment_ref));   // an exit with no project counts as doubtful (safe side)
+  const rows=((data||[]) as {eid:string;at:string;decision:string;reason?:string|null;assignment_ref?:string|null}[]).filter(r=>onSite(r.assignment_ref));   // only exits recorded for THIS project (an exit from another site never touches this shift)
   if(!rows.length)return [];
   // the return = the first ACCEPTED arrival on THIS project after the exit (S3): an arrival elsewhere, rejected or still unconfirmed does not count
   const {data:ent,error:ee}=await supabaseAdmin.from("worker_geo_events").select("at,decision,assignment_ref").eq("token",token).eq("event","enter")
@@ -119,7 +120,7 @@ async function finish(link:WorkerLink,shift:any,endIso:string,who:string,late=""
     const date=new Date(shift.start_at).toLocaleDateString("sv-SE",{timeZone:"America/Chicago"});
     const gaps=doubt.map(d=>`виїзд о ${tm(d.exit)} без підтвердженої позиції${d.back?`, повернення о ${tm(d.back)}`:", повернення не підтверджено"}`).join("; ");
     const text=`Зміна ${tm(shift.start_at)}–${tm(endIso)} (${hours} год, якщо працював увесь час): ${gaps}.`;
-    if(!(await closeShift(shift.id,endIso,null,{date,hours:0,note:`⚠️ перевір години: ${text} Впиши години вручну.`})))return null;
+    if(!(await closeShift(shift.id,endIso,null,{...(link.self?{self:true}:{}),date,hours:0,note:`⚠️ перевір години: ${text} Впиши години вручну.`})))return null;
     let sent=0;try{sent=await sendPush(link.user_id,{title:`👷 ${link.worker}${who?` · ${who}`:""} · перевір години`,
       body:`⚠️ ${text} Години не записано автоматично — впиши вручну.`,url:`/?screen=pay&sid=${encodeURIComponent(shift.sid)}`,tag:`shift-${shift.id}`})}catch{/* delivery failed → the review cron retries */}
     try{await sendWorkerPush(link.expo_token,{title:"⏹ Зміну закрито",body:`${who?who+": ":""}${tm(shift.start_at)}–${tm(endIso)} · години перевірить власник`,url:`/w/${link.token}`})}catch{}
@@ -129,9 +130,9 @@ async function finish(link:WorkerLink,shift:any,endIso:string,who:string,late=""
   }
   const date=new Date(shift.start_at).toLocaleDateString("sv-SE",{timeZone:"America/Chicago"});
   // зміна + один запис годин у вхідні — однією транзакцією; якщо зміну вже закрила інша подія — нічого не дублюємо
-  const closed=await closeShift(shift.id,endIso,hours,{date,hours,note:`📍 авто ${tm(shift.start_at)}–${tm(endIso)} · на місці (без обіду — перевір)${shift.start_verified===false?" · ⚠️ прихід не підтверджено координатами":""}`});
+  const closed=await closeShift(shift.id,endIso,hours,{...(link.self?{self:true}:{}),date,hours,note:`📍 авто ${tm(shift.start_at)}–${tm(endIso)} · на місці (без обіду — перевір)${shift.start_verified===false?" · ⚠️ прихід не підтверджено координатами":""}`});
   if(!closed)return hours;
-  await sendPush(link.user_id,{title:`👷 ${link.worker}${who?` · ${who}`:""}`,body:`⏹ Пішов о ${tm(endIso)}: ${hours} год (${tm(shift.start_at)}–${tm(endIso)}) · 📍 авто${late}`,url:`/?screen=pay&sid=${encodeURIComponent(shift.sid)}`,tag:`shift-${shift.id}`});
+  if(!link.self)await sendPush(link.user_id,{title:`👷 ${link.worker}${who?` · ${who}`:""}`,body:`⏹ Пішов о ${tm(endIso)}: ${hours} год (${tm(shift.start_at)}–${tm(endIso)}) · 📍 авто${late}`,url:`/?screen=pay&sid=${encodeURIComponent(shift.sid)}`,tag:`shift-${shift.id}`});
   await sendWorkerPush(link.expo_token,{title:"⏹ Зміну закрито",body:`${who?who+": ":""}${hours} год (${tm(shift.start_at)}–${tm(endIso)})`,url:`/w/${link.token}`});
   return hours;
 }
@@ -147,10 +148,19 @@ export async function POST(req:NextRequest){
     // GPS-7a: the owner's self link — new protocol only; its projects are the owner's own sites (decided on the server)
     if(link.self&&!app.version)return NextResponse.json({error:"app update required"},{status:426});
     const selfView=link.self?await ownerView(link):null;
-    const allowed=selfView?selfView.projects.map(p=>p.sid):link.projects;
+    const allowed=[...(selfView?selfView.projects.map(p=>p.sid):link.projects)];
+    // the site of the person's OWN open shift stays valid even if it left the list during the visit (paid in full, schedule day
+    // over, removed from the link) — otherwise its exit would be refused (400), lost, and the shift left open
+    if(b?.event==="exit"){
+      const {data:os,error:oe}=await supabaseAdmin.from("worker_shifts").select("sid").eq("token",link.token).is("end_at",null).limit(1);
+      if(oe)return NextResponse.json({error:"try again"},{status:503});
+      const openSid=(os||[])[0]?.sid as string|undefined;
+      if(openSid&&!allowed.includes(openSid))allowed.push(openSid);
+    }
     const requested=String(b?.id||"").split(",").filter(Boolean);
     let sids=requested.filter(x=>allowed.includes(x));
     let event:""|"enter"|"exit"=b?.event==="enter"?"enter":b?.event==="exit"?"exit":"";
+
     if(!(app.supplement?requested:sids).length||!event)return NextResponse.json({error:"bad event"},{status:400});
     // захист: частота подій з одного посилання. Облік недоступний → 503 (телефон повторить), а не «пропустити» і не 4xx (подія загубилась би)
     const rs=await rateCheck(`geo:${link.token}`,30,60);
@@ -223,7 +233,7 @@ export async function POST(req:NextRequest){
       }
       // (b) a held real event
       const held=r0.decision||"";
-      if(HELD.includes(held)&&!link.self){   // an owner event is never held (GPS-7a: test only)
+      if(HELD.includes(held)&&(!link.self||(firstAt!=null&&selfLive(link,firstAt)))){   // an owner event is resolved only once the owner's real hours are on
         const setDecision=async(to:string)=>{const {data:cl,error:ce}=await supabaseAdmin.from("worker_geo_events").update({decision:to}).eq("token",link.token).eq("eid",eid).eq("decision",held).select("eid");
           if(ce)throw ce;return (cl||[]).length>0};
         const result=resolveHeld({event:ev,mode:g.mode,firstAt,primaryFixAt:idr?.fix_at&&!sameFix?Date.parse(idr.fix_at):null,
@@ -310,11 +320,16 @@ export async function POST(req:NextRequest){
       v2fields={...v2Diag(d2,{app,domain:gs.domain,assignment:sids.join(",")}),fix_at:distFix?.fixAt!=null?new Date(distFix.fixAt).toISOString():null};
       const att=Number(b?.attempts);if(Number.isInteger(att)&&att>=0&&att<1000)v2fields.attempts=att;
       if(gs.mode==="live")v2fields.reason_v2=`${v2fields.reason_v2||""} · live not enabled in this version: real decision by the old rules`;
+    }else if(!resumed&&app.version){
+      // off mode: no new-rule diagnostics, but the event still records WHICH site it is about — a doubtful exit from another
+      // site must never be counted against the open shift (doubtfulExits matches by site)
+      v2fields={assignment_ref:sids.join(","),domain:gs.domain};
     }
-    // GPS-7a: the owner's events are TEST DATA ONLY until owner live accounting exists (GPS-7c, separate permission):
-    // diagnostics and test intervals, never a shift, an inbox entry, hours in "Me", pay, statistics or a push — whatever the
-    // mode (also "live": the helpers' live switch does not reach the owner). The kill switch (off) keeps only the receipt.
-    if(link.self){
+    // The owner's events are TEST DATA until the owner's real hours are switched on (worker_links.self_live_since, set by the
+    // server with the owner's permission): diagnostics and test intervals only — never a shift, an inbox entry, hours in "Me",
+    // pay, statistics or a push, whatever the mode. Events older than that moment stay test data. From then on the owner is
+    // counted exactly like a helper (same rules, his own shifts, hours into "Me").
+    if(link.self&&!selfLive(link,at)){
       diag.decision=gs.mode==="off"?"self_off":"self_shadow";
       diag.reason="owner GPS (GPS-7a): test only — no shift, no hours";
       return await done(NextResponse.json({ok:true,shadow:true}));
@@ -351,38 +366,14 @@ export async function POST(req:NextRequest){
       const place=exitInsideDist(distFix,RADIUS,at);
       if(place.dist!=null)diag.dist_m=place.dist;
       if(!open||!sids.includes(open.sid)){
-        // пішов, а приїзд телефон не зловив — не мовчимо: власник має знати час виходу, щоб вписати години
-        const recent=must(await supabaseAdmin.from("worker_shifts").select("id").eq("token",link.token).in("sid",sids).gte("end_at",new Date(at-30*60e3).toISOString()).limit(1));
         // the same phone just closed a shift elsewhere (one departure fires exit for every site) — not a second departure
         const closedNear=async()=>{const r=must(await supabaseAdmin.from("worker_shifts").select("end_at").eq("token",link.token)
           .gte("end_at",new Date(at-SIBLING_EXIT_MS).toISOString()).lte("end_at",new Date(at+SIBLING_EXIT_MS).toISOString()).limit(5));
           return isSiblingExit(at,((r||[]) as {end_at:string}[]).map(x=>new Date(x.end_at).getTime()))};
         if(!open&&await closedNear())return done(NextResponse.json({ok:true,ignored:"sibling exit of a closed shift"}));
-        if(b?.live===true&&!open&&!(recent||[]).length){
-          // відкриття застосунку дає «пачку» хибних «вийшов» з усіх об'єктів разом із «прийшов» — чекаємо кілька секунд і дивимось, чи це пачка
-          const mine=new Date().toISOString();
-          const lk=must(await supabaseAdmin.from("worker_links").select("last_orphan_at").eq("token",link.token).maybeSingle());
-          const prev=lk?.last_orphan_at?new Date(lk.last_orphan_at as string).getTime():0;
-          await supabaseAdmin.from("worker_links").update({last_orphan_at:mine}).eq("token",link.token);
-          if(Date.now()-prev<120e3)return done(NextResponse.json({ok:true,ignored:"orphan burst"}));
-          // the phone gets its answer now; the "burst" check runs after the response (no 8 s wait inside the request)
-          const sid=pickSid(v,sids);const nowIso=new Date().toISOString();
-          after(async()=>{try{
-            await new Promise(r=>setTimeout(r,8000));
-            const lk2=must(await supabaseAdmin.from("worker_links").select("last_orphan_at").eq("token",link.token).maybeSingle());
-            if(lk2?.last_orphan_at&&new Date(lk2.last_orphan_at as string).getTime()>new Date(mine).getTime())return;
-            const fresh=must(await supabaseAdmin.from("worker_shifts").select("id").eq("token",link.token).gte("created_at",new Date(Date.now()-180e3).toISOString()).limit(1));
-            if((fresh||[]).length)return;
-            if(await closedNear())return;
-            const body=place.inside
-              ?`🟡 О ${tm(atIso)} телефон був на об'єкті (${place.dist} м), але приїзд не зафіксовано. Схоже, він приїхав — перевір години.${late}`
-              :late?`🟠 Сигнал «пішов» записано о ${tm(atIso)}, отримано о ${tm(nowIso)}. Приїзд не зафіксовано — перевір години.`
-              :`⏹ Пішов о ${tm(atIso)} · приїзд не зафіксовано — впиши години вручну`;
-            await sendPush(link.user_id,{title:`👷 ${link.worker}${name(sid)?` · ${name(sid)}`:""}`,body,url:`/?screen=pay&sid=${encodeURIComponent(sid)}`,tag:`exit-${link.token}-${sid}`});
-          }catch(e){console.error("orphan exit follow-up failed",e)}});
-          diag.decision=place.inside?"orphan_exit_inside_site":"orphan_exit";
-          return done(NextResponse.json({ok:true,orphanExit:true}));
-        }
+        // A departure without a matching open arrival is DIAGNOSTICS ONLY: no "left" message to the owner, no shift change.
+        // (A departure from another site — e.g. Uzma while working at Sehar — must never notify or close anything.)
+        if(!open){diag.decision=place.inside?"orphan_exit_inside_site":"orphan_exit";return done(NextResponse.json({ok:true,orphanExit:true}))}
         return done(NextResponse.json({ok:true,ignored:"no open shift here"}));
       }
       // «вийшов» через секунди після «прийшов» без справжнього перетину — це стартове визначення стану iOS, не від'їзд
@@ -411,6 +402,10 @@ export async function POST(req:NextRequest){
       return await done(NextResponse.json({ok:true,deferred:true}));
     }
     if(!chk.ok){console.warn("geo enter rejected:",chk.reason);return done(NextResponse.json({error:"location does not match the site"},{status:422}))}
+    // an arrival at ANOTHER site never closes the open shift without a confirming position (verified: fresh, accurate, near that
+    // site). An unverified one is diagnostics only — the right shift stays open.
+    if(open&&!sids.includes(open.sid)&&!chk.verified){diag.decision="enter_elsewhere_unverified";diag.reason=chk.reason||"arrival elsewhere not confirmed";
+      return done(NextResponse.json({ok:true,ignored:"unconfirmed arrival at another site"}))}
     // порядок подій: стара подія з офлайн-черги не закриває новішу зміну і не відкриває зміну «в минулому»
     const lastAnyRows=open?[]:must(await supabaseAdmin.from("worker_shifts").select("end_at").eq("token",link.token).not("end_at","is",null).order("end_at",{ascending:false}).limit(1));
     const lastRows=open?[]:must(await supabaseAdmin.from("worker_shifts").select("*").eq("token",link.token).in("sid",sids).not("end_at","is",null).order("end_at",{ascending:false}).limit(1));
@@ -457,7 +452,7 @@ export async function POST(req:NextRequest){
     // дві події «прийшов» одночасно (стартова перевірка + iOS) — друга натикається на унікальний індекс: зміна вже йде
     if(error&&(error as any).code==="23505")return done(NextResponse.json({ok:true,ignored:"already on site"}));
     if(error)throw error;
-    await sendPush(link.user_id,{title:`👷 ${link.worker}${name(sid)?` · ${name(sid)}`:""}`,body:`▶ Прибув о ${tm(atIso)} · 📍 авто${late}`,url:`/?screen=pay&sid=${encodeURIComponent(sid)}`,tag:`shift-${row.id}`});
+    if(!link.self)await sendPush(link.user_id,{title:`👷 ${link.worker}${name(sid)?` · ${name(sid)}`:""}`,body:`▶ Прибув о ${tm(atIso)} · 📍 авто${late}`,url:`/?screen=pay&sid=${encodeURIComponent(sid)}`,tag:`shift-${row.id}`});
     if(gapMin)await sendWorkerPush(link.expo_token,{title:"🔁 Повернувся — час пішов знову",body:`Тебе не було ${gapMin} хв. Відкрий і скажи: це за матеріалом (рахувати) чи обід/особисте?`,url:`/w/${link.token}`});
     else await sendWorkerPush(link.expo_token,{title:"📍 Ти на об'єкті — час пішов",body:`${name(sid)||"Об'єкт"} · з ${tm(atIso)}`,url:`/w/${link.token}`});
     return done(NextResponse.json({ok:true,started:true}));
