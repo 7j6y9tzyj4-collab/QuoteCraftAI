@@ -11,6 +11,17 @@ export const REVIEW_SENT="[review sent] ";
 const SENT=REVIEW_SENT;
 const LEASE=/^\[review (\d+)\] /;
 type Unresolved={token:string;eid:string;event:string;at:string|null;created_at:string;decision:string;reason:string|null};
+async function exitMatchesShift(token:string,row:Unresolved):Promise<boolean>{
+  const {data:er,error:e1}=await supabaseAdmin.from("worker_geo_events").select("assignment_ref").eq("token",token).eq("eid",row.eid).maybeSingle();
+  if(e1)return true;                                    // cannot tell (old schema) → keep the previous behaviour
+  const ref=String((er as {assignment_ref?:string|null}|null)?.assignment_ref||"");
+  if(!ref)return false;                                 // no site recorded → not attributable to any shift
+  const at=row.at||row.created_at;
+  const {data:sh,error:e2}=await supabaseAdmin.from("worker_shifts").select("start_at,end_at").eq("token",token).in("sid",ref.split(",")).lte("start_at",at).limit(50);
+  if(e2)throw e2;
+  const t=Date.parse(at);
+  return ((sh||[]) as {end_at?:string|null}[]).some(s=>!s.end_at||Date.parse(s.end_at)>=t);
+}
 export async function remindUnresolved(){
   const cutoff=new Date(Date.now()-HOLD_MS).toISOString();
   const {data,error}=await supabaseAdmin.from("worker_geo_events")
@@ -33,6 +44,14 @@ export async function remindUnresolved(){
     const rows:Unresolved[]=[];
     const lease="[review "+Date.now()+"] ";
     for(const row of candidates){
+      // a departure is the owner's business only if it belongs to a shift of THAT site that was open at that moment;
+      // an exit from another site, or with no shift at all, is diagnostics only — marked once, never announced
+      if(row.event==="exit"&&!(await exitMatchesShift(token,row))){
+        const q=supabaseAdmin.from("worker_geo_events").update({reason:SENT+"no matching shift · "+(row.reason||"")})
+          .eq("token",token).eq("eid",row.eid).eq("decision",row.decision);
+        await (row.reason==null?q.is("reason",null):q.eq("reason",row.reason));
+        continue;
+      }
       const stamp=row.reason?.match(LEASE);
       if(stamp&&Date.now()-Number(stamp[1])<120_000)continue;
       const reason=(row.reason||"").replace(LEASE,"");

@@ -6,6 +6,11 @@ alter table public.worker_links add column if not exists self_live_since timesta
 create or replace function public.worker_links_guard_self() returns trigger language plpgsql as $$
 begin
   if current_user not in ('authenticated','anon') then return coalesce(new, old); end if;   -- server (service role) / migrations
+  if tg_op = 'DELETE' then
+    -- a self link is only revoked, never deleted by the client (deleting would free its token for re-use as a helper link)
+    if old.self then raise exception 'a self link can only be revoked by the owner' using errcode = '42501'; end if;
+    return old;
+  end if;
   if tg_op = 'INSERT' then
     if new.self or new.gps_domain is not null or new.self_live_since is not null then
       raise exception 'self links are created by the server' using errcode = '42501';
@@ -27,3 +32,6 @@ begin
   return new;
 end $$;
 revoke all on function public.worker_links_guard_self() from public, anon, authenticated;
+drop trigger if exists worker_links_guard_self_delete on public.worker_links;
+create trigger worker_links_guard_self_delete before delete on public.worker_links
+  for each row execute function public.worker_links_guard_self();

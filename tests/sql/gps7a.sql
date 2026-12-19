@@ -45,6 +45,9 @@ begin
   exception when insufficient_privilege then null; end;
   begin perform owner_self_link(a); fails := fails || 'client called owner_self_link';
   exception when insufficient_privilege then null; end;
+  begin delete from worker_links where token = t1; fails := fails || 'client deleted a self link';
+  exception when insufficient_privilege then null; end;
+  delete from worker_links where token = h; get diagnostics n = row_count; if n <> 1 then fails := fails || 'client cannot delete a helper link'; end if;
   update worker_links set revoked = true where token = tc; get diagnostics n = row_count; if n <> 1 then fails := fails || 'owner cannot revoke own self link'; end if;
   begin update worker_links set revoked = false where token = tc; fails := fails || 'client restored revoked self';
   exception when insufficient_privilege then null; end;

@@ -99,7 +99,7 @@ async function doubtfulExits(token:string,sid:string,fromIso:string,toIso:string
   if(error){if(missingColumn(error))return [];throw new Error("doubtful exits read failed")}
   if((data||[]).length>=SCAN_MAX)throw new Error("doubtful exits: too many rows");
   const onSite=(ref?:string|null)=>!!ref&&ref.split(",").includes(sid);
-  const rows=((data||[]) as {eid:string;at:string;decision:string;reason?:string|null;assignment_ref?:string|null}[]).filter(r=>!r.assignment_ref||onSite(r.assignment_ref));   // an exit with no project counts as doubtful (safe side)
+  const rows=((data||[]) as {eid:string;at:string;decision:string;reason?:string|null;assignment_ref?:string|null}[]).filter(r=>onSite(r.assignment_ref));   // only exits recorded for THIS project (an exit from another site never touches this shift)
   if(!rows.length)return [];
   // the return = the first ACCEPTED arrival on THIS project after the exit (S3): an arrival elsewhere, rejected or still unconfirmed does not count
   const {data:ent,error:ee}=await supabaseAdmin.from("worker_geo_events").select("at,decision,assignment_ref").eq("token",token).eq("event","enter")
@@ -148,10 +148,19 @@ export async function POST(req:NextRequest){
     // GPS-7a: the owner's self link — new protocol only; its projects are the owner's own sites (decided on the server)
     if(link.self&&!app.version)return NextResponse.json({error:"app update required"},{status:426});
     const selfView=link.self?await ownerView(link):null;
-    const allowed=selfView?selfView.projects.map(p=>p.sid):link.projects;
+    const allowed=[...(selfView?selfView.projects.map(p=>p.sid):link.projects)];
+    // the site of the person's OWN open shift stays valid even if it left the list during the visit (paid in full, schedule day
+    // over, removed from the link) — otherwise its exit would be refused (400), lost, and the shift left open
+    if(b?.event==="exit"){
+      const {data:os,error:oe}=await supabaseAdmin.from("worker_shifts").select("sid").eq("token",link.token).is("end_at",null).limit(1);
+      if(oe)return NextResponse.json({error:"try again"},{status:503});
+      const openSid=(os||[])[0]?.sid as string|undefined;
+      if(openSid&&!allowed.includes(openSid))allowed.push(openSid);
+    }
     const requested=String(b?.id||"").split(",").filter(Boolean);
     let sids=requested.filter(x=>allowed.includes(x));
     let event:""|"enter"|"exit"=b?.event==="enter"?"enter":b?.event==="exit"?"exit":"";
+
     if(!(app.supplement?requested:sids).length||!event)return NextResponse.json({error:"bad event"},{status:400});
     // захист: частота подій з одного посилання. Облік недоступний → 503 (телефон повторить), а не «пропустити» і не 4xx (подія загубилась би)
     const rs=await rateCheck(`geo:${link.token}`,30,60);
@@ -311,6 +320,10 @@ export async function POST(req:NextRequest){
       v2fields={...v2Diag(d2,{app,domain:gs.domain,assignment:sids.join(",")}),fix_at:distFix?.fixAt!=null?new Date(distFix.fixAt).toISOString():null};
       const att=Number(b?.attempts);if(Number.isInteger(att)&&att>=0&&att<1000)v2fields.attempts=att;
       if(gs.mode==="live")v2fields.reason_v2=`${v2fields.reason_v2||""} · live not enabled in this version: real decision by the old rules`;
+    }else if(!resumed&&app.version){
+      // off mode: no new-rule diagnostics, but the event still records WHICH site it is about — a doubtful exit from another
+      // site must never be counted against the open shift (doubtfulExits matches by site)
+      v2fields={assignment_ref:sids.join(","),domain:gs.domain};
     }
     // The owner's events are TEST DATA until the owner's real hours are switched on (worker_links.self_live_since, set by the
     // server with the owner's permission): diagnostics and test intervals only — never a shift, an inbox entry, hours in "Me",

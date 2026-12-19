@@ -7,6 +7,7 @@ const P=await import("./mocks/push.ts");
 const R=await import("../../app/api/worker-geo/route.ts");
 const IA=await import("../../lib/inboxApply.ts");
 const ST=await import("../../lib/statement.ts");
+const GR=await import("../../lib/geoReview.ts");
 const {NextRequest}=await import("next/server");
 let n=0;const eq=(a,b,m)=>{assert.deepEqual(a,b,m);n++};const ok=(c,m)=>{assert.ok(c,m);n++};
 
@@ -154,5 +155,50 @@ for(const app of ["old","new"]){
   await post(ANDRIY,{event:"enter",eid:a.e,at:iso(T0),firedAt:T0,id:SEHAR.sid,appVersion:"1.0.0-gps1",live:true});
   await post(ANDRIY,{event:"enter",eid:a.e,id:SEHAR.sid,supplement:true,dist:20,acc:8,fixAt:T0+5000,appVersion:"1.0.0-gps1"});
   eq([shiftsOf(ANDRIY).map(([,,h])=>h),M.db.t.worker_inbox.length,ownerPushes().length],[[4],1,2],"6: replayed events → one shift, one inbox entry, no repeated messages");
+}
+
+// ================= independent review (19.12.2026) =================
+{
+  // R-1: off mode — a doubtful exit from Uzma must not touch Andriy's Sehar hours
+  world();process.env.GEO_V2_MODE="off";
+  const full=(ev,site,at,dist,acc)=>post(ANDRIY,{event:ev,eid:eid(),at:iso(at),firedAt:at,id:site.sid,appVersion:"1.0.0-gps1",live:true,dist,acc,fixAt:at+3000});
+  await full("enter",SEHAR,T0,20,8);
+  await full("exit",UZMA,T0+H,900,400);                               // inaccurate exit from another site
+  const ux=M.db.t.worker_geo_events.find(e=>e.event==="exit");
+  eq([ux.decision,ux.assignment_ref],["exit_needs_review","sid-uzma"],"R-1: the doubtful Uzma exit records its own site even in off mode");
+  P.pushes.length=0;
+  await full("exit",SEHAR,T0+5*H,600,8);
+  eq([shiftsOf(ANDRIY).map(([,,h])=>h),M.db.t.worker_inbox.map(x=>x.hours)],[[5],[5]],"R-1: Sehar credited 5 h as normal");
+  ok(ownerPushes().length===1&&/⏹ Пішов .*5 год/.test(ownerPushes()[0])&&!/Uzma|перевір/.test(ownerPushes().join(" ")),"R-1: the normal 'left · 5 h' message, nothing about Uzma");
+  delete process.env.GEO_V2_MODE;
+}
+{
+  // R-2: the review cron never announces an exit from another site or an exit with no shift
+  world();
+  await newEv(ANDRIY,"enter",SEHAR,T0,20);
+  await newEv(ANDRIY,"exit",UZMA,T0+H,null,{fixDt:null});            // bare Uzma exit, no position → held
+  await newEv(ANDRIY,"exit",UZMA,T0-3*H,null,{fixDt:null});          // an exit before any shift (orphan)
+  P.pushes.length=0;const age=()=>M.db.t.worker_geo_events.forEach(e=>{e.created_at=iso(NOW-2*H)});age();
+  eq(await GR.remindUnresolved(),0,"R-2: no reminder for an exit from another site / without a shift");
+  eq(ownerPushes(),[],"R-2: no message");
+  ok(M.db.t.worker_geo_events.filter(e=>e.event==="exit").every(e=>/^\[review sent\] no matching shift/.test(e.reason||"")),"R-2: marked once (diagnostics), never announced later");
+  eq(await GR.remindUnresolved(),0,"R-2: not repeated");
+  // a doubtful exit of his OWN open shift is still announced (the owner must check those hours)
+  await newEv(ANDRIY,"exit",SEHAR,T0+2*H,null,{fixDt:null});age();
+  eq(await GR.remindUnresolved(),1,"R-2: own-site doubtful exit → reminded");
+  ok(/перевір години/.test(ownerPushes().join(" ")),"R-2: the reminder is the 'check hours' one");
+}
+for(const who of ["owner","helper"]){
+  // R-3: the site leaves the list during the visit → the exit still closes the open shift (never a lost 400)
+  world();
+  let token=ANDRIY;
+  if(who==="owner"){token=SELF;add(SELF,"Я",{self:true,since:iso(T0-H)});}
+  await newEv(token,"enter",SEHAR,T0,20);
+  if(who==="owner")W.world.ownerProjects=W.world.ownerProjects.filter(p=>p.sid!==SEHAR.sid);   // paid in full on site
+  else W.world.link.projects=W.world.link.projects.filter(x=>x!==SEHAR.sid);                     // removed from the link
+  const r=await newEv(token,"exit",SEHAR,T0+3*H,600);
+  eq([r.a.status,shiftsOf(token).map(([sid,,h])=>[sid,h])],[200,[["sid-sehar",3]]],`R-3 (${who}): exit accepted, shift closed with 3 h`);
+  const other=await post(token,{event:"exit",eid:eid(),at:iso(T0+4*H),firedAt:T0+4*H,id:SEHAR.sid,appVersion:"1.0.0-gps1",live:true});
+  eq(other.status,400,`R-3 (${who}): with no open shift there, an exit for a site off the list is still refused`);
 }
 console.log(`Control scenarios: ${n} checks passed (Sehar hours + messages, false Uzma exit ignored silently, exit without arrival = diagnostics, false arrival elsewhere keeps the shift, owner + Andriy separately into "Me", owner switch + no retroactive hours, 3 cleaners = 3 person-hours, replay without duplicates)`);
