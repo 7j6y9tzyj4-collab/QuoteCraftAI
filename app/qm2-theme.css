@@ -617,4 +617,5 @@ html[data-qm-dark] .qmLP-mine.biz small { color: #64B5FF; }
 .qmHero-grid img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .qmHero-gen { margin-top: 10px; background: var(--card); border-radius: 14px; padding: 12px; box-shadow: var(--shadow); display: grid; gap: 8px; }
 .qmHero-gen textarea { width: 100%; border-radius: 10px; border: 1px solid var(--sep); background: var(--card-2); color: var(--text); padding: 8px 10px; font: inherit; font-size: 15px; resize: vertical; }
-.qmHero-go { background: var(--accent-fill, #007AFF); color: #fff; }
+.qmHero-gen .qmHero-go { background: #007AFF !important; color: #fff !important; }
+.qmHero-note { font-size: 13px; line-height: 1.35; color: var(--text-2, #6e6e73); white-space: normal; }

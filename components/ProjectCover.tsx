@@ -104,9 +104,9 @@ export function ProjectHero({s,update,onMsg}:{s:Statement;update:(p:Partial<Stat
     </div>
     {pick&&<div className="qmHero-grid">{photos.slice().reverse().map(p=><button key={p.id} disabled={busy} onClick={()=>choose(p.id)} aria-label="Зробити обкладинкою">{urls[p.path]?<img src={urls[p.path]} alt=""/>:<span>…</span>}</button>)}</div>}
     {gen&&<div className="qmHero-gen">
-      <div className="qm2-row-sub">AI покаже, як виглядатиме готова робота, за переліком робіт{photos.length?" і фото «до»":""}. Це ілюстрація, не точний проєкт. ≈ $0.12.</div>
+      <div className="qmHero-note">AI покаже, як виглядатиме готова робота, за переліком робіт{photos.length?" і фото «до»":""}. Це ілюстрація, не точний проєкт. ≈ $0.12.</div>
       {photos.length>0&&<>
-        <div className="qm2-row-sub" style={{marginTop:8}}>Фото «до» (необов'язково — тоді збережеться ракурс кімнати):</div>
+        <div className="qmHero-note">Фото «до» (необов'язково — тоді збережеться ракурс кімнати):</div>
         <div className="qmHero-grid">
           <button className={!base?"on":""} onClick={()=>setBase("")}><span>Без фото</span></button>
           {photos.slice().reverse().map(p=><button key={p.id} className={base===p.id?"on":""} onClick={()=>setBase(p.id)}>{urls[p.path]?<img src={urls[p.path]} alt=""/>:<span>…</span>}</button>)}
