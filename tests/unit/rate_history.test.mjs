@@ -5,7 +5,7 @@ import {renderToStaticMarkup} from "react-dom/server";
 process.env.NEXT_PUBLIC_SUPABASE_URL||="http://127.0.0.1:9";process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY||="test"; // the component imports the client; no network here
 const S=await import("../../lib/statement.ts");
 const {default:RateChange}=await import("../../components/RateChange.tsx");
-let n=0;const ok=(c,m)=>{assert.ok(c,m);n++};const eq=(a,b,m)=>{assert.deepEqual(a,b,m);n++};
+const r2=x=>Math.round(x*100)/100;let n=0;const ok=(c,m)=>{assert.ok(c,m);n++};const eq=(a,b,m)=>{assert.deepEqual(a,b,m);n++};
 const andriy={id:"a",name:"Андрій",rate:35},me={id:"me",name:"Я",rate:50,self:true};
 const days=(from,cnt,h=10)=>Array.from({length:cnt},(_,i)=>{const d=new Date(from+"T12:00:00Z");d.setUTCDate(d.getUTCDate()+i);
   return {id:"w"+from+i,date:d.toLocaleDateString("en-US",{month:"2-digit",day:"2-digit",year:"numeric",timeZone:"UTC"}),workerId:"a",hours:h}});
@@ -116,5 +116,22 @@ const acc=(s,id="a")=>S.crewSummary(s).rows.find(r=>r.id===id).accrued;
   const nov=workEarnings([st([lowered])],"2026-11").earned,dec=workEarnings([st([lowered])],"2026-12").earned;
   ok(nov<=1000,"November never above the $1,000 project value after a decrease");
   ok(Math.abs(nov+dec-1000)<0.02,"Nov + Dec = the project value when dated rates exceed it");
+}
+// monthly totals never exceed the work value after a discount (owner test request)
+{
+  const {workEarnings}=await import("../../components/MonthEarnings.tsx");
+  const owner={id:"me",name:"Я",rate:100,self:true};
+  const base={id:"z",client:"C",project:"P",notes:"",updatedAt:"",labor:[{id:"l",description:"w",amount:1200}],receipts:[],payments:[],
+    discounts:[{id:"d1",date:"2026-12-10",amount:200,kind:"amount"}],
+    workLog:[{id:"n",date:"11/20/2026",workerId:"me",hours:8},{id:"d",date:"12/05/2026",workerId:"me",hours:8}]};
+  const net=S.statementTotals(base).labor;
+  eq(net,1000,"labor after a $200 discount = $1,000");
+  for(const [label,rate,from] of [["raise to $120",120,"2026-12-01"],["cut to $50",50,"2026-12-01"]]){
+    const m=S.rateChange({...base,crew:[owner]},"me",rate,from).member;const st={...base,crew:[m]};
+    const tot=r2(workEarnings([st],"2026-11").earned+workEarnings([st],"2026-12").earned);
+    ok(tot<=net+0.01,`${label}: Nov + Dec ($${tot}) never above the discounted work value`);
+  }
+  const cut=S.rateChange({...base,crew:[owner]},"me",50,"2026-12-01").member;
+  eq([workEarnings([{...base,crew:[cut]}],"2026-11").earned,workEarnings([{...base,crew:[cut]}],"2026-12").earned],[666.67,333.33],"dated $800 + $400 = $1,200 > $1,000 after discount → the $1,000 is split 2:1 by dated amounts");
 }
 console.log(`rate history: ${n} checks passed`);
