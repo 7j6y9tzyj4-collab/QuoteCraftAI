@@ -208,7 +208,8 @@ export function planVsFact(s:Statement,estimatePlan:HoursPlan|null|undefined,pre
       // an explicit link wins: if anyone is linked to this planned person, only they count; a member's own id is used only
       // when nobody is linked and he himself is unlinked — so one worker's hours are never counted twice
       const match=crew.filter(c=>target(c)===m.id);
-      const pick=match.length?match:(!m.self&&helpersPlan.length===1&&helpersReal.length===1?helpersReal:[]);
+      // the single-helper fallback only for a helper who has no planned person of his own (no double use of his hours)
+      const pick=match.length?match:(!m.self&&helpersPlan.length===1&&helpersReal.length===1&&target(helpersReal[0])===undefined?helpersReal:[]);
       const ids=new Set(pick.map(c=>c.id));
       const u=pick.length?r2(log.filter(w=>ids.has(w.workerId)).reduce((a,w)=>a+(Number(w.hours)||0),0)):null;
       people.push({id:m.id,name:m.name,self:m.self,plan:h,used:u,pct:u==null?null:Math.round(u/h*100)});

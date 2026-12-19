@@ -154,3 +154,15 @@ eq(L.cleanTeam([{id:"a",name:"X",rate:30},{id:"a",name:"dup"},{name:"no id"}]).l
   eq([byId[rep[1].id],byId[rep[3].id],byId[rep[2].id]],[6,3,null],"swapped links: 6 h and 3 h to the linked people, nothing to the unlinked one");
 }
 console.log(`crew plan: ${n} checks passed`);
+// GPT d5d4a1a: the single-helper fallback never takes a helper who already matches another planned person
+{
+  const plan=L.makeCrewPlan([{id:"alice",name:"Alice",self:false,rate:30,days:1,hoursPerDay:8},{id:"bob",name:"Bob",self:false,rate:30,days:0,hoursPerDay:0}],"2026-12-01T00:00:00Z");
+  const st={id:"ab",client:"C",project:"P",notes:"",updatedAt:"",labor:[{id:"l",description:"w",amount:5000}],receipts:[],payments:[],
+    crew:[{id:"bob",name:"Bob",rate:30}],workLog:[{id:"1",date:"12/02/2026",workerId:"bob",hours:8}]};
+  const a=L.planVsFact(st,plan,L.DEFAULT_LABOR).people.find(p=>p.id==="alice");
+  eq([a.used,a.pct],[null,null],"Alice planned 8 h, Bob (own id) worked 8 h → Alice gets nothing, not 8 h / 100%");
+  const plan1=L.makeCrewPlan([{id:"alice",name:"Alice",self:false,rate:30,days:1,hoursPerDay:8}],"2026-12-01T00:00:00Z");
+  const st1={...st,crew:[{id:"x9",name:"Bob",rate:30}],workLog:[{id:"1",date:"12/02/2026",workerId:"x9",hours:8}]};
+  eq(L.planVsFact(st1,plan1,L.DEFAULT_LABOR).people[0].used,8,"one unlinked helper with no planned person of his own still falls back to the only planned helper");
+}
+console.log(`crew plan (GPT d5d4a1a): ${n} checks passed`);
