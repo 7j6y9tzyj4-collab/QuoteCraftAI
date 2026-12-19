@@ -39,18 +39,23 @@ eq(C.decideV2("exit",f(40,10),t0,P100).decision,"stay_inside","exit inside R →
 eq(C.decideV2("exit",f(200,60),t0,P100).decision,"uncertain_exit","one jump with poor accuracy → shift stays open");
 eq(C.decideV2("exit",null,t0,P100).decision,"exit_unverified","silence / no position never confirms a departure");
 
-// --- confirmation needs a NEW measurement ---
-const conf=(ev,first,next)=>C.confirmV2({event:ev,first,next,nextAt:t0+10*60e3,prm:P100}).result;
+// --- confirmation needs a NEW measurement, and a plausible first signal ---
+const conf=(ev,first,next,firstZone)=>C.confirmV2({event:ev,first,firstZone:firstZone??C.zoneOf(first,first?.fixAt??t0,P100),next,nextAt:t0+10*60e3,prm:P100}).result;
 eq(conf("enter",f(40,10),f(30,10)),"stale_second_fix","same timestamp → not a second measurement");
 eq(conf("enter",f(40,10),f(30,10,-60e3)),"stale_second_fix","older timestamp → not a second measurement");
 eq(conf("enter",f(40,10),f(30,10,2*60e3)),"wait_dwell","newer but sooner than 3 min → keep waiting");
 eq(conf("enter",f(40,10),f(30,10,4*60e3)),"arrival_confirmed","newer, inside, after 4 min → confirmed");
 eq(conf("enter",f(118,10),f(60,10,4*60e3)),"arrival_confirmed","uncertain first, inside later → confirmed");
+eq(conf("enter",f(500,5),f(20,5,230e3)),"new_candidate","GPT #4: first 500 m (rejected) → a later inside position is a NEW candidate, not a confirmation");
+eq(conf("enter",f(40,90),f(20,5,230e3)),"new_candidate","first unreliable → new candidate");
 eq(conf("enter",f(40,10),f(130,10,4*60e3)),"not_confirmed","second position uncertain → not confirmed");
 eq(conf("enter",f(40,10),null),"needs_manual","iOS gave no second position → manual confirmation");
 eq(conf("enter",f(40,10),f(30,90,4*60e3)),"needs_manual","inaccurate second position → manual");
+eq(conf("enter",f(40,10),f(30,10,15*60e3)),"needs_manual","second position time in the future → manual");
 eq(conf("exit",f(300,10),f(800,20,60e3)),"departure_confirmed","second outside → departure confirmed");
 eq(conf("exit",f(300,10),f(50,10,60e3)),"not_confirmed","came back inside → no departure (jump)");
+eq(conf("exit",f(40,10),f(800,20,60e3)),"new_candidate","exit first inside (drift) → a later outside position is a new candidate");
+ok(C.FINAL_CONFIRM.includes("arrival_confirmed")&&!C.FINAL_CONFIRM.includes("wait_dwell")&&!C.FINAL_CONFIRM.includes("stale_second_fix"),"interim results stay open for the next measurement");
 
 // --- modes and the kill switch ---
 eq(C.resolveMode({rows:[],domain:"renovation"}),"shadow","no settings → test mode");
@@ -67,12 +72,23 @@ eq(C.systemRadius({mode:"shadow",params:P100,legacyRadius:120,shadowOuter:true})
 eq(C.systemRadius({mode:"off",params:P100,legacyRadius:120,shadowOuter:true}),120,"off → 120");
 eq(C.systemRadius({mode:"live",params:P130,legacyRadius:120}),180,"live → R + 50");
 
-// --- legacy guard ---
+// --- legacy guard: a larger iOS region opens a real shift only on solid proof inside the old zone ---
 const gate=(r,fx)=>C.legacyEnterGate({appRegionRadius:r,legacyRadius:120,fix:fx});
 eq(gate(120,f(140,10)),"proceed","same region as old app → old behaviour exactly");
-eq(gate(150,f(140,10)),"defer","larger region, 140 − 10 > 120 → held");
-eq(gate(150,f(125,10)),"proceed","125 − 10 ≤ 120 → as old");
-eq(gate(150,null),"proceed","no position → old behaviour");
+eq(gate(120,null),"proceed","same region, no position → old behaviour exactly");
+eq(gate(150,f(140,10)),"defer","larger region, 140 ± 10 → held");
+eq(gate(150,f(145,30)),"defer","GPT #6: 145 ± 30 (only possibly inside) → held");
+eq(gate(150,f(105,10)),"proceed","105 + 10 ≤ 120 → solid proof → proceed");
+eq(gate(150,f(60,70)),"defer","inaccurate position → held");
+eq(gate(150,null),"defer","larger region, no position → held");
+const lfc=(fx,now=t0+5*60e3,win=60*60e3)=>C.legacyFixClass({fix:fx,eventAt:t0,now,windowMs:win,legacyRadius:120});
+eq(lfc(f(35,5,220e3)),"inside","35 ± 5 later → inside the old zone");
+eq(lfc(f(145,30,220e3)),"unclear","145 ± 30 → unclear, not proof");
+eq(lfc(f(400,20,60e3)),"outside","400 ± 20 → outside");
+eq(lfc(f(35,70,60e3)),"unusable","inaccurate → unusable");
+eq(lfc(f(35,5,-60e3)),"unusable","measured before the event → unusable");
+eq(lfc(f(35,5,20*60e3)),"unusable","in the future vs now → unusable");
+eq(lfc(f(35,5,20*60e3),t0+30*60e3,10*60e3),"too_late","after the window → too late");
 
 // --- zones by schedule ---
 {
@@ -116,6 +132,7 @@ eq([d.domain,d.assignment_ref,d.app_version],["cleaning","job-1","2.0.0"],"domai
   ok(/start_lat:null,start_lng:null/.test(r),"shift insert writes no phone coordinates");
   ok(/if\(!app\.version\)\{[\s\S]*?radius:RADIUS[\s\S]*?return NextResponse\.json\(\{regions\}\)/.test(r),"old app GET branch unchanged (regions, RADIUS)");
   ok(/if\(eid&&!resumed\)\{/.test(r),"a supplement never registers a second event");
+  ok(/\.eq\("decision",held\)/.test(r),"a held event is claimed by compare-and-set on its decision");
 }
 
 console.log(`GPS-1s core: ${n} checks passed (R/R+50, 118 m cases, new-timestamp confirmation, silence ≠ exit, modes + kill switch, legacy guard, zones ≤ 18, old = new distance checks, portable core)`);

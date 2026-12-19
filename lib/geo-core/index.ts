@@ -122,32 +122,53 @@ export function decideV2(event: "enter" | "exit", f: DistFix | null, at: number,
   return { zone, decision: "exit_unverified", reason: f ? "stale or inaccurate position — shift stays open" : "no position — shift stays open", firstSignalAt: null };
 }
 
-export type V2Confirm = "arrival_confirmed" | "departure_confirmed" | "wait_dwell" | "stale_second_fix" | "not_confirmed" | "needs_manual";
+export type V2Confirm = "arrival_confirmed" | "departure_confirmed" | "new_candidate" | "wait_dwell" | "stale_second_fix" | "not_confirmed" | "needs_manual";
+/** Results after which later positions change nothing; every other result stays open for the next measurement. */
+export const FINAL_CONFIRM: V2Confirm[] = ["arrival_confirmed", "departure_confirmed"];
 /** A later position for the same event. It must be a NEW measurement (strictly newer fixAt) —
- *  a cached or repeated position is never a second, independent confirmation. */
-export function confirmV2(p: { event: "enter" | "exit"; first: DistFix | null; next: DistFix | null; nextAt: number; prm: GeoParams }): { result: V2Confirm; reason: string } {
+ *  a cached or repeated position is never a second, independent confirmation.
+ *  Only a first signal that was itself plausible (inside / uncertain) can be confirmed: after a rejected or
+ *  unreliable first signal a good later one is a NEW candidate, never a confirmation of the old event. */
+export function confirmV2(p: { event: "enter" | "exit"; first: DistFix | null; firstZone: Zone | null; next: DistFix | null; nextAt: number; prm: GeoParams }): { result: V2Confirm; reason: string } {
   const { first, next, prm } = p;
   if (!next || next.fixAt == null) return { result: "needs_manual", reason: "no second position" };
   if (first?.fixAt != null && next.fixAt <= first.fixAt) return { result: "stale_second_fix", reason: "second position is not newer than the first" };
-  const z = zoneOf(next, next.fixAt, prm);   // freshness of the new position is judged on its own timestamp
+  if (next.fixAt > p.nextAt + 60_000) return { result: "needs_manual", reason: "second position time is in the future" };
+  const z = zoneOf(next, next.fixAt, prm);   // a queued measurement is judged at its own time
   if (z === "unknown") return { result: "needs_manual", reason: "second position not reliable" };
+  const plausible = p.event === "enter" ? p.firstZone === "in" || p.firstZone === "uncertain" : p.firstZone === "out" || p.firstZone === "uncertain";
   if (p.event === "enter") {
     if (z !== "in") return { result: "not_confirmed", reason: `second position ${z}` };
+    if (!plausible) return { result: "new_candidate", reason: `first signal was ${p.firstZone || "missing"}; this position starts a new candidate` };
     if (first?.fixAt != null && next.fixAt - first.fixAt < prm.dwellMinSec * 1000) return { result: "wait_dwell", reason: "inside, but sooner than the dwell time" };
     return { result: "arrival_confirmed", reason: "two reliable positions inside" };
   }
-  if (z === "out") return { result: "departure_confirmed", reason: "second reliable position outside" };
-  return { result: "not_confirmed", reason: `second position ${z}` };
+  if (z !== "out") return { result: "not_confirmed", reason: `second position ${z}` };
+  if (!plausible) return { result: "new_candidate", reason: `first signal was ${p.firstZone || "missing"}; this position starts a new candidate` };
+  return { result: "departure_confirmed", reason: "second reliable position outside" };
 }
 
 // ---------- old-app compatibility guard ----------
-/** While real hours follow the OLD rules, an arrival reported by the new app from beyond the old zone
- *  (possible when its iOS region is larger) must not open a real shift — the old app would not have fired there.
- *  "clearly outside" = distance − accuracy > old radius. Without a position the old behaviour applies unchanged. */
+/** While real hours follow the OLD rules, an arrival from the new app with a LARGER iOS region than the old one
+ *  opens a real shift only on solid proof of being inside the old zone: a reliable position with distance + accuracy ≤ old radius.
+ *  Anything else (no position, inaccurate, merely "possibly inside") is held. With the same region as the old app nothing changes. */
+export const LEGACY_FIX_MAX_ACC_M = 65;
 export function legacyEnterGate(p: { appRegionRadius: number; legacyRadius: number; fix: DistFix | null }): "proceed" | "defer" {
   if (p.appRegionRadius <= p.legacyRadius) return "proceed";   // same region as the old app → old behaviour exactly
-  if (!p.fix) return "proceed";
-  return p.fix.dist - p.fix.acc > p.legacyRadius ? "defer" : "proceed";
+  const f = p.fix;
+  return f && f.acc <= LEGACY_FIX_MAX_ACC_M && f.dist + f.acc <= p.legacyRadius ? "proceed" : "defer";
+}
+/** A later position for a held event, judged by the OLD zone: inside (dist + acc ≤ R_old) · outside (dist − acc > R_old) ·
+ *  unclear · or unusable (no time, inaccurate, from before the event, in the future, or after the window). */
+export type LegacyFix = "inside" | "outside" | "unclear" | "unusable" | "too_late";
+export function legacyFixClass(p: { fix: DistFix | null; eventAt: number; now: number; windowMs: number; legacyRadius: number }): LegacyFix {
+  const f = p.fix;
+  if (!f || f.fixAt == null || f.acc > LEGACY_FIX_MAX_ACC_M) return "unusable";
+  if (f.fixAt < p.eventAt - 10_000 || f.fixAt > p.now + 60_000) return "unusable";
+  if (f.fixAt > p.eventAt + p.windowMs) return "too_late";
+  if (f.dist + f.acc <= p.legacyRadius) return "inside";
+  if (f.dist - f.acc > p.legacyRadius) return "outside";
+  return "unclear";
 }
 
 // ---------- zones for a phone ----------
@@ -181,6 +202,6 @@ export function v2Diag(v: V2 | null, extra?: { app?: AppInfo; domain?: GeoDomain
   if (extra?.app?.version) o.app_version = extra.app.version;
   if (extra?.app?.firedAt != null) o.phone_fired_at = new Date(extra.app.firedAt).toISOString();
   if (extra?.domain) o.domain = extra.domain;
-  if (extra?.assignment) o.assignment_ref = extra.assignment.slice(0, 200);
+  if (extra?.assignment) o.assignment_ref = extra.assignment;
   return o;
 }

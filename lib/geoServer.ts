@@ -19,7 +19,7 @@ export async function geoSetup(userId:string,person:string|null,domain:GeoDomain
     const me=person?(rows as {domain?:unknown;person?:unknown;shadow_outer?:unknown}[]).find(r=>r.domain===domain&&r.person===person):undefined;
     shadowOuter=(me?.shadow_outer??dom?.shadow_outer)===true;
   }catch{readOk=false}
-  const mode=resolveMode({rows,domain,person,envOverride:env,fallback:readOk?"shadow":"off"});
+  const mode=readOk?resolveMode({rows,domain,person,envOverride:env,fallback:"shadow"}):"off";
   return {mode,params:paramsFor(domain),shadowOuter,domain};
 }
 
@@ -28,3 +28,4 @@ export async function writeV2(token:string,eid:string,fields:Record<string,strin
   if(!Object.keys(fields).length)return;
   try{await supabaseAdmin.from("worker_geo_events").update(fields).eq("token",token).eq("eid",eid)}catch{}
 }
+

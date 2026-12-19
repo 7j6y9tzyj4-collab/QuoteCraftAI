@@ -22,6 +22,7 @@ class Q{
   not(c:string,_o:string,_v:any){this.f.push(r=>r[c]!=null);return this}
   gte(c:string,v:any){this.f.push(r=>r[c]!=null&&String(r[c])>=String(v));return this}
   lte(c:string,v:any){this.f.push(r=>r[c]!=null&&String(r[c])<=String(v));return this}
+  gt(c:string,v:any){this.f.push(r=>r[c]!=null&&String(r[c])>String(v));return this}
   lt(c:string,v:any){this.f.push(r=>r[c]!=null&&String(r[c])<String(v));return this}
   order(c:string,o:{ascending:boolean}){this.ord={c,asc:o.ascending};return this}
   limit(n:number){this.lim=n;return this}

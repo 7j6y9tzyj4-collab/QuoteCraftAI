@@ -22,6 +22,10 @@ export async function GET(req:NextRequest){
       const {data:link}=await supabaseAdmin.from("worker_links").select("token,expo_token").eq("token",s.token).maybeSingle();
       const title=await statementTitle(s.user_id,s.sid);
       const h=(Date.now()-new Date(s.start_at).getTime())/3600e3;
+      // GPS 2.0 (new app): a departure signal that is still waiting for its position, or was left for a check
+      let held="";
+      try{const {data:ev}=await supabaseAdmin.from("worker_geo_events").select("at,decision,assignment_ref").eq("token",s.token).in("decision",["exit_awaiting_fix","exit_needs_review"]).gte("at",s.start_at).order("at",{ascending:false}).limit(20);
+        const e=(ev||[]).find((row:{assignment_ref?:string|null})=>row.assignment_ref?.split(",").includes(s.sid));if(e?.at)held=` Телефон надіслав «пішов» о ${tm(e.at)} без підтвердженої позиції — перевір.`}catch{}
       const url=`/?screen=pay&sid=${encodeURIComponent(s.sid)}`;
       if(h>STALE_H){
         await supabaseAdmin.from("worker_shifts").update({end_at:new Date().toISOString(),hours:0}).eq("id",s.id).is("end_at",null);
@@ -30,7 +34,7 @@ export async function GET(req:NextRequest){
         closed++;
       }else{
         await sendWorkerPush((link as any)?.expo_token,{title:"⏰ Зміна ще йде",body:`Почав о ${tm(s.start_at)}${title?` · ${title}`:""}. Якщо вже не на роботі — натисни «Закінчив роботу».`,url:`/w/${s.token}`});
-        await sendPush(s.user_id,{title:`👷 ${s.worker}${title?` · ${title}`:""}`,body:`⏰ Зміна ще йде з ${tm(s.start_at)} (${Math.round(h*10)/10} год). Нагадав йому закрити.`,url,tag:`open-${s.id}`});
+        await sendPush(s.user_id,{title:`👷 ${s.worker}${title?` · ${title}`:""}`,body:`⏰ Зміна ще йде з ${tm(s.start_at)} (${Math.round(h*10)/10} год). Нагадав йому закрити.${held}`,url,tag:`open-${s.id}`});
         reminded++;
       }
     }catch{/* одна зміна не ламає решту */}

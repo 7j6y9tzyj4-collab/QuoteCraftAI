@@ -118,12 +118,12 @@ for(const [m,acc] of [[40,10],[118,10],[140,30],[400,60]]){
   // a supplement with a position that is NOT newer does nothing
   let s=await post({event:"enter",eid:e.eid,supplement:true,dist:50,acc:10,fixAt:T0,appVersion:"2.0.0"});
   eq([s.j.supplemented,shifts().length],[true,0],"same timestamp → not a new measurement, no shift");
-  eq(evRow(e.eid).confirm_v2,"stale_second_fix","stale second fix recorded");
-  // a newer position inside the old zone → the held arrival goes through once, at the original event time
+  eq(evRow(e.eid).confirm_v2,"stale_second_fix","stale second fix recorded (diagnostics)");
+  // a newer position inside the old zone → the held arrival goes through once, at the first proven inside measurement
   s=await post({event:"enter",eid:e.eid,supplement:true,dist:50,acc:10,fixAt:T0+4*60e3,appVersion:"2.0.0"});
   eq(s.j.started,true,"newer position inside the old zone → real shift");
-  eq(shifts()[0].start_at,iso(T0),"…starting at the original arrival time");
-  eq(evRow(e.eid).decision,"deferred_resumed_started","outcome recorded on the event");
+  eq(shifts()[0].start_at,iso(T0+4*60e3),"…no credit before the in-zone measurement");
+  eq(evRow(e.eid).decision,"deferred_outside_legacy_resolved_started","outcome recorded on the event");
   s=await post({event:"enter",eid:e.eid,supplement:true,dist:40,acc:10,fixAt:T0+6*60e3,appVersion:"2.0.0"});
   eq([s.j.supplemented,shifts().length],[true,1],"a repeated supplement never makes a second shift");
   // supplement for an event not received yet → the phone keeps it
@@ -158,7 +158,7 @@ for(const [m,acc] of [[40,10],[118,10],[140,30],[400,60]]){
   eq(M.db.t.worker_inbox.length,1,"one hours record");
 }
 {
-  // exit with no position: real path as before; new logic marks it unverified (silence never confirms a departure)
+  // exit with no position: real shift stays open; new logic marks it unverified (silence never confirms a departure)
   world();await post(oldEnter(30,10,T0));
   const ex={event:"exit",eid:eid(),at:iso(T0+2*3600e3),appVersion:"2.0.0"};
   await post(ex);
@@ -191,11 +191,186 @@ for(const [m,acc] of [[40,10],[118,10],[140,30],[400,60]]){
   eq([shifts().length,rs.filter(r=>r.j.started).length],[1,1],"concurrent supplements → one shift");
 }
 
+// ---------- GPT review of 793385065c: regressions ----------
+const sup=(e,extra)=>post({event:e.event,id:e.id??SID,eid:e.eid,supplement:true,appVersion:"2.0.0",...extra});
+const OUTER=[{domain:"renovation",gps_mode:"shadow",shadow_outer:true}];
+{
+  // #1 premature close: new app exit WITHOUT a position, then its position 20 m from the house → the shift must stay open
+  world();await post(oldEnter(30,10,T0));
+  const xAt=T0+3600e3;const ex={event:"exit",eid:eid(),at:iso(xAt),live:true,appVersion:"2.0.0"};
+  const r=await post(ex);
+  eq([r.j.awaiting,shifts()[0].end_at??null],[true,null],"#1 exit without a position → held, shift still open");
+  eq(evRow(ex.eid).decision,"exit_awaiting_fix","#1 held state recorded");
+  const s1=await sup(ex,{dist:20,acc:5,fixAt:xAt+1000});
+  eq([s1.j.ignored,shifts()[0].end_at??null,M.db.t.worker_inbox.length],["exit while the phone is inside the site zone",null,0],"#1 position 20 ± 5 m → no close, no hours");
+  eq(evRow(ex.eid).decision_v2,"stay_inside","#1 new logic: the position became the event's first signal (inside)");
+  const s2=await sup(ex,{dist:900,acc:10,fixAt:xAt+5000});
+  eq([shifts()[0].end_at??null],[null],"#1 a later outside position does not re-open the resolved exit");
+}
+{
+  // #1b held exit resolved by an outside position → closes at the ORIGINAL exit time, once
+  world();await post(oldEnter(30,10,T0));
+  const xAt=T0+3*3600e3;const ex={event:"exit",eid:eid(),at:iso(xAt),appVersion:"2.0.0"};
+  await post(ex);
+  const a=await sup(ex,{dist:600,acc:10,fixAt:xAt+4000});
+  eq([a.j.hours,shifts()[0].end_at],[3,iso(xAt)],"#1b outside position → closed at the exit time (3 h)");
+  const b=await sup(ex,{dist:700,acc:10,fixAt:xAt+9000});
+  eq([b.j.supplemented,M.db.t.worker_inbox.length],[true,1],"#1b repeated supplement (lost reply / re-delivery) → no second hours record");
+  eq(evRow(ex.eid).decision,"exit_awaiting_fix_resolved_closed","#1b outcome recorded");
+}
+{
+  // #1c held exit, unclear position, then nothing within 10 min → owner check, shift open
+  world();await post(oldEnter(30,10,T0));
+  const xAt=T0+2*3600e3;const ex={event:"exit",eid:eid(),at:iso(xAt),appVersion:"2.0.0"};
+  await post(ex);
+  await sup(ex,{dist:130,acc:20,fixAt:xAt+3000});
+  eq([shifts()[0].end_at??null,evRow(ex.eid).decision],[null,"exit_awaiting_fix"],"#1c unclear position → still held");
+  const late=await sup(ex,{dist:900,acc:10,fixAt:xAt+20*60e3});
+  eq([late.j.review,shifts()[0].end_at??null,evRow(ex.eid).decision],[true,null,"exit_needs_review"],"#1c position after the 10-min window → owner check, not a close");
+}
+{
+  // #1d returned before the exit position arrived → shift stays open
+  world();await post(oldEnter(30,10,T0));
+  const xAt=T0+2*3600e3;const ex={event:"exit",eid:eid(),at:iso(xAt),appVersion:"2.0.0"};
+  await post(ex);
+  await post(newEnter(40,10,xAt+3*60e3));
+  const r=await sup(ex,{dist:500,acc:10,fixAt:xAt+2000});
+  eq([r.j.ignored,shifts()[0].end_at??null],["returned before the exit was confirmed",null],"#1d came back → exit not applied");
+}
+{
+  // #1e old app: exit with no position still closes as before (compatibility)
+  world();await post(oldEnter(30,10,T0));
+  const r=await post({event:"exit",eid:eid(),at:iso(T0+3600e3)});
+  eq(r.j.hours,1,"#1e old app exit without a position → unchanged old behaviour");
+}
+{
+  // #1f enter without a position with the larger region → held, not opened
+  world({settings:OUTER});
+  const e={event:"enter",eid:eid(),at:iso(T0),appVersion:"2.0.0"};
+  const r=await post(e);
+  eq([r.j.awaiting,shifts().length],[true,0],"#1f enter without a position, larger region → held");
+  const s1=await sup(e,{dist:30,acc:5,fixAt:T0+60e3});
+  eq([s1.j.started,shifts()[0].start_at],[true,iso(T0+60e3)],"#1f starts at the first inside fix");
+}
+{
+  // #2 supplement claiming another project → refused, nothing opened
+  world({settings:OUTER,projects:2});
+  const e=newEnter(145,5,T0);await post(e);
+  const r=await post({event:"enter",id:"sid-1",eid:e.eid,supplement:true,dist:35,acc:5,fixAt:T0+220e3,appVersion:"2.0.0"});
+  eq([r.status,r.j.error,shifts().length],[409,"event identity mismatch",0],"#2 different project on the same eid → refused");
+  const r2=await post({event:"exit",eid:e.eid,supplement:true,dist:35,acc:5,fixAt:T0+220e3,appVersion:"2.0.0"});
+  eq([r2.status,shifts().length],[409,0],"#2 different event type on the same eid → refused");
+  const r3=await sup(e,{dist:35,acc:5,fixAt:T0+220e3});
+  eq([r3.j.started,shifts()[0].sid],[true,SID],"#2 correct supplement → shift on the ORIGINAL project");
+}
+{
+  // #3 interim results do not block the next good measurement
+  world();
+  const e=newEnter(40,10,T0);await post(e);
+  await sup(e,{dist:35,acc:10,fixAt:T0+10e3});
+  eq(evRow(e.eid).confirm_v2,"wait_dwell","#3 10 s later → wait_dwell");
+  await sup(e,{dist:35,acc:10,fixAt:T0+240e3});
+  eq(evRow(e.eid).confirm_v2,"arrival_confirmed","#3 240 s later → arrival_confirmed (no longer stuck)");
+  await sup(e,{dist:500,acc:10,fixAt:T0+400e3});
+  eq(evRow(e.eid).confirm_v2,"arrival_confirmed","#3 final result is not overwritten");
+}
+{
+  // #4 a rejected first signal is never "confirmed"
+  world();
+  const e=newEnter(500,5,T0);await post(e);
+  eq(evRow(e.eid).decision_v2,"ignore_outside","#4 first 500 m → ignore_outside");
+  await sup(e,{dist:20,acc:5,fixAt:T0+230e3});
+  eq(evRow(e.eid).confirm_v2,"new_candidate","#4 later 20 m → new candidate, not arrival_confirmed");
+}
+{
+  // #5 kill switch between the event and its position → no automatic opening, left for a check
+  world({settings:OUTER});
+  const e=newEnter(145,5,T0);await post(e);
+  process.env.GEO_V2_MODE="off";
+  const r=await sup(e,{dist:35,acc:5,fixAt:T0+220e3});
+  delete process.env.GEO_V2_MODE;
+  eq([r.j.review,shifts().length,evRow(e.eid).decision],[true,0,"enter_needs_review"],"#5 new logic switched off → no shift, owner check");
+  const again=await sup(e,{dist:30,acc:5,fixAt:T0+300e3});
+  eq([again.j.supplemented,shifts().length],[true,0],"#5 switching back on later does not resurrect it");
+}
+{
+  // #6 an only-possibly-inside position never resolves a held arrival
+  world({settings:OUTER});
+  const e=newEnter(145,5,T0);await post(e);
+  const r=await sup(e,{dist:145,acc:30,fixAt:T0+220e3});
+  eq([r.j.supplemented,shifts().length],[true,0],"#6 145 ± 30 → not proof, still held");
+  const r2=await sup(e,{dist:118,acc:10,fixAt:T0+300e3});
+  eq([r2.j.supplemented,shifts().length],[true,0],"#6 118 ± 10 = 128 > 120 → still held");
+  const r3=await sup(e,{dist:100,acc:10,fixAt:T0+360e3});
+  eq([r3.j.started,shifts().length],[true,1],"#6 100 ± 10 → proof → opened");
+}
+{
+  // pending primary event → supplement waits
+  world({settings:OUTER});
+  const e=newEnter(145,5,T0);await post(e);
+  evRow(e.eid).status="pending";
+  const r=await sup(e,{dist:35,acc:5,fixAt:T0+220e3});
+  eq([r.status,shifts().length],[409,0],"supplement while the event is still pending → 409, retried");
+}
+{
+  // late supplement after another shift opened elsewhere → no second shift, no closing of the newer one
+  world({settings:OUTER,projects:2});
+  const e=newEnter(145,5,T0);await post(e);
+  await post({...newEnter(30,5,T0+30*60e3),id:"sid-1"});
+  const r=await sup(e,{dist:35,acc:5,fixAt:T0+40*60e3});
+  eq([shifts().length,shifts().filter(x=>x.end_at==null).length,shifts().find(x=>x.end_at==null).sid],[1,1,"sid-1"],"late supplement → the newer shift elsewhere is untouched");
+  ok(/ignored|ok/.test(JSON.stringify(r.j)),"late supplement answered");
+}
+{
+  // The default 120 m region also uses two-step delivery.
+  world();
+  const e={event:"enter",eid:eid(),at:iso(T0),appVersion:"2.0.0"};
+  const r=await post(e);
+  eq([r.j.awaiting,shifts().length],[true,0],"default radius: no fix, no shift");
+  await sup(e,{dist:500,acc:5,fixAt:T0+2000});
+  eq(shifts().length,0,"default radius: outside supplement does not open a shift");
+}
+for(const migrated of [false,true]){
+  world({migrated});
+  process.env.GEO_V2_MODE=migrated?"off":"shadow";
+  const enter={event:"enter",eid:eid(),at:iso(T0),appVersion:"2.0.0"};
+  const r=await post(enter);
+  eq([r.j.review,shifts().length],[true,0],"off: no unverified arrival");
+  await post(oldEnter(30,10,T0));
+  const x=await post({event:"exit",eid:eid(),at:iso(T0+3600e3),appVersion:"2.0.0"});
+  eq([x.j.review,shifts()[0].end_at??null,M.db.t.worker_inbox.length],[true,null,0],"off: no unverified departure");
+}
+{
+  world({settings:OUTER});
+  const e=newEnter(500,5,T0);await post(e);
+  const r=await sup(e,{dist:20,acc:5,fixAt:T0+40*60e3});
+  eq([r.j.review,shifts().length],[true,0],"a position 40 minutes later cannot backdate an arrival");
+}
+{
+  world({settings:OUTER,projects:2});
+  const e=newEnter(145,5,T0);await post(e);
+  await post({...newEnter(30,5,T0+60e3),id:"sid-1"});
+  const r=await sup(e,{dist:20,acc:5,fixAt:T0+3*60e3});
+  eq([r.j.review,shifts().length,shifts()[0].end_at??null],[true,1,null],"an intervening visit cannot be closed by a delayed arrival");
+}
+for(const fix of [{acc:120,fixAt:T0},{acc:5,fixAt:T0-121000}]){
+  world();
+  const r=await post(newEnter(20,5,T0,fix));
+  eq([r.j.awaiting,shifts().length],[true,0],"poor or stale primary fix is held");
+}
+{
+  // concurrent supplements on a held exit → closed once
+  world();await post(oldEnter(30,10,T0));
+  const xAt=T0+3*3600e3;const ex={event:"exit",eid:eid(),at:iso(xAt),appVersion:"2.0.0"};await post(ex);
+  await Promise.all([sup(ex,{dist:600,acc:10,fixAt:xAt+3000}),sup(ex,{dist:650,acc:10,fixAt:xAt+4000})]);
+  eq(M.db.t.worker_inbox.length,1,"concurrent supplements on a held exit → one hours record");
+}
+
 // ---------- 9. live row → real decisions still by the old rules in this version ----------
 {
   world({settings:[{domain:"renovation",gps_mode:"live"}]});
   const e=newEnter(118,30,T0);const r=await post(e);
-  eq(r.j.started,true,"live requested: real decision is still the old one");
+  eq([r.j.deferred,shifts().length,evRow(e.eid).decision],[true,0,"deferred_outside_legacy"],"live requested: uncertain 118 ± 30 m is held, no real shift");
   ok(/live not enabled/.test(evRow(e.eid).reason_v2),"…and that is recorded");
 }
 
