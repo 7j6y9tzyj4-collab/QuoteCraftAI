@@ -98,7 +98,7 @@ function whiteBox(img:HTMLImageElement):Box|null{
   return b.w*b.h>0.9||b.w<0.03||b.h<0.1?null:b;
 }
 
-export async function aiReceiptPhoto(src:string,maxSide=2048,limit=740000):Promise<{dataUrl:string;strips:number}>{
+export async function aiReceiptPhoto(src:string,maxSide=2048,limit=740000):Promise<{dataUrl:string;strips:number;dbg?:string}>{
   const img=await loadImage(src);
   const W=img.naturalWidth,H=img.naturalHeight,lb=localBox(img),box=whiteBox(img)||(lb&&lb.w*lb.h<0.9?lb:null);
   const ok=box&&box.w>0.05&&box.h>0.1&&box.x>=0&&box.y>=0&&box.x<1&&box.y<1;
@@ -130,5 +130,6 @@ export async function aiReceiptPhoto(src:string,maxSide=2048,limit=740000):Promi
   let q=0.85,dataUrl=c.toDataURL("image/jpeg",q);
   while(dataUrl.length>limit&&q>0.45){q-=0.1;dataUrl=c.toDataURL("image/jpeg",q)}
   if(dataUrl.length>limit)throw new Error("Фото чека завелике — сфотографуйте ближче.");
-  return {dataUrl,strips:k>1?k:0};
+  // size facts only (no content), for the server log
+  return {dataUrl,strips:k>1?k:0,dbg:`src=${W}x${H},box=${box?(box===lb?"edge":"white"):"none"},crop=${Math.round(cw)}x${Math.round(ch)},out=${c.width}x${c.height},q=${q.toFixed(2)}`};
 }

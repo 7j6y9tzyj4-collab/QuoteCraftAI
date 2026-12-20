@@ -56,9 +56,12 @@ import {merge3} from "@/lib/merge3";
 import {buildStatementPdf,statementFileName,buildReceiptsPdf,receiptsFileName,type ReceiptPhoto} from "@/lib/statementPdf";
 import {scanReceipt,shrinkImage,dataUrlToBlob,blobToDataUrl,imageSize,aiReceiptPhoto} from "@/lib/receiptImage";
 /** the AI's copy of a receipt photo: from the original file; if that fails, from the shrunk copy */
-async function aiPhotoOf(f:File,fallback:string):Promise<{dataUrl:string;strips:number}>{
+async function aiPhotoOf(f:File,fallback:string):Promise<{dataUrl:string;strips:number;dbg?:string}>{
   const u=URL.createObjectURL(f);
-  try{return await aiReceiptPhoto(u)}catch{try{return await aiReceiptPhoto(fallback)}catch{return {dataUrl:fallback,strips:0}}}finally{URL.revokeObjectURL(u)}
+  const why=(e:unknown)=>String(e instanceof Error?e.message:e).replace(/[^\w.]/g,"").slice(0,30);
+  try{return await aiReceiptPhoto(u)}
+  catch(e1){try{const r=await aiReceiptPhoto(fallback);return {...r,dbg:"orig-failed:"+why(e1)+"|"+(r.dbg||"")}}catch(e2){return {dataUrl:fallback,strips:0,dbg:"both-failed:"+why(e1)+"|"+why(e2)}}}
+  finally{URL.revokeObjectURL(u)}
 }
 
 // Розрахунок з клієнтом: робота + чеки на матеріали − оплати = залишок, PDF для клієнта.
@@ -561,7 +564,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
        const clean=screenshot||isPdf(f); // скріншот / PDF — вже «чисті», не обрізаємо
        // a photo goes to the AI cropped to the paper at full resolution (a long receipt: in strips), not the shrunk whole photo
        const ai=clean?{dataUrl:p.dataUrl,strips:0}:await aiPhotoOf(f,p.dataUrl);
-       const res=await fetch("/api/parse-receipt",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({photo:ai.dataUrl,strips:ai.strips})});
+       const res=await fetch("/api/parse-receipt",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({photo:ai.dataUrl,strips:ai.strips,dbg:(ai as {dbg?:string}).dbg||""})});
        const d=await res.json();
        if(ai.strips)d.box=null;   // the AI's box is of the strips, not of the photo
        if(!res.ok)throw new Error(d?.error||"AI error");
@@ -758,7 +761,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
    patchDraft(key,{status:"reading"});
    try{
      const ai=d.fromPdf?{dataUrl:d.dataUrl,strips:0}:await aiPhotoOf(d.file,d.dataUrl);
-     const res=await fetch("/api/parse-receipt",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({photo:ai.dataUrl,strips:ai.strips})});
+     const res=await fetch("/api/parse-receipt",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({photo:ai.dataUrl,strips:ai.strips,dbg:(ai as {dbg?:string}).dbg||""})});
      const j=await res.json();
      if(ai.strips)j.box=null;
      if(!res.ok)throw new Error(j?.error||"AI error");
