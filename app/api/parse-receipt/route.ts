@@ -4,6 +4,7 @@ import {aiGuard} from "@/lib/aiGuard";
 import {NextRequest,NextResponse} from "next/server";
 
 export const runtime="nodejs";
+export const maxDuration=60;
 
 // Фото чека (Home Depot, Menards, Floor & Decor…) → дата, магазин, короткий перелік, сума з податком.
 export async function POST(request:NextRequest){
@@ -17,7 +18,8 @@ export async function POST(request:NextRequest){
     if(photo.length>750000||!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(photo)){
       return NextResponse.json({error:"Додай фото чека JPEG, PNG або WebP."},{status:400});
     }
-    return NextResponse.json(await parseReceiptAI(photo));
+    const strips=Math.max(0,Math.min(4,Math.floor(Number(body?.strips)||0)));
+    return NextResponse.json(await parseReceiptAI(photo,strips));
   }catch(error){
     console.error(redact(error instanceof Error?error.message:error));
     return NextResponse.json({error:error instanceof Error?error.message:"Unknown server error"},{status:500});
