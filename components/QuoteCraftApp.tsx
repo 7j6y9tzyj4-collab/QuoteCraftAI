@@ -411,6 +411,10 @@ export default function QuoteCraftApp(){
    return repeatCrew(s?.crew||[],currentRate)},[payStatements]);
  const ecAll=useMemo(()=>ecDeferred.items.length?[...estimateChecks(ecDeferred,{saved:calcSaved,prices,statements:payStatements}),
    ...laborPlanChecks({...ecDeferred,hoursPlan:calcHoursPlan},{prefs:laborPrefs,finished})]:[],[ecDeferred,calcSaved,prices,payStatements,calcHoursPlan,laborPrefs,finished]);
+ // topics the program's checks already raised, for the AI review (names only, no numbers; money checks are not sent)
+ const reviewChecked=useMemo(()=>{const nm=(id:string)=>calcItems.find(i=>i.id===id)?.name||"";
+   return ecAll.map(f=>{const n=String(f.v?.name||nm(f.lineId)||"");
+     return f.code==="duplicate-line"?"duplicate: "+nm(f.lineId):f.code==="companion-missing"?"possibly missing: "+n:f.code==="qty-unusual"?"unusual quantity: "+n:f.code==="unit-mismatch"?"unit mismatch: "+nm(f.lineId):""}).filter(t=>t&&!/:\s*$/.test(t))},[ecAll,calcItems]);
  // memory per saved estimate; an unsaved draft keeps it in memory only and hands it over when first saved
  const ecKey=calcSavedId||null;
  const [ecMemo,setEcMemo]=useState<CheckMemo>({dismissed:{},seen:{}});
@@ -2115,7 +2119,7 @@ export default function QuoteCraftApp(){
  const onSiteEl=user?<OnSiteCard names={sid=>{const s=payStatements.find(x=>x.id===sid);return s?`${s.client||""}${s.project?` — ${s.project}`:""}`:""}}
      onLog={p=>{(window as unknown as {__qcPendingHours?:unknown}).__qcPendingHours=p;setPayOpenTab("crew");setPayOpenFlash(null);setPayOpenId(p.sid);setScreen("pay");setTimeout(()=>window.dispatchEvent(new Event("qc-log-hours")),300)}}/>:null;
  // one CalcEditBox instance: in the page for the classic layouts, inside the AI window for the Apple layout
- const calcEditEl=<CalcEditBox checkTick={reviewTick} items={calcItems} tasks={calcTasks} loc={calcLocationMultiplier} includeFinish={calcIncludeFinish} project={calcProject} discountType={calcDiscountType} discountValue={calcDiscountValue} depositPct={calcDepositPct} notes={calcNotes} measurements={calcMeasurementNotes} applyTask={applyCalcTask}
+ const calcEditEl=<CalcEditBox client={calcClient} checked={reviewChecked} checkTick={reviewTick} items={calcItems} tasks={calcTasks} loc={calcLocationMultiplier} includeFinish={calcIncludeFinish} project={calcProject} discountType={calcDiscountType} discountValue={calcDiscountValue} depositPct={calcDepositPct} notes={calcNotes} measurements={calcMeasurementNotes} applyTask={applyCalcTask}
       onChange={x=>{setCalcItems(x.items);setCalcDiscountType(x.discountType);setCalcDiscountValue(x.discountValue);setCalcDepositPct(x.depositPct);setCalcNotes(x.notes)}}/>;
  const calcHints=(calcMeasurementNotes?1:0)+(calcMinShort>0?1:0)+(calcTime&&calcItems.length>0?1:0)+ecSplit.shown.filter(f=>f.kind!=="no-data").length+piHere.length;
  const calcRow=(k:string,order:number,icon:React.ReactNode,bg:string,title:string,sub?:string)=><div className={"qmh noPrint qmSecRow qmO"+order} data-open={calcSec===k||undefined}><div className="qm2-list"><Row icon={icon} iconBg={bg} title={title} sub={sub} onClick={()=>setCalcSec(calcSec===k?null:k)}/></div></div>;

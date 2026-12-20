@@ -9,10 +9,15 @@ type Op={op:string;i:number|null;quantity:number|null;labor_per_unit:number|null
   stated_price:number|null;stated_price_type:"unit"|"total"|null;discount_type:"percent"|"amount"|null;value:number|null;scope:"labor"|"total"|null;text:string|null};
 type Snap={items:CalcItem[];discountType:"percent"|"amount";discountValue:number;depositPct:number;notes:string};
 
+/** the kind of an AI remark (older answers without one show as a reminder) */
+const AI_KIND:Record<string,string>={missing_scope:"пропущена робота",quantity_mismatch:"кількості",sequence:"порядок робіт",reminder:"нагадування"};
+
 const r4=(n:number)=>Math.round(n*10000)/10000;
 const dm=(li:CalcItem)=>(li.difficultyMultipliers&&li.difficultyMultipliers[li.difficulty])||1;
 
-export default function CalcEditBox({items,tasks,loc,includeFinish,project,discountType,discountValue,depositPct,notes,measurements,applyTask,onChange,checkTick=0}:{
+export default function CalcEditBox({items,tasks,loc,includeFinish,project,client="",checked=[],discountType,discountValue,depositPct,notes,measurements,applyTask,onChange,checkTick=0}:{
+  /** the client's name: the server removes it from what the AI reads */ client?:string;
+  /** topics the program's own checks already raised (no numbers), so the AI does not repeat them */ checked?:string[];
   /** when this number goes up, the review («Перевірити естімейт») starts — the same as pressing its button */ checkTick?:number;
   items:CalcItem[];tasks:CalcTask[];loc:number;includeFinish:boolean;project:string;measurements?:string;
   discountType:"percent"|"amount";discountValue:number;depositPct:number;notes:string;
@@ -24,7 +29,7 @@ export default function CalcEditBox({items,tasks,loc,includeFinish,project,disco
   const [msg,setMsg]=useState("");
   const [learned,setLearned]=useState<{id:string;text:string;count:number}|null>(null);
   const [undo,setUndo]=useState<Snap|null>(null);
-  const [review,setReview]=useState<{level:string;text:string;fix:string;done?:boolean}[]|null>(null);
+  const [review,setReview]=useState<{kind?:string;level:string;line?:string;text:string;fix:string;done?:boolean}[]|null>(null);
   const rec=useRef<MediaRecorder|null>(null);const chunks=useRef<Blob[]>([]);
   const L=Number(loc)||1;
 
@@ -108,9 +113,9 @@ export default function CalcEditBox({items,tasks,loc,includeFinish,project,disco
   async function check(){
     setBusy("rv");setMsg("");setReview(null);
     try{
-      const lines=items.map(li=>{const c=computeCalcLine(li,L,includeFinish);return {name:li.name,qty:Number(li.quantity)||0,unit:li.unit,difficulty:li.difficulty,labor:Math.round(c.labor),materials:Math.round(c.materials+c.supplies),finish:Math.round(c.finish),total:Math.round(c.lineTotal),optional:!!li.optional,note:li.note||"",customerSupplies:!!li.finishOwn&&!Number(li.finishRate)}});
-      const t=computeCalcTotals(items.filter(i=>!i.optional),L,includeFinish);
-      const r=await fetch("/api/calc-review",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({lang:document.documentElement.lang,project,lines,notes,measurements:measurements||"",totals:{labor:Math.round(t.labor),total:Math.round(t.lineTotal)}})});
+      // scope only: no prices, line sums or totals go to the AI (money is checked by the program from the owner's history)
+      const lines=items.map(li=>({name:li.name,qty:Number(li.quantity)||0,unit:li.unit,difficulty:li.difficulty,optional:!!li.optional,note:li.note||"",customerSupplies:!!li.finishOwn&&!Number(li.finishRate)}));
+      const r=await fetch("/api/calc-review",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({lang:document.documentElement.lang,project,client,lines,notes,measurements:measurements||"",alreadyChecked:checked.slice(0,30)})});
       const j=await r.json();if(!r.ok)throw new Error(j?.error||"AI error");
       setReview(j.items||[]);
     }catch(e){setMsg(e instanceof Error?e.message:String(e))}finally{setBusy("")}
@@ -155,7 +160,7 @@ export default function CalcEditBox({items,tasks,loc,includeFinish,project,disco
       {!review.length&&<p style={{fontSize:14,color:"#067647",margin:0}}>✓ Явних пропусків не знайшов.</p>}
       {review.map((r,k)=><div key={k} style={{display:"flex",gap:8,alignItems:"flex-start",padding:"8px 0",borderTop:"1px solid #dbe4ff",opacity:r.done?.5:1}}>
         <span>{r.level==="high"?"⚠️":"💡"}</span>
-        <span style={{flex:1,fontSize:14}}>{r.text}</span>
+        <span style={{flex:1,fontSize:14}}><small style={{display:"block",fontSize:12,color:"#667085"}}>Думка AI · {AI_KIND[r.kind||"reminder"]||AI_KIND.reminder}{r.line?" · "+r.line:""}</small>{r.text}</span>
         {r.fix&&!r.done&&<button className="secondary" disabled={!!busy} onClick={async()=>{setReview(v=>v&&v.map((x,i)=>i===k?{...x,done:true}:x));await run(r.fix)}} style={{padding:"6px 10px",fontSize:13,whiteSpace:"nowrap"}} title={r.fix}>＋ Додати</button>}
         {r.done&&<span style={{fontSize:13,color:"#067647"}}>✓</span>}
       </div>)}
