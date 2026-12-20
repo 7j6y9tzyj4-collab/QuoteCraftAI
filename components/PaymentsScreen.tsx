@@ -45,7 +45,7 @@ import MaterialsCompare from "@/components/MaterialsCompare";
 import ReviewAsk from "@/components/ReviewAsk";
 import SignoffBox from "@/components/SignoffBox";
 import StatementPhotos from "@/components/StatementPhotos";
-import {CoverThumb,ProjectHero,thumbPathOf,useSignedUrls} from "@/components/ProjectCover";
+import {CoverThumb,ProjectHero,thumbPathOf,useSignedUrls,surveySources} from "@/components/ProjectCover";
 import YearReport from "@/components/YearReport";
 import MonthReceiptsButton from "@/components/MonthReceiptsButton";
 import StoreImport from "@/components/StoreImport";
@@ -1298,7 +1298,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
        <h1 className="qm2-large" style={{fontSize:30}}>{title}</h1>
        <div className="qm2-sub">{cur.client||"Без імені"}{c?.address?` · ${c.address}`:""}</div>
        <div className="qm2-space"/>
-       {user&&<ProjectHero s={cur} update={update} onMsg={setMsg}/>}
+       {user&&<ProjectHero s={cur} update={update} onMsg={setMsg} extra={surveySources(findClient(clientBook,cur.client,cur.clientId))}/>}
        <section className="qm2-fin" aria-label="Мій заробіток на проєкті">
          <div className="qm2-fin-label">Мій заробіток на проєкті</div>
          <div className="qm2-fin-big" style={p.low?{color:"#FF6961"}:undefined}>{money(p.profit)}</div>
