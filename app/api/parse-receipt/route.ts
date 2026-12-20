@@ -19,7 +19,8 @@ export async function POST(request:NextRequest){
       return NextResponse.json({error:"Додай фото чека JPEG, PNG або WebP."},{status:400});
     }
     const strips=Math.max(0,Math.min(4,Math.floor(Number(body?.strips)||0)));
-    return NextResponse.json(await parseReceiptAI(photo,strips));
+    const dbg=String(body?.dbg||"").replace(/[^\w:.,=|-]/g,"").slice(0,120);
+    return NextResponse.json(await parseReceiptAI(photo,strips,dbg));
   }catch(error){
     console.error(redact(error instanceof Error?error.message:error));
     return NextResponse.json({error:error instanceof Error?error.message:"Unknown server error"},{status:500});
