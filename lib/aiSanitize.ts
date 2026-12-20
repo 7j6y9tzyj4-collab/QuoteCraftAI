@@ -4,7 +4,7 @@
 const PHONE=/(?:\+?1[\s.-]?)?\(?\b\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}\b/g;
 const EMAIL=/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
 // $1,200 · $ 85.50 · 1200 dollars · 1 200 дол. · 300 usd · 1.2k$
-const MONEY=/\$\s?\d+(?:,\d{3})*(?:\.\d+)?(?:\s?[kK]\b)?|\b\d+(?:[,\s]\d{3})*(?:\.\d+)?\s?[kK]?\s?(?:\$|usd\b|dollars?\b|bucks\b|дол(?:\.|ар\p{L}*)?|баксів|бакс\p{L}*)/giu;
+const MONEY=/\$\s?\d+(?:,\d{3})*(?:\.\d+)?(?:\s?[kK]\b)?(?:\s?[–—-]\s?\$?\d+(?:,\d{3})*(?:\.\d+)?(?:\s?[kK]\b)?)?|\b\d+(?:[,\s]\d{3})*(?:\.\d+)?\s?[kK]?\s?(?:\$|usd\b|dollars?\b|bucks\b|дол(?:\.|ар\p{L}*)?|баксів|бакс\p{L}*)/giu;
 const STREET="(?:st|street|ave|avenue|rd|road|dr|drive|ln|lane|ct|court|blvd|boulevard|way|pl|place|pkwy|parkway|cir|circle|ter|terrace|hwy|highway|trl|trail)";
 // 15654 Centennial Ct · 6100 East Ave · 123 N. Main St., Apt 4
 const ADDRESS=new RegExp(`\\b\\d{2,6}\\s+(?:[NSEW]\\.?\\s+)?(?:[A-Z0-9][\\w'.-]*\\s+){0,4}${STREET}\\b\\.?(?:,?\\s*(?:apt|unit|suite|#)\\s*[\\w-]+)?`,"gi");

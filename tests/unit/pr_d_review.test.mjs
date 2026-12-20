@@ -9,6 +9,7 @@ let n=0;const eq=(a,b,m)=>{assert.equal(a,b,m);n++};const ok=(c,m)=>{assert.ok(c
 eq(sanitizeText("Call (630) 555-1234 or 630.555.1234"),"Call [phone] or [phone]");
 eq(sanitizeText("mail sehar.a+x@gmail.com now"),"mail [email] now");
 eq(sanitizeText("deposit $1,200, rest 3400 dollars, 500 дол., 2k$, 300 usd"),"deposit [amount], rest [amount], [amount], [amount], [amount]");
+eq(sanitizeText("tile ~$3–5/sq ft (~$285–475), Range $800–1,000, door 56–60\""),"tile ~[amount]/sq ft (~[amount]), Range [amount], door 56–60\"","price ranges removed whole, size ranges kept");
 eq(sanitizeText("at 15654 Centennial Ct, Orland Park"),"at [address], Orland Park");
 eq(sanitizeText("6100 East Ave, Apt 4"),"[address]");
 eq(sanitizeText("Sehar & Asad want matte; Asad likes it",["Sehar & Asad"]),"[client] want matte; [client] likes it");
