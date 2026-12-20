@@ -609,7 +609,7 @@ html[data-qm-dark] .qmLP-mine.biz small { color: #64B5FF; }
 .qmHero-empty { font-size: 64px; opacity: .8; }
 .qmHero-tag { position: absolute; left: 10px; top: 10px; font-style: normal; font-size: 12px; font-weight: 600; color: #fff; background: rgba(0,0,0,.55); padding: 4px 9px; border-radius: 999px; backdrop-filter: blur(6px); }
 .qmHero-btns { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
-.qmHero-btns button, .qmHero-go { flex: 1 1 auto; min-height: 40px; border-radius: 12px; border: 0; background: var(--card); color: var(--accent-text); font-weight: 600; font-size: 14px; padding: 0 12px; box-shadow: var(--shadow); }
+.qmHero-btns button, .qmHero-btns .qmHero-file, .qmHero-go { flex: 1 1 auto; min-height: 40px; border-radius: 12px; border: 0; background: var(--card); color: var(--accent-text); font-weight: 600; font-size: 14px; padding: 0 12px; box-shadow: var(--shadow); }
 .qmHero-btns button:disabled, .qmHero-go:disabled { opacity: .45; }
 .qmHero-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 6px; margin-top: 8px; }
 .qmHero-grid button { aspect-ratio: 1; border: 2px solid transparent; border-radius: 10px; overflow: hidden; padding: 0; background: var(--card-2); color: var(--text-2); font-size: 12px; }
@@ -619,3 +619,7 @@ html[data-qm-dark] .qmLP-mine.biz small { color: #64B5FF; }
 .qmHero-gen textarea { width: 100%; border-radius: 10px; border: 1px solid var(--sep); background: var(--card-2); color: var(--text); padding: 8px 10px; font: inherit; font-size: 15px; resize: vertical; }
 .qmHero-gen .qmHero-go { background: #007AFF !important; color: #fff !important; }
 .qmHero-note { font-size: 13px; line-height: 1.35; color: var(--text-2, #6e6e73); white-space: normal; }
+.qmHero-grid button { position: relative; }
+.qmHero-grid button i { position: absolute; left: 0; right: 0; bottom: 0; font-style: normal; font-size: 11px; line-height: 1.3; color: #fff; background: rgba(0,0,0,.55); padding: 1px 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qmHero-btns .qmHero-file { display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.qmHero-btns .qmHero-file.off { opacity: .45; pointer-events: none; }

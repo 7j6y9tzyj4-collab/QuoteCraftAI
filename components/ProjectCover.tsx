@@ -8,6 +8,7 @@ import {supabase} from "@/lib/supabase";
 import {dataUrlToBlob} from "@/lib/receiptImage";
 import type {Statement,ProjectCover} from "@/lib/statement";
 import {coverOf,workIcon,scopeOf,coverPath} from "@/lib/projectCover";
+import {prepareJobPhoto} from "@/lib/jobPhotos";
 
 const BUCKET="receipts";
 const urlCache=new Map<string,{url:string;until:number}>();
@@ -56,8 +57,21 @@ async function toJpeg(src:string,max:number,q=.82,aspect?:number):Promise<string
 }
 
 /** the hero on the project page, with "pick from photos" and "✨ generate how it will look" */
-export function ProjectHero({s,update,onMsg}:{s:Statement;update:(p:Partial<Statement>)=>void;onMsg:(m:string)=>void}){
-  const c=coverOf(s);const photos=(s.photos||[]).filter(p=>p.path);
+/** a picture the owner can pick or base a visualization on: a work photo of the project, or a survey photo / render of its client */
+export type CoverSource={id:string;path:string;from:"project"|"survey"|"render";label?:string};
+/** the client's survey photos and renders (only those already in storage) */
+export function surveySources(client:{surveys?:{id:string;title?:string;rooms:{id:string;name:string;photos?:{id:string;path?:string}[];renders?:{id:string;path?:string}[]}[]}[]}|null|undefined):CoverSource[]{
+  const out:CoverSource[]=[];
+  for(const sv of client?.surveys||[])for(const r of sv.rooms||[]){
+    for(const p of r.renders||[])if(p.path)out.push({id:"r:"+p.id,path:p.path,from:"render",label:r.name});
+    for(const p of r.photos||[])if(p.path)out.push({id:"s:"+p.id,path:p.path,from:"survey",label:r.name});
+  }
+  return out.slice(0,60);
+}
+
+export function ProjectHero({s,update,onMsg,extra=[]}:{s:Statement;update:(p:Partial<Statement>)=>void;onMsg:(m:string)=>void;extra?:CoverSource[]}){
+  const c=coverOf(s);
+  const photos:CoverSource[]=useMemo(()=>[...(s.photos||[]).filter(p=>p.path).slice().reverse().map(p=>({id:p.id,path:p.path,from:"project" as const})),...extra],[s.photos,extra]);
   const [pick,setPick]=useState(false);const [gen,setGen]=useState(false);
   const [wish,setWish]=useState("");const [base,setBase]=useState<string>("");const [busy,setBusy]=useState(false);
   const paths=useMemo(()=>[...(c?[c.path]:[]),...(pick||gen?photos.map(p=>p.path):[])],[c,pick,gen,photos]);
@@ -77,8 +91,20 @@ export function ProjectHero({s,update,onMsg}:{s:Statement;update:(p:Partial<Stat
     setBusy(true);
     try{
       // the cover keeps its own copy, so deleting the work photo later does not break it; the photo itself stays as is
-      await saveCover(await toJpeg(u,1536,.85),"photo",id);setPick(false);onMsg("Обкладинку змінено.");
+      await saveCover(await toJpeg(u,1536,.85),ph.from==="render"?"render":"photo",ph.from==="project"?id:undefined);setPick(false);onMsg("Обкладинку змінено.");
     }catch(e:any){onMsg("Не вдалося: "+(e?.message||e))}finally{setBusy(false)}
+  }
+  // 📷 a photo of the room straight from the phone (camera or gallery): kept with the project's photos, then used as the "before" photo
+  async function addFromPhone(f:File){
+    setBusy(true);
+    try{
+      const {data:{user}}=await supabase.auth.getUser();if(!user)throw new Error("Увійдіть в акаунт");
+      const ph=await prepareJobPhoto(f);const id=crypto.randomUUID();const path=`${user.id}/${s.id}/photo-${Date.now()}.jpg`;
+      const {error}=await supabase.storage.from(BUCKET).upload(path,dataUrlToBlob(ph.dataUrl),{contentType:"image/jpeg",upsert:true});if(error)throw error;
+      const now=new Date();
+      update({photos:[...(s.photos||[]),{id,path,date:now.toISOString().slice(0,10),at:now.toISOString(),by:"Я"}]});
+      setPick(false);setGen(true);setBase(id);onMsg("Фото додано. Тепер можна згенерувати, як буде.");
+    }catch(e:any){onMsg("Не вдалося додати фото: "+(e?.message||e))}finally{setBusy(false)}
   }
   async function generate(){
     const scope=scopeOf(s);if(!scope&&!wish.trim()){onMsg("Додайте опис робіт або побажання.");return}
@@ -98,18 +124,19 @@ export function ProjectHero({s,update,onMsg}:{s:Statement;update:(p:Partial<Stat
       {c?.kind==="render"&&<em className="qmHero-tag">✨ Візуалізація</em>}
     </div>
     <div className="qmHero-btns">
-      <button disabled={busy||!photos.length} onClick={()=>{setPick(!pick);setGen(false)}}>🖼 Вибрати з фото</button>
-      <button disabled={busy} onClick={()=>{setGen(!gen);setPick(false)}}>✨ Згенерувати як буде</button>
+      <label className={"qmHero-file"+(busy?" off":"")}>📷 З телефона<input type="file" accept="image/*" hidden disabled={busy} onChange={e=>{const f=e.target.files?.[0];e.target.value="";if(f)void addFromPhone(f)}}/></label>
+      <button disabled={busy||!photos.length} onClick={()=>{setPick(!pick);setGen(false)}}>🖼 Вибрати</button>
+      <button disabled={busy} onClick={()=>{setGen(!gen);setPick(false)}}>✨ Як буде</button>
       {s.cover&&<button disabled={busy} onClick={()=>update({cover:undefined})} title="Повернути автоматичну обкладинку (останнє фото)">↺</button>}
     </div>
-    {pick&&<div className="qmHero-grid">{photos.slice().reverse().map(p=><button key={p.id} disabled={busy} onClick={()=>choose(p.id)} aria-label="Зробити обкладинкою">{urls[p.path]?<img src={urls[p.path]} alt=""/>:<span>…</span>}</button>)}</div>}
+    {pick&&<div className="qmHero-grid">{photos.map(p=><button key={p.id} disabled={busy} onClick={()=>choose(p.id)} aria-label="Зробити обкладинкою">{urls[p.path]?<img src={urls[p.path]} alt=""/>:<span>…</span>}{p.from!=="project"&&<i>{p.from==="render"?"✨ ":""}{p.label||"Огляд"}</i>}</button>)}</div>}
     {gen&&<div className="qmHero-gen">
       <div className="qmHero-note">AI покаже, як виглядатиме готова робота, за переліком робіт{photos.length?" і фото «до»":""}. Це ілюстрація, не точний проєкт. ≈ $0.12.</div>
       {photos.length>0&&<>
         <div className="qmHero-note">Фото «до» (необов'язково — тоді збережеться ракурс кімнати):</div>
         <div className="qmHero-grid">
           <button className={!base?"on":""} onClick={()=>setBase("")}><span>Без фото</span></button>
-          {photos.slice().reverse().map(p=><button key={p.id} className={base===p.id?"on":""} onClick={()=>setBase(p.id)}>{urls[p.path]?<img src={urls[p.path]} alt=""/>:<span>…</span>}</button>)}
+          {photos.filter(p=>p.from!=="render").map(p=><button key={p.id} className={base===p.id?"on":""} onClick={()=>setBase(p.id)}>{urls[p.path]?<img src={urls[p.path]} alt=""/>:<span>…</span>}{p.from==="survey"&&<i>{p.label||"Огляд"}</i>}</button>)}
         </div>
       </>}
       <textarea value={wish} onChange={e=>setWish(e.target.value)} rows={2} maxLength={600} placeholder="Побажання: напр. біла плитка 12x24, чорна фурнітура, скляні двері"/>
