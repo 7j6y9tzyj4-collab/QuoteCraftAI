@@ -14,4 +14,5 @@ ok(/ratio>2\.4\?Math\.max\(2,Math\.min\(4,/.test(I),"only tall receipts are cut,
 ok(/dataUrl\.length>limit&&q>0\.45/.test(I),"stays under the route's size limit");
 ok((S.match(/await aiPhotoOf\(/g)||[]).length===2,"both scan paths use it");
 ok((S.match(/if\(ai\.strips\)(d|j)\.box=null/g)||[]).length===2,"the AI's box of the strips is not used to crop the photo");
+ok(/isPdf\(f\)\|\|\(clean&&!isScanPage\(f\)\)/.test(S)&&/const isScanPage=\(f:File\)=>\/\^scan-/.test(S),"scanner pages are read at full resolution too");
 console.log(`long_receipt: ${n} checks passed`);

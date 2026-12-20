@@ -56,6 +56,8 @@ import {merge3} from "@/lib/merge3";
 import {buildStatementPdf,statementFileName,buildReceiptsPdf,receiptsFileName,type ReceiptPhoto} from "@/lib/statementPdf";
 import {scanReceipt,shrinkImage,dataUrlToBlob,blobToDataUrl,imageSize,aiReceiptPhoto} from "@/lib/receiptImage";
 /** the AI's copy of a receipt photo: from the original file; if that fails, from the shrunk copy */
+/** a page from the iPhone document scanner (lib/nativeApp names them scan-<time>-<n>.jpg) */
+const isScanPage=(f:File)=>/^scan-\d+-\d+\.jpg$/.test(f.name||"");
 async function aiPhotoOf(f:File,fallback:string):Promise<{dataUrl:string;strips:number;dbg?:string}>{
   const u=URL.createObjectURL(f);
   const why=(e:unknown)=>String(e instanceof Error?e.message:e).replace(/[^\w.]/g,"").slice(0,30);
@@ -562,8 +564,9 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
      try{
        const p=await prepareReceiptFile(f);
        const clean=screenshot||isPdf(f); // скріншот / PDF — вже «чисті», не обрізаємо
-       // a photo goes to the AI cropped to the paper at full resolution (a long receipt: in strips), not the shrunk whole photo
-       const ai=clean?{dataUrl:p.dataUrl,strips:0}:await aiPhotoOf(f,p.dataUrl);
+       // the AI always reads a photo at full resolution (a long receipt: in strips), never the shrunk copy;
+       // a page from the iPhone document scanner is already cropped, but a long receipt is still tall and narrow
+       const ai=isPdf(f)||(clean&&!isScanPage(f))?{dataUrl:p.dataUrl,strips:0}:await aiPhotoOf(f,p.dataUrl);
        const res=await fetch("/api/parse-receipt",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({photo:ai.dataUrl,strips:ai.strips,dbg:(ai as {dbg?:string}).dbg||""})});
        const d=await res.json();
        if(ai.strips)d.box=null;   // the AI's box is of the strips, not of the photo
