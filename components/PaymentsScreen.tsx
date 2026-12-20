@@ -3,7 +3,7 @@ import ProjectDiscount from "@/components/ProjectDiscount";
 import {PlanVsFactBox} from "@/components/LaborPlan";
 import {DEFAULT_LABOR,planVsFact,teamOf,teamWithPlan,type LaborPrefs} from "@/lib/laborPlan";
 import {qmConfirm} from "@/components/qm2/dialog";
-import {useEffect,useRef,useState,type DragEvent} from "react";
+import {useEffect,useMemo,useRef,useState,type DragEvent} from "react";
 import {createPortal} from "react-dom";
 import {Camera,Files,Plus,Search,MapPin,ClipboardPaste,CalendarDays,Clock,BarChart3,Wrench,Phone,MessageCircle,Navigation,Share,DollarSign,Package,HardHat,Image as ImageIcon,ListTodo,Receipt as ReceiptIcon,Trash2,ChevronRight,Pin,ShoppingCart,Scale,Truck,ClipboardCheck,FilePlus2,TrendingUp,CheckSquare,Info,KeyRound,Store,Star,Settings,Wallet,FileText,FileDown,Send,Link2,Globe} from "lucide-react";
 import {Badge,Segmented,Row,BackBar} from "@/components/qm2/ui";
@@ -466,6 +466,8 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
 
  const cur=list.find(s=>s.id===openId)||null;
  const coverUrls=useSignedUrls(user?list.map(thumbPathOf):[]);
+ const curClient=cur?findClient(clientBook,cur.client,cur.clientId):null;
+ const curSurvey=useMemo(()=>surveySources(curClient),[curClient]);
  // естімейт з калькулятора → розрахунок (новий або оновлюємо роботу в існуючому)
  useEffect(()=>{
    if(!incoming||!ready||incomingBusy.current)return;
@@ -1298,7 +1300,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
        <h1 className="qm2-large" style={{fontSize:30}}>{title}</h1>
        <div className="qm2-sub">{cur.client||"Без імені"}{c?.address?` · ${c.address}`:""}</div>
        <div className="qm2-space"/>
-       {user&&<ProjectHero s={cur} update={update} onMsg={setMsg} extra={surveySources(findClient(clientBook,cur.client,cur.clientId))}/>}
+       {user&&<ProjectHero s={cur} update={update} onMsg={setMsg} extra={curSurvey}/>}
        <section className="qm2-fin" aria-label="Мій заробіток на проєкті">
          <div className="qm2-fin-label">Мій заробіток на проєкті</div>
          <div className="qm2-fin-big" style={p.low?{color:"#FF6961"}:undefined}>{money(p.profit)}</div>

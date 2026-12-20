@@ -71,7 +71,7 @@ export function surveySources(client:{surveys?:{id:string;title?:string;rooms:{i
 
 export function ProjectHero({s,update,onMsg,extra=[]}:{s:Statement;update:(p:Partial<Statement>)=>void;onMsg:(m:string)=>void;extra?:CoverSource[]}){
   const c=coverOf(s);
-  const photos:CoverSource[]=[...(s.photos||[]).filter(p=>p.path).slice().reverse().map(p=>({id:p.id,path:p.path,from:"project" as const})),...extra];
+  const photos:CoverSource[]=useMemo(()=>[...(s.photos||[]).filter(p=>p.path).slice().reverse().map(p=>({id:p.id,path:p.path,from:"project" as const})),...extra],[s.photos,extra]);
   const [pick,setPick]=useState(false);const [gen,setGen]=useState(false);
   const [wish,setWish]=useState("");const [base,setBase]=useState<string>("");const [busy,setBusy]=useState(false);
   const paths=useMemo(()=>[...(c?[c.path]:[]),...(pick||gen?photos.map(p=>p.path):[])],[c,pick,gen,photos]);
