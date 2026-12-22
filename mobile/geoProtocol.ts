@@ -279,7 +279,8 @@ export const INITIAL_EXIT_MS = 10 * 60_000;
 export type ZoneGate = "send" | "dup_enter" | "dup_exit" | "initial_exit";
 /** Is this zone event a real change? Only the start-up burst is filtered on the phone:
  *  - "arrived" again within minutes (or the start-up report of a zone it was already in) → dropped;
- *  - "left" right after a restart from a zone with no known state or already known as left → dropped (start-up report).
+ *  - "left" right after a restart from a zone with no known state, or known as left since before the restart → dropped
+ *    (start-up report). That report is remembered, so a later "left" of the same zone is sent.
  *  Any other "left" is ALWAYS sent: an earlier "left" may have been false (the phone was still on site) or unconfirmed
  *  (no position), and only the server knows that — the phone never treats a received "left" as a confirmed departure. */
 export function zoneGate(last: ZoneLast | undefined, event: "enter" | "exit", now: number, startedAt: number): ZoneGate {
@@ -292,8 +293,8 @@ export function zoneGate(last: ZoneLast | undefined, event: "enter" | "exit", no
   }
   const startup = now - startedAt >= 0 && now - startedAt < INITIAL_EXIT_MS;
   if (!last && startup) return "initial_exit";
-  // inside the start-up window a "left" that only repeats the known state (already outside) is the start-up report;
-  // outside that window every "left" goes to the server
-  if (last?.event === "exit" && startup) return "dup_exit";
+  // only the start-up report that repeats the state known BEFORE the restart (already outside) is dropped. A "left" after
+  // another "left" seen since the restart is a new crossing (the first one may have been false): it goes to the server.
+  if (last?.event === "exit" && last.at <= startedAt && startup) return "dup_exit";
   return "send";
 }

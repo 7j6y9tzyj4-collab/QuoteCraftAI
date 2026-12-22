@@ -131,4 +131,36 @@ for(const mode of [undefined,"off"]){
   await wake(t1+60*MIN,"exit",SITES.A,600,5);for(let k=0;k<4;k++)await flushAt(t1+62*MIN+k*31*MIN);
   eq(M.db.t.worker_shifts.map(s=>s.end_at!=null),[true],"N3: the real departure after the window closes the shift");
 }
+
+// ===== 4. GPT 22.12: a false and then a real "left" BOTH inside the start-up window (shift already open) =====
+{
+  server({});await resetPhone();await sync(T0-H);
+  await wake(T0,"enter",SITES.A,20,5);await flushAt(T0+2*MIN);
+  const t1=T0+130*MIN;M.db.t.geo_cache.push({address:"sid-d street, westmont",lat:41.83,lng:-87.9});
+  W.world.projects.push({sid:"sid-D",client:"sid-D",project:"P",address:"sid-D street, Westmont",days:[]});W.world.link.projects.push("sid-D");
+  clock.t=t1;LOC.loc.next=async()=>posAt(SITES.A,20,5,t1);await G.syncGeofences();
+  net.posts.length=0;
+  await wake(t1+2*MIN,"exit",SITES.A,20,5);                 // false (still on site)
+  await wake(t1+7*MIN,"exit",SITES.A,600,5);                // real, still inside the 10-min window
+  for(let k=0;k<6;k++)await flushAt(t1+9*MIN+k*31*MIN);
+  eq(exitsPosted(),2,"N4: both departures inside the start-up window were posted");
+  eq(M.db.t.worker_shifts.map(s=>s.end_at!=null),[true],"N4: the real departure closes the shift");
+}
+// ===== 5. no known state (e.g. first run of the new app on a shift): start-up report dropped once, a later real "left" sent =====
+{
+  server({});await resetPhone();await sync(T0-H);
+  await wake(T0,"enter",SITES.A,20,5);await flushAt(T0+2*MIN);
+  const P=await import("../../mobile/geoProtocol.ts");await S.kvSet(P.ownerKey(TOKEN_A),"zoneLast",{});            // state lost (upgrade from an app without it)
+  const t1=T0+130*MIN;M.db.t.geo_cache.push({address:"sid-d street, westmont",lat:41.83,lng:-87.9});
+  W.world.projects.push({sid:"sid-D",client:"sid-D",project:"P",address:"sid-D street, Westmont",days:[]});W.world.link.projects.push("sid-D");
+  clock.t=t1;LOC.loc.next=async()=>{throw new Error("no position")};await G.syncGeofences();   // no fix at the restart
+  net.posts.length=0;
+  await wake(t1+MIN,"exit",SITES.B,5000,5);                  // start-up report of a far zone → dropped
+  await wake(t1+2*MIN,"exit",SITES.A,20,5);                  // start-up report of zone A → dropped once
+  await wake(t1+7*MIN,"exit",SITES.A,600,5);                 // the real departure → sent
+  for(let k=0;k<6;k++)await flushAt(t1+9*MIN+k*31*MIN);
+  eq(net.posts.filter(p=>!p.supplement&&p.id==="sid-B").length,0,"N5: far zone start-up 'left' still dropped");
+  eq(exitsPosted(),1,"N5: the start-up report of zone A dropped once, the real one sent");
+  eq(M.db.t.worker_shifts.map(s=>s.end_at!=null),[true],"N5: the later real departure closes the shift");
+}
 console.log(`gps_noise device: ${n} checks passed`);

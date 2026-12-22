@@ -36,7 +36,8 @@ eq(zoneGate({event:"exit",at:T-H},"enter",T,S0),"send","back after leaving → s
 eq(zoneGate({event:"enter",at:T-H},"exit",T,S0),"send","leaving a zone he was in → sent");
 eq(zoneGate({event:"exit",at:T-H},"exit",T,S0),"send","a second 'left' later (the first may have been false / unconfirmed) → SENT");
 eq(zoneGate({event:"exit",at:T-3*MIN},"exit",T,S0),"send","even minutes later outside a start-up window → sent (the server decides)");
-eq(zoneGate({event:"exit",at:T-MIN},"exit",T,T-2*MIN),"dup_exit","two 'left' in the same start-up window → the repeat dropped");
+eq(zoneGate({event:"exit",at:T-MIN},"exit",T,T-2*MIN),"send","a 'left' after another 'left' seen since the restart → sent (the first may have been false)");
+eq(zoneGate({event:"exit",at:T-2*MIN},"exit",T,T-2*MIN),"dup_exit","the remembered start-up report itself (at the restart) → a repeat at that instant dropped");
 eq(zoneGate({event:"exit",at:T-3*H},"exit",T,T-2*MIN),"dup_exit","already left before the restart → the start-up 'left' repeats it, dropped");
 eq(zoneGate({event:"exit",at:T-3*H},"exit",T+INITIAL_EXIT_MS,T-2*MIN),"send","after the start-up window → sent");
 eq(zoneGate(undefined,"exit",T,T-2*MIN),"initial_exit","just restarted, never in that zone → start-up report, dropped");

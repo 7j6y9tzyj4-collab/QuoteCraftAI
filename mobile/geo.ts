@@ -240,7 +240,12 @@ async function passGate(who: string, id: string, event: "enter" | "exit", now: n
     const key = zoneKey(id);
     const started = Number((await SecureStore.getItemAsync(STARTED_KEY, OPTS)) || 0);
     const g = zoneGate(last[key], event, now, started);
-    if (g !== "send") { await S.updateHealth(who, h => ({ ...h, dupDropped: (h.dupDropped || 0) + 1 })); return false; }
+    if (g !== "send") {
+      await S.updateHealth(who, h => ({ ...h, dupDropped: (h.dupDropped || 0) + 1 }));
+      // a dropped start-up "left" of an unknown zone is remembered: one start-up report per zone, any later "left" is sent
+      if (g === "initial_exit") { last[key] = { event, at: now }; await S.kvSet(who, "zoneLast", last); }
+      return false;
+    }
     last[key] = { event, at: now };
     await S.kvSet(who, "zoneLast", last);
   } catch { /* state unreadable → send (the server decides) */ }
