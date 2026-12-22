@@ -9,7 +9,8 @@ import {deviceHash,parseFix,arrivalCheckDist,bindOutcome,finishConfirmed,enterDe
 import {appInfo,isReliable,parseDistFix,decideV2,confirmV2,legacyEnterGate,resolveHeld,HELD,systemRadius,pickZones,v2Diag,FINAL_CONFIRM,shiftCovers,type ShiftSpan,type Zone} from "@/lib/geo-core";
 import {geoSetup,writeV2} from "@/lib/geoServer";
 import {REVIEW_SENT} from "@/lib/geoReview";
-import {choose,readPicks,gapWindow,otherShifts,ownerTravelOn,answerGap,type Picks} from "@/lib/gpsGaps";
+import {gapWindow,otherShifts,ownerTravelOn,answerGap} from "@/lib/gpsGaps";
+import {decideFor} from "@/lib/gpsPick";
 
 export const runtime="nodejs";
 export const maxDuration=30;
@@ -39,10 +40,12 @@ function groups(v:WorkerView){
   for(const p of v.projects){const k=n(p.address);if(k.length<5)continue;const g=m.get(k)||{address:p.address,sids:[]};g.sids.push(p.sid);m.set(k,g)}
   return [...m.values()];
 }
-/** з кількох проєктів за адресою: активний проєкт для GPS на момент події → сьогодні в графіку → інакше години чекають вибору
- *  власника (ambiguous: зміна тримає перший проєкт лише технічно, години не додаються в жоден проєкт, поки власник не вибере) */
-function pickSid(v:WorkerView,sids:string[],picks:Picks={},at=Date.now()){
-  return choose(sids,picks,at,v.today.map(j=>j.sid).filter(Boolean) as string[],v.projects.map(p=>p.sid));
+/** з кількох проєктів за адресою — ОДНЕ правило для всіх шляхів (lib/gpsPick.ts): активний проєкт на момент події →
+ *  рівно один у графіку того дня → інакше години чекають вибору власника (pick). Зміна тримає перший проєкт лише технічно. */
+async function pickSid(link:WorkerLink,v:WorkerView,sids:string[],at:number){
+  const holder=v.projects.find(p=>sids.includes(p.sid))?.sid||sids[0];
+  const d=await decideFor({userId:link.user_id,worker:link.self?null:link.worker,sid:holder,t:at,sibs:sids});
+  return {sid:d.sid,ambiguous:!!d.pick,pick:d.pick};
 }
 /** projects at the same address as this one */
 const siblings=(v:WorkerView,sid:string)=>groups(v).find(g=>g.sids.includes(sid))?.sids||[sid];
@@ -341,10 +344,9 @@ export async function POST(req:NextRequest){
       return await done(NextResponse.json({ok:true,shadow:true}));
     }
     const name=(sid:string)=>v.projects.find(p=>p.sid===sid)?.client||"";
-    let picksCache:Picks|null=null;const picks=async()=>picksCache??=await readPicks(link.user_id);
-    /** several projects at the shift's address and no choice in force when it started → the project list (hours wait) */
+    /** the same rule at the shift's start → the project list when its hours must wait for the owner's choice */
     const ambiguousOf=async(sh:{sid:string;start_at:string})=>{const sib=siblings(v,sh.sid);if(sib.length<2)return null;
-      return pickSid(v,sib,await picks(),Date.parse(sh.start_at)).ambiguous?sib:null};
+      return (await pickSid(link,v,sib,Date.parse(sh.start_at))).pick};
     const openRows=must(await supabaseAdmin.from("worker_shifts").select("*").eq("token",link.token).is("end_at",null).order("start_at",{ascending:false}).limit(1));
     const open=(openRows||[])[0] as any;
 
@@ -359,7 +361,7 @@ export async function POST(req:NextRequest){
           return await done(NextResponse.json({ok:true,ignored:"older than a day, no matching shift"}));
         }
       }
-      const sid=pickSid(v,sids,await picks(),at).sid;
+      const sid=(await pickSid(link,v,sids,at)).sid;
       await sendPush(link.user_id,{title:`👷 ${link.worker}${name(sid)?` · ${name(sid)}`:""}`,body:`🟠 Стара GPS-подія: ${event==="exit"?"«пішов»":"«прибув»"} ${dtm(atIso)}, дійшла лише зараз. Години не змінено — перевір.`,url:`/?screen=pay&sid=${encodeURIComponent(sid)}`,tag:`old-${link.token}-${sid}`});
       return done(NextResponse.json({ok:true,ignored:"older than a day"}));
     }
@@ -467,7 +469,7 @@ export async function POST(req:NextRequest){
         }
       }
     }
-    const pk=pickSid(v,sids,await picks(),at);const sid=pk.sid;
+    const pk=await pickSid(link,v,sids,at);const sid=pk.sid;
     const {data:row,error}=await supabaseAdmin.from("worker_shifts").insert({token:link.token,user_id:link.user_id,sid,worker:link.worker,start_at:atIso,start_dist_m:chk.dist??0,start_lat:null,start_lng:null,start_acc:distFix?distFix.acc:fix?.acc??null,site_lat:site?.lat??null,site_lng:site?.lng??null,start_verified:chk.verified,source:"geo"}).select("id").single();
     // дві події «прийшов» одночасно (стартова перевірка + iOS) — друга натикається на унікальний індекс: зміна вже йде
     if(error&&(error as any).code==="23505")return done(NextResponse.json({ok:true,ignored:"already on site"}));

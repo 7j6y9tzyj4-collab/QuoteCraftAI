@@ -2,6 +2,7 @@
 // Pure rules first (tested in tests/unit/gps_gaps.test.mjs), then the small database glue they need.
 // Rounding of credited time is the existing one (a quarter hour, at least 0.25 h for a counted break) — not changed here.
 import {supabaseAdmin} from "@/lib/supabaseAdmin";
+import {decideFor} from "@/lib/gpsPick";
 
 export const REJOIN_MIN = 20;          // a break shorter than this is the same shift (unchanged rule)
 export const MAX_GAP_MIN = 6 * 60;     // a longer absence is not a break (unchanged rule)
@@ -50,29 +51,6 @@ export function activeAt(sids: string[], picks: Picks, t: number): string | null
   }
   return best;
 }
-export type Pick = { sid: string; ambiguous: boolean };
-/** Which project a GPS shift at this address goes to:
- *  one project → it; the owner's active choice at that moment → it; today's schedule → it;
- *  otherwise the hours are NOT given to any project: the shift keeps the first project only as a technical holder and is
- *  marked ambiguous — its hours wait in the inbox until the owner picks the project. */
-export function choose(sids: string[], picks: Picks, at: number, todaySids: string[], ownerOrder: string[]): Pick {
-  if (sids.length === 1) return { sid: sids[0], ambiguous: false };
-  const a = activeAt(sids, picks, at); if (a) return { sid: a, ambiguous: false };
-  const t = todaySids.find(s => sids.includes(s)); if (t) return { sid: t, ambiguous: false };
-  return { sid: ownerOrder.find(s => sids.includes(s)) || [...sids].sort()[0], ambiguous: true };
-}
-
-/** gpsPicks of the owner's projects (statement field, written by the owner's app; history only grows). */
-export async function readPicks(userId: string): Promise<Picks> {
-  try {
-    const { data } = await supabaseAdmin.from("user_statements").select("statements").eq("user_id", userId).maybeSingle();
-    const out: Picks = {};
-    for (const s of ((data?.statements || []) as { id?: string; gpsPicks?: unknown }[]))
-      if (s?.id && Array.isArray(s.gpsPicks)) out[s.id] = (s.gpsPicks as unknown[]).filter(x => typeof x === "string") as string[];
-    return out;
-  } catch { return {}; }
-}
-
 /** Other shifts of this person around a window (any site but these projects). */
 export async function otherShifts(token: string, sids: string[], fromIso: string, toIso: string): Promise<Span[]> {
   const { data, error } = await supabaseAdmin.from("worker_shifts").select("sid,start_at,end_at").eq("token", token).lte("start_at", toIso).order("start_at", { ascending: false }).limit(50);
@@ -122,15 +100,20 @@ export async function answerGap(o: { token: string; gapId: string; count: boolea
       return { ok: true, gap: g, ...(applied ? { applied: true as const } : {}) };
     }
     if (mine.length) return { ok: true, gap: g, hours: Number(mine[0].payload?.hours) || 0 };
-    const sids = [g.sid];
+    const { data: link, error: le } = await supabaseAdmin.from("worker_links").select("self,worker,projects").eq("token", g.token).maybeSingle();
+    if (le) throw le;
+    const l = (link || {}) as { self?: boolean; worker?: string; projects?: unknown };
+    // the SAME project rule as the shift's close (lib/gpsPick.ts): several projects and no choice → the hours wait (pick)
+    const dec = await decideFor({ userId: g.user_id, worker: l.self ? null : String(l.worker || g.worker || ""), sid: g.sid, t: Date.parse(g.from_at),
+      allowed: l.self ? null : Array.isArray(l.projects) ? (l.projects as unknown[]).map(String) : null });
+    const sids = dec.pick || [dec.sid];
     const min = freeMinutes(Date.parse(g.from_at), Date.parse(g.to_at), await otherShifts(g.token, sids, g.from_at, g.to_at));
     const hours = gapHours(min);
     if (hours > 0) {
-      const { data: link } = await supabaseAdmin.from("worker_links").select("self").eq("token", g.token).maybeSingle();
       const date = new Date(g.from_at).toLocaleDateString("sv-SE", { timeZone: "America/Chicago" });
       const note = `🛒 Поза об'єктом ${tmz(g.from_at)}–${tmz(g.to_at)}${o.by === "auto" ? " · робоча поїздка (авто)" : o.by === "owner" ? " · зараховано власником" : o.why ? ` · ${o.why}` : " · за матеріалом / по роботі"}`;
-      const { error: ie } = await supabaseAdmin.from("worker_inbox").insert({ token: g.token, user_id: g.user_id, worker: g.worker, sid: g.sid, kind: "hours",
-        payload: { ...((link as { self?: boolean } | null)?.self ? { self: true } : {}), date, hours, note, gap: g.id } });
+      const { error: ie } = await supabaseAdmin.from("worker_inbox").insert({ token: g.token, user_id: g.user_id, worker: g.worker, sid: dec.sid, kind: "hours",
+        payload: { ...(l.self ? { self: true } : {}), ...(dec.pick ? { pick: dec.pick } : {}), date, hours, note, gap: g.id } });
       if (ie) throw ie;
     }
     return { ok: true, gap: g, hours };

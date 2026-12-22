@@ -166,7 +166,15 @@ for(const on of [true,false]){
   ok(!M.db.t.worker_inbox[0].pick,"4: a chosen project → hours go straight there");
   await oldEv(ANDRIY,"enter",HOUSE,T8+6*H);await oldEv(ANDRIY,"exit",HOUSE,T8+8*H,600);
   eq(shiftsOf(ANDRIY).map(([s])=>s),["sid-first","sid-master"],"4: after the new choice → Master; the earlier shift stays on First");
-  eq(G.choose(["sid-master","sid-first"],{},T8,["sid-master"],["sid-first","sid-master"]),{sid:"sid-master",ambiguous:false},"4: today's schedule is a choice");
+  // exactly one of them scheduled that day → it; two scheduled → waits
+  M.db.t.user_statements=[{user_id:OWNER,statements:[{id:"sid-master",client:"Sehar"},{id:"sid-first",client:"Sehar"}]}];
+  M.db.t.user_settings=[{user_id:OWNER,schedule:[{sid:"sid-master",start:"2026-12-21",days:1,worker:"Andriy"}]}];
+  M.db.t.worker_shifts.length=0;M.db.t.worker_inbox.length=0;
+  await oldEv(ANDRIY,"enter",HOUSE,T8);await oldEv(ANDRIY,"exit",HOUSE,T8+H,600);
+  eq([M.db.t.worker_shifts.at(-1).sid,!!M.db.t.worker_inbox.at(-1)?.pick],["sid-master",false],"4: one scheduled → Master");
+  M.db.t.user_settings=[{user_id:OWNER,schedule:[{sid:"sid-master",start:"2026-12-21",days:1,worker:"Andriy"},{sid:"sid-first",start:"2026-12-21",days:1,worker:"Andriy"}]}];
+  await oldEv(ANDRIY,"enter",HOUSE,T8+2*H);await oldEv(ANDRIY,"exit",HOUSE,T8+3*H,600);
+  ok(Array.isArray(M.db.t.worker_inbox.at(-1)?.pick),"4: two scheduled at one address → the hours wait");
 }
 
 // ===== 5. departure without a position: one proposal, the owner closes it =====
@@ -186,6 +194,85 @@ for(const on of [true,false]){
   eq([c.j.ok,c.j.hours,shiftsOf(ANDRIY)],[true,10.5,[["sid-sehar",630]]],"5: the owner confirms → closed at the recorded time, 10.5 h");
   ok(/закрито власником/.test(M.db.t.worker_inbox[0]?.note||""),"5: hours entry marked as closed by the owner");
   eq((await owner({action:"close",shift:shift.id,at})).j.already,true,"5: a second confirmation changes nothing");
+}
+
+// ===== 6. GPT review: ONE project rule for every way hours are written =====
+const house=()=>{
+  world([MASTER,FIRST]);
+  M.db.t.user_statements=[{user_id:OWNER,statements:[{id:"sid-master",client:"Sehar"},{id:"sid-first",client:"Sehar"}]}];
+  M.db.t.user_clients=[{user_id:OWNER,data:{name:"Sehar",address:SEHAR.address}}];
+  M.db.t.user_settings=[{user_id:OWNER,schedule:[]}];
+  M.db.t.worker_links[0].projects=["sid-master","sid-first"];
+};
+const ne=async(ev,at,dist,fix=true)=>{const e=eid();await post(ANDRIY,{event:ev,eid:e,at:iso(at),firedAt:at,id:HOUSE.zone,appVersion:"1.0.0-gps1",live:true});if(fix)await post(ANDRIY,{event:ev,eid:e,id:HOUSE.zone,supplement:true,dist,acc:8,fixAt:at+5000,appVersion:"1.0.0-gps1"})};
+{
+  // Master + 1st floor, no choice, no schedule: enter 08:00, exit without a position 18:30, the owner confirms
+  house();
+  await ne("enter",T8,20);await ne("exit",T8+10.5*H,0,false);
+  const sh=M.db.t.worker_shifts[0];
+  const c=await owner({action:"close",shift:sh.id,at:iso(T8+10.5*H)});
+  const e=M.db.t.worker_inbox[0];
+  eq([c.j.hours,sh.sid,Array.isArray(e?.pick)?[...e.pick].sort():null],[10.5,"sid-master",["sid-first","sid-master"]],"6: manual close → the hours WAIT (pick), not given to Master");
+  const out=IA.applyRows([{id:"sid-master",client:"Sehar",project:"M",labor:[],receipts:[],payments:[],crew:[],workLog:[]}],[{id:"r1",token:ANDRIY,worker:"Andriy",sid:sh.sid,kind:"hours",payload:e,created_at:iso(T8)}],{newId:()=>"x",today:()=>"12/21/2026",payer:()=>undefined,rateOf:()=>35});
+  eq(out.orphan,["r1"],"6: inbox apply does not give them to Master");
+}
+{
+  // the same address: a counted 1-h break → waits too (same rule as the shift)
+  house();
+  await ne("enter",T8,20);await ne("exit",T8+2*H,600);await ne("enter",T8+3*H,20);
+  const g=M.db.t.worker_gaps[0];
+  const r=await G.answerGap({token:ANDRIY,gapId:g.id,count:true,by:"helper"});
+  const e=M.db.t.worker_inbox.find(x=>x.payload?.gap===g.id);
+  eq([r.hours,Array.isArray(e?.payload?.pick)?[...e.payload.pick].sort():null],[1,["sid-first","sid-master"]],"6: counted break at an ambiguous address → waits (pick)");
+  // the automatic close of the first shift carried the pick as well
+  ok(Array.isArray(M.db.t.worker_inbox.find(x=>x.hours===2)?.pick),"6: automatic close → waits (pick)");
+  // the owner picks 1st floor → BOTH the shift hours and the break move there
+  const res=await owner({action:"resolve",sid:"sid-first",sids:["sid-master","sid-first"]});
+  ok(res.j.moved>=1,"6: resolve moves the waiting break entry");
+}
+{
+  // an active choice in force → manual close and break go to it, no pick
+  house();
+  M.db.t.user_statements[0].statements[1].gpsPicks=[iso(T8-H)];
+  await ne("enter",T8,20);await ne("exit",T8+2*H,600);await ne("enter",T8+3*H,20);await ne("exit",T8+10.5*H,0,false);
+  const g=M.db.t.worker_gaps[0];await G.answerGap({token:ANDRIY,gapId:g.id,count:true,by:"helper"});
+  const ge=M.db.t.worker_inbox.find(x=>x.payload?.gap===g.id);
+  eq([ge.sid,ge.payload.pick],["sid-first",undefined],"6: break → the active project (1st floor)");
+  const open=M.db.t.worker_shifts.find(s=>!s.end_at);
+  await owner({action:"close",shift:open.id,at:iso(T8+10.5*H)});
+  const ce=M.db.t.worker_inbox.find(x=>/закрито власником/.test(x.note||""));
+  eq([open.sid,ce.pick],["sid-first",undefined],"6: manual close → the active project, no pick");
+}
+{
+  // the choices can not be read → the hours wait (never treated as "no choice" → first project)
+  house();
+  await ne("enter",T8,20);
+  M.faults.select=(t)=>t==="user_statements";
+  await ne("exit",T8+10.5*H,0,false);
+  const sh=M.db.t.worker_shifts[0];
+  const c=await owner({action:"close",shift:sh.id,at:iso(T8+10.5*H)});
+  eq([c.status,!!sh.end_at,M.db.t.worker_inbox.length],[503,false,0],"6: read error at manual close → nothing written, retry (never the first project)");
+  M.faults.select=undefined;
+  const c2=await owner({action:"close",shift:sh.id,at:iso(T8+10.5*H)});
+  eq([c2.j.hours,Array.isArray(M.db.t.worker_inbox[0]?.pick)],[10.5,true],"6: retry after the error → waits (pick)");
+  // the same at the automatic close
+  house();
+  M.faults.select=(t)=>t==="user_statements";
+  await ne("enter",T8,20);await ne("exit",T8+4*H,600);
+  M.faults.select=undefined;
+  ok(Array.isArray(M.db.t.worker_inbox[0]?.pick),"6: read error at the automatic close → waits (pick)");
+}
+{
+  // a break answered while the owner's data can not be read → the answer is undone, nothing written, can answer again
+  house();
+  await ne("enter",T8,20);await ne("exit",T8+2*H,600);await ne("enter",T8+3*H,20);
+  const g=M.db.t.worker_gaps[0];const before=M.db.t.worker_inbox.length;
+  M.faults.select=(t)=>t==="user_statements";
+  let threw=false;try{await G.answerGap({token:ANDRIY,gapId:g.id,count:true,by:"helper"})}catch{threw=true}
+  M.faults.select=undefined;
+  eq([threw||g.answer==null,g.answer??null,M.db.t.worker_inbox.length],[true,null,before],"6: break + read error → answer undone, nothing written");
+  const r=await G.answerGap({token:ANDRIY,gapId:g.id,count:true,by:"helper"});
+  ok(r.hours===1&&Array.isArray(M.db.t.worker_inbox.find(x=>x.payload?.gap===g.id)?.payload?.pick),"6: answered again later → waits (pick)");
 }
 Date.now=realNow;
 console.log(`gps_gaps route: ${n} checks passed`);

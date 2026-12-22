@@ -16,8 +16,20 @@ const picks={a:[new Date(T-H).toISOString()],b:[new Date(T+H).toISOString(),new 
 eq(G.activeAt(["a","b"],picks,T),"a","choice in force at T");
 eq(G.activeAt(["a","b"],picks,T+2*H),"b","a later choice wins from its moment");
 eq(G.activeAt(["a","b"],picks,T-4*H),null,"before any choice");
-eq(G.choose(["a"],{},T,[],["a"]),{sid:"a",ambiguous:false},"one project");
-eq(G.choose(["a","b"],picks,T,[],["b","a"]),{sid:"a",ambiguous:false},"active choice");
-eq(G.choose(["a","b"],{},T,["b"],["a","b"]),{sid:"b",ambiguous:false},"today's schedule");
-eq(G.choose(["a","b"],{},T,[],["b","a"]),{sid:"b",ambiguous:true},"no choice → ambiguous (hours wait), holder = owner's first");
+const PK=await import("../../lib/gpsPick.ts");
+eq(PK.decide(["a"],{},[],T,"a"),{sid:"a",pick:null},"one project");
+eq(PK.decide(["a","b"],picks,[],T,"b"),{sid:"a",pick:null},"active choice");
+eq(PK.decide(["a","b"],{},["b"],T,"a"),{sid:"b",pick:null},"exactly one scheduled that day");
+eq(PK.decide(["a","b"],{},["a","b"],T,"a"),{sid:"a",pick:["a","b"]},"TWO scheduled at one address, no choice → waits");
+eq(PK.decide(["a","b"],{},[],T,"b"),{sid:"b",pick:["a","b"]},"no choice → waits (holder kept only technically)");
+eq(PK.decide(["a","b"],null,[],T,"a"),{sid:"a",pick:["a","b"]},"choices could not be read → waits, never 'no choice'");
+eq(PK.decide(["a","b"],{},null,T,"a"),{sid:"a",pick:["a","b"]},"schedule could not be read → waits");
+eq(PK.decide(["a","b"],picks,["b"],T,"b"),{sid:"a",pick:null},"an active choice beats the schedule");
+const OD={statements:[{id:"m",client:"Sehar"},{id:"f",client:"Sehar"},{id:"u",client:"Uzma",address:"55 Uzma Rd"}],clients:[{name:"Sehar",address:"801 S Wilmette"}],
+  jobs:[{sid:"m",start:"2026-12-21",days:1},{client:"Sehar",start:"2026-12-22",days:1},{sid:"u",start:"2026-12-21",days:1,worker:"Andriy"}]};
+eq(PK.addressSibs(OD,"m"),["m","f"],"projects at one address (client's address)");
+eq(PK.addressSibs(OD,"m",["m"]),["m"],"a helper: only his projects");
+eq(PK.scheduledOn(OD,["m","f"],T,null),["m"],"scheduled by project id that day");
+eq(PK.scheduledOn(OD,["m","f"],T+864e5,null).sort(),["f","m"],"a job by client name points to every project of that client");
+eq(PK.scheduledOn(OD,["u"],T,"Bob"),[],"a helper sees only his jobs");
 console.log(`gps_gaps pure: ${n} checks passed`);

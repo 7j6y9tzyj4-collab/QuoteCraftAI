@@ -1,6 +1,7 @@
 import {NextRequest,NextResponse} from "next/server";
 import {supabaseAdmin} from "@/lib/supabaseAdmin";
 import {answerGap} from "@/lib/gpsGaps";
+import {decideFor} from "@/lib/gpsPick";
 import {REVIEW_SENT} from "@/lib/geoReview";
 
 export const runtime="nodejs";
@@ -68,10 +69,15 @@ export async function POST(req:NextRequest){
     if(!Number.isFinite(at)||at<=start||at>Date.now()+60e3)return NextResponse.json({error:"bad time"},{status:400});
     const hrsRaw=(at-start)/3600e3;
     const hours=hrsRaw*60<MIN_VISIT_MIN?0:Math.min(MAX_SHIFT_H,Math.round(hrsRaw*4)/4);   // the same rule as an automatic close
-    const {data:link}=await supabaseAdmin.from("worker_links").select("self").eq("token",sh.token).maybeSingle();
+    const {data:link,error:le}=await supabaseAdmin.from("worker_links").select("self,worker,projects").eq("token",sh.token).maybeSingle();
+    if(le)return NextResponse.json({error:"read failed"},{status:500});
+    const l=(link||{}) as {self?:boolean;worker?:string;projects?:unknown};
+    // the SAME project rule as an automatic close: several projects and no choice at the start → the hours wait (pick)
+    let dec;try{dec=await decideFor({userId:uid,worker:l.self?null:String(l.worker||""),sid:sh.sid,t:start,allowed:l.self?null:Array.isArray(l.projects)?(l.projects as unknown[]).map(String):null})}
+    catch{return NextResponse.json({error:"read failed, try again"},{status:503})}   // never guess the project
     const endIso=new Date(at).toISOString();
     const date=new Date(start).toLocaleDateString("sv-SE",{timeZone:"America/Chicago"});
-    const inbox=hours>0?{...((link as {self?:boolean}|null)?.self?{self:true}:{}),date,hours,note:`✍️ закрито власником: ${tm(sh.start_at)}–${tm(endIso)} (виїзд без підтвердженої позиції)`}:null;
+    const inbox=hours>0?{...(l.self?{self:true}:{}),...(dec.pick?{pick:dec.pick}:{}),date,hours,note:`✍️ закрито власником: ${tm(sh.start_at)}–${tm(endIso)} (виїзд без підтвердженої позиції)`}:null;
     const {data:ok,error}=await supabaseAdmin.rpc("close_shift",{p_shift:sh.id,p_end:endIso,p_hours:hours,p_inbox:inbox});
     if(error)return NextResponse.json({error:"not saved"},{status:500});
     // the doubtful departures of this shift are settled — not announced again
