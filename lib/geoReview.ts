@@ -1,6 +1,6 @@
 import {HOLD_MS,REVIEW_DECISIONS,shiftCovers,enterReviewSkip,type ShiftSpan} from "@/lib/geo-core";
 import {supabaseAdmin} from "@/lib/supabaseAdmin";
-import {sendPush,statementTitle} from "@/lib/push";
+import {sendPush,sendWorkerPush,statementTitle} from "@/lib/push";
 
 const tm=(iso:string)=>new Date(iso).toLocaleTimeString("en-US",{timeZone:"America/Chicago",hour:"numeric",minute:"2-digit"});
 const dt=(iso:string)=>new Date(iso).toLocaleDateString("en-US",{timeZone:"America/Chicago",month:"numeric",day:"numeric"});
@@ -18,19 +18,25 @@ async function refOf(token:string,eid:string):Promise<string[]|null>{
   return ref?ref.split(","):[];
 }
 async function shiftsBefore(token:string,at:string,sids?:string[]):Promise<ShiftSpan[]>{
-  let q=supabaseAdmin.from("worker_shifts").select("sid,start_at,end_at,start_verified").eq("token",token);
+  let q=supabaseAdmin.from("worker_shifts").select("id,sid,start_at,end_at,start_verified").eq("token",token);
   if(sids)q=q.in("sid",sids);
   const {data,error}=await q.lte("start_at",at).order("start_at",{ascending:false}).limit(50);
   if(error)throw error;
   return (data||[]) as ShiftSpan[];
 }
-async function exitMatchesShift(token:string,row:Unresolved):Promise<boolean>{
+type Covering=ShiftSpan&{id?:string};
+/** true / the covering shift — the exit belongs to a shift of THAT site on at that moment; false — it does not */
+async function exitMatchesShift(token:string,row:Unresolved):Promise<boolean|Covering>{
   const ref=await refOf(token,row.eid);
   if(ref==null)return true;                             // cannot tell (old schema) → keep the previous behaviour
   if(!ref.length)return false;                          // no site recorded → not attributable to any shift
   const at=row.at||row.created_at;
-  return shiftCovers(Date.parse(at),await shiftsBefore(token,at,ref),ref);
+  const list=await shiftsBefore(token,at,ref);
+  if(!shiftCovers(Date.parse(at),list,ref))return false;
+  const t=Date.parse(at);
+  return (list as Covering[]).find(s=>ref.includes(s.sid)&&Date.parse(s.start_at)<=t&&(!s.end_at||Date.parse(s.end_at)>=t))||true;
 }
+const hm=(ms:number)=>{const m=Math.max(0,Math.round(ms/60e3));return `${Math.floor(m/60)} год ${m%60} хв`};
 /** An unconfirmed arrival already explained by the shifts at that moment (see enterReviewSkip) — diagnostics, not a reminder. */
 async function enterExplained(token:string,row:Unresolved):Promise<"recorded"|"elsewhere"|null>{
   const ref=await refOf(token,row.eid);
@@ -62,7 +68,19 @@ export async function remindUnresolved(){
     for(const row of candidates){
       // a departure is the owner's business only if it belongs to a shift of THAT site that was open at that moment;
       // an exit from another site, or with no shift at all, is diagnostics only — marked once, never announced
-      if(row.event==="exit"&&!(await exitMatchesShift(token,row))){
+      const match=row.event==="exit"?await exitMatchesShift(token,row):null;
+      // a departure without a position while its shift is still open: ONE proposal to the owner — close at the recorded time
+      // (or correct it). Nothing is written until he confirms.
+      if(match&&typeof match==="object"&&!match.end_at&&match.id&&/^exit_awaiting_fix/.test(row.decision)){
+        const t=row.at||row.created_at;const title=await statementTitle(link.user_id,match.sid);
+        let sent=0;try{sent=await sendPush(link.user_id,{title:"📍 "+link.worker+(title?" · "+title:"")+" · закрити зміну?",
+          body:`Виїзд без підтвердженої позиції. Почав ${dt(match.start_at)} ${tm(match.start_at)}, ймовірно закінчив ${tm(t)} — ${hm(Date.parse(t)-Date.parse(match.start_at))}. Відкрий, щоб закрити цим часом або виправити.`,
+          url:"/?screen=pay&sid="+encodeURIComponent(match.sid)+"&tab=crew&gpsclose="+encodeURIComponent(match.id)+"&at="+encodeURIComponent(t),tag:"geo-close-"+match.id})}catch{/* retried next run */}
+        if(sent){const q=supabaseAdmin.from("worker_geo_events").update({reason:SENT+"close proposed · "+(row.reason||"")}).eq("token",token).eq("eid",row.eid).eq("decision",row.decision);
+          await (row.reason==null?q.is("reason",null):q.eq("reason",row.reason));reviews++}
+        continue;
+      }
+      if(row.event==="exit"&&!match){
         const q=supabaseAdmin.from("worker_geo_events").update({reason:SENT+"no matching shift · "+(row.reason||"")})
           .eq("token",token).eq("eid",row.eid).eq("decision",row.decision);
         await (row.reason==null?q.is("reason",null):q.eq("reason",row.reason));
@@ -118,3 +136,23 @@ export async function remindUnresolved(){
   return reviews;
 }
 
+
+/** Morning: ONE reminder per helper for yesterday's unanswered breaks (the cron runs once a morning, so a break is reminded
+ *  once). The owner's own breaks are never asked about (he sees them in Payments). */
+export async function remindGaps(now=Date.now()){
+  const day=(t:number|string)=>new Date(t).toLocaleDateString("sv-SE",{timeZone:"America/Chicago"});
+  const yesterday=day(now-864e5);
+  const {data,error}=await supabaseAdmin.from("worker_gaps").select("token,from_at,to_at").is("answer",null)
+    .gte("from_at",new Date(now-3*864e5).toISOString()).limit(500);
+  if(error)throw error;
+  const per=new Map<string,number>();
+  for(const g of (data||[]) as {token:string;from_at:string}[])if(day(g.from_at)===yesterday)per.set(g.token,(per.get(g.token)||0)+1);
+  let sent=0;
+  for(const [token,count] of per){
+    const {data:link}=await supabaseAdmin.from("worker_links").select("expo_token,self,revoked").eq("token",token).maybeSingle();
+    const l=link as {expo_token?:string|null;self?:boolean;revoked?:boolean}|null;
+    if(!l||l.self||l.revoked||!l.expo_token)continue;
+    try{await sendWorkerPush(l.expo_token,{title:"⏸ Перерви за вчора",body:`${count===1?"Одна перерва":count+" перерви"} без відповіді. Відкрий і скажи: по роботі чи особисте?`,url:`/w/${token}`});sent++}catch{}
+  }
+  return sent;
+}

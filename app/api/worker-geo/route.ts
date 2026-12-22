@@ -9,6 +9,8 @@ import {deviceHash,parseFix,arrivalCheckDist,bindOutcome,finishConfirmed,enterDe
 import {appInfo,isReliable,parseDistFix,decideV2,confirmV2,legacyEnterGate,resolveHeld,HELD,systemRadius,pickZones,v2Diag,FINAL_CONFIRM,shiftCovers,type ShiftSpan,type Zone} from "@/lib/geo-core";
 import {geoSetup,writeV2} from "@/lib/geoServer";
 import {REVIEW_SENT} from "@/lib/geoReview";
+import {gapWindow,otherShifts,ownerTravelOn,answerGap} from "@/lib/gpsGaps";
+import {decideFor,pickForShift,RetryLater} from "@/lib/gpsPick";
 
 export const runtime="nodejs";
 export const maxDuration=30;
@@ -38,12 +40,18 @@ function groups(v:WorkerView){
   for(const p of v.projects){const k=n(p.address);if(k.length<5)continue;const g=m.get(k)||{address:p.address,sids:[]};g.sids.push(p.sid);m.set(k,g)}
   return [...m.values()];
 }
-/** з кількох проєктів за адресою: той, що сьогодні в графіку → де працював останнім → перший */
-function pickSid(v:WorkerView,sids:string[]){
-  const t=v.today.find(j=>j.sid&&sids.includes(j.sid));if(t)return t.sid;
-  const ps=v.projects.filter(p=>sids.includes(p.sid)&&p.days.length).sort((a,b)=>b.days[0].date.localeCompare(a.days[0].date));
-  return ps[0]?.sid||v.projects.find(p=>sids.includes(p.sid))?.sid||sids[0];
+/** з кількох проєктів за адресою — ОДНЕ правило для всіх шляхів (lib/gpsPick.ts): активний проєкт на момент події →
+ *  рівно один у графіку того дня → інакше години чекають вибору власника (pick). Зміна тримає перший проєкт лише технічно. */
+async function pickSid(link:WorkerLink,v:WorkerView,sids:string[],at:number,opening=false){
+  const holder=v.projects.find(p=>sids.includes(p.sid))?.sid||sids[0];
+  const d=await decideFor({userId:link.user_id,worker:link.self?null:link.worker,sid:holder,t:at,sibs:sids});
+  // opening a shift at a shared address while the choice can not be read: no shift on a technical project — the phone
+  // repeats the same event (503) and it is decided once the data can be read
+  if(opening&&d.readFailed&&sids.length>1)throw new RetryLater();
+  return {sid:d.sid,ambiguous:!!d.pick,pick:d.pick,dec:d};
 }
+/** projects at the same address as this one */
+const siblings=(v:WorkerView,sid:string)=>groups(v).find(g=>g.sids.includes(sid))?.sids||[sid];
 
 export async function GET(req:NextRequest){
   const link=await loadLink(String(req.nextUrl.searchParams.get("token")||""),"gps");
@@ -112,7 +120,8 @@ async function doubtfulExits(token:string,sid:string,fromIso:string,toIso:string
   const backs=((ent||[]) as {at:string;decision?:string|null;assignment_ref?:string|null}[]).filter(e=>onSite(e.assignment_ref)&&ACCEPTED_ENTER.test(String(e.decision||"")));
   return rows.map(r=>({exit:r.at,back:backs.find(b=>b.at>r.at)?.at||null,eid:r.eid,decision:r.decision,reason:r.reason??null}));
 }
-async function finish(link:WorkerLink,shift:any,endIso:string,who:string,late=""):Promise<number|null>{
+async function finish(link:WorkerLink,shift:any,endIso:string,who:string,late="",pick:string[]|null=null):Promise<number|null>{
+  const pk=pick&&pick.length>1?{pick}:{};   // several projects and no choice → the hours wait in the inbox for the owner's choice
   const hrsRaw=(new Date(endIso).getTime()-new Date(shift.start_at).getTime())/3600e3;
   if(hrsRaw*60<MIN_VISIT_MIN){await closeShift(shift.id,endIso,0,null);return 0}
   const hours=Math.min(16,Math.round(hrsRaw*4)/4);
@@ -123,7 +132,7 @@ async function finish(link:WorkerLink,shift:any,endIso:string,who:string,late=""
     const date=new Date(shift.start_at).toLocaleDateString("sv-SE",{timeZone:"America/Chicago"});
     const gaps=doubt.map(d=>`виїзд о ${tm(d.exit)} без підтвердженої позиції${d.back?`, повернення о ${tm(d.back)}`:", повернення не підтверджено"}`).join("; ");
     const text=`Зміна ${tm(shift.start_at)}–${tm(endIso)} (${hours} год, якщо працював увесь час): ${gaps}.`;
-    if(!(await closeShift(shift.id,endIso,null,{...(link.self?{self:true}:{}),date,hours:0,note:`⚠️ перевір години: ${text} Впиши години вручну.`})))return null;
+    if(!(await closeShift(shift.id,endIso,null,{...(link.self?{self:true}:{}),...pk,date,hours:0,note:`⚠️ перевір години: ${text} Впиши години вручну.`})))return null;
     let sent=0;try{sent=await sendPush(link.user_id,{title:`👷 ${link.worker}${who?` · ${who}`:""} · перевір години`,
       body:`⚠️ ${text} Години не записано автоматично — впиши вручну.`,url:`/?screen=pay&sid=${encodeURIComponent(shift.sid)}`,tag:`shift-${shift.id}`})}catch{/* delivery failed → the review cron retries */}
     try{await sendWorkerPush(link.expo_token,{title:"⏹ Зміну закрито",body:`${who?who+": ":""}${tm(shift.start_at)}–${tm(endIso)} · години перевірить власник`,url:`/w/${link.token}`})}catch{}
@@ -133,9 +142,9 @@ async function finish(link:WorkerLink,shift:any,endIso:string,who:string,late=""
   }
   const date=new Date(shift.start_at).toLocaleDateString("sv-SE",{timeZone:"America/Chicago"});
   // зміна + один запис годин у вхідні — однією транзакцією; якщо зміну вже закрила інша подія — нічого не дублюємо
-  const closed=await closeShift(shift.id,endIso,hours,{...(link.self?{self:true}:{}),date,hours,note:`📍 авто ${tm(shift.start_at)}–${tm(endIso)} · на місці (без обіду — перевір)${shift.start_verified===false?" · ⚠️ прихід не підтверджено координатами":""}`});
+  const closed=await closeShift(shift.id,endIso,hours,{...(link.self?{self:true}:{}),...pk,date,hours,note:`📍 авто ${tm(shift.start_at)}–${tm(endIso)} · на місці (без обіду — перевір)${shift.start_verified===false?" · ⚠️ прихід не підтверджено координатами":""}`});
   if(!closed)return hours;
-  if(!link.self)await sendPush(link.user_id,{title:`👷 ${link.worker}${who?` · ${who}`:""}`,body:`⏹ Пішов о ${tm(endIso)}: ${hours} год (${tm(shift.start_at)}–${tm(endIso)}) · 📍 авто${late}`,url:`/?screen=pay&sid=${encodeURIComponent(shift.sid)}`,tag:`shift-${shift.id}`});
+  if(!link.self)await sendPush(link.user_id,{title:`👷 ${link.worker}${who?` · ${who}`:""}`,body:`⏹ Пішов о ${tm(endIso)}: ${hours} год (${tm(shift.start_at)}–${tm(endIso)}) · 📍 авто${late}${pick&&pick.length>1?" · ⚠️ кілька проєктів за адресою — вибери активний проєкт для GPS, години чекають":""}`,url:`/?screen=pay&sid=${encodeURIComponent(shift.sid)}`,tag:`shift-${shift.id}`});
   await sendWorkerPush(link.expo_token,{title:"⏹ Зміну закрито",body:`${who?who+": ":""}${hours} год (${tm(shift.start_at)}–${tm(endIso)})`,url:`/w/${link.token}`});
   return hours;
 }
@@ -338,6 +347,9 @@ export async function POST(req:NextRequest){
       return await done(NextResponse.json({ok:true,shadow:true}));
     }
     const name=(sid:string)=>v.projects.find(p=>p.sid===sid)?.client||"";
+    /** the same rule at the shift's start → the project list when its hours must wait for the owner's choice */
+    const ambiguousOf=async(sh:{sid:string;start_at:string})=>{const sib=siblings(v,sh.sid);if(sib.length<2)return null;
+      return pickForShift((await pickSid(link,v,sib,Date.parse(sh.start_at))).dec,sh.sid)};
     const openRows=must(await supabaseAdmin.from("worker_shifts").select("*").eq("token",link.token).is("end_at",null).order("start_at",{ascending:false}).limit(1));
     const open=(openRows||[])[0] as any;
 
@@ -352,7 +364,7 @@ export async function POST(req:NextRequest){
           return await done(NextResponse.json({ok:true,ignored:"older than a day, no matching shift"}));
         }
       }
-      const sid=pickSid(v,sids);
+      const sid=(await pickSid(link,v,sids,at)).sid;
       await sendPush(link.user_id,{title:`👷 ${link.worker}${name(sid)?` · ${name(sid)}`:""}`,body:`🟠 Стара GPS-подія: ${event==="exit"?"«пішов»":"«прибув»"} ${dtm(atIso)}, дійшла лише зараз. Години не змінено — перевір.`,url:`/?screen=pay&sid=${encodeURIComponent(sid)}`,tag:`old-${link.token}-${sid}`});
       return done(NextResponse.json({ok:true,ignored:"older than a day"}));
     }
@@ -399,7 +411,7 @@ export async function POST(req:NextRequest){
         return done(NextResponse.json({ok:true,stale:true}));
       }
       if(place.inside){diag.decision="exit_ignored_inside_site";diag.reason=place.reason;return done(NextResponse.json({ok:true,ignored:"exit while the phone is inside the site zone"}))}
-      const hours=await finish(link,open,atIso,name(open.sid),late);
+      const hours=await finish(link,open,atIso,name(open.sid),late,await ambiguousOf(open));
       return done(NextResponse.json(hours==null?{ok:true,closedForReview:true}:{ok:true,hours}));
     }
 
@@ -436,42 +448,46 @@ export async function POST(req:NextRequest){
     if(ed==="switch_site"){
       // відкрита зміна на іншому об'єкті (вихід звідти не дійшов) — закриваємо її цим моментом (подія новіша за її початок)
       if((at-new Date(open.start_at).getTime())/3600e3>MAX_SHIFT_H)await closeShift(open.id,atIso,null,null);
-      else await finish(link,open,atIso,name(open.sid));
+      else await finish(link,open,atIso,name(open.sid),"",await ambiguousOf(open));
     }else if(ed==="rejoin"){
       // щойно вийшов і повернувся — та сама зміна. Одна транзакція в базі; база ще раз перевіряє, що повернення не раніше виходу
       const {data:reopened,error:re}=await supabaseAdmin.rpc("reopen_shift",{p_shift:last.id,p_token:link.token,p_at:atIso});
       if(re)throw re;
       if(reopened===true)return done(NextResponse.json({ok:true,rejoined:true}));
     }
-    // повернувся на той самий об'єкт того ж дня після перерви ≥20 хв (обід, за матеріалом) → питаємо помічника, чи рахувати перерву
-    let gapMin=0;
+    // повернувся на той самий об'єкт того ж дня після перерви ≥20 хв (обід, за матеріалом) → питаємо помічника, чи рахувати перерву.
+    // Час, коли ця людина була на зміні на ІНШОМУ об'єкті, у перерву не входить (ніколи не рахується двічі).
+    let gapMin=0,gapId="";
     if(!open){
       const prevRows=must(await supabaseAdmin.from("worker_shifts").select("id,sid,end_at,source").eq("token",link.token).in("sid",sids).not("end_at","is",null).order("end_at",{ascending:false}).limit(1));
       const prev=(prevRows||[])[0] as any;
-      const day=(t:number|string)=>new Date(t).toLocaleDateString("sv-SE",{timeZone:"America/Chicago"});
-      if(prev&&prev.source==="geo"&&day(prev.end_at)===day(at)){
-        const g=(at-new Date(prev.end_at).getTime())/60e3;
-        if(g>=REJOIN_MIN&&g<=6*60){
+      if(prev&&prev.source==="geo"){
+        const w=gapWindow(Date.parse(prev.end_at),at,await otherShifts(link.token,sids,prev.end_at,atIso));
+        if(w){
+          const fromIso=new Date(w.from).toISOString();
           // ідемпотентно: повтор тієї ж події не створює другий запис перерви (унікальний ключ token + from_at)
-          const {data:gi,error:ge2}=await supabaseAdmin.from("worker_gaps").upsert({token:link.token,user_id:link.user_id,sid:prev.sid,worker:link.worker,from_at:prev.end_at,to_at:atIso},{onConflict:"token,from_at",ignoreDuplicates:true}).select("token");
+          const {data:gi,error:ge2}=await supabaseAdmin.from("worker_gaps").upsert({token:link.token,user_id:link.user_id,sid:prev.sid,worker:link.worker,from_at:fromIso,to_at:atIso},{onConflict:"token,from_at",ignoreDuplicates:true}).select("id,token");
           if(ge2)throw ge2;
-          if((gi||[]).length)gapMin=Math.round(g);   // питання помічнику — лише коли перерву записано вперше
+          if((gi||[]).length){gapMin=Math.round((at-w.from)/60e3);gapId=String((gi as any[])[0].id||"")}   // питання — лише коли перерву записано вперше
         }
       }
     }
-    const sid=pickSid(v,sids);
+    const pk=await pickSid(link,v,sids,at,true);const sid=pk.sid;
     const {data:row,error}=await supabaseAdmin.from("worker_shifts").insert({token:link.token,user_id:link.user_id,sid,worker:link.worker,start_at:atIso,start_dist_m:chk.dist??0,start_lat:null,start_lng:null,start_acc:distFix?distFix.acc:fix?.acc??null,site_lat:site?.lat??null,site_lng:site?.lng??null,start_verified:chk.verified,source:"geo"}).select("id").single();
     // дві події «прийшов» одночасно (стартова перевірка + iOS) — друга натикається на унікальний індекс: зміна вже йде
     if(error&&(error as any).code==="23505")return done(NextResponse.json({ok:true,ignored:"already on site"}));
     if(error)throw error;
-    if(!link.self)await sendPush(link.user_id,{title:`👷 ${link.worker}${name(sid)?` · ${name(sid)}`:""}`,body:`▶ Прибув о ${tm(atIso)} · 📍 авто${late}`,url:`/?screen=pay&sid=${encodeURIComponent(sid)}`,tag:`shift-${row.id}`});
-    if(gapMin)await sendWorkerPush(link.expo_token,{title:"🔁 Повернувся — час пішов знову",body:`Тебе не було ${gapMin} хв. Відкрий і скажи: це за матеріалом (рахувати) чи обід/особисте?`,url:`/w/${link.token}`});
-    else await sendWorkerPush(link.expo_token,{title:"📍 Ти на об'єкті — час пішов",body:`${name(sid)||"Об'єкт"} · з ${tm(atIso)}`,url:`/w/${link.token}`});
+    if(!link.self)await sendPush(link.user_id,{title:`👷 ${link.worker}${name(sid)?` · ${name(sid)}`:""}`,body:`▶ Прибув о ${tm(atIso)} · 📍 авто${late}${pk.ambiguous?" · ⚠️ кілька проєктів за адресою — вибери активний проєкт для GPS":""}`,url:`/?screen=pay&sid=${encodeURIComponent(sid)}`,tag:`shift-${row.id}`});
+    // the owner's own trips between visits: counted automatically when he switched that on (no question to him)
+    if(gapMin&&link.self&&gapId&&await ownerTravelOn(link.user_id)){await answerGap({token:link.token,gapId,count:true,by:"auto"});gapMin=0}
+    if(gapMin&&!link.self)await sendWorkerPush(link.expo_token,{title:"🔁 Повернувся — час пішов знову",body:`Тебе не було ${gapMin} хв. Відкрий і скажи: це за матеріалом (рахувати) чи обід/особисте?`,url:`/w/${link.token}`});
+    else if(!gapMin)await sendWorkerPush(link.expo_token,{title:"📍 Ти на об'єкті — час пішов",body:`${name(sid)||"Об'єкт"} · з ${tm(atIso)}`,url:`/w/${link.token}`});
     return done(NextResponse.json({ok:true,started:true}));
   }catch(e){
     // помилка обробки — знімаємо «pending», щоб повтор з телефона одразу обробив подію
     if(saved)await supabaseAdmin.rpc("finish_geo_event",{p_token:saved.token,p_eid:saved.eid,p_ok:false});
     if(claimed)try{await supabaseAdmin.from("worker_geo_events").update({decision:claimed.from}).eq("token",claimed.token).eq("eid",claimed.eid).eq("decision",`${claimed.from}_resolving`)}catch{}
+    if(e instanceof RetryLater)return NextResponse.json({error:"try again"},{status:503});
     return NextResponse.json({error:e instanceof Error?e.message:"error"},{status:500});
   }
 }

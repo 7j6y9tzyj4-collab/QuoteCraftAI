@@ -186,7 +186,8 @@ for(const app of ["old","new"]){
   // a doubtful exit of his OWN open shift is still announced (the owner must check those hours)
   await newEv(ANDRIY,"exit",SEHAR,T0+2*H,null,{fixDt:null});age();
   eq(await GR.remindUnresolved(),1,"R-2: own-site doubtful exit → reminded");
-  ok(/перевір години/.test(ownerPushes().join(" ")),"R-2: the reminder is the 'check hours' one");
+  // PR 2 (22.12.2026): the shift is still open → the reminder is the single "close the shift at that time?" proposal
+  ok(/закрити зміну\?/.test(ownerPushes().join(" ")),"R-2: the reminder is the 'close the shift?' proposal");
 }
 for(const who of ["owner","helper"]){
   // R-3: the site leaves the list during the visit → the exit still closes the open shift (never a lost 400)

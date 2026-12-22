@@ -82,7 +82,8 @@ export type Statement={
   /** фото роботи (від мене або помічника за посиланням) */
   photos?:{id:string;/** id запису помічника (worker_inbox) */inbox?:string;path:string;date:string;by?:string;note?:string;at?:string}[];
   /** project cover: a chosen work photo or an AI visualization of the finished job (owner-only) */
-  cover?:ProjectCover;
+/** 📍 times the owner chose this project as the active GPS project at its address (history; the latest choice ≤ an event wins) */ gpsPicks?:string[];
+    cover?:ProjectCover;
   /** матеріали в рахунку: "receipts" — клієнт платить рівно за чеками (за замовчуванням);
    *  "estimate" — фіксовано за естімейтом (matPlan): більше — доплата клієнту, менше — різниця моя;
    *  "included" — ціна «під ключ»: матеріали вже в ціні роботи, клієнту не додаються, чеки — мої витрати */
