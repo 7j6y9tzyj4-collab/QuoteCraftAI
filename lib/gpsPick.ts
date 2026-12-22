@@ -55,7 +55,7 @@ export function scheduledOn(d:OwnerData,sids:string[],t:number,worker:string|nul
   }
   return [...out];
 }
-export type Decision={sid:string;pick:string[]|null};
+export type Decision={sid:string;pick:string[]|null;sibs?:string[];readFailed?:boolean};
 /** THE rule (pure): `holder` is the project kept on the shift row when the hours must wait. */
 export function decide(sibs:string[],picks:Picks|null,scheduled:string[]|null,t:number,holder:string):Decision{
   if(sibs.length<2)return {sid:sibs[0]||holder,pick:null};
@@ -72,5 +72,14 @@ export async function decideFor(o:{userId:string;worker:string|null;sid:string;t
   const sibs=o.sibs&&o.sibs.length?o.sibs:addressSibs(d as OwnerData,o.sid,o.allowed);
   if(sibs.length<2)return {sid:sibs[0]||o.sid,pick:null};
   const holder=sibs.includes(o.sid)?o.sid:sibs[0];
-  return decide(sibs,d?picksOf(d):null,d?scheduledOn(d,sibs,o.t,o.worker):null,o.t,holder);
+  return {...decide(sibs,d?picksOf(d):null,d?scheduledOn(d,sibs,o.t,o.worker):null,o.t,holder),sibs,readFailed:!d};
+}
+/** The read failed while several projects share the address: the caller must not decide now (retry later). */
+export class RetryLater extends Error{constructor(m="owner data read failed, try again"){super(m);this.name="RetryLater"}}
+/** Hours of a shift that was opened on `shiftSid`: the list the owner must choose from, or null when they belong to `shiftSid`.
+ *  A decision for ANOTHER project than the one the shift holds never writes hours to the shift's project: they wait. */
+export function pickForShift(dec:Decision,shiftSid:string):string[]|null{
+  if(dec.pick&&dec.pick.length>1)return dec.pick;
+  if(dec.sid!==shiftSid)return [...new Set([shiftSid,dec.sid,...(dec.sibs||[])])];
+  return null;
 }

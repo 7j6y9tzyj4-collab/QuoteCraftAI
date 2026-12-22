@@ -1,7 +1,7 @@
 import {NextRequest,NextResponse} from "next/server";
 import {supabaseAdmin} from "@/lib/supabaseAdmin";
 import {answerGap} from "@/lib/gpsGaps";
-import {decideFor} from "@/lib/gpsPick";
+import {decideFor,pickForShift} from "@/lib/gpsPick";
 import {REVIEW_SENT} from "@/lib/geoReview";
 
 export const runtime="nodejs";
@@ -77,7 +77,8 @@ export async function POST(req:NextRequest){
     catch{return NextResponse.json({error:"read failed, try again"},{status:503})}   // never guess the project
     const endIso=new Date(at).toISOString();
     const date=new Date(start).toLocaleDateString("sv-SE",{timeZone:"America/Chicago"});
-    const inbox=hours>0?{...(l.self?{self:true}:{}),...(dec.pick?{pick:dec.pick}:{}),date,hours,note:`✍️ закрито власником: ${tm(sh.start_at)}–${tm(endIso)} (виїзд без підтвердженої позиції)`}:null;
+    const pick=pickForShift(dec,sh.sid);   // a decision for another project than the shift holds → waits, never the shift's project
+    const inbox=hours>0?{...(l.self?{self:true}:{}),...(pick?{pick}:{}),date,hours,note:`✍️ закрито власником: ${tm(sh.start_at)}–${tm(endIso)} (виїзд без підтвердженої позиції)`}:null;
     const {data:ok,error}=await supabaseAdmin.rpc("close_shift",{p_shift:sh.id,p_end:endIso,p_hours:hours,p_inbox:inbox});
     if(error)return NextResponse.json({error:"not saved"},{status:500});
     // the doubtful departures of this shift are settled — not announced again

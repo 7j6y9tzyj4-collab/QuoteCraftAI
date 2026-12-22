@@ -257,8 +257,9 @@ const ne=async(ev,at,dist,fix=true)=>{const e=eid();await post(ANDRIY,{event:ev,
   eq([c2.j.hours,Array.isArray(M.db.t.worker_inbox[0]?.pick)],[10.5,true],"6: retry after the error → waits (pick)");
   // the same at the automatic close
   house();
+  await ne("enter",T8,20);
   M.faults.select=(t)=>t==="user_statements";
-  await ne("enter",T8,20);await ne("exit",T8+4*H,600);
+  await ne("exit",T8+4*H,600);
   M.faults.select=undefined;
   ok(Array.isArray(M.db.t.worker_inbox[0]?.pick),"6: read error at the automatic close → waits (pick)");
 }
@@ -273,6 +274,39 @@ const ne=async(ev,at,dist,fix=true)=>{const e=eid();await post(ANDRIY,{event:ev,
   eq([threw||g.answer==null,g.answer??null,M.db.t.worker_inbox.length],[true,null,before],"6: break + read error → answer undone, nothing written");
   const r=await G.answerGap({token:ANDRIY,gapId:g.id,count:true,by:"helper"});
   ok(r.hours===1&&Array.isArray(M.db.t.worker_inbox.find(x=>x.payload?.gap===g.id)?.payload?.pick),"6: answered again later → waits (pick)");
+}
+{
+  // GPT 22.12: a read error AT ARRIVAL at a shared address → no shift on a technical project; the same event is repeated
+  house();
+  M.db.t.user_statements[0].statements[1].gpsPicks=[iso(T8-H)];   // 1st floor active
+  const e1=eid();
+  await post(ANDRIY,{event:"enter",eid:e1,at:iso(T8),firedAt:T8,id:HOUSE.zone,appVersion:"1.0.0-gps1",live:true});
+  const sup={event:"enter",eid:e1,id:HOUSE.zone,supplement:true,dist:20,acc:8,fixAt:T8+5000,appVersion:"1.0.0-gps1"};
+  M.faults.select=(t)=>t==="user_statements";
+  const r1=await post(ANDRIY,sup);
+  M.faults.select=undefined;
+  eq([r1.status,M.db.t.worker_shifts.length],[503,0],"7: read error at arrival → 503, no shift opened on a technical project");
+  const r2=await post(ANDRIY,sup);
+  eq([r2.status,M.db.t.worker_shifts.map(x=>x.sid)],[200,["sid-first"]],"7: the same event repeated → the shift opens on the active project");
+  await ne("exit",T8+4*H,600);
+  const e=M.db.t.worker_inbox[0];
+  const sh=M.db.t.worker_shifts.find(x=>x.id===e?.shift);
+  eq([sh?.sid,e?.hours,e?.pick],["sid-first",4,undefined],"7: 4 h on 1st floor (close_shift writes the inbox row on the shift's project)");
+}
+{
+  // a shift that holds a technical project (opened before this fix) while the rule says another one → never its hours
+  house();
+  M.db.t.user_statements[0].statements[1].gpsPicks=[iso(T8-H)];
+  M.db.t.worker_shifts.push({id:"old-sh",token:ANDRIY,user_id:OWNER,sid:"sid-master",worker:"Andriy",start_at:iso(T8),end_at:null,start_verified:true,source:"geo"});
+  await ne("exit",T8+4*H,600);
+  const e=M.db.t.worker_inbox[0];
+  ok(e&&e.hours===4&&Array.isArray(e.pick)&&e.pick.includes("sid-first"),"7: automatic close of a mismatched shift → the hours wait (pick), not Master");
+  house();
+  M.db.t.user_statements[0].statements[1].gpsPicks=[iso(T8-H)];
+  M.db.t.worker_shifts.push({id:"old-sh2",token:ANDRIY,user_id:OWNER,sid:"sid-master",worker:"Andriy",start_at:iso(T8),end_at:null,start_verified:true,source:"geo"});
+  const c=await owner({action:"close",shift:"old-sh2",at:iso(T8+4*H)});
+  const e2=M.db.t.worker_inbox[0];
+  ok(c.j.hours===4&&Array.isArray(e2?.pick)&&e2.pick.includes("sid-first"),"7: manual close of a mismatched shift → the hours wait (pick), not Master");
 }
 Date.now=realNow;
 console.log(`gps_gaps route: ${n} checks passed`);

@@ -10,7 +10,7 @@ import {appInfo,isReliable,parseDistFix,decideV2,confirmV2,legacyEnterGate,resol
 import {geoSetup,writeV2} from "@/lib/geoServer";
 import {REVIEW_SENT} from "@/lib/geoReview";
 import {gapWindow,otherShifts,ownerTravelOn,answerGap} from "@/lib/gpsGaps";
-import {decideFor} from "@/lib/gpsPick";
+import {decideFor,pickForShift,RetryLater} from "@/lib/gpsPick";
 
 export const runtime="nodejs";
 export const maxDuration=30;
@@ -42,10 +42,13 @@ function groups(v:WorkerView){
 }
 /** з кількох проєктів за адресою — ОДНЕ правило для всіх шляхів (lib/gpsPick.ts): активний проєкт на момент події →
  *  рівно один у графіку того дня → інакше години чекають вибору власника (pick). Зміна тримає перший проєкт лише технічно. */
-async function pickSid(link:WorkerLink,v:WorkerView,sids:string[],at:number){
+async function pickSid(link:WorkerLink,v:WorkerView,sids:string[],at:number,opening=false){
   const holder=v.projects.find(p=>sids.includes(p.sid))?.sid||sids[0];
   const d=await decideFor({userId:link.user_id,worker:link.self?null:link.worker,sid:holder,t:at,sibs:sids});
-  return {sid:d.sid,ambiguous:!!d.pick,pick:d.pick};
+  // opening a shift at a shared address while the choice can not be read: no shift on a technical project — the phone
+  // repeats the same event (503) and it is decided once the data can be read
+  if(opening&&d.readFailed&&sids.length>1)throw new RetryLater();
+  return {sid:d.sid,ambiguous:!!d.pick,pick:d.pick,dec:d};
 }
 /** projects at the same address as this one */
 const siblings=(v:WorkerView,sid:string)=>groups(v).find(g=>g.sids.includes(sid))?.sids||[sid];
@@ -346,7 +349,7 @@ export async function POST(req:NextRequest){
     const name=(sid:string)=>v.projects.find(p=>p.sid===sid)?.client||"";
     /** the same rule at the shift's start → the project list when its hours must wait for the owner's choice */
     const ambiguousOf=async(sh:{sid:string;start_at:string})=>{const sib=siblings(v,sh.sid);if(sib.length<2)return null;
-      return (await pickSid(link,v,sib,Date.parse(sh.start_at))).pick};
+      return pickForShift((await pickSid(link,v,sib,Date.parse(sh.start_at))).dec,sh.sid)};
     const openRows=must(await supabaseAdmin.from("worker_shifts").select("*").eq("token",link.token).is("end_at",null).order("start_at",{ascending:false}).limit(1));
     const open=(openRows||[])[0] as any;
 
@@ -469,7 +472,7 @@ export async function POST(req:NextRequest){
         }
       }
     }
-    const pk=await pickSid(link,v,sids,at);const sid=pk.sid;
+    const pk=await pickSid(link,v,sids,at,true);const sid=pk.sid;
     const {data:row,error}=await supabaseAdmin.from("worker_shifts").insert({token:link.token,user_id:link.user_id,sid,worker:link.worker,start_at:atIso,start_dist_m:chk.dist??0,start_lat:null,start_lng:null,start_acc:distFix?distFix.acc:fix?.acc??null,site_lat:site?.lat??null,site_lng:site?.lng??null,start_verified:chk.verified,source:"geo"}).select("id").single();
     // дві події «прийшов» одночасно (стартова перевірка + iOS) — друга натикається на унікальний індекс: зміна вже йде
     if(error&&(error as any).code==="23505")return done(NextResponse.json({ok:true,ignored:"already on site"}));
@@ -484,6 +487,7 @@ export async function POST(req:NextRequest){
     // помилка обробки — знімаємо «pending», щоб повтор з телефона одразу обробив подію
     if(saved)await supabaseAdmin.rpc("finish_geo_event",{p_token:saved.token,p_eid:saved.eid,p_ok:false});
     if(claimed)try{await supabaseAdmin.from("worker_geo_events").update({decision:claimed.from}).eq("token",claimed.token).eq("eid",claimed.eid).eq("decision",`${claimed.from}_resolving`)}catch{}
+    if(e instanceof RetryLater)return NextResponse.json({error:"try again"},{status:503});
     return NextResponse.json({error:e instanceof Error?e.message:"error"},{status:500});
   }
 }
