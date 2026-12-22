@@ -6,7 +6,7 @@ import {geocode} from "@/lib/geo";
 import {sendPush,sendWorkerPush} from "@/lib/push";
 import {rateCheck} from "@/lib/rateLimit";
 import {deviceHash,parseFix,arrivalCheckDist,bindOutcome,finishConfirmed,enterDecision,exitDecision,isSiblingExit,SIBLING_EXIT_MS,eventTime,isLate,exitInsideDist,distM,MAX_ACC_M,MAX_FIX_AGE_MS,type DistFix,type Arrival} from "@/lib/geoCheck";
-import {appInfo,isReliable,parseDistFix,decideV2,confirmV2,legacyEnterGate,resolveHeld,HELD,systemRadius,pickZones,v2Diag,FINAL_CONFIRM,type Zone} from "@/lib/geo-core";
+import {appInfo,isReliable,parseDistFix,decideV2,confirmV2,legacyEnterGate,resolveHeld,HELD,systemRadius,pickZones,v2Diag,FINAL_CONFIRM,shiftCovers,type ShiftSpan,type Zone} from "@/lib/geo-core";
 import {geoSetup,writeV2} from "@/lib/geoServer";
 import {REVIEW_SENT} from "@/lib/geoReview";
 
@@ -42,7 +42,7 @@ function groups(v:WorkerView){
 function pickSid(v:WorkerView,sids:string[]){
   const t=v.today.find(j=>j.sid&&sids.includes(j.sid));if(t)return t.sid;
   const ps=v.projects.filter(p=>sids.includes(p.sid)&&p.days.length).sort((a,b)=>b.days[0].date.localeCompare(a.days[0].date));
-  return ps[0]?.sid||sids[0];
+  return ps[0]?.sid||v.projects.find(p=>sids.includes(p.sid))?.sid||sids[0];
 }
 
 export async function GET(req:NextRequest){
@@ -66,12 +66,15 @@ export async function GET(req:NextRequest){
   const g=await geoSetup(link.user_id,link.token);
   const sys=systemRadius({mode:g.mode,params:g.params,legacyRadius:RADIUS,shadowOuter:g.shadowOuter});
   const todaySids=new Set(v.today.map(j=>j.sid).filter(Boolean) as string[]);
-  const {zones,dropped}=pickZones(groups(v).map(x=>({...x,id:x.sids.join(","),today:x.sids.some(sid=>todaySids.has(sid))})),Date.now(),g.mode==="off"?20:g.params.maxZones);
+  // a zone's id and the list order must not depend on the order of projects or on the time of day: the phone restarts its
+  // zones whenever the list changes, and iOS then reports every zone again (false "left" from far sites)
+  const {zones,dropped}=pickZones(groups(v).map(x=>({...x,id:[...x.sids].sort().join(","),today:x.sids.some(sid=>todaySids.has(sid))})),Date.now(),g.mode==="off"?20:g.params.maxZones);
   const regions:{id:string;lat:number;lng:number;radius:number}[]=[];
   for(const z of zones){
     const c=await coords(z.address);
     if(c)regions.push({id:z.id,lat:c.lat,lng:c.lng,radius:sys});
   }
+  regions.sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
   const p=g.mode==="off"?{...g.params,freshMs:MAX_FIX_AGE_MS,maxAccM:MAX_ACC_M}:g.params;
   return NextResponse.json({regions,mode:g.mode,delivery:g.mode==="off"?"with_fix":"two_step",domain:g.domain,legacyRadius:RADIUS,zonesDropped:dropped,
     params:{radius:p.radius,outer:p.outer,dwellMinSec:p.dwellMinSec,dwellMaxSec:p.dwellMaxSec,freshSec:Math.round(p.freshMs/1000),maxAccM:p.maxAccM}});
@@ -340,6 +343,15 @@ export async function POST(req:NextRequest){
 
     // a day-old event (sat in the phone queue) never changes hours — the owner is told to check instead
     if(et.tooOld){
+      // a day-old DEPARTURE with no shift of this site on at that moment (e.g. a false exit from another site) is diagnostics
+      // only — never a message about that site
+      if(event==="exit"){
+        const sh=must(await supabaseAdmin.from("worker_shifts").select("sid,start_at,end_at").eq("token",link.token).in("sid",sids).lte("start_at",atIso).order("start_at",{ascending:false}).limit(50));
+        if(!shiftCovers(at,(sh||[]) as ShiftSpan[],sids)){
+          diag.decision="old_exit_no_shift";diag.reason="older than a day; no shift of this site at that moment";
+          return await done(NextResponse.json({ok:true,ignored:"older than a day, no matching shift"}));
+        }
+      }
       const sid=pickSid(v,sids);
       await sendPush(link.user_id,{title:`👷 ${link.worker}${name(sid)?` · ${name(sid)}`:""}`,body:`🟠 Стара GPS-подія: ${event==="exit"?"«пішов»":"«прибув»"} ${dtm(atIso)}, дійшла лише зараз. Години не змінено — перевір.`,url:`/?screen=pay&sid=${encodeURIComponent(sid)}`,tag:`old-${link.token}-${sid}`});
       return done(NextResponse.json({ok:true,ignored:"older than a day"}));

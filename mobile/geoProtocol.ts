@@ -247,6 +247,7 @@ export function dwellDue(d: Dwell, now: number, cfg: ServerConfig): "wait" | "no
 export type Health = {
   events: number; sent: number; retries: number; quarantined: number;
   fixes: number; missingFix: number; slowFix: number;          // slow = first fresh fix > 30 s after the wake
+  dupDropped?: number;                                          // repeated zone reports dropped on the phone
   fixDelaySumMs: number; lastError: string; lastSentAt: number; batteryStart: number | null; batteryNow: number | null; day: string;
   legacyDropped?: number;
   /** arrivals' second measurements: sent / not obtained (→ manual confirmation) — the field test's auto-confirm rate */
@@ -258,4 +259,47 @@ export function noteFix(h: Health, firedAt: number, s: Sample | null): Health {
   if (!s || s.fixAt < firedAt) return { ...h, missingFix: h.missingFix + 1 };   // none, or a cached one from before the wake
   const delay = s.fixAt - firedAt;
   return { ...h, fixes: h.fixes + 1, fixDelaySumMs: h.fixDelaySumMs + delay, slowFix: h.slowFix + (delay > 30_000 ? 1 : 0) };
+}
+
+// ---------- zone restarts and the burst iOS reports after them ----------
+/** One key for a zone however its project ids are ordered. */
+export const zoneKey = (id: string) => id.split(",").map(s => s.trim()).filter(Boolean).sort().join(",");
+/** Signature of the monitored zones: independent of the list order and of the order of project ids inside an id, so only a
+ *  real change (a site added/removed, moved, another radius) restarts the zones. */
+export function zoneSig(list: { identifier: string; latitude: number; longitude: number; radius: number }[]): string {
+  return JSON.stringify(list.map(g => [zoneKey(g.identifier), Math.round(g.latitude * 1e5), Math.round(g.longitude * 1e5), g.radius])
+    .sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : String(a[0]) > String(b[0]) ? 1 : 0)));
+}
+/** `startup`: not a crossing — the start-up "left" of a zone the phone knew nothing about (dropped, only remembered). */
+export type ZoneLast = { event: "enter" | "exit"; at: number; startup?: boolean };
+/** iOS reports every zone within this time after a (re)start, sometimes more than once. */
+export const SETTLE_MS = 90 * 1000;
+/** A second "arrived" at the same zone within this time with no "left" in between is the same arrival reported again. */
+export const DUP_ENTER_MS = 15 * 60_000;
+/** Right after the zones were (re)started iOS reports the state of EVERY zone. A "left" from a zone the phone knows nothing
+ *  about in that window is that report, not a crossing (a real departure always follows an arrival). */
+export const INITIAL_EXIT_MS = 10 * 60_000;
+export type ZoneGate = "send" | "dup_enter" | "dup_exit" | "initial_exit";
+/** Is this zone event a real change? Only the start-up burst is filtered on the phone:
+ *  - "arrived" again within minutes (or the start-up report of a zone it was already in) → dropped;
+ *  - "left" right after a restart from a zone with no known state, or known as left since before the restart → dropped
+ *    (start-up report). That report is remembered, so a later "left" of the same zone is sent.
+ *  Any other "left" is ALWAYS sent: an earlier "left" may have been false (the phone was still on site) or unconfirmed
+ *  (no position), and only the server knows that — the phone never treats a received "left" as a confirmed departure. */
+export function zoneGate(last: ZoneLast | undefined, event: "enter" | "exit", now: number, startedAt: number): ZoneGate {
+  if (event === "enter") {
+    if (last?.event !== "enter") return "send";
+    const recent = now - last.at >= 0 && now - last.at < DUP_ENTER_MS;
+    // inside since before the restart, and this is the start-up report of that same zone
+    const startup = last.at <= startedAt && now - startedAt >= 0 && now - startedAt < INITIAL_EXIT_MS;
+    return recent || startup ? "dup_enter" : "send";
+  }
+  const startup = now - startedAt >= 0 && now - startedAt < INITIAL_EXIT_MS;
+  if (!last && startup) return "initial_exit";
+  // the same start-up report again while the zones settle; after that a "left" of this zone is sent
+  if (last?.startup && startup && now - startedAt < SETTLE_MS) return "initial_exit";
+  // only the start-up report that repeats the state known BEFORE the restart (already outside) is dropped. A "left" after
+  // another "left" seen since the restart is a new crossing (the first one may have been false): it goes to the server.
+  if (last?.event === "exit" && last.at <= startedAt && startup) return "dup_exit";
+  return "send";
 }
