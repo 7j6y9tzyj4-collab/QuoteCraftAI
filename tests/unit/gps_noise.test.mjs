@@ -40,6 +40,9 @@ eq(zoneGate({event:"exit",at:T-MIN},"exit",T,T-2*MIN),"send","a 'left' after ano
 eq(zoneGate({event:"exit",at:T-2*MIN},"exit",T,T-2*MIN),"dup_exit","the remembered start-up report itself (at the restart) → a repeat at that instant dropped");
 eq(zoneGate({event:"exit",at:T-3*H},"exit",T,T-2*MIN),"dup_exit","already left before the restart → the start-up 'left' repeats it, dropped");
 eq(zoneGate({event:"exit",at:T-3*H},"exit",T+INITIAL_EXIT_MS,T-2*MIN),"send","after the start-up window → sent");
+eq(zoneGate({event:"enter",at:T-3*H},"exit",T,T-MIN),"send","60 s after a restart, he was in that zone → a real departure, sent");
+eq(zoneGate({event:"exit",at:T-50e3,startup:true},"exit",T,T-MIN),"initial_exit","the start-up report of an unknown zone repeated while the zones settle → dropped");
+eq(zoneGate({event:"exit",at:T-4*MIN,startup:true},"exit",T,T-5*MIN),"send","after the zones settled a 'left' of that zone is sent");
 eq(zoneGate(undefined,"exit",T,T-2*MIN),"initial_exit","just restarted, never in that zone → start-up report, dropped");
 eq(zoneGate(undefined,"exit",T,T-INITIAL_EXIT_MS-MIN),"send","no known state after the start-up window → sent (the server decides)");
 eq(zoneGate({event:"enter",at:T-3*H},"enter",T,T-2*MIN),"dup_enter","inside since before the restart → the start-up 'arrived' is dropped");

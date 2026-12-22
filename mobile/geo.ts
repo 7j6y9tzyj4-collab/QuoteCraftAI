@@ -7,7 +7,7 @@ import NetInfo from "@react-native-community/netinfo";
 import Constants from "expo-constants";
 import {
   backoffMs, classify, dwellDue, primaryCode, eventBody, fixBody, legacyStatus, MAX_PRIMARY_WAITS, nextStep, noteFix, ownerKey, parseConfig, parseLegacy, parseRegions, zoneGate, zoneKey, zoneSig, type ZoneLast,
-  sampleFields, siteOf, stableLegacy, toSample, type Region, type Sample, type ServerConfig,
+  sampleFields, siteOf, stableLegacy, toSample, type Region, type Sample, type ServerConfig, SETTLE_MS,
 } from "./geoProtocol";
 import * as S from "./geoStore";
 
@@ -27,8 +27,6 @@ const LEGACY_OWNER_KEY = "qc_geo_queue_owner";  // whose it is: bound once, to t
 const FIRST_RUN_KEY = "qc_geo_gps1_first_run";  // set once this version has run (binding decided)
 const STARTED_KEY = "qc_geo_started";
 const SIG_KEY = "qc_geo_sig";
-// після (пере)запуску зон iOS одразу «визначає стан» кожної зони і може прислати хибний «вийшов» — ці секунди ігноруємо
-const SETTLE_MS = 90 * 1000;
 const FIX_TIMEOUT_MS = 20_000;                 // iOS gives ~30 s in the background after a region event
 const OPTS: SecureStore.SecureStoreOptions = { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK };
 export const APP_VERSION = `${Constants.expoConfig?.version || "0"}-gps1`;
@@ -205,12 +203,13 @@ export function bindLegacyQueue(): Promise<void> {
 void bindLegacyQueue();
 
 // ---------- a geofence wake ----------
-export async function onWake(id: string, event: "enter" | "exit", live: boolean) {
+/** @returns false when the event was not a real change of this zone (dropped before the queue) */
+export async function onWake(id: string, event: "enter" | "exit", live: boolean): Promise<boolean> {
   const firedAt = Date.now();
   const token = await gpsToken();
-  if (!token) return;
+  if (!token) return false;
   const who = ownerKey(token);
-  if (!(await passGate(who, id, event, firedAt))) return;
+  if (!(await passGate(who, id, event, firedAt))) return false;
   const cfg = await config(who);
   const site = siteOf(await regions(who), id);
   const eid = rnd();
@@ -230,11 +229,19 @@ export async function onWake(id: string, event: "enter" | "exit", live: boolean)
   if (twoStep && event === "enter") { await S.addDwell(who, { eid, id, firstFixAt: s && s.fixAt >= firedAt ? s.fixAt : null, firedAt }); await startDwellWatch(); }
   if (sending) await sending;
   await flushEvents();
+  return true;
 }
 
 /** Last known state of each zone (by zoneKey). Only a change of state is sent: the same arrival reported again (app opened,
  *  zones restarted) and a "left" from a zone the phone was never in right after a restart are dropped here. */
-async function passGate(who: string, id: string, event: "enter" | "exit", now: number): Promise<boolean> {
+function passGate(who: string, id: string, event: "enter" | "exit", now: number): Promise<boolean> {
+  // one at a time: after a restart iOS reports all zones at once, and each report reads and writes the same map
+  const run = gateQueue.then(() => checkGate(who, id, event, now));
+  gateQueue = run.then(() => {}, () => {});
+  return run;
+}
+let gateQueue: Promise<void> = Promise.resolve();
+async function checkGate(who: string, id: string, event: "enter" | "exit", now: number): Promise<boolean> {
   try {
     const last = await S.kvGet<Record<string, ZoneLast>>(who, "zoneLast", {});
     const key = zoneKey(id);
@@ -243,7 +250,7 @@ async function passGate(who: string, id: string, event: "enter" | "exit", now: n
     if (g !== "send") {
       await S.updateHealth(who, h => ({ ...h, dupDropped: (h.dupDropped || 0) + 1 }));
       // a dropped start-up "left" of an unknown zone is remembered: one start-up report per zone, any later "left" is sent
-      if (g === "initial_exit") { last[key] = { event, at: now }; await S.kvSet(who, "zoneLast", last); }
+      if (g === "initial_exit") { last[key] = { event, at: now, startup: true }; await S.kvSet(who, "zoneLast", last); }
       return false;
     }
     last[key] = { event, at: now };
@@ -306,8 +313,11 @@ TaskManager.defineTask<{ eventType: Location.GeofencingEventType; region: Locati
   if (!event) return;
   const started = Number((await SecureStore.getItemAsync(STARTED_KEY, OPTS)) || 0);
   const settling = Date.now() - started < SETTLE_MS;
-  if (settling && event === "exit") return;
-  try { await onWake(data.region.identifier, event, !settling); } catch { /* the event row is written first; retried later */ }
+  // zoneGate decides (never the clock alone): a "left" while the zones settle is dropped for zones the phone was not in,
+  // and sent for the zone it was in — that is a real departure
+  let real = false;
+  try { real = await onWake(data.region.identifier, event, !settling); } catch { /* the event row is written first; retried later */ }
+  if (settling && event === "exit" && !real) return;   // start-up noise: no owner reminder either
   // owner mode: the reminders ("you are at the client" / "you left") ride on the same wake — no second set of zones
   if (wakeHook) try { if (!(await getToken()) && (await getOwnerGpsToken())) await wakeHook(data.region.identifier, event); } catch {}
   try { await takeDueDwells(); await flushEvents(); } catch {}

@@ -270,7 +270,10 @@ export function zoneSig(list: { identifier: string; latitude: number; longitude:
   return JSON.stringify(list.map(g => [zoneKey(g.identifier), Math.round(g.latitude * 1e5), Math.round(g.longitude * 1e5), g.radius])
     .sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : String(a[0]) > String(b[0]) ? 1 : 0)));
 }
-export type ZoneLast = { event: "enter" | "exit"; at: number };
+/** `startup`: not a crossing — the start-up "left" of a zone the phone knew nothing about (dropped, only remembered). */
+export type ZoneLast = { event: "enter" | "exit"; at: number; startup?: boolean };
+/** iOS reports every zone within this time after a (re)start, sometimes more than once. */
+export const SETTLE_MS = 90 * 1000;
 /** A second "arrived" at the same zone within this time with no "left" in between is the same arrival reported again. */
 export const DUP_ENTER_MS = 15 * 60_000;
 /** Right after the zones were (re)started iOS reports the state of EVERY zone. A "left" from a zone the phone knows nothing
@@ -293,6 +296,8 @@ export function zoneGate(last: ZoneLast | undefined, event: "enter" | "exit", no
   }
   const startup = now - startedAt >= 0 && now - startedAt < INITIAL_EXIT_MS;
   if (!last && startup) return "initial_exit";
+  // the same start-up report again while the zones settle; after that a "left" of this zone is sent
+  if (last?.startup && startup && now - startedAt < SETTLE_MS) return "initial_exit";
   // only the start-up report that repeats the state known BEFORE the restart (already outside) is dropped. A "left" after
   // another "left" seen since the restart is a new crossing (the first one may have been false): it goes to the server.
   if (last?.event === "exit" && last.at <= startedAt && startup) return "dup_exit";

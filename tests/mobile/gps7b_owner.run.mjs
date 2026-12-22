@@ -230,5 +230,16 @@ const dwellTask=async(t,m=15)=>{clock.t=t;await TM.tasks.get("qc-geo-dwell")({da
   eq((await S.rows(A)).filter(r=>r.state==="pending").length,pendingA,"A's events stay with A (not sent under B)");
 }
 
+{
+  // the first 90 s after the zones restarted: a real departure still reminds the owner, a far zone's start-up report does not
+  await ownerDay();await wake(T0,"enter",SITES.A);
+  const t1=T0+2*H;SS.store.set("qc_geo_started",String(t1));
+  await wake(t1+5000,"exit",SITES.B,5000);
+  const st=async()=>(await OG.ownerOnSite()).map(x=>[x.id,x.out]);
+  eq(await st(),[["sid-A",0]],"start-up report of a far zone: the owner is still on site A");
+  await wake(t1+60e3,"exit",SITES.A,600);
+  eq(await st(),[["sid-A",t1+60e3]],"real departure 60 s after a restart: reminder state follows");
+}
+
 console.log(`GPS-7b owner phone: ${n} checks passed (one set of zones, old reminders without a token, reminders on shared zones, owner events = test data, offline, helper phone unchanged, signed out; second measurement A/A'/B/C, no weakening, revoked-token fallback, network error, sign-out A→B)`);
 process.exit(0);

@@ -163,4 +163,42 @@ for(const mode of [undefined,"off"]){
   eq(exitsPosted(),1,"N5: the start-up report of zone A dropped once, the real one sent");
   eq(M.db.t.worker_shifts.map(s=>s.end_at!=null),[true],"N5: the later real departure closes the shift");
 }
+
+// ===== 6. GPT 22.12: a real "left" in the first 90 s after a restart (iOS settling) from the zone the person was in =====
+async function restartOnShift(){
+  server({});await resetPhone();await sync(T0-H);
+  await wake(T0,"enter",SITES.A,20,5);await flushAt(T0+2*MIN);
+  const t1=T0+130*MIN;M.db.t.geo_cache.push({address:"sid-d street, westmont",lat:41.83,lng:-87.9});
+  W.world.projects.push({sid:"sid-D",client:"sid-D",project:"P",address:"sid-D street, Westmont",days:[]});W.world.link.projects.push("sid-D");
+  clock.t=t1;LOC.loc.next=async()=>posAt(SITES.A,20,5,t1);await G.syncGeofences();
+  net.posts.length=0;return t1;
+}
+const firstPosts=()=>net.posts.filter(p=>!p.supplement).map(p=>[p.id,p.event]);
+for(const sec of [5,60,89,91]){
+  const t1=await restartOnShift();
+  await wake(t1+2000,"exit",SITES.B,5000,5);await wake(t1+3000,"exit",SITES.C,6000,5);   // start-up reports of far zones
+  await wake(t1+sec*1000,"exit",SITES.A,600,5);
+  await wake(t1+sec*1000+500,"exit",SITES.B,5000,5);                                      // a far zone reported once more
+  for(let k=0;k<6;k++)await flushAt(t1+4*MIN+k*31*MIN);
+  eq(firstPosts().filter(p=>p[0]==="sid-A"),[["sid-A","exit"]],`N6 (${sec} s): the real departure was posted`);
+  eq(M.db.t.worker_shifts.map(s=>[s.sid,s.end_at]),[["sid-A",new RealDate(t1+sec*1000).toISOString()]],`N6 (${sec} s): the shift is closed at the departure`);
+  if(sec<90)eq(firstPosts().filter(p=>p[0]!=="sid-A"),[],`N6 (${sec} s): far zones' start-up reports never sent, also when repeated`);
+}
+{
+  // all reports of the restart arrive AT ONCE (iOS): none of them may lose the state of zone A
+  const t1=await restartOnShift();
+  clock.t=t1+3000;LOC.loc.next=async()=>posAt(SITES.A,20,5,t1+4000);
+  const fire=(site,type)=>TM.tasks.get("qc-geofence")({data:{eventType:type,region:{identifier:site.sid}}});
+  await Promise.all([fire(SITES.B,2),fire(SITES.A,1),fire(SITES.C,2),fire({sid:"sid-D"},2)]);
+  eq(firstPosts(),[],"N7: the whole start-up burst is dropped");
+  await wake(t1+60e3,"exit",SITES.A,600,5);for(let k=0;k<6;k++)await flushAt(t1+4*MIN+k*31*MIN);
+  eq([firstPosts(),M.db.t.worker_shifts.map(s=>s.end_at!=null)],[[["sid-A","exit"]],[true]],"N7: the departure 60 s after the restart closes the shift");
+}
+{
+  // a false "left" (still on site) and the real one, both within the first 90 s
+  const t1=await restartOnShift();
+  await wake(t1+10e3,"exit",SITES.A,20,5);await wake(t1+60e3,"exit",SITES.A,600,5);
+  for(let k=0;k<6;k++)await flushAt(t1+4*MIN+k*31*MIN);
+  eq([exitsPosted(),M.db.t.worker_shifts.map(s=>s.end_at)],[2,[new RealDate(t1+60e3).toISOString()]],"N8: both sent; closed by the real one");
+}
 console.log(`gps_noise device: ${n} checks passed`);
