@@ -329,5 +329,31 @@ const ne=async(ev,at,dist,fix=true)=>{const e=eid();await post(ANDRIY,{event:ev,
   eq(others(),o0,"8: other address, recorded and another owner's hours untouched");
   eq([(await get()).length,(await owner({action:"resolve",sid:"sid-first",sids:["sid-master","sid-first"]})).j.moved],[0,0],"8: nothing left; a second tap changes nothing");
 }
+// ===== 9. answer_gap(): the same results with the database function, and without it (today's production) =====
+{
+  const run=async(mode)=>{
+    M.faults.answerGap=mode;house();M.db.t.user_statements[0].statements[1].gpsPicks=[iso(T8-H)];
+    await ne("enter",T8,20);await ne("exit",T8+2*H,600);await ne("enter",T8+3*H,20);
+    const g=M.db.t.worker_gaps[0],rows=()=>M.db.t.worker_inbox.filter(x=>x.payload?.gap===g.id).map(x=>[x.sid,x.payload.hours,x.payload.pick??null]);
+    const say=(count,from)=>G.answerGap({token:ANDRIY,gapId:g.id,count,by:"owner",from});const out=[];
+    const two=await Promise.all([say(true,null),say(true,null)]);out.push(two.map(r=>!!r.ignored).sort(),two.find(r=>!r.ignored).hours,rows());
+    out.push((await say(true,null)).ignored??false,rows());
+    out.push((await say(false,"count")).applied??false,g.answer,rows());
+    out.push((await say(true,"skip")).hours,rows());
+    M.db.t.worker_inbox.find(x=>x.payload?.gap===g.id).applied_at=iso(T8);
+    out.push((await say(false,"count")).applied??false,rows(),(await say(true,"skip")).hours,rows());
+    return out;
+  };
+  const steps=await run(undefined);ok(!M.db.log.includes("rpc answer_gap"),"9: function missing → today's path");
+  const fn=await run("on");ok(M.db.log.includes("rpc answer_gap"),"9: function present → used");
+  eq(fn,steps,"9: same results both ways");
+  eq(steps.slice(0,3),[[false,true],1,[["sid-first",1,null]]],"9: a double answer → one entry on the active project");
+  eq(steps.slice(-4),[true,[["sid-first",1,null]],1,[["sid-first",1,null]]],"9: applied hours neither removed nor doubled");
+  M.faults.answerGap="fail";house();await ne("enter",T8,20);await ne("exit",T8+2*H,600);await ne("enter",T8+3*H,20);
+  const g=M.db.t.worker_gaps[0],before=M.db.t.worker_inbox.length;
+  const r=await G.answerGap({token:ANDRIY,gapId:g.id,count:true,by:"helper"});
+  eq([r.ok,g.answer??null,M.db.t.worker_inbox.length],[false,null,before],"9: the transaction failed → no fallback, nothing written, can be sent again");
+  M.faults.answerGap=undefined;
+}
 Date.now=realNow;
 console.log(`gps_gaps route: ${n} checks passed`);
