@@ -1,4 +1,4 @@
-import {HOLD_MS,REVIEW_DECISIONS} from "@/lib/geo-core";
+import {HOLD_MS,REVIEW_DECISIONS,shiftCovers,enterReviewSkip,type ShiftSpan} from "@/lib/geo-core";
 import {supabaseAdmin} from "@/lib/supabaseAdmin";
 import {sendPush,statementTitle} from "@/lib/push";
 
@@ -11,16 +11,32 @@ export const REVIEW_SENT="[review sent] ";
 const SENT=REVIEW_SENT;
 const LEASE=/^\[review (\d+)\] /;
 type Unresolved={token:string;eid:string;event:string;at:string|null;created_at:string;decision:string;reason:string|null};
-async function exitMatchesShift(token:string,row:Unresolved):Promise<boolean>{
-  const {data:er,error:e1}=await supabaseAdmin.from("worker_geo_events").select("assignment_ref").eq("token",token).eq("eid",row.eid).maybeSingle();
-  if(e1)return true;                                    // cannot tell (old schema) → keep the previous behaviour
+async function refOf(token:string,eid:string):Promise<string[]|null>{
+  const {data:er,error:e1}=await supabaseAdmin.from("worker_geo_events").select("assignment_ref").eq("token",token).eq("eid",eid).maybeSingle();
+  if(e1)return null;                                    // cannot tell (old schema)
   const ref=String((er as {assignment_ref?:string|null}|null)?.assignment_ref||"");
-  if(!ref)return false;                                 // no site recorded → not attributable to any shift
+  return ref?ref.split(","):[];
+}
+async function shiftsBefore(token:string,at:string,sids?:string[]):Promise<ShiftSpan[]>{
+  let q=supabaseAdmin.from("worker_shifts").select("sid,start_at,end_at,start_verified").eq("token",token);
+  if(sids)q=q.in("sid",sids);
+  const {data,error}=await q.lte("start_at",at).order("start_at",{ascending:false}).limit(50);
+  if(error)throw error;
+  return (data||[]) as ShiftSpan[];
+}
+async function exitMatchesShift(token:string,row:Unresolved):Promise<boolean>{
+  const ref=await refOf(token,row.eid);
+  if(ref==null)return true;                             // cannot tell (old schema) → keep the previous behaviour
+  if(!ref.length)return false;                          // no site recorded → not attributable to any shift
   const at=row.at||row.created_at;
-  const {data:sh,error:e2}=await supabaseAdmin.from("worker_shifts").select("start_at,end_at").eq("token",token).in("sid",ref.split(",")).lte("start_at",at).limit(50);
-  if(e2)throw e2;
-  const t=Date.parse(at);
-  return ((sh||[]) as {end_at?:string|null}[]).some(s=>!s.end_at||Date.parse(s.end_at)>=t);
+  return shiftCovers(Date.parse(at),await shiftsBefore(token,at,ref),ref);
+}
+/** An unconfirmed arrival already explained by the shifts at that moment (see enterReviewSkip) — diagnostics, not a reminder. */
+async function enterExplained(token:string,row:Unresolved):Promise<"recorded"|"elsewhere"|null>{
+  const ref=await refOf(token,row.eid);
+  if(!ref?.length)return null;                          // unknown site → still reported (never hide a real missed arrival)
+  const at=row.at||row.created_at;
+  return enterReviewSkip(Date.parse(at),ref,await shiftsBefore(token,at));
 }
 export async function remindUnresolved(){
   const cutoff=new Date(Date.now()-HOLD_MS).toISOString();
@@ -48,6 +64,15 @@ export async function remindUnresolved(){
       // an exit from another site, or with no shift at all, is diagnostics only — marked once, never announced
       if(row.event==="exit"&&!(await exitMatchesShift(token,row))){
         const q=supabaseAdmin.from("worker_geo_events").update({reason:SENT+"no matching shift · "+(row.reason||"")})
+          .eq("token",token).eq("eid",row.eid).eq("decision",row.decision);
+        await (row.reason==null?q.is("reason",null):q.eq("reason",row.reason));
+        continue;
+      }
+      // an unconfirmed arrival while the person was already counted — here, or on a confirmed shift at another site that
+      // went on after it — is diagnostics only. With nothing explaining it, it is still reported (a real missed arrival).
+      const why=row.event==="enter"?await enterExplained(token,row):null;
+      if(why){
+        const q=supabaseAdmin.from("worker_geo_events").update({reason:SENT+(why==="recorded"?"arrival already recorded · ":"on a shift at another site · ")+(row.reason||"")})
           .eq("token",token).eq("eid",row.eid).eq("decision",row.decision);
         await (row.reason==null?q.is("reason",null):q.eq("reason",row.reason));
         continue;

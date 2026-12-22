@@ -348,3 +348,23 @@ export function selfVisits(rows: SelfEvent[]): SelfDay {
   return { visits, confirmed: { visits: c.length, presenceMin: sum(c, "presenceMin"), breakMin: sum(c, "breakMin"), credited: sum(c, "credited") },
     review: { visits: rv.length, presenceMin: sum(rv, "presenceMin"), possibleCredited: sum(rv, "possibleCredited") }, unconfirmedEvents: unconfirmed };
 }
+
+// ---------- PR "GPS noise": which shift an event belongs to ----------
+export type ShiftSpan = { sid: string; start_at: string; end_at?: string | null; start_verified?: boolean | null };
+/** A shift of THESE projects was on at that moment (started before it, not yet ended). */
+export function shiftCovers(at: number, shifts: ShiftSpan[], sids?: string[]): boolean {
+  return shifts.some(s => (!sids || sids.includes(s.sid)) && Date.parse(s.start_at) <= at && (!s.end_at || Date.parse(s.end_at) >= at));
+}
+/** An unconfirmed ARRIVAL left for the review cron: is it already explained by the shifts at that moment?
+ *  "recorded" — the same site's shift was on (the arrival is already counted);
+ *  "elsewhere" — the person was on a confirmed shift at ANOTHER site that went on well after (≥ 30 min) the event, so the
+ *                phone's arrival here was not a real visit;
+ *  null — nothing explains it: a real missed arrival may be hiding there, so it is still reported. */
+export const ELSEWHERE_HOLD_MS = 30 * 60_000;
+export function enterReviewSkip(at: number, ref: string[], shifts: ShiftSpan[]): "recorded" | "elsewhere" | null {
+  if (!ref.length) return null;
+  if (shiftCovers(at, shifts, ref)) return "recorded";
+  const other = shifts.some(s => !ref.includes(s.sid) && s.start_verified !== false && Date.parse(s.start_at) <= at
+    && (!s.end_at || Date.parse(s.end_at) >= at + ELSEWHERE_HOLD_MS));
+  return other ? "elsewhere" : null;
+}

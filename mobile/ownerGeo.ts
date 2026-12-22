@@ -2,6 +2,7 @@ import * as Location from "expo-location";
 import * as TaskManager from "expo-task-manager";
 import * as SecureStore from "expo-secure-store";
 import * as Notifications from "expo-notifications";
+import { zoneSig } from "./geoProtocol";
 import { clearOwnerGpsToken, getOwnerGpsToken, lastZonesHttp, setWakeHook, stopGeofences, syncGeofences } from "./geo";
 
 // 📍 Нагадування власнику: «Ви приїхали до клієнта — почати облік часу?» і, коли поїхав, — скільки був на об'єкті.
@@ -90,7 +91,7 @@ export async function syncOwnerGeofences(list: OwnerSite[]): Promise<void> {
     const names: Sites = {};
     for (const s of sites) names[s.id] = String(s.title || "клієнт").slice(0, 40);
     // той самий список — зони вже стоять, не перезапускаємо (щоб не скидати стан «на об'єкті»)
-    const sig = JSON.stringify(sites.map(s => [s.id, Math.round(s.lat * 1e5), Math.round(s.lng * 1e5), s.radius]));
+    const sig = zoneSig(sites.map(s => ({ identifier: s.id, latitude: s.lat, longitude: s.lng, radius: s.radius })));
     const prev = await read<{ sig?: string }>(SITES_KEY + "_sig", {});
     await write(SITES_KEY, names);
     if (running && prev.sig === sig) return;

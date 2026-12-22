@@ -6,7 +6,7 @@ import * as Battery from "expo-battery";
 import NetInfo from "@react-native-community/netinfo";
 import Constants from "expo-constants";
 import {
-  backoffMs, classify, dwellDue, primaryCode, eventBody, fixBody, legacyStatus, MAX_PRIMARY_WAITS, nextStep, noteFix, ownerKey, parseConfig, parseLegacy, parseRegions,
+  backoffMs, classify, dwellDue, primaryCode, eventBody, fixBody, legacyStatus, MAX_PRIMARY_WAITS, nextStep, noteFix, ownerKey, parseConfig, parseLegacy, parseRegions, zoneGate, zoneKey, zoneSig, type ZoneLast,
   sampleFields, siteOf, stableLegacy, toSample, type Region, type Sample, type ServerConfig,
 } from "./geoProtocol";
 import * as S from "./geoStore";
@@ -210,6 +210,7 @@ export async function onWake(id: string, event: "enter" | "exit", live: boolean)
   const token = await gpsToken();
   if (!token) return;
   const who = ownerKey(token);
+  if (!(await passGate(who, id, event, firedAt))) return;
   const cfg = await config(who);
   const site = siteOf(await regions(who), id);
   const eid = rnd();
@@ -229,6 +230,21 @@ export async function onWake(id: string, event: "enter" | "exit", live: boolean)
   if (twoStep && event === "enter") { await S.addDwell(who, { eid, id, firstFixAt: s && s.fixAt >= firedAt ? s.fixAt : null, firedAt }); await startDwellWatch(); }
   if (sending) await sending;
   await flushEvents();
+}
+
+/** Last known state of each zone (by zoneKey). Only a change of state is sent: the same arrival reported again (app opened,
+ *  zones restarted) and a "left" from a zone the phone was never in right after a restart are dropped here. */
+async function passGate(who: string, id: string, event: "enter" | "exit", now: number): Promise<boolean> {
+  try {
+    const last = await S.kvGet<Record<string, ZoneLast>>(who, "zoneLast", {});
+    const key = zoneKey(id);
+    const started = Number((await SecureStore.getItemAsync(STARTED_KEY, OPTS)) || 0);
+    const g = zoneGate(last[key], event, now, started);
+    if (g !== "send") { await S.updateHealth(who, h => ({ ...h, dupDropped: (h.dupDropped || 0) + 1 })); return false; }
+    last[key] = { event, at: now };
+    await S.kvSet(who, "zoneLast", last);
+  } catch { /* state unreadable → send (the server decides) */ }
+  return true;
 }
 
 /** Second measurements that are due (app opened, another wake, background retry). */
@@ -356,7 +372,7 @@ export async function syncGeofences(): Promise<GeoStatus> {
       return "no-sites";
     }
     // ті самі зони вже стоять — не перезапускаємо (перезапуск = хибні «вийшов» і скинутий стан)
-    const sig = JSON.stringify(geo.map(g => [g.identifier, Math.round(g.latitude * 1e5), Math.round(g.longitude * 1e5), g.radius]));
+    const sig = zoneSig(geo);
     const running = await Location.hasStartedGeofencingAsync(GEO_TASK);
     if (!running || (await SecureStore.getItemAsync(SIG_KEY, OPTS)) !== sig) {
       await SecureStore.setItemAsync(STARTED_KEY, String(Date.now()), OPTS);
@@ -381,6 +397,7 @@ async function enterIfInside(who: string, list: Region[], cfg: ServerConfig) {
     const s = sampleFor(p, g);
     // same acceptance as the previous app (fresh, accuracy ≤ 150 m, inside the zone); the server judges the rest
     if (!s || Math.abs(at - s.fixAt) > cfg.freshSec * 1000 || s.acc > 150 || s.dist > g.radius) continue;
+    if (!(await passGate(who, g.id, "enter", at))) break;   // already reported inside this zone → not again on every app open
     const eid = rnd();
     await S.addEvent(who, eid, eventBody({ id: g.id, event: "enter", eid, firedAt: at, live: false, appVersion: APP_VERSION, sample: s }), { firedAt: at, seq: seqOf(at), hold: false, fixState: "queued" });
     // the same independent second measurement as after a geofence arrival (GPS-7b)
