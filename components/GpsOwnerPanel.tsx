@@ -17,13 +17,28 @@ export function activeOf(sibs:Statement[]):string|null{
   return best;
 }
 
+export type WaitingHours={id:string;worker:string;date:string;hours:number};
+/** Hours that still wait for a project although this project is already the active one (a read error, an old shift opened on
+ *  another project): one tap counts them here. The active choice and its history stay as they are. */
+export function WaitingForProject({items,busy,onTake}:{items:WaitingHours[];busy:boolean;onTake:()=>void}){
+  if(!items.length)return null;
+  const total=Math.round(items.reduce((s,x)=>s+x.hours,0)*100)/100;
+  const day=(d:string)=>{const m=/^\d{4}-(\d{2})-(\d{2})/.exec(d);return m?`${Number(m[1])}/${Number(m[2])}`:""};
+  return <div style={{border:"1px solid #fedf89",background:"#fffaeb",borderRadius:12,padding:10,display:"grid",gap:6,margin:"4px 0 10px"}}>
+    <b style={{fontSize:14}}>⏳ Чекають вибору проєкту: {total} год</b>
+    {items.map(x=><span key={x.id} style={{fontSize:13}}>{x.worker||"Помічник"} · {day(x.date)} · {x.hours} год</span>)}
+    <button type="button" className="primary" disabled={busy} onClick={onTake} style={{justifySelf:"start",padding:"8px 12px"}}>Зарахувати в цей проєкт</button>
+  </div>;
+}
+
 export default function GpsOwnerPanel({st,all,onPatch}:{st:Statement;all:Statement[];onPatch:(p:Partial<Statement>)=>void}){
   const sibs=useMemo(()=>all.filter(s=>(st.clientId?s.clientId===st.clientId:n(s.client)===n(st.client))),[all,st.clientId,st.client]);
   const active=activeOf(sibs);
-  const [gaps,setGaps]=useState<Gap[]>([]);const [travel,setTravel]=useState<boolean|null>(null);const [busy,setBusy]=useState("");
+  const sibIds=sibs.map(s=>s.id).join(",");
+  const [gaps,setGaps]=useState<Gap[]>([]);const [waiting,setWaiting]=useState<WaitingHours[]>([]);const [travel,setTravel]=useState<boolean|null>(null);const [busy,setBusy]=useState("");
   const load=useCallback(async()=>{
-    try{const r=await fetch(`/api/gps-owner?sid=${encodeURIComponent(st.id)}`);if(!r.ok)return;const j=await r.json();setGaps(j.gaps||[]);setTravel(j.travel??null)}catch{}
-  },[st.id]);
+    try{const r=await fetch(`/api/gps-owner?sid=${encodeURIComponent(st.id)}&sids=${encodeURIComponent(sibIds)}`);if(!r.ok)return;const j=await r.json();setGaps(j.gaps||[]);setTravel(j.travel??null);setWaiting(j.waiting||[])}catch{}
+  },[st.id,sibIds]);
   useEffect(()=>{void load()},[load]);
 
   // a notification "close the shift?" opened this project
@@ -37,17 +52,30 @@ export default function GpsOwnerPanel({st,all,onPatch}:{st:Statement;all:Stateme
       const r=await fetch("/api/gps-owner",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"close",shift:p!.shift,at:p!.at})});
       const j=await r.json().catch(()=>({}));
       if(!r.ok)await qmAlert("Не вдалося закрити: "+(j.error||r.status));
-      else{await qmAlert(j.already?"Цю зміну вже закрито.":`Зміну закрито: ${j.hours} год. Години з'являться в розрахунку.`);window.dispatchEvent(new Event("qc-inbox-new"))}
+      else{await qmAlert(j.already?"Цю зміну вже закрито.":`Зміну закрито: ${j.hours} год. Години з'являться в розрахунку.`);window.dispatchEvent(new Event("qc-inbox-new"));await load()}
     })();
-  },[st.id]);
+  },[st.id,load]);
+
+  /** the waiting hours of this address → this project (never touches gpsPicks) */
+  async function takeWaiting():Promise<string|null>{
+    try{
+      const r=await fetch("/api/gps-owner",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"resolve",sid:st.id,sids:sibs.map(s=>s.id)})});
+      const j=await r.json().catch(()=>({}));
+      if(j.moved)window.dispatchEvent(new Event("qc-inbox-new"));
+      await load();
+      return r.ok?null:String(j.error||r.status);
+    }catch{return "немає зв'язку"}
+  }
+  async function takeHere(){
+    if(busy)return;setBusy("waiting");
+    try{const err=await takeWaiting();if(err)await qmAlert("Не вдалося зарахувати: "+err)}finally{setBusy("")}
+  }
 
   async function makeActive(){
     if(busy)return;setBusy("active");
     try{
       onPatch({gpsPicks:[...(st.gpsPicks||[]),new Date().toISOString()]});
-      const r=await fetch("/api/gps-owner",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"resolve",sid:st.id,sids:sibs.map(s=>s.id)})});
-      const j=await r.json().catch(()=>({}));
-      if(r.ok&&j.moved)window.dispatchEvent(new Event("qc-inbox-new"));
+      await takeWaiting();   // if it fails, the waiting hours stay visible with their own button
     }finally{setBusy("")}
   }
   async function setAnswer(g:Gap,answer:"count"|"skip"){
@@ -77,6 +105,7 @@ export default function GpsOwnerPanel({st,all,onPatch}:{st:Statement;all:Stateme
         :<button type="button" className="secondary" disabled={busy==="active"} onClick={()=>void makeActive()}>📍 Активний проєкт для GPS</button>}
       <small className="muted" style={{flexBasis:"100%"}}>{active&&active!==st.id?`Зараз GPS-години йдуть у «${sibs.find(s=>s.id===active)?.project||sibs.find(s=>s.id===active)?.client||"інший проєкт"}». `:active?"":"Проєкт не вибрано — GPS-години цієї адреси чекають вибору. "}Вибір діє з цієї хвилини; вже записані години не переносяться.</small>
     </div>}
+    {active===st.id&&<WaitingForProject items={waiting} busy={busy==="waiting"} onTake={()=>void takeHere()}/>}
     {travel!==null&&<label style={{display:"flex",gap:8,alignItems:"center",margin:"4px 0 10px",fontSize:14}}>
       <input type="checkbox" checked={travel} disabled={busy==="travel"} onChange={e=>void setTravelOn(e.target.checked)}/>
       Мої поїздки між візитами (магазин) рахувати автоматично

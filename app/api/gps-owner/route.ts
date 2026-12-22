@@ -8,7 +8,8 @@ export const runtime="nodejs";
 export const maxDuration=30;
 
 // 📍 The owner's GPS decisions (owner only, signed in):
-// GET  ?sid=…                               → breaks of this project (last 14 days) with their answers + the owner-travel setting
+// GET  ?sid=…&sids=a,b                      → breaks of this project (last 14 days) with their answers + the owner-travel setting
+//                                             + hours waiting for a project choice at this address (what "resolve" would move)
 // POST {action:"gap",id,answer}             → the owner sets / corrects a break's answer ("count" | "skip")
 // POST {action:"close",shift,at}            → close a shift whose departure came without a position, at the recorded time
 // POST {action:"resolve",sid,sids}          → hours waiting for a project choice at this address go to `sid`
@@ -21,6 +22,17 @@ async function userFromReq(req:NextRequest):Promise<string|null>{
   const jwt=(req.headers.get("authorization")||"").replace(/^Bearer\s+/i,"");
   if(!jwt||jwt.length<20)return null;
   try{const {data}=await supabaseAdmin.auth.getUser(jwt);return data?.user?.id||null}catch{return null}
+}
+
+type Waiting={id:string;worker?:string|null;payload:Record<string,unknown>|null};
+/** not yet applied hours that wait for a choice among `sids` and may go to `sid` — the same list for showing and for moving */
+async function waitingFor(uid:string,sid:string,sids:string[]):Promise<Waiting[]|null>{
+  const {data,error}=await supabaseAdmin.from("worker_inbox").select("id,worker,payload").eq("user_id",uid).eq("kind","hours").is("applied_at",null).limit(500);
+  if(error)return null;
+  return ((data||[]) as Waiting[]).filter(r=>{
+    const pick=Array.isArray(r.payload?.pick)?(r.payload!.pick as unknown[]).map(String):null;
+    return !!pick&&pick.includes(sid)&&pick.every(x=>sids.includes(x));   // only this address's waiting hours
+  });
 }
 
 export async function GET(req:NextRequest){
@@ -38,7 +50,10 @@ export async function GET(req:NextRequest){
   let travel:boolean|null=null;
   try{const {data:gs,error:ge}=await supabaseAdmin.from("geo_settings").select("owner_travel,person,domain").eq("user_id",uid);
     if(!ge)travel=((gs||[]) as {owner_travel?:unknown;person?:unknown;domain?:unknown}[]).some(r=>r.domain==="renovation"&&(r.person==null||r.person==="")&&r.owner_travel===true);}catch{}
-  return NextResponse.json({gaps,travel});   // travel null → the setting is not available yet (migration not applied)
+  const sids=String(req.nextUrl.searchParams.get("sids")||"").split(",").filter(Boolean);
+  const wait=sid&&sids.includes(sid)?await waitingFor(uid,sid,sids):[];
+  const waiting=(wait||[]).map(r=>({id:r.id,worker:r.worker||"",date:String(r.payload?.date||""),hours:Number(r.payload?.hours)||0}));
+  return NextResponse.json({gaps,travel,waiting});   // travel null → the setting is not available yet (migration not applied)
 }
 
 export async function POST(req:NextRequest){
@@ -93,14 +108,13 @@ export async function POST(req:NextRequest){
   if(action==="resolve"){
     const sid=String(b?.sid||"");const sids=Array.isArray(b?.sids)?(b!.sids as unknown[]).map(String):[];
     if(!sid||!sids.includes(sid))return NextResponse.json({error:"bad project"},{status:400});
-    const {data,error}=await supabaseAdmin.from("worker_inbox").select("id,payload").eq("user_id",uid).eq("kind","hours").is("applied_at",null).limit(500);
-    if(error)return NextResponse.json({error:"read failed"},{status:500});
+    const rows=await waitingFor(uid,sid,sids);
+    if(!rows)return NextResponse.json({error:"read failed"},{status:500});
     let moved=0;
-    for(const r of (data||[]) as {id:string;payload:{pick?:unknown}|null}[]){
-      const pick=Array.isArray(r.payload?.pick)?(r.payload!.pick as unknown[]).map(String):null;
-      if(!pick||!pick.includes(sid)||!pick.every(x=>sids.includes(x)))continue;   // only this address's waiting hours
+    for(const r of rows){
       const {pick:_drop,...rest}=r.payload as Record<string,unknown>;void _drop;
-      const {data:u}=await supabaseAdmin.from("worker_inbox").update({sid,payload:rest}).eq("id",r.id).is("applied_at",null).select("id");
+      const {data:u,error:ue}=await supabaseAdmin.from("worker_inbox").update({sid,payload:rest}).eq("id",r.id).is("applied_at",null).select("id");
+      if(ue)return NextResponse.json({error:"not saved",moved},{status:500});   // the rest still waits; safe to repeat
       moved+=(u||[]).length;
     }
     return NextResponse.json({ok:true,moved});

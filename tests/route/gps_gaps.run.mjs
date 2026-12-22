@@ -308,5 +308,26 @@ const ne=async(ev,at,dist,fix=true)=>{const e=eid();await post(ANDRIY,{event:ev,
   const e2=M.db.t.worker_inbox[0];
   ok(c.j.hours===4&&Array.isArray(e2?.pick)&&e2.pick.includes("sid-first"),"7: manual close of a mismatched shift → the hours wait (pick), not Master");
 }
+{
+  // GPT 22.12: 1st floor is ALREADY active, hours wait (an old shift held Master) → counted there without switching the project
+  house();
+  const stm=M.db.t.user_statements[0].statements;stm[1].gpsPicks=[iso(T8-H)];const before=JSON.stringify(stm);
+  const row=(id,o,x={})=>M.db.t.worker_inbox.push({id,token:ANDRIY,user_id:OWNER,worker:"Andriy",sid:"sid-master",kind:"hours",applied_at:null,created_at:iso(T8),payload:{date:"2026-12-21",...o},...x});
+  row("w1",{hours:4,pick:["sid-master","sid-first"]});
+  row("w2",{hours:1,pick:["sid-master","sid-first"],gap:"g1"});
+  row("other",{hours:3,pick:["sid-x","sid-first"]});                                   // another address in the choice
+  row("done",{hours:2,pick:["sid-master","sid-first"]},{applied_at:iso(T8)});           // already recorded
+  row("plain",{hours:5});                                                              // recorded normally on Master
+  row("alien",{hours:9,pick:["sid-master","sid-first"]},{user_id:"someone-else-0000000000"});
+  const get=async()=>(await (await O.GET(new NextRequest("http://x/api/gps-owner?sid=sid-first&sids=sid-master,sid-first",{headers:{authorization:"Bearer "+JWT}}))).json()).waiting;
+  eq(await get(),[{id:"w1",worker:"Andriy",date:"2026-12-21",hours:4},{id:"w2",worker:"Andriy",date:"2026-12-21",hours:1}],"8: the panel shows exactly this address's waiting hours");
+  const others=()=>JSON.stringify(M.db.t.worker_inbox.filter(r=>!/^w/.test(r.id)));const o0=others();
+  const r=await owner({action:"resolve",sid:"sid-first",sids:["sid-master","sid-first"]});
+  eq([r.status,r.j.moved],[200,2],"8: both moved");
+  eq(M.db.t.worker_inbox.filter(r=>/^w/.test(r.id)).map(r=>[r.sid,r.payload]),[["sid-first",{date:"2026-12-21",hours:4}],["sid-first",{date:"2026-12-21",hours:1,gap:"g1"}]],"8: on 1st floor, no longer waiting, hours unchanged");
+  eq(JSON.stringify(stm),before,"8: the history of the active choice is unchanged");
+  eq(others(),o0,"8: other address, recorded and another owner's hours untouched");
+  eq([(await get()).length,(await owner({action:"resolve",sid:"sid-first",sids:["sid-master","sid-first"]})).j.moved],[0,0],"8: nothing left; a second tap changes nothing");
+}
 Date.now=realNow;
 console.log(`gps_gaps route: ${n} checks passed`);
