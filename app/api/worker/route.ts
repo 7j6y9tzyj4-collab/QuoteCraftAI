@@ -1,5 +1,6 @@
 import {rateOk} from "@/lib/rateLimit";
 import {deviceHash} from "@/lib/geoCheck";
+import {answerGap} from "@/lib/gpsGaps";
 import {NextRequest,NextResponse} from "next/server";
 import {supabaseAdmin} from "@/lib/supabaseAdmin";
 import {loadLink} from "@/lib/workerView";
@@ -55,18 +56,16 @@ export async function POST(req:NextRequest){
     }
     // ⏸ перерва між змінами (виїжджав з об'єкта): помічник каже, рахувати її чи ні
     if(b?.action==="gap_answer"){
-      const {data:g}=await supabaseAdmin.from("worker_gaps").select("*").eq("id",String(b.id||"")).eq("token",link.token).is("answer",null).maybeSingle();
-      if(!g)return NextResponse.json({ok:true,ignored:true});
+      // one answer per break: claimed with compare-and-set; a double tap / repeat writes nothing twice (lib/gpsGaps.ts)
       const count=!!b.count;const why=String(b.why||"").slice(0,60);
-      const tmz=(iso:string)=>new Date(iso).toLocaleTimeString("en-US",{timeZone:"America/Chicago",hour:"numeric",minute:"2-digit"});
-      const min=(new Date((g as any).to_at).getTime()-new Date((g as any).from_at).getTime())/60e3;
-      await supabaseAdmin.from("worker_gaps").update({answer:count?"count":"skip"}).eq("id",(g as any).id);
-      const gt=await statementTitle(link.user_id,(g as any).sid);
+      const r=await answerGap({token:link.token,gapId:String(b.id||""),count,why,by:"helper"});
+      if(!r.ok)return NextResponse.json({error:"Не збереглося — спробуй ще раз."},{status:500});
+      if(r.ignored||!r.gap)return NextResponse.json({ok:true,ignored:true});
       if(count){
-        const hours=Math.max(0.25,Math.round(min/15)/4);
-        const date=new Date((g as any).from_at).toLocaleDateString("sv-SE",{timeZone:"America/Chicago"});
-        await supabaseAdmin.from("worker_inbox").insert({token:link.token,user_id:link.user_id,worker:link.worker,sid:(g as any).sid,kind:"hours",payload:{date,hours,note:`🛒 Поза об'єктом ${tmz((g as any).from_at)}–${tmz((g as any).to_at)}${why?` · ${why}`:" · за матеріалом / по роботі"}`,gap:(g as any).id}});
-        await sendPush(link.user_id,{title:`👷 ${link.worker}${gt?` · ${gt}`:""}`,body:`🛒 Перерва ${tmz((g as any).from_at)}–${tmz((g as any).to_at)} (${Math.round(min)} хв) — каже, по роботі: +${hours} год на підтвердження`,url:`/?screen=pay&sid=${encodeURIComponent((g as any).sid)}`});
+        const g=r.gap;const tmz=(iso:string)=>new Date(iso).toLocaleTimeString("en-US",{timeZone:"America/Chicago",hour:"numeric",minute:"2-digit"});
+        const gt=await statementTitle(link.user_id,g.sid);
+        const min=Math.round((Date.parse(g.to_at)-Date.parse(g.from_at))/60e3);
+        await sendPush(link.user_id,{title:`👷 ${link.worker}${gt?` · ${gt}`:""}`,body:`🛒 Перерва ${tmz(g.from_at)}–${tmz(g.to_at)} (${min} хв) — каже, по роботі: +${r.hours||0} год на підтвердження`,url:`/?screen=pay&sid=${encodeURIComponent(g.sid)}`});
       }
       return NextResponse.json({ok:true});
     }

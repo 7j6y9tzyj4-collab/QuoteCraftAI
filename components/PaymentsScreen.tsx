@@ -26,6 +26,7 @@ import ChangeOrders from "@/components/ChangeOrders";
 import ClientDecisions from "@/components/ClientDecisions";
 import PaymentSchedule from "@/components/PaymentSchedule";
 import CrewPanel from "@/components/CrewPanel";
+import GpsOwnerPanel from "@/components/GpsOwnerPanel";
 import HelperFresh,{freshRows} from "@/components/HelperFresh";
 import HoursCalendar from "@/components/HoursCalendar";
 import MonthEarnings from "@/components/MonthEarnings";
@@ -1573,6 +1574,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
    {!apple&&show("pay")&&scheduleEl}
 
    {show("crew")&&<div id="crew-panel"><CrewPanel st={cur} all={list} onPatch={update} forceOpen={apple} apple={apple} team={teamWithPlan(teamOf(laborPrefs),linked?.hoursPlan)}/></div>}
+   {show("crew")&&<GpsOwnerPanel st={cur} all={list} onPatch={update}/>}
    {show("crew")&&(apple?<div className="qmh"><div className="qm2-caption">Доступ працівників</div></div>:null)}
    {show("crew")&&<div className="qmSub qmLinks"><WorkerLinks user={user} st={cur}/></div>}
    {(apple?ptab==="punch":true)&&<section className="panel"><ShopList key={"p"+cur.id} kind="punch" call={shopCall}/><SignoffBox user={user} st={cur} phone={findClient(clientBook,cur.client,cur.clientId)?.phone}/></section>}

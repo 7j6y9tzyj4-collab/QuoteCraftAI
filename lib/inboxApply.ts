@@ -34,6 +34,8 @@ export function applyRows(list:Statement[],rows:InboxRow[],h:ApplyHelpers){
   for(const it of rows){
     const s0=next.find(x=>x.id===it.sid);if(!s0){orphan.push(it.id);continue}
     if(!["hours","receipt","photo"].includes(it.kind)){orphan.push(it.id);continue}
+    // GPS hours at an address with several projects and no choice yet: wait until the owner picks the project
+    if(it.kind==="hours"&&Array.isArray((it.payload as {pick?:unknown}|null)?.pick)&&((it.payload as {pick:unknown[]}).pick.length>1)){orphan.push(it.id);continue}
     if(presentIn(next,it)){ready.push(it.id);continue}           // уже додано раніше (повтор після збою) — не дублюємо
     let s={...s0};const p=it.payload||{};const who=String(it.worker||"").trim();const id=entryIdFor(s0,it);const inbox=it.id;
     sum[who]||={h:0,r:0,p:0};

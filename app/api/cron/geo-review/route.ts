@@ -1,5 +1,5 @@
 import {NextRequest,NextResponse} from "next/server";
-import {remindUnresolved} from "@/lib/geoReview";
+import {remindUnresolved,remindGaps} from "@/lib/geoReview";
 
 export const runtime="nodejs";
 export const maxDuration=60;
@@ -9,5 +9,7 @@ export async function GET(req:NextRequest){
   const secret=process.env.CRON_SECRET||"";
   if(secret.length<16||req.headers.get("authorization")!=="Bearer "+secret)
     return NextResponse.json({error:"unauthorized"},{status:401});
-  return NextResponse.json({ok:true,reviews:await remindUnresolved()});
+  const reviews=await remindUnresolved();
+  let gaps=0;try{gaps=await remindGaps()}catch{/* the next morning */}
+  return NextResponse.json({ok:true,reviews,gaps});
 }

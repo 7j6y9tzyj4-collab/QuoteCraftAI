@@ -137,7 +137,10 @@ const ev=(event,at,ref="sid-A",dv,cv)=>({event,at,assignment_ref:ref,decision_v2
   ok(calls.filter(([f])=>f!=="app/api/worker-geo/route.ts"&&!f.startsWith("tests")).every(([,l])=>/loadLink\((String\([^)]*\)|token)\)/.test(l)),"portal, hours, receipts, photos, push: default (helper) purpose");
   const ai=readFileSync("lib/aiGuard.ts","utf8");ok(/usableLink\([^)]*"helper"\)/.test(ai),"AI on a helper's token: self link refused");
   const direct=files.filter(f=>/from\("worker_links"\)\.select\([^)]*\)\.eq\("token"/.test(readFileSync(f,"utf8")));
-  eq(direct.sort(),["app/api/cron/shifts/route.ts","app/api/worker-geo/route.ts","app/api/worker/route.ts","lib/aiGuard.ts","lib/geoReview.ts","lib/workerView.ts"].sort(),"every direct token lookup is known and reviewed");
+  eq(direct.sort(),["app/api/cron/shifts/route.ts","app/api/worker-geo/route.ts","app/api/worker/route.ts","lib/aiGuard.ts","lib/geoReview.ts","lib/workerView.ts",
+    // PR 2 (22.12.2026): both read only the `self` flag of a link already known from its gap / shift row (to mark the owner's
+    // own hours for "Me"); neither authorizes anything by token
+    "lib/gpsGaps.ts","app/api/gps-owner/route.ts"].sort(),"every direct token lookup is known and reviewed");
   const cron=readFileSync("app/api/cron/shifts/route.ts","utf8"),rv=readFileSync("lib/geoReview.ts","utf8");
   ok(/\.self&&!\(link as \{self_live_since\?:string\|null\}\)\.self_live_since\)\)?continue/.test(cron)&&/\.self&&!\(link as \{self_live_since\?:string\|null\}\)\.self_live_since\)\)continue/.test(rv),"crons skip the owner's link while it is in test mode");
   ok(!/self:\s*b\??\.self|b\?\.self|body\.self/.test(readFileSync("app/api/worker-geo/route.ts","utf8")),"the GPS route never reads self from the request");

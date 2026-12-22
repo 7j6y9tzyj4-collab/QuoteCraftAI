@@ -463,7 +463,8 @@ for(const scenario of ["missing","poor","late","removed","interrupted","off","no
   eq([denied.status,P.pushes.length],[401,0],"no public review trigger");
   eq((await runCron(morning)).reviews,1,"morning sends an outstanding review without a phone request");
   eq([shifts()[0].end_at??null,M.db.t.worker_inbox.length,P.pushes.length],[null,0,1],"morning cannot close a shift older than 14 hours");
-  eq([P.pushes[0].url,P.pushes[0].title.includes("Test site")],["/?screen=pay&sid="+SID,true],"single assignment links to its project");
+  // PR 2 (22.12.2026): an exit without a position while its shift is open → ONE proposal to close it at that time
+  eq([P.pushes[0].url.startsWith("/?screen=pay&sid="+SID+"&tab=crew&gpsclose="),P.pushes[0].title.includes("Test site"),/закрити зміну\?/.test(P.pushes[0].title)],[true,true,true],"single assignment links to its project (close proposal)");
   eq((await runCron(morning)).reviews,0,"no duplicate morning alert");
 }
 {
