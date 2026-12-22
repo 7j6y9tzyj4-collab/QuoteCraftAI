@@ -273,12 +273,15 @@ export function zoneSig(list: { identifier: string; latitude: number; longitude:
 export type ZoneLast = { event: "enter" | "exit"; at: number };
 /** A second "arrived" at the same zone within this time with no "left" in between is the same arrival reported again. */
 export const DUP_ENTER_MS = 15 * 60_000;
-/** Right after the zones were (re)started iOS reports the state of EVERY zone. A "left" from a zone the phone was never in
- *  since then is that report, not a crossing (a real departure always follows an arrival). */
+/** Right after the zones were (re)started iOS reports the state of EVERY zone. A "left" from a zone the phone knows nothing
+ *  about in that window is that report, not a crossing (a real departure always follows an arrival). */
 export const INITIAL_EXIT_MS = 10 * 60_000;
 export type ZoneGate = "send" | "dup_enter" | "dup_exit" | "initial_exit";
-/** Is this zone event a real change? Repeats of the same state are dropped on the phone; every real crossing changes the
- *  state and is sent. A "left" with no known state is sent once the start-up window is over (the server decides). */
+/** Is this zone event a real change? Only the start-up burst is filtered on the phone:
+ *  - "arrived" again within minutes (or the start-up report of a zone it was already in) → dropped;
+ *  - "left" right after a restart from a zone with no known state or already known as left → dropped (start-up report).
+ *  Any other "left" is ALWAYS sent: an earlier "left" may have been false (the phone was still on site) or unconfirmed
+ *  (no position), and only the server knows that — the phone never treats a received "left" as a confirmed departure. */
 export function zoneGate(last: ZoneLast | undefined, event: "enter" | "exit", now: number, startedAt: number): ZoneGate {
   if (event === "enter") {
     if (last?.event !== "enter") return "send";
@@ -287,7 +290,10 @@ export function zoneGate(last: ZoneLast | undefined, event: "enter" | "exit", no
     const startup = last.at <= startedAt && now - startedAt >= 0 && now - startedAt < INITIAL_EXIT_MS;
     return recent || startup ? "dup_enter" : "send";
   }
-  if (last?.event === "exit") return "dup_exit";
-  if (!last && now - startedAt >= 0 && now - startedAt < INITIAL_EXIT_MS) return "initial_exit";
+  const startup = now - startedAt >= 0 && now - startedAt < INITIAL_EXIT_MS;
+  if (!last && startup) return "initial_exit";
+  // inside the start-up window a "left" that only repeats the known state (already outside) is the start-up report;
+  // outside that window every "left" goes to the server
+  if (last?.event === "exit" && startup) return "dup_exit";
   return "send";
 }

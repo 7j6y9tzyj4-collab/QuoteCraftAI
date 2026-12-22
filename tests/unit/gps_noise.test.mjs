@@ -34,7 +34,11 @@ eq(zoneGate({event:"enter",at:T-5*MIN},"enter",T,S0),"dup_enter","same arrival a
 eq(zoneGate({event:"enter",at:T-DUP_ENTER_MS-MIN},"enter",T,S0),"send","an arrival long after → sent (exit may have been missed)");
 eq(zoneGate({event:"exit",at:T-H},"enter",T,S0),"send","back after leaving → sent");
 eq(zoneGate({event:"enter",at:T-H},"exit",T,S0),"send","leaving a zone he was in → sent");
-eq(zoneGate({event:"exit",at:T-H},"exit",T,S0),"dup_exit","a second 'left' with no arrival between → dropped");
+eq(zoneGate({event:"exit",at:T-H},"exit",T,S0),"send","a second 'left' later (the first may have been false / unconfirmed) → SENT");
+eq(zoneGate({event:"exit",at:T-3*MIN},"exit",T,S0),"send","even minutes later outside a start-up window → sent (the server decides)");
+eq(zoneGate({event:"exit",at:T-MIN},"exit",T,T-2*MIN),"dup_exit","two 'left' in the same start-up window → the repeat dropped");
+eq(zoneGate({event:"exit",at:T-3*H},"exit",T,T-2*MIN),"dup_exit","already left before the restart → the start-up 'left' repeats it, dropped");
+eq(zoneGate({event:"exit",at:T-3*H},"exit",T+INITIAL_EXIT_MS,T-2*MIN),"send","after the start-up window → sent");
 eq(zoneGate(undefined,"exit",T,T-2*MIN),"initial_exit","just restarted, never in that zone → start-up report, dropped");
 eq(zoneGate(undefined,"exit",T,T-INITIAL_EXIT_MS-MIN),"send","no known state after the start-up window → sent (the server decides)");
 eq(zoneGate({event:"enter",at:T-3*H},"enter",T,T-2*MIN),"dup_enter","inside since before the restart → the start-up 'arrived' is dropped");
@@ -43,3 +47,4 @@ console.log(`gps_noise pure: ${n} checks passed`);
 
 const root=fileURLToPath(new URL("../..",import.meta.url));
 process.stdout.write(execFileSync(process.execPath,["--import","tsx","tests/route/gps_noise.run.mjs"],{cwd:root,env:{...process.env,TSX_TSCONFIG_PATH:"tests/route/tsconfig.json",NEXT_PUBLIC_SUPABASE_URL:"http://localhost",SUPABASE_SERVICE_ROLE_KEY:"test",NODE_NO_WARNINGS:"1"},encoding:"utf8"}));
+process.stdout.write(execFileSync(process.execPath,["--import","tsx","tests/mobile/gps_noise_device.run.mjs"],{cwd:root,env:{...process.env,TSX_TSCONFIG_PATH:"tests/mobile/tsconfig.json",NEXT_PUBLIC_SUPABASE_URL:"http://localhost",SUPABASE_SERVICE_ROLE_KEY:"test",NODE_NO_WARNINGS:"1"},encoding:"utf8"}));
