@@ -26,7 +26,8 @@ export function findDuplicate(d:DupCheck,existing:Receipt[]):Receipt|null{
   const no=normNo(d.receiptNo),st=normStore(d.store),dt=normDate(d.date),amt=Number(d.amount)||0;
   for(const r of existing){
     if(d.hash&&r.hash&&d.hash===r.hash)return r;
-    if(no.length>=6&&normNo(r.receiptNo)===no)return r;
+    // a return carries the number of the purchase it refers to: the opposite sign is another document, never a duplicate
+    if(no.length>=6&&normNo(r.receiptNo)===no&&!(amt*(Number(r.amount)||0)<0))return r;
     const rs=normStore(r.store);
     const sameStore=!!st&&!!rs&&(st===rs||st.includes(rs)||rs.includes(st));
     if(sameStore&&dt&&dt===normDate(r.date)&&amt!==0&&Math.abs(amt-(Number(r.amount)||0))<=0.011)return r;

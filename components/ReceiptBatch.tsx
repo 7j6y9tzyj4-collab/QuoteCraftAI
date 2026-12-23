@@ -1,6 +1,7 @@
 "use client";
 import type {Statement} from "@/lib/statement";
 import {baseName} from "@/lib/receiptBatch";
+import {targetLabel} from "@/lib/returns";
 import DateInput from "@/components/DateInput";
 
 // Один чек з пакета до збереження (можна виправити суму/дату/магазин).
@@ -67,7 +68,12 @@ export default function ReceiptBatch({drafts,list,askTarget,saving,onPatch,onTar
                 <input type="number" inputMode="decimal" step="0.01" value={d.amount} onChange={e=>onPatch(d.key,{amount:Number(e.target.value)||0})}/>
               </div>
               <input placeholder="Що купив" value={d.items} onChange={e=>onPatch(d.key,{items:e.target.value})}/>
-              {(()=>{const projs=d.targetId&&d.targetId!=="new"&&projectsFor?projectsFor(d.targetId):[];if(projs.length<2||d.dupOf)return null;
+              {d.amount<0&&!d.dupOf&&<label style={{display:"grid",gap:2}}><small className="muted">↩ Повернення — куди зарахувати?{d.aiReason?` ${d.aiReason}`:""}</small>
+                <select value={d.targetId} onChange={e=>onPatch(d.key,{targetId:e.target.value})} style={{borderColor:d.targetId?undefined:"#f04438"}}>
+                  <option value="">— вибери проєкт —</option>
+                  {list.map(s=><option key={s.id} value={s.id}>{targetLabel(s)}</option>)}
+                </select></label>}
+              {(()=>{if(d.amount<0)return null;const projs=d.targetId&&d.targetId!=="new"&&projectsFor?projectsFor(d.targetId):[];if(projs.length<2||d.dupOf)return null;
                 const unsure=typeof d.aiConf==="number"&&d.aiConf<0.6;
                 return <label style={{display:"grid",gap:2}}><small className="muted">Проєкт{typeof d.aiConf==="number"?(unsure?" · ⚠️ AI не впевнений — перевір":" · вибрав AI"):""}{d.aiReason?` — ${d.aiReason}`:""}</small>
                   <select value={d.targetId} onChange={e=>onPatch(d.key,{targetId:e.target.value,aiConf:undefined,aiReason:undefined})} style={{borderColor:unsure?"#f79009":undefined}}>

@@ -1,12 +1,13 @@
 import OpenAI from "openai";
-import {supabaseAdmin} from "./supabaseAdmin";
+import {supabaseAdmin} from "@/lib/supabaseAdmin";
+import {returnHint} from "./returns";
 import {OWN_ID,statementStatus,type Statement} from "./statement";
 import {findDuplicate,normDate} from "./receiptBatch";
 
 // Куди покласти чек з пошти: назва роботи на чеку → графік робіт того дня → AI за тим, що куплено.
 // Впевнено — кладемо одразу (status auto), ні — у «Розібрати» з підказкою.
 type Job={client?:string;start?:string;days?:number;sat?:boolean;sid?:string};
-export type MailRec={date:string;store:string;items:string;amount:number;receiptNo?:string;job?:string};
+export type MailRec={date:string;store:string;items:string;amount:number;receiptNo?:string;job?:string;/** a store return: only a suggestion, never filed automatically */ret?:boolean;codes?:string;origReceiptNo?:string};
 export type Assign={sid:string|null;suggest:string|null;reason:string;confidence:number;dupOf?:string};
 
 const n=(s?:string)=>String(s||"").trim().toLowerCase();
@@ -30,6 +31,13 @@ export async function assignMailReceipt(userId:string,r:MailRec):Promise<Assign>
   // уже є такий чек (сфотографований чи з іншого листа)
   for(const s of list){const d=findDuplicate({date:r.date,store:r.store,amount:r.amount,receiptNo:r.receiptNo},s.receipts||[]);
     if(d)return {sid:null,suggest:s.id,reason:`уже є в «${s.client}${s.project?` — ${s.project}`:""}»`,confidence:1,dupOf:s.id}}
+  if(r.ret){
+    // ↩ the owner decides (22.12.2026); the program only says where the material was bought
+    const h=returnHint(list,r);
+    if(h)return {sid:null,suggest:h.sid,reason:h.reason,confidence:0};
+    const j=n(r.job);const m=j?list.filter(s=>!s.own&&n(s.client)&&(j.includes(n(s.client))||n(s.client).includes(j))):[];
+    return {sid:null,suggest:m.length===1?m[0].id:null,reason:m.length?`на чеку: «${r.job}»`:"",confidence:0};
+  }
   const open=list.filter(s=>!s.own&&statementStatus(s)!=="done");
   const label=(s:Statement)=>`${s.client}${s.project?` — ${s.project}`:""}`;
   const byClient=(c:string)=>open.filter(s=>n(s.client)===n(c)||n(c).includes(n(s.client))||n(s.client).includes(n(c)));
