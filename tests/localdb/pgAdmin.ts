@@ -3,6 +3,8 @@
 import {execFile} from "node:child_process";
 const DB=process.env.QM_PG_DB||"";
 export const pause:{before:((q:{table:string;op:string;payload:any})=>Promise<void>|void)|null}={before:null};
+/** test hook: keep the upsert's transaction (and its row locks) open for this many seconds */
+export const slow={upsert:0};
 const lit=(v:any):string=>v==null?"null":"'"+(typeof v==="object"?JSON.stringify(v):String(v)).replace(/'/g,"''")+"'";
 const col=(c:string)=>{const m=/^(\w+)->>(\w+)$/.exec(c);return m?`${m[1]}->>'${m[2]}'`:`"${c}"`};
 export function sql(q:string):Promise<string>{return new Promise((ok,no)=>execFile("psql",["-X","-q","-At","-v","ON_ERROR_STOP=1","-v","VERBOSITY=verbose","-d",DB,"-c",q],(e,out,err)=>{
@@ -34,7 +36,7 @@ class Q{
     if(this.op==="update")q=`update ${t} set ${keys.map(k=>`"${k}" = x."${k}"`).join()} from (select ${list} ${from}) x${w.replace(/"(id|sid|token|payload|applied_at|answer)"/g,`${t}."$1"`)} returning ${t}.*`;
     if(this.op==="delete")q=`delete from ${t}${w} returning *`;
     if(this.op==="insert"||this.op==="upsert")q=`insert into ${t}(${list}) select ${list} ${from}${this.op==="upsert"?` on conflict (id) do update set ${keys.map(k=>`"${k}" = excluded."${k}"`).join()}`:""} returning *`;
-    try{const out=await sql(`with q as (${q}) select coalesce(json_agg(q),'[]') from q`);return {data:JSON.parse(out),error:null}}catch(e){return {data:null,error:e}}
+    try{const out=await sql(`with q as (${q}) select coalesce(json_agg(q),'[]')${this.op==="upsert"&&slow.upsert?`, pg_sleep(${slow.upsert})`:""} from q`);return {data:JSON.parse(out.replace(/\|$/,"")),error:null}}catch(e){return {data:null,error:e}}
   }
 }
 async function rpc(name:string,a:Record<string,any>){

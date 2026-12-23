@@ -163,4 +163,30 @@ const sum=()=>Object.values(logged()).reduce((a,b)=>a+b,0);
   await api({action:"gap",id:g.id,answer:"skip"});eq(parts().length,0,"3: switched off → both parts removed");
   await api({action:"gap",id:g.id,answer:"count"});eq(parts().map(r=>[r.payload.hours,!!r.payload.pick]),[[1,true]],"3: counted again → 1 h waits, once");
 }
+// ===== review of a21013d (23.12.2026): switching a break off while it is being divided =====
+{
+  const brk=async()=>{NOW=Date.parse("2026-12-22T00:30:00Z");world(TWO);await ev("enter",T8);await ev("exit",T8+2*H,600);await ev("enter",T8+3*H);await ev("exit",T8+6*H,600);
+    const g=M.db.t.worker_gaps[0];g.id=g.id||"gap-1";await api({action:"gap",id:g.id,answer:"count"});
+    // only the break is looked at: the visits are divided separately
+    const row=inbox().find(r=>r.payload.gap===g.id);M.db.t.worker_inbox=[row];
+    return {g,skip:()=>api({action:"gap",id:g.id,answer:"skip"}),cut:()=>api({action:"split",ids:[row.id],parts:[{sid:"sid-first",hours:0.25},{sid:"sid-bonus",hours:0.75}]})}};
+  const state=g=>[g.answer,inbox().reduce((a,r)=>a+r.payload.hours,0),inbox().some(r=>r.payload.splitBy||r.claimed_at)];
+  // the first write of the skip after it has read the entries (the reservation; in a21013d — the DELETE itself)
+  const skipWrites=q=>q.table==="worker_inbox"&&(q.op==="delete"||q.op==="update");
+  { const {g,skip,cut}=await brk();const [a,b]=await during(skipWrites,cut,skip);
+    eq([b.status,a.status>=400],[200,true],"4: skip read, stopped; 0.25 + 0.75 divided; skip goes on → refused");
+    eq(state(g),["count",1,false],"4: the answer stays 'count' with its whole hour — never 'skip' with 0.75 h left");
+    eq((await skip()).status,200,"4: skip again");eq([g.answer,inbox().length],["skip",0],"4: both parts removed");apply();eq(sum(),0,"4: nothing reaches the projects"); }
+  { const {g,skip,cut}=await brk();const [a,b]=await during(q=>q.table==="worker_inbox"&&q.op==="delete",cut,skip);
+    eq([a.status,b.status,g.answer,inbox().length],[200,409,"skip",0],"4: skip already holds the entry → the division is refused, all removed"); }
+  { const {g,skip,cut}=await brk();const [b,a]=await during(reserve,skip,cut);
+    eq([b.status,a.status,g.answer,inbox().length],[409,200,"skip",0],"4: division read, skip finished → the division writes nothing back"); }
+  { const {g,skip,cut}=await brk();const [b,a]=await during(write,skip,cut);
+    eq([b.status,a.status>=400],[200,true],"4: division holds the entry → skip refused");eq(state(g),["count",1,false],"4: … one whole hour in two parts"); }
+  { // already divided: one of the parts changes under the skip → none is removed
+    const {g,skip,cut}=await brk();await cut();const p=inbox().find(r=>r.payload.splitGap);let k=0;
+    const [a]=await during(q=>skipWrites(q)&&++k===2,async()=>{p.applied_at=iso(NOW)},skip);
+    eq(a.status>=400,true,"4: a part was added to its project meanwhile → refused");eq(state(g),["count",1,false],"4: all or none: the other part is still there, free");
+    eq([(await skip()).j.applied,inbox().map(r=>r.payload.hours)],[true,[0.75]],"4: repeated → only the added part stays, and the owner is told"); }
+}
 console.log(`gps day split: ${n} checks passed`);process.exit(0);

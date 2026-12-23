@@ -3,7 +3,7 @@
 // Rounding of credited time is the existing one (a quarter hour, at least 0.25 h for a counted break) — not changed here.
 import {supabaseAdmin} from "@/lib/supabaseAdmin";
 import {decideFor} from "@/lib/gpsPick";
-import {gapOf,reserved} from "@/lib/inboxCas";
+import {casInbox,gapOf,reserved,unreserved} from "@/lib/inboxCas";
 
 export const REJOIN_MIN = 20;          // a break shorter than this is the same shift (unchanged rule)
 export const MAX_GAP_MIN = 6 * 60;     // a longer absence is not a break (unchanged rule)
@@ -94,12 +94,7 @@ export async function answerGap(o: { token: string; gapId: string; count: boolea
       // owner turns a counted break off: an entry not yet added to the project is removed; an added one stays (the owner fixes the hours)
       let applied = false;
       const open = mine.filter(e => { if (e.applied_at) applied = true; return !e.applied_at; });
-      if (open.length) {
-        // being divided between projects right now → nothing is changed, the owner repeats
-        if (open.some(e => reserved(e.payload))) throw new Error("being divided");
-        const { error: de } = await supabaseAdmin.from("worker_inbox").delete().in("id", open.map(e => e.id)).is("applied_at", null);
-        if (de) throw de;
-      }
+      if (open.length) await removeEntries(open);
       return { ok: true, gap: g, ...(applied ? { applied: true as const } : {}) };
     }
     const have = Math.round(mine.reduce((a, e) => a + (Number(e.payload?.hours) || 0), 0) * 100) / 100;   // divided between projects → the sum
@@ -129,8 +124,28 @@ export async function answerGap(o: { token: string; gapId: string; count: boolea
     return { ok: false, error: "not saved" };
   }
 }
-async function gapEntries(g: Gap): Promise<{ id: string; applied_at: string | null; payload: Record<string, unknown> | null }[]> {
-  const { data, error } = await supabaseAdmin.from("worker_inbox").select("id,applied_at,payload,kind").eq("token", g.token).eq("kind", "hours").gte("created_at", new Date(Date.parse(g.from_at) - 864e5).toISOString()).limit(500);
+/** Remove a break's entries, all or none, only in exactly the state that was read. The same reservation as in lib/gpsSplit.ts, so
+ *  switching a break off and dividing it exclude each other: whoever reserves second stops. Throws → the answer is undone. */
+async function removeEntries(rows: Entry[]): Promise<void> {
+  const me = crypto.randomUUID(), at = new Date().toISOString(); const mine: Entry[] = [];
+  const mark = (e: Entry) => ({ ...unreserved(e.payload), splitBy: me, splitAt: at });
+  try {
+    for (const e of rows) {
+      // being divided right now, or divided / changed since it was read → nothing is removed, the owner repeats
+      if (reserved(e.payload) || !(await casInbox(e, { payload: mark(e), claimed_at: at, claim_id: me }))) throw new Error("changed meanwhile");
+      mine.push(e);
+    }
+    const { data, error } = await supabaseAdmin.from("worker_inbox").delete().in("id", rows.map(e => e.id)).is("applied_at", null).eq("payload->>splitBy", me).select("id");
+    if (error) throw error;
+    if ((data || []).length !== rows.length) throw new Error("reservation lost");
+  } catch (err) {
+    for (const e of mine) try { await casInbox({ ...e, payload: mark(e) }, { payload: unreserved(e.payload), claimed_at: null, claim_id: null }); } catch { /* expires by itself */ }
+    throw err;
+  }
+}
+type Entry = { id: string; sid: string; applied_at: string | null; payload: Record<string, unknown> | null };
+async function gapEntries(g: Gap): Promise<Entry[]> {
+  const { data, error } = await supabaseAdmin.from("worker_inbox").select("id,sid,applied_at,payload,kind").eq("token", g.token).eq("kind", "hours").gte("created_at", new Date(Date.parse(g.from_at) - 864e5).toISOString()).limit(500);
   if (error) throw error;
-  return ((data || []) as { id: string; applied_at: string | null; payload: Record<string, unknown> | null }[]).filter(r => gapOf(r.payload) === g.id);
+  return ((data || []) as Entry[]).filter(r => gapOf(r.payload) === g.id);
 }

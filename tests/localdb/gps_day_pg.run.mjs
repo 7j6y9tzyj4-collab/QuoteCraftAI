@@ -1,7 +1,9 @@
 // lib/gpsSplit.ts and lib/gpsGaps.ts on a REAL PostgreSQL with every migration AND the proposed index + answer_gap() of PR #94.
 import assert from "node:assert/strict";
 const A=await import("./pgAdmin.ts");const S=await import("../../lib/gpsSplit.ts");const G=await import("../../lib/gpsGaps.ts");const P=await import("../route/mocks/push.ts");
-const {sql,pause}=A;let n=0;const eq=(a,b,m)=>{assert.deepEqual(a,b,m);n++};
+const {sql,pause,slow}=A;
+const RPC=process.env.QM_PG_PLAIN!=="1";                 // with the proposed SQL of PR #94, or the schema as it is in production now
+let n=0;const eq=(a,b,m)=>{assert.deepEqual(a,b,m);n++};
 const U="00000000-0000-4000-8000-00000000000a",T="77777777-7777-4777-8777-777777777777";
 const DAY=new Date(Date.now()-864e5).toLocaleDateString("sv-SE",{timeZone:"America/Chicago"});
 await sql(`insert into worker_links(token,user_id,worker,rate,projects) values ('${T}','${U}','W',35,'{a,b}') on conflict do nothing`);
@@ -40,7 +42,7 @@ const js=(g,from,to)=>G.answerGap({token:T,gapId:g,count:to==="count",by:"owner"
 async function gap(){await clean();const g=await sql(`insert into worker_gaps(token,user_id,sid,worker,from_at,to_at) values ('${T}','${U}','a','W','${DAY} 18:00Z','${DAY} 20:00Z') returning id`);
   const r=await js(g,null,"count");eq([r.ok,r.hours],[true,2],"break counted: 2 h");return {g,ids:(await S.waitingGroups(U))[0].ids}}
 const keys=g=>sql(`select count(*) filter (where payload->>'gap'='${g}')||' '||count(*) filter (where payload->>'splitGap'='${g}') from worker_inbox where token='${T}'`);
-for(const via of ["steps","answer_gap"]){
+for(const via of RPC?["steps","answer_gap"]:["steps"]){
   const {g,ids}=await gap();const answer=(f,t,inbox)=>via==="steps"?js(g,f,t).then(r=>r.ignored?"f":r.ok?"t":"err"):rpc(g,f,t,inbox);
   eq((await split(ids,{a:0.5,b:1.5})).ok,true,`${via}: divided under the unique index`);eq([await keys(g),await rows()],["1 1",[["a",0.5],["b",1.5]]],`${via}: one key, one pointer`);
   eq([await answer(null,"count",{hours:2,date:DAY}),await total()],["f",2],`${via}: the same answer again → nothing`);
@@ -50,13 +52,31 @@ for(const via of ["steps","answer_gap"]){
   eq([await answer("skip","count",{hours:1.5,date:DAY,splitGap:g,gapHours:2}),await total()],["t",2],`${via}: counted again → exactly the missing 1.5 h, 2 h in all`);
   eq(await keys(g),"1 1",`${via}: index respected`);
 }
-{ // both parts removed and counted again → one whole record
+if(RPC){ // both parts removed and counted again → one whole record
   const {g,ids}=await gap();await split(ids,{a:0.5,b:1.5});eq([await rpc(g,"count","skip"),await total()],["t",0],"both parts removed");
   eq([(await js(g,"skip","count")).hours,await total(),await keys(g)],[2,2,"1 0"],"counted again → 2 h once");
 }
-{ // the break is switched off exactly while it is being divided → refused as a whole, then repeated
+if(RPC){ // the break is switched off exactly while it is being divided → refused as a whole, then repeated
   const {g,ids}=await gap();let a,b;pause.before=async q=>{if(q.op==="upsert"){pause.before=null;a=(await js(g,"count","skip")).ok;b=await rpc(g,"count","skip").catch(e=>e.message)}};
   eq((await split(ids,{a:0.5,b:1.5})).ok,true,"division finishes");eq([a,b,await total()],[false,"break is being divided",2],"the correction waits, nothing lost");
   eq([await sql(`select answer from worker_gaps where id='${g}'`),(await js(g,"count","skip")).ok,await total()],["count",true,0],"repeated → removed");
 }
-await clean();console.log(`pass gps_day_pg (${n} checks: real PostgreSQL, proposed #94 index and answer_gap)`);
+// 4. review of a21013d: skip has read the entry and stopped; the division finishes; skip goes on
+{
+  const {g,ids}=await gap();let go,at;const gate=new Promise(r=>go=r),reached=new Promise(r=>at=r);let hit=false;
+  pause.before=async q=>{if(!hit&&q.table==="worker_inbox"&&(q.op==="update"||q.op==="delete")){hit=true;at();await gate}};
+  const a=js(g,"count","skip");await reached;const b=await split(ids,{a:0.5,b:1.5});go();const ra=await a;pause.before=null;
+  eq([ra.ok,b.ok,await total(),await sql(`select answer from worker_gaps where id='${g}'`)],[false,true,2,"count"],"stale skip refused, the divided break is whole");
+  eq([(await js(g,"count","skip")).ok,await total()],[true,0],"skip again → both parts removed");
+}
+for(let i=0;i<6;i++){ // really simultaneous: never "skip" with hours left, never "count" with hours missing
+  const {g,ids}=await gap();await Promise.all([js(g,"count","skip"),split(ids,{a:0.5,b:1.5})]);
+  const s=[await sql(`select answer from worker_gaps where id='${g}'`),await total()].join(" ");assert.ok(["skip 0","count 2"].includes(s),"simultaneous: "+s);n++;
+}
+if(RPC)for(let i=0;i<4;i++){ // answer_gap() arrives while the division's transaction is still open: it waits for the lock, then sees both parts
+  const {g,ids}=await gap();slow.upsert=0.6;const b=split(ids,{a:0.5,b:1.5});await new Promise(r=>setTimeout(r,250+i*60));
+  const a=await rpc(g,"count","skip").catch(e=>e.message);const rb=await b;slow.upsert=0;
+  const s=[await sql(`select answer from worker_gaps where id='${g}'`),await total()].join(" ");
+  assert.ok(rb.ok?(a==="t"?s==="skip 0":s==="count 2"):s==="skip 0",`answer_gap during the write: ${a} / ${rb.ok} / ${s}`);n++;
+}
+await clean();console.log(`pass gps_day_pg (${n} checks: real PostgreSQL, ${RPC?"with the proposed #94 index and answer_gap":"WITHOUT the #94 migration"})`);
