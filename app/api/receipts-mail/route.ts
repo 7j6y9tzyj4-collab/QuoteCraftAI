@@ -6,6 +6,7 @@ import {sendPush} from "@/lib/push";
 import {aiGuard} from "@/lib/aiGuard";
 import {OWN_ID} from "@/lib/statement";
 import {safeFetch} from "@/lib/safeFetch";
+import {returnCheck} from "@/lib/returns";
 
 export const runtime="nodejs";
 export const maxDuration=60;
@@ -51,24 +52,24 @@ export async function POST(req:NextRequest){
     const src=img?.match(/src=["']([^"']+)["']/i)?.[1]?.replace(/&amp;/g,"&");
     const pdfRaw=String(b?.pdf||"").replace(/\s+/g,"");
     const pdf=pdfRaw.length>200&&pdfRaw.length<5_000_000&&/^[A-Za-z0-9+/=]+$/.test(pdfRaw)?pdfRaw:"";
-    let rec={date:"",store,items:"",amount:0,receiptNo:"",job:"",card:""};let codes="",full="";let photoPath="";let conf=0;
+    let rec={date:"",store,items:"",amount:0,receiptNo:"",job:"",card:""};let codes="",full="",orig="";let photoPath="";let conf=0;
     if(src&&/^https:\/\//.test(src)){
       // картинка з листа: лише публічний https, лише зображення, до 8 МБ (захист від SSRF)
       const {buf,type:t0}=await safeFetch(src,{accept:/^image\/(jpe?g|png|webp|gif)/i});const type=t0.split(";")[0]||"image/jpeg";
       const p0=await parseReceiptAI(`data:${type};base64,${buf.toString("base64")}`);
       const p=looksFake(p0)?{...p0,total:0}:p0;
-      rec={date:p.date,store:p.store||store,items:p.items,amount:Number(p.total)||0,receiptNo:p.receipt_no||"",job:p.job||"",card:String(p.card_last4||"").replace(/\D/g,"").slice(-4)};conf=p.confidence;codes=String(p.codes||"").slice(0,900);full=String(p.all_items||"").slice(0,600);
+      rec={date:p.date,store:p.store||store,items:p.items,amount:Number(p.total)||0,receiptNo:p.receipt_no||"",job:p.job||"",card:String(p.card_last4||"").replace(/\D/g,"").slice(-4)};conf=p.confidence;codes=String(p.codes||"").slice(0,900);full=String(p.all_items||"").slice(0,600);orig=String((p as {orig_receipt_no?:string}).orig_receipt_no||"").slice(0,60);
       const id=crypto.randomUUID();photoPath=`${userId}/mail/${id}.jpg`;
       if(!dry){const up=await supabaseAdmin.storage.from("receipts").upload(photoPath,buf,{contentType:type,upsert:true});if(up.error)photoPath=""}
     }
     // картинка виявилась банером (Home Depot: «How do I get more…») — це не чек, пробуємо PDF і текст листа
-    if(!rec.amount){photoPath="";codes="";full=""}
+    if(!rec.amount){photoPath="";codes="";full="";orig=""}
     const pp=!rec.amount&&pdf?await parseReceiptAI(`data:application/pdf;base64,${pdf}`):null;
     if(rec.amount){/* чек уже прочитано з картинки */}
     else if(pp&&Number(pp.total)&&!looksFake(pp)){
       const p=pp;
       // 2) чек у PDF-вкладенні (Home Depot: «your Home Depot receipt for # H…», eReceipt)
-      rec={date:p.date,store:p.store||store,items:p.items,amount:Number(p.total)||0,receiptNo:p.receipt_no||"",job:p.job||"",card:String(p.card_last4||"").replace(/\D/g,"").slice(-4)};conf=p.confidence;codes=String(p.codes||"").slice(0,900);full=String(p.all_items||"").slice(0,600);
+      rec={date:p.date,store:p.store||store,items:p.items,amount:Number(p.total)||0,receiptNo:p.receipt_no||"",job:p.job||"",card:String(p.card_last4||"").replace(/\D/g,"").slice(-4)};conf=p.confidence;codes=String(p.codes||"").slice(0,900);full=String(p.all_items||"").slice(0,600);orig=String((p as {orig_receipt_no?:string}).orig_receipt_no||"").slice(0,60);
     }else{
       // 3) текст листа (онлайн-замовлення, Menards, Lowe's)
       const p=await parseReceiptText(`From: ${from}\nSubject: ${subject}\n\n${html2text(html)}`);
@@ -79,29 +80,32 @@ export async function POST(req:NextRequest){
       }
       rec={date:p.date,store:p.store||store,items:p.items,amount:Number(p.total)||0,receiptNo:p.receipt_no||"",job:p.job||"",card:String(p.card_last4||"").replace(/\D/g,"").slice(-4)};conf=p.confidence;
     }
-    const a=await assignMailReceipt(userId,rec);
+    // ↩ a store return is never filed automatically: the owner picks the project
+    const rt=returnCheck({amount:rec.amount,origReceiptNo:orig},subject);const flipped=rt.amount!==rec.amount;rec.amount=rt.amount;
+    const a=await assignMailReceipt(userId,{...rec,ret:rt.ret,codes,origReceiptNo:orig});
     // лист без суми (реклама магазину, «як отримати чек на пошту», картинка-банер) — це не чек
     if(!(Math.abs(Number(rec.amount)||0)>0)){
       if(dry)return NextResponse.json({ok:true,dry:true,skipped:"no amount"});
       await supabaseAdmin.from("mail_receipts").insert({user_id:userId,msg_id:msgId,store,subject,status:"skipped",reason:"нема суми — не чек",payload:{}});
       return NextResponse.json({ok:true,skipped:"no amount"});
     }
-    const payload={id:crypto.randomUUID(),date:rec.date,store:rec.store,items:rec.items,amount:rec.amount,receiptNo:rec.receiptNo||undefined,card:rec.card||undefined,codes:codes||undefined,full:full||undefined,photoPath:photoPath||undefined,job:rec.job||undefined,readConf:conf};
+    const payload={id:crypto.randomUUID(),date:rec.date,store:rec.store,items:rec.items,amount:rec.amount,receiptNo:rec.receiptNo||undefined,card:rec.card||undefined,codes:codes||undefined,full:full||undefined,photoPath:photoPath||undefined,job:rec.job||undefined,readConf:conf,...(rt.ret?{ret:true}:{}),...(orig?{origReceiptNo:orig}:{})};
     // 🛡 сумнівний чек — лише на ручне підтвердження: схоже на prompt-injection, неймовірна сума, магазин не збігається з відправником
     const rawText=`${subject}\n${html2text(html).slice(0,20000)}`;
     const injection=/ignore (all |any )?(previous|prior|above) (instructions|rules)|system prompt|you are (now )?(an?|the) (ai|assistant)|set (the )?total to|assistant:|<\s*\/?\s*(system|instructions?)\s*>/i.test(rawText);
     const amt=Math.abs(Number(rec.amount)||0);
     const storeMismatch=!!store&&!!rec.store&&!new RegExp(store.split(/\W+/)[0]||"^$","i").test(String(rec.store));
     const suspicious=injection||amt>25000||storeMismatch;
-    const status=a.dupOf?"skipped":a.sid&&(Number(conf)||0)>=0.6&&!suspicious?"auto":"review";
+    const status=a.dupOf?"skipped":a.sid&&(Number(conf)||0)>=0.6&&!suspicious&&!rt.ret&&!rt.doubt?"auto":"review";
+    const reason=[rt.ret&&flipped?"у темі листа — повернення, тому сума з мінусом":"",rt.doubt?"⚠️ схоже на повернення, але сума з плюсом — перевір":"",a.reason].filter(Boolean).join(" · ");
     if(dry)return NextResponse.json({ok:true,dry:true,status,assign:a,receipt:payload});
-    const {error}=await supabaseAdmin.from("mail_receipts").insert({user_id:userId,msg_id:msgId,store:rec.store,subject,payload,sid:a.sid,suggest:a.suggest,reason:suspicious?`⚠️ перевір вручну: ${[injection&&"підозрілий текст у листі",amt>25000&&"дуже велика сума",storeMismatch&&"магазин не збігається з відправником"].filter(Boolean).join(", ")}`:a.reason,confidence:a.confidence,status});
+    const {error}=await supabaseAdmin.from("mail_receipts").insert({user_id:userId,msg_id:msgId,store:rec.store,subject,payload,sid:a.sid,suggest:a.suggest,reason:suspicious?`⚠️ перевір вручну: ${[injection&&"підозрілий текст у листі",amt>25000&&"дуже велика сума",storeMismatch&&"магазин не збігається з відправником"].filter(Boolean).join(", ")}`:reason,confidence:a.confidence,status});
     if(error)throw error;
     if(status!=="skipped"){
       let where="";
       if(a.sid===OWN_ID)where="Мої витрати";
       else if(a.sid){const {data:st}=await supabaseAdmin.from("user_statements").select("statements").eq("user_id",userId).maybeSingle();const s=((st?.statements||[]) as any[]).find(x=>x.id===a.sid);where=s?.client||""}
-      await sendPush(userId,{title:`🧾 ${rec.store} ${money(rec.amount)}`,body:status==="auto"?`→ ${where} (${a.reason})`:"Треба розібрати: куди цей чек?",url:"/?screen=pay"});
+      await sendPush(userId,{title:`${rt.ret?"↩ Повернення":"🧾"} ${rec.store} ${money(rec.amount)}`,body:rt.ret?`Куди зарахувати повернення?${reason?` Підказка: ${reason}`:""}`:status==="auto"?`→ ${where} (${a.reason})`:"Треба розібрати: куди цей чек?",url:"/?screen=pay"});
     }
     return NextResponse.json({ok:true,status,reason:a.reason});
   }catch(e){return NextResponse.json({error:e instanceof Error?e.message:"Server error"},{status:500})}

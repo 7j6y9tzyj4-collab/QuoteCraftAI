@@ -1,0 +1,32 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "baseUrl": "../..",
+    "paths": {
+      "@/lib/parseReceiptAI": [
+        "./tests/route/mocks/parseReceiptAI.ts"
+      ],
+      "@/lib/aiGuard": [
+        "./tests/route/mocks/aiGuard.ts"
+      ],
+      "@/lib/supabaseAdmin": [
+        "./tests/route/mocks/supabaseAdmin.ts"
+      ],
+      "@/lib/workerView": [
+        "./tests/route/mocks/workerView.ts"
+      ],
+      "@/lib/geo": [
+        "./tests/route/mocks/geo.ts"
+      ],
+      "@/lib/push": [
+        "./tests/route/mocks/push.ts"
+      ],
+      "@/lib/rateLimit": [
+        "./tests/route/mocks/rateLimit.ts"
+      ],
+      "@/*": [
+        "./*"
+      ]
+    }
+  }
+}

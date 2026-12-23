@@ -2,7 +2,8 @@
 import ProjectDiscount from "@/components/ProjectDiscount";
 import {PlanVsFactBox} from "@/components/LaborPlan";
 import {DEFAULT_LABOR,planVsFact,teamOf,teamWithPlan,type LaborPrefs} from "@/lib/laborPlan";
-import {qmConfirm} from "@/components/qm2/dialog";
+import {qmConfirm,qmChoose} from "@/components/qm2/dialog";
+import {returnHint,returnTargets,targetLabel} from "@/lib/returns";
 import {useEffect,useMemo,useRef,useState,type DragEvent} from "react";
 import {createPortal} from "react-dom";
 import {Camera,Files,Plus,Search,MapPin,ClipboardPaste,CalendarDays,Clock,BarChart3,Wrench,Phone,MessageCircle,Navigation,Share,DollarSign,Package,HardHat,Image as ImageIcon,ListTodo,Receipt as ReceiptIcon,Trash2,ChevronRight,Pin,ShoppingCart,Scale,Truck,ClipboardCheck,FilePlus2,TrendingUp,CheckSquare,Info,KeyRound,Store,Star,Settings,Wallet,FileText,FileDown,Send,Link2,Globe} from "lucide-react";
@@ -337,7 +338,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
    const s=lst.find(x=>x.id===sid);if(!s)return null;
    const p=row.payload||{};
    if(lst.some(x=>findDuplicate({date:p.date,store:p.store,amount:Number(p.amount)||0,receiptNo:p.receiptNo},x.receipts||[])))return lst;
-   const rc:Receipt={id:p.id||uid(),date:p.date||today(),store:p.store||"",items:p.items||"",amount:Number(p.amount)||0,photoPath:p.photoPath||undefined,receiptNo:p.receiptNo||undefined,card:p.card||undefined,codes:p.codes||undefined,full:p.full||undefined,paidBy:s.own?undefined:payerFor(p.card,undefined,cardList()),src:"mail",why:why??(row.reason||undefined),...(s.own?{category:guessOwnCategory(p.items||"")}:{})};
+   const rc:Receipt={id:p.id||uid(),date:p.date||today(),store:p.store||"",items:p.items||"",amount:Number(p.amount)||0,photoPath:p.photoPath||undefined,receiptNo:p.receiptNo||undefined,card:p.card||undefined,codes:p.codes||undefined,full:p.full||undefined,paidBy:s.own?undefined:payerFor(p.card,undefined,cardList()),src:"mail",...((Number(p.amount)||0)<0?{kind:"return" as const,of:returnHint([s],p)?.rid}:{}),why:why??(row.reason||undefined),...(s.own?{category:guessOwnCategory(p.items||"")}:{})};
    return lst.map(x=>x.id===sid?{...x,receipts:[...x.receipts,rc].sort(byDate),updatedAt:new Date().toISOString()}:x);
  }
  /** зберегти й дочекатися підтвердження з акаунта; повертає збережену копію з акаунта або null */
@@ -354,7 +355,9 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
    const {data,error}=await supabase.from("mail_receipts").select("id,sid,suggest,reason,payload,status,store").eq("user_id",user.id).is("applied_at",null).in("status",["auto","review"]).order("created_at");
    if(error||!data)return;
    let next=listRef.current.slice();const done:string[]=[];const lost:any[]=[];
-   for(const r of data.filter((x:any)=>x.status==="auto")){const n2=addMailReceipt(next,r,r.sid);if(n2){next=n2;done.push(r.id)}else lost.push(r)}
+   // ↩ returns always wait for the owner, also those received before this rule
+   const isRet=(x:any)=>(Number(x.payload?.amount)||0)<0;
+   for(const r of data.filter((x:any)=>x.status==="auto"&&!isRet(x))){const n2=addMailReceipt(next,r,r.sid);if(n2){next=n2;done.push(r.id)}else lost.push(r)}
    if(done.length){
      // позначаємо «додано» лише ті чеки, які акаунт підтвердив після збереження (без інтернету — лишаються на наступний раз)
      const cloud=await persistConfirmed(next);
@@ -363,7 +366,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
      if(ok.length)setMsg(`📧 З пошти: ${ok.length} ${ok.length===1?"чек":"чеки"} розставлено по проєктах — видно «📧 з пошти» біля чека.`);
      if(ok.length<done.length)setMsg(`📧 ${done.length-ok.length} чек(и) з пошти ще не збережено в акаунт — нічого не втрачено, спробую ще раз.`);
    }
-   setMailReview([...lost,...data.filter((x:any)=>x.status==="review")]);
+   setMailReview([...lost,...data.filter((x:any)=>x.status==="review"||isRet(x))]);
    window.dispatchEvent(new Event("qc-inbox-applied"));
  }
  async function chooseMail(row:any,sid:string){
@@ -560,7 +563,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
    const latest=list.find(s=>s.id===target.id)||target;
    // робоча копія чеків проєкту: сюди додаємо нові і в неї ж «вклеюємо» фото до чеків, вписаних вручну
    let receipts:Receipt[]=[...latest.receipts];
-   let addedN=0,mergedN=0;const skipped:string[]=[];const attached:string[]=[];const failed:string[]=[];let lastDate="";
+   let addedN=0,mergedN=0;const skipped:string[]=[];const attached:string[]=[];const failed:string[]=[];/** ↩ returns: filed elsewhere / not filed */const returned:string[]=[];let lastDate="";
    for(const f of Array.from(files)){
      try{
        const p=await prepareReceiptFile(f);
@@ -594,14 +597,24 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
        }catch{/* без фото, але з сумою */}
        return photo;
        };
-       // ↩ повернення до чека, який уже стоїть в ІНШОМУ проєкті → кладемо повернення туди ж (а не в той, де фотографували)
-       const origNo=normNo(String(d.orig_receipt_no||""));
-       const origHit=origNo.length>=6&&info.amount<0?listRef.current.filter(x=>x.id!==target.id).map(x=>({x,r:(x.receipts||[]).find(r=>normNo(r.receiptNo)===origNo)})).find(o=>o.r):undefined;
-       if(origHit&&!findDuplicate(info,origHit.x.receipts||[])){
-         const rid2=uid();const ph=await savePhoto(origHit.x.id,rid2);
-         const fresh=listRef.current.find(x=>x.id===origHit.x.id)||origHit.x;
-         patchStatement(fresh.id,{receipts:[...(fresh.receipts||[]),{id:rid2,...info,paidBy:fresh.own?undefined:payerFor(card,undefined,cardList()),...ph}].sort((a,b)=>new Date(a.date).getTime()-new Date(b.date).getTime())});
-         attached.push(`↩ повернення ${money(info.amount)} до чека від ${origHit.r!.date} → «${origHit.x.own?"Мої витрати":origHit.x.client||"Без імені"}»`);continue;
+       // ↩ повернення в магазин: сама програма не вирішує — питаємо, в який проєкт (підказка — де цей товар куплено).
+       // Чек, який уже є в програмі, не питаємо: далі спрацює звичайна перевірка дублікатів.
+       if(info.amount<0&&!listRef.current.some(x=>findDuplicate(info,x.receipts||[]))){
+         const hint=returnHint(listRef.current,{...info,origReceiptNo:String(d.orig_receipt_no||"")});
+         const opts=returnTargets(listRef.current,hint?.sid||target.id);
+         setToast("");
+         const pick=await qmChoose(`↩ Повернення ${info.store||""} ${money(info.amount)}. Куди зарахувати?${hint?`\nПідказка: ${hint.reason}`:""}`,opts.map(targetLabel));
+         if(pick===null){returned.push(`${money(info.amount)} не зараховано — проєкт не вибрано`);continue}
+         const to=opts[pick];
+         const rid2=uid();const ph=await savePhoto(to.id,rid2);
+         const rec:Receipt={id:rid2,...info,paidBy:to.own?undefined:payerFor(card,undefined,cardList()),kind:"return",of:hint?.sid===to.id?hint.rid:undefined,...ph};
+         if(to.id===target.id){receipts.push(rec);addedN++;lastDate=normDate(info.date)||lastDate}
+         else{
+           const fresh=listRef.current.find(x=>x.id===to.id)||to;
+           patchStatement(fresh.id,{receipts:[...(fresh.receipts||[]),rec].sort(byDate)});
+           returned.push(`${money(info.amount)} → «${targetLabel(to)}»`);
+         }
+         continue;
        }
        // 0а) такий чек уже є в іншому проєкті, але БЕЗ фото (внесений з пошти/акаунта магазину) → просто прикріплюємо фото до нього
        const otherNoPhoto=listRef.current.filter(x=>x.id!==target.id).map(x=>({x,r:findDuplicate(info,x.receipts||[])})).find(o=>o.r&&!hasPhoto(o.r));
@@ -635,12 +648,14 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
      }catch(e){failed.push(`${f.name}: ${e instanceof Error?e.message:String(e)}`)}
    }
    if(addedN||mergedN){
-     const now=list.find(s=>s.id===target.id)||latest;
+     // the current list: a return may have just been filed in another project
+     const cur0=listRef.current;const now=cur0.find(s=>s.id===target.id)||latest;
      receipts.sort((a,b)=>new Date(a.date).getTime()-new Date(b.date).getTime());
-     persist(list.map(s=>s.id===now.id?{...now,receipts,updatedAt:new Date().toISOString()}:s));
+     persist(cur0.map(s=>s.id===now.id?{...now,receipts,updatedAt:new Date().toISOString()}:s));
    }
    setBusy(false);
-   const parts=addedN||(!skipped.length&&!attached.length)?[`Додано чеків: ${addedN}.`]:[];
+   const parts=addedN||(!skipped.length&&!attached.length&&!returned.length)?[`Додано чеків: ${addedN}.`]:[];
+   if(returned.length)parts.push(`↩ Повернення: ${returned.join("; ")}.`);
    if(attached.length)parts.push(`📎 Чек уже був внесений — прикріпив до нього фото: ${attached.join("; ")}.`);
    if(mergedN)parts.push(`Фото прикріплено до чеків, вписаних вручну: ${mergedN}.`);
    if(skipped.length)parts.push(`⚠ Цей чек уже є — вдруге не додаю: ${skipped.join("; ")}.`);
@@ -776,7 +791,8 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
        try{scan=await scanReceipt(orig,j.box||null)}catch{try{scan=await scanReceipt(d.dataUrl,j.box||null)}catch{/* лишаємо як є */}}
        finally{URL.revokeObjectURL(orig)}
      }
-     {const on=normNo(String(j.orig_receipt_no||""));if(on.length>=6&&(Number(j.total)||0)<0){const hit=listRef.current.find(x=>(x.receipts||[]).some(r=>normNo(r.receiptNo)===on));if(hit)patchDraft(key,{targetId:hit.id,aiConf:1,aiReason:`↩ повернення до чека №${j.orig_receipt_no} — він у цьому проєкті`})}}
+     // ↩ повернення: проєкт вибирає власник; програма лише підказує, де куплено
+     if((Number(j.total)||0)<0){const h=returnHint(listRef.current,{date:j.date,store:j.store,codes:j.codes,origReceiptNo:j.orig_receipt_no});patchDraft(key,{targetId:"",aiConf:undefined,aiReason:h?`Підказка: ${h.reason}`:undefined})}
      patchDraft(key,{status:"ok",date:j.date||today(),store:j.store||"",items:j.items||"",amount:Number(j.total)||0,
        receiptNo:String(j.receipt_no||""),card:String(j.card_last4||"").replace(/\D/g,"").slice(-4),confidence:typeof j.confidence==="number"?j.confidence:1,hash:await imageHash(d.dataUrl),scan,include:(Number(j.total)||0)!==0});
    }catch(e){patchDraft(key,{status:"error",error:errText(e),include:false})}
@@ -812,7 +828,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
  }
 
  function batchTarget(source:string,targetId:string){
-   setB(ds=>ds&&ds.map(d=>d.source===source?{...d,targetId,aiConf:undefined,aiReason:undefined}:d));
+   setB(ds=>ds&&ds.map(d=>d.source===source&&!(d.amount<0)?{...d,targetId,aiConf:undefined,aiReason:undefined}:d));
    markDuplicates();
    void autoAssign();
  }
@@ -848,7 +864,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
        tid=newIds[d.source];
      }
      const rid=uid();
-     const rec:Receipt={id:rid,date:d.date||today(),store:d.store,items:d.items,amount:Number(d.amount)||0,receiptNo:d.receiptNo||undefined,hash:d.hash||undefined,card:d.card||undefined,paidBy:tid===OWN_ID?undefined:payerFor(d.card,undefined,cardList())};
+     const rec:Receipt={id:rid,...((Number(d.amount)||0)<0?{kind:"return" as const}:{}),date:d.date||today(),store:d.store,items:d.items,amount:Number(d.amount)||0,receiptNo:d.receiptNo||undefined,hash:d.hash||undefined,card:d.card||undefined,paidBy:tid===OWN_ID?undefined:payerFor(d.card,undefined,cardList())};
      const img=d.scan||d.dataUrl;
      let saved=false;
      if(user){
@@ -1015,11 +1031,11 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
        <div className="qmh-legacy">{toastEl}{msg&&<MsgBox msg={msg}/>}</div>
        {mailReview.length>0&&<><div className="qm2-space"/><div className="qm2-card qm2-pad">
          <b>Чеки з пошти — куди? · {mailReview.length}</b>
-         <div className="qm2-sub" style={{fontSize:14}}>Програма не впевнена. Синя кнопка — її підказка.</div>
-         {mailReview.map(r=>{const p=r.payload||{};const targets=[...list.filter(s=>!s.own&&stOf(s)!=="done"),...list.filter(s=>s.own)];if(!targets.some(s=>s.own))targets.push(newOwnStatement());return <div key={r.id} style={{marginTop:12,paddingTop:12,borderTop:"1px solid var(--sep)"}}>
+         <div className="qm2-sub" style={{fontSize:14}}>Вибери проєкт. Синя кнопка — підказка програми. Повернення сама не зараховує.</div>
+         {mailReview.map(r=>{const p=r.payload||{};const ret=(Number(p.amount)||0)<0;const targets=ret?returnTargets(list,r.suggest):[...list.filter(s=>!s.own&&stOf(s)!=="done"),...list.filter(s=>s.own)];if(!targets.some(s=>s.own))targets.push(newOwnStatement());return <div key={r.id} style={{marginTop:12,paddingTop:12,borderTop:"1px solid var(--sep)"}}>
            <div style={{display:"flex",gap:10,alignItems:"flex-start"}}>
              {p.photoPath&&<div className="qmh-legacy" style={{width:56,flex:"none"}}><ReceiptThumb r={{id:p.id,date:p.date,store:p.store,items:p.items,amount:p.amount,photoPath:p.photoPath}}/></div>}
-             <div style={{flex:1,minWidth:0}}><b>{p.store||r.store} · {money(Number(p.amount)||0)}</b><div className="qm2-row-sub" style={{whiteSpace:"normal"}}>{p.date} · {p.items}</div>{p.job&&<div className="qm2-row-sub" style={{whiteSpace:"normal",fontWeight:600}}>Job на чеку: {p.job}</div>}{r.reason&&<div className="qm2-row-sub" style={{whiteSpace:"normal"}}>{r.reason}</div>}</div>
+             <div style={{flex:1,minWidth:0}}><b>{ret?"↩ Повернення · ":""}{p.store||r.store} · {money(Number(p.amount)||0)}</b><div className="qm2-row-sub" style={{whiteSpace:"normal"}}>{p.date} · {p.items}</div>{p.job&&<div className="qm2-row-sub" style={{whiteSpace:"normal",fontWeight:600}}>Job на чеку: {p.job}</div>}{r.reason&&<div className="qm2-row-sub" style={{whiteSpace:"normal"}}>{r.reason}</div>}</div>
            </div>
            <div style={{display:"flex",gap:6,flexWrap:"wrap",marginTop:8}}>
              {targets.map(s=><button key={s.id} className={s.id===r.suggest?"qm2-primary":"qm2-secondary"} style={s.id===r.suggest?{width:"auto",minHeight:44,fontSize:15,borderRadius:12}:undefined} onClick={()=>chooseMail(r,s.id)}>{s.own?"Мої витрати":`${s.client}${s.project&&list.filter(x=>x.client===s.client).length>1?` — ${s.project.slice(0,24)}`:""}`}</button>)}
@@ -1116,11 +1132,11 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
      {toastEl}{msg&&<MsgBox msg={msg}/>}
      {mailReview.length>0&&<div style={{marginTop:10,padding:12,borderRadius:12,background:"#fffaeb",border:"1px solid #fedf89"}}>
        <b>🧾 Чеки з пошти — куди? · {mailReview.length}</b>
-       <small className="muted" style={{display:"block"}}>Програма не впевнена. Синя кнопка — її підказка.</small>
-       {mailReview.map(r=>{const p=r.payload||{};const targets=[...list.filter(s=>!s.own&&stOf(s)!=="done"),...list.filter(s=>s.own)];if(!targets.some(s=>s.own))targets.push(newOwnStatement());return <div key={r.id} style={{marginTop:10,paddingTop:10,borderTop:"1px solid #fde68a"}}>
+       <small className="muted" style={{display:"block"}}>Вибери проєкт. Синя кнопка — підказка програми. Повернення сама не зараховує.</small>
+       {mailReview.map(r=>{const p=r.payload||{};const ret=(Number(p.amount)||0)<0;const targets=ret?returnTargets(list,r.suggest):[...list.filter(s=>!s.own&&stOf(s)!=="done"),...list.filter(s=>s.own)];if(!targets.some(s=>s.own))targets.push(newOwnStatement());return <div key={r.id} style={{marginTop:10,paddingTop:10,borderTop:"1px solid #fde68a"}}>
          <div style={{display:"flex",gap:10,alignItems:"flex-start"}}>
            {p.photoPath&&<div style={{width:56,flex:"none"}}><ReceiptThumb r={{id:p.id,date:p.date,store:p.store,items:p.items,amount:p.amount,photoPath:p.photoPath}}/></div>}
-           <div style={{flex:1}}><b>{p.store||r.store} · {money(Number(p.amount)||0)}</b><small style={{display:"block"}}>{p.date} · {p.items}</small>{p.job&&<small style={{display:"block",fontWeight:700}}>Job на чеку: {p.job}</small>}{r.reason&&<small className="muted" style={{display:"block"}}>{r.reason}</small>}</div>
+           <div style={{flex:1}}><b>{ret?"↩ Повернення · ":""}{p.store||r.store} · {money(Number(p.amount)||0)}</b><small style={{display:"block"}}>{p.date} · {p.items}</small>{p.job&&<small style={{display:"block",fontWeight:700}}>Job на чеку: {p.job}</small>}{r.reason&&<small className="muted" style={{display:"block"}}>{r.reason}</small>}</div>
          </div>
          <div style={{display:"flex",gap:6,flexWrap:"wrap",marginTop:8}}>
            {targets.map(s=><button key={s.id} className={s.id===r.suggest?"primary":"secondary"} onClick={()=>chooseMail(r,s.id)} style={{padding:"8px 10px",fontSize:13}}>{s.own?"🧰 Мої витрати":`${s.client}${s.project&&list.filter(x=>x.client===s.client).length>1?` — ${s.project.slice(0,24)}`:""}`}</button>)}

@@ -1,0 +1,28 @@
+// ↩ Store returns: suggestion only, sign and duplicate rules, order of the projects to choose from.
+import assert from "node:assert/strict";
+import {execFileSync} from "node:child_process";
+import {fileURLToPath} from "node:url";
+const X=await import("../../lib/returns.ts");const B=await import("../../lib/receiptBatch.ts");
+let n=0;const eq=(a,b,m)=>{assert.deepEqual(a,b,m);n++};
+for(const [s,w] of [["Your refund from Home Depot",true],["Return receipt",true],["Item returned",true],["Your receipt",false],["See our return policy",false],["Easy returns on every order",false]])eq(X.refundSubject(s),w,s);
+eq(X.returnCheck({amount:-5}),{ret:true,doubt:false,amount:-5},"minus");
+eq(X.returnCheck({amount:5}),{ret:false,doubt:false,amount:5},"purchase");
+eq(X.returnCheck({amount:0},"Refund"),{ret:false,doubt:false,amount:0},"no amount");
+const rc=(id,amount,x={})=>({id,date:"12/10/2026",store:"The Home Depot",items:"",amount,...x});
+const st=(id,client,receipts=[],x={})=>({id,client,project:"P",labor:[{id:"l",description:"x",amount:100}],receipts,payments:[],...x});
+const L=[st("a","A",[rc("a1",10,{codes:"1001234 5556667"})]),st("b","B",[rc("b1",20,{codes:"1001234 7778889 9990001"})]),st("done","D",[rc("d1",30,{receiptNo:"H77-123456"})],{status:"done"}),st("own","",[],{own:true})];
+const R={store:"Home Depot",date:"12/12/2026"};
+eq(X.returnHint(L,{...R,origReceiptNo:"H77 123456"})?.sid,"done","original receipt number (also a finished project)");
+eq(X.returnHint(L,{...R,codes:"7778889 1001234"})?.rid,"b1","most of the same products");
+eq(X.returnHint(L,{...R,codes:"1001234"}),null,"two projects fit equally → no suggestion");
+eq(X.returnHint(L,{...R,codes:"7778889",store:"Menards"}),null,"another store");
+eq(X.returnHint(L,{...R,codes:"7778889",date:"12/01/2026"}),null,"bought after the return → not it");
+eq(X.returnHint(L,R),null,"nothing to go by");
+eq(X.returnTargets(L,"done").map(s=>s.id),["done","a","b","own"],"suggested first, own expenses last");
+eq(X.returnTargets(L,null).map(s=>s.id),["a","b","own"],"finished projects only when suggested");
+const d={store:"Home Depot",date:"12/12/2026",receiptNo:"H77-123456"};
+eq(B.findDuplicate({...d,amount:-30},L[2].receipts),null,"a return with the purchase's number is not its duplicate");
+eq(B.findDuplicate({...d,amount:30},L[2].receipts)?.id,"d1","the purchase itself still is");
+eq(B.findDuplicate({...d,amount:0},L[2].receipts)?.id,"d1","unreadable amount: by number, as before");
+console.log(`returns: ${n} checks passed`);
+process.stdout.write(execFileSync(process.execPath,["--import","tsx","tests/route/receipts_mail.run.mjs"],{cwd:fileURLToPath(new URL("../..",import.meta.url)),env:{...process.env,TSX_TSCONFIG_PATH:"tests/route/tsconfig.mail.json",OPENAI_API_KEY:"test",NEXT_PUBLIC_SUPABASE_URL:"http://localhost",SUPABASE_SERVICE_ROLE_KEY:"test",NODE_NO_WARNINGS:"1"},encoding:"utf8"}));
