@@ -83,6 +83,8 @@ export type Statement={
   photos?:{id:string;/** id запису помічника (worker_inbox) */inbox?:string;path:string;date:string;by?:string;note?:string;at?:string}[];
   /** project cover: a chosen work photo or an AI visualization of the finished job (owner-only) */
 /** 📍 times the owner chose this project as the active GPS project at its address (history; the latest choice ≤ an event wins) */ gpsPicks?:string[];
+  /** 📍 days (YYYY-MM-DD, Chicago) this project was marked as worked on; two or more at one address → the owner divides the day's GPS hours */
+  gpsDays?:string[];
     cover?:ProjectCover;
   /** матеріали в рахунку: "receipts" — клієнт платить рівно за чеками (за замовчуванням);
    *  "estimate" — фіксовано за естімейтом (matPlan): більше — доплата клієнту, менше — різниця моя;

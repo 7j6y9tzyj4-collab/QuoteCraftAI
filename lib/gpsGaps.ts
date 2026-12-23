@@ -99,7 +99,7 @@ export async function answerGap(o: { token: string; gapId: string; count: boolea
       }
       return { ok: true, gap: g, ...(applied ? { applied: true as const } : {}) };
     }
-    if (mine.length) return { ok: true, gap: g, hours: Number(mine[0].payload?.hours) || 0 };
+    if (mine.length) return { ok: true, gap: g, hours: Math.round(mine.reduce((a, e) => a + (Number(e.payload?.hours) || 0), 0) * 100) / 100 };   // divided between projects → the sum
     const { data: link, error: le } = await supabaseAdmin.from("worker_links").select("self,worker,projects").eq("token", g.token).maybeSingle();
     if (le) throw le;
     const l = (link || {}) as { self?: boolean; worker?: string; projects?: unknown };
@@ -113,7 +113,7 @@ export async function answerGap(o: { token: string; gapId: string; count: boolea
       const date = new Date(g.from_at).toLocaleDateString("sv-SE", { timeZone: "America/Chicago" });
       const note = `🛒 Поза об'єктом ${tmz(g.from_at)}–${tmz(g.to_at)}${o.by === "auto" ? " · робоча поїздка (авто)" : o.by === "owner" ? " · зараховано власником" : o.why ? ` · ${o.why}` : " · за матеріалом / по роботі"}`;
       const { error: ie } = await supabaseAdmin.from("worker_inbox").insert({ token: g.token, user_id: g.user_id, worker: g.worker, sid: dec.sid, kind: "hours",
-        payload: { ...(l.self ? { self: true } : {}), ...(dec.pick ? { pick: dec.pick } : {}), date, hours, note, gap: g.id } });
+        payload: { ...(l.self ? { self: true } : {}), ...(dec.pick ? { pick: dec.pick, ...(dec.byDay ? { byDay: true } : {}) } : {}), date, hours, note, gap: g.id } });
       if (ie) throw ie;
     }
     return { ok: true, gap: g, hours };

@@ -3,6 +3,7 @@ import {supabaseAdmin} from "@/lib/supabaseAdmin";
 import {answerGap} from "@/lib/gpsGaps";
 import {decideFor,pickForShift} from "@/lib/gpsPick";
 import {REVIEW_SENT} from "@/lib/geoReview";
+import {splitWaiting,waitingGroups} from "@/lib/gpsSplit";
 
 export const runtime="nodejs";
 export const maxDuration=30;
@@ -13,6 +14,8 @@ export const maxDuration=30;
 // POST {action:"gap",id,answer}             → the owner sets / corrects a break's answer ("count" | "skip")
 // POST {action:"close",shift,at}            → close a shift whose departure came without a position, at the recorded time
 // POST {action:"resolve",sid,sids}          → hours waiting for a project choice at this address go to `sid`
+// GET  ?split=1                             → every person's hours waiting to be divided between projects, by day
+// POST {action:"split",ids,parts}           → divide these waiting records: parts [{sid,hours}] must add up exactly
 // POST {action:"travel",on}                 → count the owner's own trips between visits automatically
 // Nothing here changes rounding, rates or finances; recorded hours of other projects are never moved.
 const tm=(iso:string)=>new Date(iso).toLocaleTimeString("en-US",{timeZone:"America/Chicago",hour:"numeric",minute:"2-digit"});
@@ -31,12 +34,17 @@ async function waitingFor(uid:string,sid:string,sids:string[]):Promise<Waiting[]
   if(error)return null;
   return ((data||[]) as Waiting[]).filter(r=>{
     const pick=Array.isArray(r.payload?.pick)?(r.payload!.pick as unknown[]).map(String):null;
+    if(r.payload?.byDay===true)return false;                               // the day is divided by the owner, never moved as a whole
     return !!pick&&pick.includes(sid)&&pick.every(x=>sids.includes(x));   // only this address's waiting hours
   });
 }
 
 export async function GET(req:NextRequest){
   const uid=await userFromReq(req);if(!uid)return NextResponse.json({error:"auth"},{status:401});
+  if(req.nextUrl.searchParams.get("split")==="1"){
+    const groups=await waitingGroups(uid);
+    return groups?NextResponse.json({groups}):NextResponse.json({error:"read failed"},{status:500});
+  }
   const sid=String(req.nextUrl.searchParams.get("sid")||"");
   const since=new Date(Date.now()-14*864e5).toISOString();
   let q=supabaseAdmin.from("worker_gaps").select("id,token,sid,worker,from_at,to_at,answer").eq("user_id",uid).gte("from_at",since).order("from_at",{ascending:false}).limit(100);
@@ -44,7 +52,10 @@ export async function GET(req:NextRequest){
   const {data,error}=await q;if(error)return NextResponse.json({error:"read failed"},{status:500});
   const {data:inb}=await supabaseAdmin.from("worker_inbox").select("payload,applied_at").eq("user_id",uid).eq("kind","hours").gte("created_at",since).limit(1000);
   const byGap=new Map<string,{hours:number;applied:boolean}>();
-  for(const r of (inb||[]) as {payload?:{gap?:string;hours?:number}|null;applied_at?:string|null}[])if(r.payload?.gap)byGap.set(r.payload.gap,{hours:Number(r.payload.hours)||0,applied:!!r.applied_at});
+  for(const r of (inb||[]) as {payload?:{gap?:string;hours?:number}|null;applied_at?:string|null}[])if(r.payload?.gap){
+    const b=byGap.get(r.payload.gap);   // one break may be divided between projects
+    byGap.set(r.payload.gap,{hours:Math.round(((b?.hours||0)+(Number(r.payload.hours)||0))*100)/100,applied:!!b?.applied||!!r.applied_at});
+  }
   const gaps=((data||[]) as {id:string;sid:string;worker:string|null;from_at:string;to_at:string;answer:string|null}[]).map(g=>({id:g.id,sid:g.sid,worker:g.worker||"",from:g.from_at,to:g.to_at,
     min:Math.round((Date.parse(g.to_at)-Date.parse(g.from_at))/60e3),answer:g.answer,hours:byGap.get(g.id)?.hours??null,applied:byGap.get(g.id)?.applied??false}));
   let travel:boolean|null=null;
@@ -93,7 +104,7 @@ export async function POST(req:NextRequest){
     const endIso=new Date(at).toISOString();
     const date=new Date(start).toLocaleDateString("sv-SE",{timeZone:"America/Chicago"});
     const pick=pickForShift(dec,sh.sid);   // a decision for another project than the shift holds → waits, never the shift's project
-    const inbox=hours>0?{...(l.self?{self:true}:{}),...(pick?{pick}:{}),date,hours,note:`✍️ закрито власником: ${tm(sh.start_at)}–${tm(endIso)} (виїзд без підтвердженої позиції)`}:null;
+    const inbox=hours>0?{...(l.self?{self:true}:{}),...(pick?{pick,...(dec.byDay?{byDay:true}:{})}:{}),date,hours,note:`✍️ закрито власником: ${tm(sh.start_at)}–${tm(endIso)} (виїзд без підтвердженої позиції)`}:null;
     const {data:ok,error}=await supabaseAdmin.rpc("close_shift",{p_shift:sh.id,p_end:endIso,p_hours:hours,p_inbox:inbox});
     if(error)return NextResponse.json({error:"not saved"},{status:500});
     // the doubtful departures of this shift are settled — not announced again
@@ -113,11 +124,18 @@ export async function POST(req:NextRequest){
     let moved=0;
     for(const r of rows){
       const {pick:_drop,...rest}=r.payload as Record<string,unknown>;void _drop;
-      const {data:u,error:ue}=await supabaseAdmin.from("worker_inbox").update({sid,payload:rest}).eq("id",r.id).is("applied_at",null).select("id");
+      const {data:u,error:ue}=await supabaseAdmin.from("worker_inbox").update({sid,payload:rest}).eq("id",r.id).is("applied_at",null).is("payload->>splitBy",null).select("id");
       if(ue)return NextResponse.json({error:"not saved",moved},{status:500});   // the rest still waits; safe to repeat
       moved+=(u||[]).length;
     }
     return NextResponse.json({ok:true,moved});
+  }
+
+  if(action==="split"){
+    const ids=Array.isArray(b?.ids)?(b!.ids as unknown[]).map(String):[];
+    const parts=(Array.isArray(b?.parts)?(b!.parts as {sid?:unknown;hours?:unknown}[]):[]).map(p=>({sid:String(p?.sid||""),hours:Number(p?.hours)}));
+    const r=await splitWaiting(uid,ids,parts);
+    return r.ok?NextResponse.json({ok:true,records:r.records}):NextResponse.json({error:r.error},{status:r.status});
   }
 
   if(action==="travel"){

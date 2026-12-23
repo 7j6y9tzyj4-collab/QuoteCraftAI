@@ -28,6 +28,8 @@ import ClientDecisions from "@/components/ClientDecisions";
 import PaymentSchedule from "@/components/PaymentSchedule";
 import CrewPanel from "@/components/CrewPanel";
 import GpsOwnerPanel from "@/components/GpsOwnerPanel";
+import GpsDaySplit,{GpsDayPick} from "@/components/GpsDaySplit";
+import {gpsDay,withDay} from "@/lib/gpsDay";
 import HelperFresh,{freshRows} from "@/components/HelperFresh";
 import HoursCalendar from "@/components/HoursCalendar";
 import MonthEarnings from "@/components/MonthEarnings";
@@ -381,6 +383,11 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
    }
    setMailReview(x=>x.filter(r=>r.id!==row.id));
    window.dispatchEvent(new Event("qc-inbox-applied"));
+ }
+ /** 📍 mark a project as worked on today (GPS hours of the day) */
+ function markGpsDay(sid:string,on:boolean){
+   const day=gpsDay(),now=new Date().toISOString();
+   persist(listRef.current.map(s=>s.id===sid?{...s,gpsDays:withDay(s.gpsDays,day,on),updatedAt:now}:s));
  }
  function moveReceipt(rid:string,from:string,to:string){
    let next=listRef.current.slice();if(to===OWN_ID&&!next.some(s=>s.id===OWN_ID))next=[...next,newOwnStatement()];
@@ -1032,6 +1039,16 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
            <button className="qm2-secondary" onClick={()=>pasteReceipt(s.id)}><ClipboardPaste size={16}/>Скріншот</button></div>)}
        </div></>}
        <div className="qmh-legacy">{toastEl}{msg&&<MsgBox msg={msg}/>}</div>
+       {(()=>{ // clients with several projects going on where somebody worked during the last week: today's projects for GPS
+         const from=gpsDay(Date.now()-7*864e5);const by=new Map<string,Statement[]>();
+         for(const s of clients)if(["active","waiting","paused","approval"].includes(stOf(s))){const k=s.clientId||normName(s.client);by.set(k,[...(by.get(k)||[]),s])}
+         return [...by.values()].filter(g=>g.length>1&&g.some(s=>(s.workLog||[]).some(w=>normDate(w.date)>=from))).map(g=>{
+           const on=g.filter(s=>(s.gpsDays||[]).includes(gpsDay()));
+           return <details key={g[0].id} className="qm2-card qm2-pad" style={{marginTop:12}}>
+             <summary style={{cursor:"pointer",minHeight:44,display:"flex",flexDirection:"column",justifyContent:"center"}}><b>📍 Проєкти на сьогодні · {g[0].client}</b><span className="qm2-row-sub" style={{whiteSpace:"normal"}}>{on.length?on.map(s=>s.project||"Проєкт").join(", "):"не вибрано"}</span></summary>
+             <GpsDayPick sibs={g} onDay={markGpsDay}/>
+           </details>})})()}
+       <GpsDaySplit all={list} active={!!user}/>
        {mailReview.length>0&&<><div className="qm2-space"/><div className="qm2-card qm2-pad">
          <b>Чеки з пошти — куди? · {mailReview.length}</b>
          <div className="qm2-sub" style={{fontSize:14}}>Вибери проєкт. Синя кнопка — підказка програми. Повернення сама не зараховує.</div>
@@ -1593,7 +1610,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
    {!apple&&show("pay")&&scheduleEl}
 
    {show("crew")&&<div id="crew-panel"><CrewPanel st={cur} all={list} onPatch={update} forceOpen={apple} apple={apple} team={teamWithPlan(teamOf(laborPrefs),linked?.hoursPlan)}/></div>}
-   {show("crew")&&<GpsOwnerPanel st={cur} all={list} onPatch={update}/>}
+   {show("crew")&&<GpsOwnerPanel st={cur} all={list} onPatch={update} onDay={markGpsDay}/>}
    {show("crew")&&(apple?<div className="qmh"><div className="qm2-caption">Доступ працівників</div></div>:null)}
    {show("crew")&&<div className="qmSub qmLinks"><WorkerLinks user={user} st={cur}/></div>}
    {(apple?ptab==="punch":true)&&<section className="panel"><ShopList key={"p"+cur.id} kind="punch" call={shopCall}/><SignoffBox user={user} st={cur} phone={findClient(clientBook,cur.client,cur.clientId)?.phone}/></section>}

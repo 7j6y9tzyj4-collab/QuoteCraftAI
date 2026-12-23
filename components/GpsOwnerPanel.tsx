@@ -2,6 +2,8 @@
 import {useCallback,useEffect,useMemo,useState} from "react";
 import type {Statement} from "@/lib/statement";
 import {qmConfirm,qmAlert} from "@/components/qm2/dialog";
+import {GpsDayPick} from "@/components/GpsDaySplit";
+import {statementStatus} from "@/lib/statement";
 
 // 📍 GPS on a project (owner): the active project at this address, breaks with the helpers' answers (the owner can change
 // any), the owner's own trips setting, and closing a shift whose departure came without a position (from a notification).
@@ -31,7 +33,7 @@ export function WaitingForProject({items,busy,onTake}:{items:WaitingHours[];busy
   </div>;
 }
 
-export default function GpsOwnerPanel({st,all,onPatch}:{st:Statement;all:Statement[];onPatch:(p:Partial<Statement>)=>void}){
+export default function GpsOwnerPanel({st,all,onPatch,onDay}:{st:Statement;all:Statement[];onPatch:(p:Partial<Statement>)=>void;onDay:(sid:string,on:boolean)=>void}){
   const sibs=useMemo(()=>all.filter(s=>(st.clientId?s.clientId===st.clientId:n(s.client)===n(st.client))),[all,st.clientId,st.client]);
   const active=activeOf(sibs);
   const sibIds=sibs.map(s=>s.id).join(",");
@@ -105,6 +107,8 @@ export default function GpsOwnerPanel({st,all,onPatch}:{st:Statement;all:Stateme
         :<button type="button" className="secondary" disabled={busy==="active"} onClick={()=>void makeActive()}>📍 Активний проєкт для GPS</button>}
       <small className="muted" style={{flexBasis:"100%"}}>{active&&active!==st.id?`Зараз GPS-години йдуть у «${sibs.find(s=>s.id===active)?.project||sibs.find(s=>s.id===active)?.client||"інший проєкт"}». `:active?"":"Проєкт не вибрано — GPS-години цієї адреси чекають вибору. "}Вибір діє з цієї хвилини; вже записані години не переносяться.</small>
     </div>}
+    {(()=>{const open=sibs.filter(s=>!s.own&&statementStatus(s)!=="done");return open.length>1&&<div style={{margin:"4px 0 10px"}}>
+      <b style={{fontSize:14}}>Проєкти на сьогодні</b><GpsDayPick sibs={open} onDay={onDay}/></div>})()}
     {active===st.id&&<WaitingForProject items={waiting} busy={busy==="waiting"} onTake={()=>void takeHere()}/>}
     {travel!==null&&<label style={{display:"flex",gap:8,alignItems:"center",margin:"4px 0 10px",fontSize:14}}>
       <input type="checkbox" checked={travel} disabled={busy==="travel"} onChange={e=>void setTravelOn(e.target.checked)}/>
