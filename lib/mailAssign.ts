@@ -3,6 +3,7 @@ import {supabaseAdmin} from "@/lib/supabaseAdmin";
 import {returnHint} from "./returns";
 import {OWN_ID,statementStatus,type Statement} from "./statement";
 import {findDuplicate,normDate} from "./receiptBatch";
+import {dayProjects} from "./gpsDay";
 
 // Куди покласти чек з пошти: назва роботи на чеку → графік робіт того дня → AI за тим, що куплено.
 // Впевнено — кладемо одразу (status auto), ні — у «Розібрати» з підказкою.
@@ -50,6 +51,12 @@ export async function assignMailReceipt(userId:string,r:MailRec):Promise<Assign>
     if(m.length===1)return {sid:m[0].id,suggest:m[0].id,reason:`на чеку: «${r.job}»`,confidence:0.97};
     if(m.length>1){cands=m;why=`на чеку: «${r.job}»`}
   }
+  // 1b) the owner marked the projects of that day: several → he is asked (the AI only suggests); exactly one → it
+  let ask=false;
+  {const d=normDate(r.date);const day=d?dayProjects(open,(cands.length?cands:open).map(s=>s.id),d):[];
+    const on=open.filter(s=>day.includes(s.id));
+    if(on.length===1&&!TOOL.test(r.items))return {sid:on[0].id,suggest:on[0].id,reason:[why,`того дня працювали в «${on[0].project||on[0].client}»`].filter(Boolean).join(" · "),confidence:0.9};
+    if(on.length>1){cands=on;ask=true;why=[why,"того дня кілька проєктів"].filter(Boolean).join(" · ")}}
   // 2) графік робіт: хто в роботі того дня (± день — матеріали часто купують напередодні)
   if(!cands.length){
     const d=normDate(r.date);
@@ -79,6 +86,6 @@ export async function assignMailReceipt(userId:string,r:MailRec):Promise<Assign>
     const a=JSON.parse(c.choices[0]?.message?.content||"{}");
     const conf=Number(a.confidence)||0;
     const reason=[why,a.reason?`AI: ${a.reason}`:""].filter(Boolean).join(" · ");
-    return conf>=0.85?{sid:a.project_id,suggest:a.project_id,reason,confidence:conf}:{sid:null,suggest:a.project_id,reason,confidence:conf};
+    return conf>=0.85&&(!ask||a.project_id===OWN_ID)?{sid:a.project_id,suggest:a.project_id,reason,confidence:conf}:{sid:null,suggest:a.project_id,reason,confidence:conf};
   }catch{return {sid:null,suggest:cands[0]?.id||null,reason:why,confidence:0}}
 }

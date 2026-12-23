@@ -1,0 +1,11 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "baseUrl": "../..",
+    "paths": {
+      "@/lib/supabaseAdmin": ["./tests/localdb/pgAdmin.ts"],
+      "@/lib/push": ["./tests/route/mocks/push.ts"],
+      "@/*": ["./*"]
+    }
+  }
+}

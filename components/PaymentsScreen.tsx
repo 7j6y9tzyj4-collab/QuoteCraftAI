@@ -28,6 +28,8 @@ import ClientDecisions from "@/components/ClientDecisions";
 import PaymentSchedule from "@/components/PaymentSchedule";
 import CrewPanel from "@/components/CrewPanel";
 import GpsOwnerPanel from "@/components/GpsOwnerPanel";
+import GpsDaySplit,{GpsDayPick} from "@/components/GpsDaySplit";
+import {gpsDay,withDay} from "@/lib/gpsDay";
 import HelperFresh,{freshRows} from "@/components/HelperFresh";
 import HoursCalendar from "@/components/HoursCalendar";
 import MonthEarnings from "@/components/MonthEarnings";
@@ -36,7 +38,7 @@ import JobsSchedule from "@/components/JobsSchedule";
 import WorkerLinks from "@/components/WorkerLinks";
 import ShopList from "@/components/ShopList";
 import {cardList} from "@/lib/company";
-import {processInbox,type InboxRow,type InboxResult} from "@/lib/inboxApply";
+import {processInbox,withoutUnsaved,type InboxRow,type InboxResult} from "@/lib/inboxApply";
 import FoldTitle from "@/components/FoldTitle";
 import {useFold} from "@/lib/useFold";
 import ProfitCard from "@/components/ProfitCard";
@@ -208,7 +210,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
  // ☁️ Зберігаємо в акаунт ТІЛЬКИ змінені проєкти (save_statements) — щоб телефон і комп'ютер не стирали зміни один одного
  function setBase(arr:Statement[]){const m=new Map<string,string>();for(const x of arr)m.set(x.id,JSON.stringify(x));baseRef.current=m}
  /** true — усі змінені проєкти збережені в акаунті (без помилок і без невирішених конфліктів) */
- async function saveCloud(next:Statement[]):Promise<boolean>{
+ async function saveCloud(next:Statement[],until=Infinity):Promise<boolean>{
    if(!user)return false;
    const base=baseRef.current;
    const changed=next.filter(x=>base.get(x.id)!==JSON.stringify(x));
@@ -235,6 +237,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
            }
          }
        }
+       if(Date.now()>until)return false;   // the claim on helper records is running out (the phone slept): not saved, taken again later
        const {data:res,error}=await supabase.rpc("save_statements_cas",{p_changed:todo,p_deleted:attempt===0?deleted:[]});
        if(error){setMsg("Не вдалося зберегти в акаунт: "+error.message);return false}
        const revs=(res?.revs||{}) as Record<string,number>;const conflicts=new Set<string>((res?.conflicts||[]) as string[]);
@@ -382,6 +385,11 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
    setMailReview(x=>x.filter(r=>r.id!==row.id));
    window.dispatchEvent(new Event("qc-inbox-applied"));
  }
+ /** 📍 mark a project as worked on today (GPS hours of the day) */
+ function markGpsDay(sid:string,on:boolean){
+   const day=gpsDay(),now=new Date().toISOString();
+   persist(listRef.current.map(s=>s.id===sid?{...s,gpsDays:withDay(s.gpsDays,day,on),updatedAt:now}:s));
+ }
  function moveReceipt(rid:string,from:string,to:string){
    let next=listRef.current.slice();if(to===OWN_ID&&!next.some(s=>s.id===OWN_ID))next=[...next,newOwnStatement()];
    const src=next.find(s=>s.id===from);const r=src?.receipts.find(x=>x.id===rid);const dst=next.find(s=>s.id===to);if(!src||!r||!dst)return;
@@ -395,14 +403,15 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
    const {data:links}=await supabase.from("worker_links").select("token,rate").eq("user_id",user.id);
    const rateOf=(t:string)=>Number((links||[]).find((l:any)=>l.token===t)?.rate)||0;
    // без втрат: забрати (на 10 хв) → додати → зберегти в акаунт → перевірити → лише тоді позначити доданими
+   let until=0;
    const r=await processInbox({
-     claim:async()=>{const {data,error}=await supabase.rpc("claim_inbox",{p_lease_sec:600});if(error)throw error;
+     claim:async()=>{until=Date.now()+9*60e3;const {data,error}=await supabase.rpc("claim_inbox",{p_lease_sec:600});if(error)throw error;
        const rows=((data||[]) as (InboxRow&{claim_id:string})[]).sort((a,b)=>a.created_at.localeCompare(b.created_at));
        return {claimId:rows[0]?.claim_id??null,rows}},
      current:()=>listRef.current,
      save:async(next)=>{
        next=normalizeCrew(next).list;listRef.current=next;setList(next);try{localStorage.setItem(SK,JSON.stringify(next))}catch{}
-       return saveCloud(next);
+       return saveCloud(next,until);
      },
      cloud:async()=>{const {data,error}=await supabase.from("user_statements").select("statements").eq("user_id",user.id).maybeSingle();if(error)return null;return Array.isArray(data?.statements)?data!.statements as Statement[]:null},
      finish:async(claimId,ids)=>{const {data,error}=await supabase.rpc("finish_inbox",{p_claim:claimId,p_ids:ids});if(error)throw error;return (data||[]) as string[]},
@@ -411,6 +420,9 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
    }).catch(e=>({applied:[],returned:[],orphan:[],sum:{},error:e instanceof Error?e.message:"error"}) as InboxResult);
    if(r.applied.length)window.dispatchEvent(new Event("qc-inbox-applied"));
    if(r.error&&r.returned.length){
+     const inAccount=[...baseRef.current.values()].map(x=>JSON.parse(x) as Statement);
+     const back=withoutUnsaved(listRef.current,inAccount,r.returned);
+     if(back.some((s,i)=>s!==listRef.current[i])){listRef.current=back;setList(back);try{localStorage.setItem(SK,JSON.stringify(back))}catch{}}
      setMsg(`Записи помічників (${r.returned.length}) поки не збережено в акаунт — нічого не втрачено, спробую ще раз автоматично.`);
      if(!inboxRetry.current)inboxRetry.current=window.setTimeout(()=>{inboxRetry.current=0;void pullWorkerInbox()},60e3); // повтор через хвилину (немає інтернету / конфлікт)
      return;
@@ -1032,6 +1044,16 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
            <button className="qm2-secondary" onClick={()=>pasteReceipt(s.id)}><ClipboardPaste size={16}/>Скріншот</button></div>)}
        </div></>}
        <div className="qmh-legacy">{toastEl}{msg&&<MsgBox msg={msg}/>}</div>
+       {(()=>{ // clients with several projects going on where somebody worked during the last week: today's projects for GPS
+         const from=gpsDay(Date.now()-7*864e5);const by=new Map<string,Statement[]>();
+         for(const s of clients)if(["active","waiting","paused","approval"].includes(stOf(s))){const k=s.clientId||normName(s.client);by.set(k,[...(by.get(k)||[]),s])}
+         return [...by.values()].filter(g=>g.length>1&&g.some(s=>(s.workLog||[]).some(w=>normDate(w.date)>=from))).map(g=>{
+           const on=g.filter(s=>(s.gpsDays||[]).includes(gpsDay()));
+           return <details key={g[0].id} className="qm2-card qm2-pad" style={{marginTop:12}}>
+             <summary style={{cursor:"pointer",minHeight:44,display:"flex",flexDirection:"column",justifyContent:"center"}}><b>📍 Проєкти на сьогодні · {g[0].client}</b><span className="qm2-row-sub" style={{whiteSpace:"normal"}}>{on.length?on.map(s=>s.project||"Проєкт").join(", "):"не вибрано"}</span></summary>
+             <GpsDayPick sibs={g} onDay={markGpsDay}/>
+           </details>})})()}
+       <GpsDaySplit all={list} active={!!user}/>
        {mailReview.length>0&&<><div className="qm2-space"/><div className="qm2-card qm2-pad">
          <b>Чеки з пошти — куди? · {mailReview.length}</b>
          <div className="qm2-sub" style={{fontSize:14}}>Вибери проєкт. Синя кнопка — підказка програми. Повернення сама не зараховує.</div>
@@ -1593,7 +1615,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
    {!apple&&show("pay")&&scheduleEl}
 
    {show("crew")&&<div id="crew-panel"><CrewPanel st={cur} all={list} onPatch={update} forceOpen={apple} apple={apple} team={teamWithPlan(teamOf(laborPrefs),linked?.hoursPlan)}/></div>}
-   {show("crew")&&<GpsOwnerPanel st={cur} all={list} onPatch={update}/>}
+   {show("crew")&&<GpsOwnerPanel st={cur} all={list} onPatch={update} onDay={markGpsDay}/>}
    {show("crew")&&(apple?<div className="qmh"><div className="qm2-caption">Доступ працівників</div></div>:null)}
    {show("crew")&&<div className="qmSub qmLinks"><WorkerLinks user={user} st={cur}/></div>}
    {(apple?ptab==="punch":true)&&<section className="panel"><ShopList key={"p"+cur.id} kind="punch" call={shopCall}/><SignoffBox user={user} st={cur} phone={findClient(clientBook,cur.client,cur.clientId)?.phone}/></section>}

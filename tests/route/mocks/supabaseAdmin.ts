@@ -13,14 +13,22 @@ const missingCol=(table:string,cols:string[])=>(!db.migrated&&table==="worker_ge
 const missingTable=(table:string)=>!db.migrated&&table==="geo_settings";
 const err=(code:string,message:string)=>({code,message});
 
+/** a column or a JSON path like payload->>splitBy */
+const val=(r:Row,c:string)=>{const m=/^(\w+)->>(\w+)$/.exec(c);return m?r[m[1]]?.[m[2]]:r[c]};
+const canon=(x:any):string=>Array.isArray(x)?`[${x.map(canon).join()}]`:x&&typeof x==="object"?`{${Object.keys(x).filter(k=>x[k]!==undefined).sort().map(k=>JSON.stringify(k)+":"+canon(x[k])).join()}}`:JSON.stringify(x);
+/** test hook: runs before each statement — lets a test stop one request exactly between two statements */
+export const pause:{before:((q:{table:string;op:string;payload:any})=>Promise<void>|void)|null}={before:null};
+/** fault injection for bulk writes: return true to fail the statement (nothing written) */
+export const bulk:{fail:boolean}={fail:false};
 class Q{
   f:((r:Row)=>boolean)[]=[];ord:{c:string;asc:boolean}|null=null;lim:number|null=null;op:"select"|"update"|"insert"|"upsert"|"delete"="select";
   payload:any=null;cols:string[]=[];ret=false;opts:any={};
   constructor(public table:string){}
   select(c="*"){if(this.op==="select")this.cols=c==="*"?[]:c.split(",").map(s=>s.trim());else this.ret=true;return this}
   fc:string[]=[];
-  eq(c:string,v:any){this.fc.push(c);this.f.push(r=>r[c]===v);return this}
-  is(c:string,v:any){this.f.push(r=>(r[c]??null)===v);return this}
+  // a jsonb column is compared as a value (key order does not matter), like payload=eq.{"…"} in PostgREST
+  eq(c:string,v:any){this.fc.push(c);this.f.push(r=>{const x=val(r,c);return x&&typeof x==="object"?canon(x)===canon(JSON.parse(String(v))):x===v});return this}
+  is(c:string,v:any){this.f.push(r=>(val(r,c)??null)===v);return this}
   in(c:string,v:any[]){this.f.push(r=>v.includes(r[c]));return this}
   not(c:string,_o:string,_v:any){this.f.push(r=>r[c]!=null);return this}
   gte(c:string,v:any){this.f.push(r=>r[c]!=null&&String(r[c])>=String(v));return this}
@@ -33,11 +41,13 @@ class Q{
   insert(p:Row){this.op="insert";this.payload=p;return this}
   upsert(p:Row,o:any){this.op="upsert";this.payload=p;this.opts=o||{};return this}
   delete(){this.op="delete";return this}
+  abortSignal(_s:AbortSignal){return this}
   async maybeSingle(){const r=await this.run();if(r.error)return r;return {data:(r.data||[])[0]??null,error:null}}
   async single(){const r=await this.run();if(r.error)return r;return {data:(r.data||[])[0]??null,error:(r.data||[]).length?null:err("PGRST116","no rows")}}
   then(res:any,rej:any){return this.run().then(res,rej)}
   rows(){return db.t[this.table]||(db.t[this.table]=[])}
   async run():Promise<{data:any;error:any}>{
+    if(pause.before)await pause.before(this);
     if(missingTable(this.table))return {data:null,error:err("42P01",`relation ${this.table} does not exist`)};
     if(this.op==="select"&&faults.select?.(this.table,this.cols))return {data:null,error:err("57014","canceling statement due to statement timeout")};
     if(this.op==="select"&&missingCol(this.table,[...this.cols,...this.fc]))return {data:null,error:err("42703","column does not exist")};
@@ -52,7 +62,15 @@ class Q{
       for(const r of hit)Object.assign(r,this.payload);db.log.push(`update ${this.table} ${Object.keys(this.payload).join(",")}`);
       return {data:this.ret?hit.map(r=>({...r})):null,error:null};
     }
-    if(this.op==="delete"){db.t[this.table]=all.filter(r=>!hit.includes(r));return {data:null,error:null}}
+    if(this.op==="delete"){db.t[this.table]=all.filter(r=>!hit.includes(r));return {data:this.ret?hit.map(r=>({...r})):null,error:null}}
+    if(this.op==="upsert"&&Array.isArray(this.payload)){   // INSERT … ON CONFLICT (id) DO UPDATE: one statement, all or nothing
+      if(bulk.fail)return {data:null,error:err("57014","canceling statement due to statement timeout")};
+      const next=[...all];
+      for(const p of this.payload){const i=next.findIndex(r=>r.id===p.id);if(i>=0)next[i]={...next[i],...p};else next.push({...p})}
+      const shifts=next.filter(r=>r.kind==="hours"&&r.payload?.shift).map(r=>r.payload.shift);
+      if(new Set(shifts).size!==shifts.length)return {data:null,error:err("23505","worker_inbox_one_hours_per_shift")};
+      db.t[this.table]=next;return {data:null,error:null};
+    }
     if(this.op==="insert"||this.op==="upsert"){
       const row={id:`row-${seq++}`,created_at:new Date().toISOString(),...this.payload};
       if(this.table==="worker_shifts"&&all.some(r=>r.token===row.token&&r.end_at==null))return {data:null,error:err("23505","one open shift")};
@@ -84,7 +102,7 @@ async function rpc(name:string,a:any):Promise<{data:any;error:any}>{
   }
   if(name==="close_shift"){
     const s=db.t.worker_shifts.find(x=>x.id===a.p_shift);if(!s||s.end_at!=null)return {data:false,error:null};
-    s.end_at=a.p_end;s.hours=a.p_hours;if(a.p_inbox)db.t.worker_inbox.push({shift:s.id,...a.p_inbox});
+    s.end_at=a.p_end;s.hours=a.p_hours;if(a.p_inbox)db.t.worker_inbox.push({id:`inb-${seq++}`,token:s.token,user_id:s.user_id,worker:s.worker,sid:s.sid,kind:"hours",created_at:new Date().toISOString(),applied_at:null,payload:{...a.p_inbox,shift:s.id},shift:s.id,...a.p_inbox});
     return {data:true,error:null};
   }
   if(name==="reopen_shift"){
@@ -95,6 +113,7 @@ async function rpc(name:string,a:any):Promise<{data:any;error:any}>{
     if(at<end||at-end>=20*60e3)return {data:false,error:null};
     if(sh.some(x=>x.token===a.p_token&&x.id!==s.id&&x.end_at!=null&&Date.parse(x.end_at)>end))return {data:false,error:null};
     if(sh.some(x=>x.token===a.p_token&&x.end_at==null))return {data:false,error:null};
+    if(db.t.worker_inbox.some(x=>x.payload?.shift===s.id&&(x.applied_at||(x.claimed_at&&Date.now()-Date.parse(x.claimed_at)<15*60e3))))return {data:false,error:null};
     db.t.worker_inbox=db.t.worker_inbox.filter(x=>x.shift!==s.id);s.end_at=null;s.hours=null;
     return {data:true,error:null};
   }
