@@ -1,0 +1,12 @@
+{
+  "_comment": "Only the company's own PUBLIC contact details and files with invented fixtures. Never a client's or worker's data.",
+  "emails": [
+    "koyatvasya@gmail.com"
+  ],
+  "phones": [],
+  "samplePaths": [
+    "^tests/unit/redact_merge\\.test\\.mjs$",
+    "^tests/unit/cas_concurrency\\.test\\.mjs$",
+    "^scripts/privacy-check\\.mjs$"
+  ]
+}
