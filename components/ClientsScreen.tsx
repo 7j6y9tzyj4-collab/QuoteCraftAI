@@ -7,7 +7,8 @@ import {Avatar,BackBar,Row} from "@/components/qm2/ui";
 import type {SavedCalc} from "@/lib/calcTypes";
 import type {Statement} from "@/lib/statement";
 import {statementTotals} from "@/lib/statement";
-import {clientHistory,missingClientNames,newClient,telHref,smsHref,mapHref,type Client} from "@/lib/clients";
+import ClientMoneyCard from "@/components/ClientMoneyCard";
+import {clientHistory,clientMoney,missingClientNames,newClient,telHref,smsHref,mapHref,type Client} from "@/lib/clients";
 import {newSurvey,type Survey} from "@/lib/survey";
 import SurveyEditor from "@/components/SurveyEditor";
 import type {User} from "@supabase/supabase-js";
@@ -47,7 +48,7 @@ export default function ClientsScreen({apple=false,topExtra,clients,calcs,statem
       onToEstimate={s=>onSurveyToEstimate(cur,s)}/>;
   }
   if(cur){
-    const h=clientHistory(cur,calcs,statements,clients);
+    const h=clientHistory(cur,calcs,statements,clients);const m=clientMoney(h.sts);
     const e=draft&&draft.id===cur.id?draft:cur;
     const dirty=draft&&draft.id===cur.id&&JSON.stringify(draft)!==JSON.stringify(cur);
     const set=(p:Partial<Client>)=>setDraft({...e,...p});
@@ -67,14 +68,14 @@ export default function ClientsScreen({apple=false,topExtra,clients,calcs,statem
           {cur.address?<a href={mapHref(cur.address)} target="_blank" rel="noreferrer"><Navigation size={20}/><span>Маршрут</span></a>:<button disabled style={{opacity:.45}}><Navigation size={20}/><span>Маршрут</span></button>}
         </div>
         <div className="qm2-stats">
-          <div className="qm2-stat"><b style={{fontSize:18}}>{money0(h.quoted)}</b><span>Оцінено</span></div>
           <div className="qm2-stat"><b style={{fontSize:18}}>{money0(h.paid)}</b><span>Отримано</span></div>
+          <div className="qm2-stat"><b style={{fontSize:18}}>{money0(m.spent)}</b><span>Потрачено</span></div>
           <div className="qm2-stat"><b style={{fontSize:18,color:h.balance>0.01?"var(--red-text)":undefined}}>{money0(Math.abs(h.balance))}</b><span>{h.balance>=0?"Винен":"Переплата"}</span></div>
         </div>
         <div className="qm2-space"/>
         <button className="qm2-primary" onClick={()=>onNewEstimate(cur)}><Plus size={22} strokeWidth={2.4}/>Новий естімейт</button>
         {h.sts.length>0&&<><div className="qm2-caption">Проєкти</div>
-        <div className="qm2-list">{h.sts.map(x=>{const t=statementTotals(x);return <Row key={x.id} onClick={()=>onOpenStatement(x.id)} icon={<FolderKanban size={18}/>} iconBg="#007AFF" title={x.project||"Проєкт"} sub={`${d(x.updatedAt)} · чеків ${x.receipts.length} · оплат ${x.payments.length}`}
+        <div className="qm2-list">{h.sts.map(x=>{const t=statementTotals(x);return <Row key={x.id} onClick={()=>onOpenStatement(x.id)} icon={<FolderKanban size={18}/>} iconBg="#007AFF" title={x.project||"Проєкт"} sub={(()=>{const pm=clientMoney([x]);return `отримано ${money0(pm.paid)} · потрачено ${money0(pm.spent)}`})()}
           end={<span className="qm2-num" style={{color:t.balance>0.01?"var(--red-text)":undefined}}>{t.balance>0.01?money(t.balance):"сплачено"}</span>}/>})}</div></>}
         {h.ests.length>0&&<><div className="qm2-caption">Естімейти</div>
         <div className="qm2-list">{h.ests.map(c=><Row key={c.id} onClick={()=>onOpenCalc(c)} icon={<FileText size={18}/>} iconBg="#5856D6" title={c.project||"Estimate"} sub={`${d(c.updatedAt)} · ${c.items?.length||0} позицій${c.shareToken?" · надіслано":""}`} end={<span className="qm2-num">{money(c.total)}</span>}/>)}
@@ -88,8 +89,9 @@ export default function ClientsScreen({apple=false,topExtra,clients,calcs,statem
           <Row onClick={()=>setSec(sec==="contact"?"":"contact")} icon={<UserRound size={18}/>} iconBg="#8E8E93" title="Контакти й примітки" sub={[cur.phone,cur.email].filter(Boolean).join(" · ")||"не заповнено"}/>
           <Row onClick={()=>setSec(sec==="meet"?"":"meet")} icon={<Mic size={18}/>} iconBg="#FF3B30" title="Зустрічі" end={(cur.meetings||[]).length||undefined}/>
           <Row onClick={()=>setSec(sec==="survey"?"":"survey")} icon={<Ruler size={18}/>} iconBg="#FF9500" title="Огляди об’єкта" end={(cur.surveys||[]).length||undefined}/>
-          <Row onClick={()=>setSec(sec==="fin"?"":"fin")} icon={<TrendingUp size={18}/>} iconBg="#30B0C7" title="Заробіток на клієнті"/>
+          <Row onClick={()=>setSec(sec==="fin"?"":"fin")} icon={<TrendingUp size={18}/>} iconBg="#30B0C7" title="Витрати й борг клієнта" end={<span className="qm2-num">{money0(m.spent)}</span>}/>
         </div>
+        {sec==="fin"&&<ClientMoneyCard m={m} quoted={h.quoted}/>}
         <div className="qm2-space"/>
       </div></div>
       :<div className="screenbar noPrint"><button onClick={()=>{setOpenId(null);setDraft(null)}}>← Клієнти</button><b>{cur.name}</b><button onClick={async ()=>{if(await qmConfirm(`Видалити клієнта «${cur.name}» зі списку? Естімейти й Оплати залишаться.`)){onDelete(cur.id);setOpenId(null)}}} style={{color:"#b42318"}}>Видалити</button></div>}
@@ -118,12 +120,13 @@ export default function ClientsScreen({apple=false,topExtra,clients,calcs,statem
           <button type="button" title="Видалити огляд" onClick={async()=>{const photos=s.rooms.reduce((a,r)=>a+r.photos.length,0);if(!await qmConfirm(`Видалити «${s.title||"Огляд"}» (${s.date}, кімнат ${s.rooms.length}, фото ${photos})? Це назавжди.`))return;const now=clientsNow.current.find(c=>c.id===cur.id)||cur;onSave({...now,surveys:(now.surveys||[]).filter(x=>x.id!==s.id),updatedAt:new Date().toISOString()})}} style={{marginTop:9,width:44,borderRadius:14,background:"#fff0ee",color:"#b42318",fontSize:18}}>🗑</button>
         </div>)}
       </section></div>}
-      {(!apple||sec==="fin")&&<section className="total">
-        {!apple&&<div><span>Оцінено (естімейти)</span><span>{money(h.quoted)}</span></div>}
-        {!apple&&<div><span>Отримано</span><span>{money(h.paid)}</span></div>}
+      {!apple&&<section className="total">
+        <div><span>Оцінено (естімейти)</span><span>{money(h.quoted)}</span></div>
+        <div><span>Отримано</span><span>{money(h.paid)}</span></div>
         <div><span>Матеріали за чеками</span><span>{money(h.materials)}</span></div>
-        <div><span>Заробіток (отримано − чеки)</span><b>{money(h.earned)}</b></div>
-        {!apple&&<div className="grand"><span>{h.balance>=0?"Винен зараз":"Переплата"}</span><b style={{color:h.balance>0.01?"#fda29b":undefined}}>{money(Math.abs(h.balance))}</b></div>}
+        <div><span>Потрачено (матеріали + помічники)</span><span>{money(m.spent)}</span></div>
+        <div><span>{m.left>=0?"Лишилось з отриманих грошей":"Вклав своїх грошей"}</span><b>{money(Math.abs(m.left))}</b></div>
+        <div className="grand"><span>{h.balance>=0?"Винен зараз":"Переплата"}</span><b style={{color:h.balance>0.01?"#fda29b":undefined}}>{money(Math.abs(h.balance))}</b></div>
       </section>}
       {!apple&&<><section className="panel"><div className="head"><h2>Розрахунки (Оплати)</h2></div>
         {!h.sts.length&&<p className="empty">Ще немає.</p>}

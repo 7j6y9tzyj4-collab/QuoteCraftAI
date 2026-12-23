@@ -1,7 +1,8 @@
 // Клієнти: один запис — ім'я, телефон, адреса; історія збирається з естімейтів і Оплат за clientId (старі записи без id — за однозначним ім'ям).
 import type {SavedCalc} from "./calcTypes";
 import type {Statement} from "./statement";
-import {statementTotals} from "./statement";
+import {statementTotals,crewSummary} from "./statement";
+import {changeTotal} from "./changeOrder";
 
 export type Client={id:string;name:string;phone?:string;email?:string;address?:string;notes?:string;createdAt:string;updatedAt:string;
   /** огляди об'єкта (кімнати, фото, плани) */ surveys?:import("./survey").Survey[];
@@ -47,6 +48,23 @@ export function missingClientNames(clients:Client[],calcs:SavedCalc[],statements
   }
   return [...out.values()];
 }
+
+/** Гроші клієнта по всіх його проєктах: з чого складається борг і скільки вже потрачено.
+ *  helpersPaid — виплати за роботу; виплата спершу повертає помічнику чеки з його картки (вони вже є в materials). */
+export function clientMoney(sts:Statement[]){
+  const r2=(v:number)=>Math.round(v*100)/100;
+  let work=0,matBilled=0,billed=0,paid=0,materials=0,helpersPaid=0,helpersOwed=0,pending=0,pendingN=0;
+  for(const s of sts){
+    const t=statementTotals(s);work+=t.labor;matBilled+=t.materials+t.matFee;billed+=t.total;paid+=t.paid;materials+=t.receipts;
+    for(const r of crewSummary(s).rows){if(r.self)continue;const w=Math.max(0,r.paid-r.reimb);helpersPaid+=w;helpersOwed+=Math.max(0,r.accrued-w)}
+    for(const c of s.changes||[])if(c.status!=="accepted"){pending+=changeTotal(c);pendingN++}
+  }
+  const spent=materials+helpersPaid,left=paid-spent;
+  return {work:r2(work),matBilled:r2(matBilled),billed:r2(billed),paid:r2(paid),balance:r2(billed-paid),materials:r2(materials),helpersPaid:r2(helpersPaid),helpersOwed:r2(helpersOwed),
+    spent:r2(spent),/** отримано − потрачено */left:r2(left),/** скільки ще взяти в клієнта, щоб покрити витрати й борг помічникам (без моєї роботи) */toCover:r2(Math.max(0,helpersOwed-left)),
+    pending:r2(pending),pendingN};
+}
+export type ClientMoney=ReturnType<typeof clientMoney>;
 
 /** Історія клієнта (естімейти, Оплати, гроші) — за clientId. Записи без clientId (старі) — лише якщо ім'я однозначне серед clients. */
 export function clientHistory(c:Client,calcs:SavedCalc[],statements:Statement[],clients?:Client[]){

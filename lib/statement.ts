@@ -35,7 +35,7 @@ export type WorkEntry={id:string;/** rate fixed for this entry (overrides the ra
 export const isFresh=(x:{by?:string;at?:string})=>!!x.by&&!!x.at&&Date.now()-new Date(x.at).getTime()<36*3600e3;
 export type Payout={id:string;date:string;workerId:string;amount:number;/** як виплатив: Zelle / Cash / Check / … */method?:string};
 export const PAYOUT_METHODS=["Zelle","Cash","Check","Card","Other"];
-export type StatusKey="planned"|"active"|"waiting"|"done";
+export type StatusKey="planned"|"approval"|"active"|"paused"|"waiting"|"done";
 export type Payment={id:string;date:string;amount:number;method:string};
 /** рішення клієнта: питання → відповідь; history — що було до того, як передумав */
 export type Decision={id:string;question:string;answer:string;date:string;history?:{answer:string;date:string}[]};
@@ -148,10 +148,14 @@ export function guessOwnCategory(items:string):string{
 // ---- статус проєкту: автоматично за залишком, але можна змінити вручну ----
 export const STATUS_META:Record<StatusKey,{label:string;color:string;bg:string}>={
   planned:{label:"Заплановано",color:"#6941c6",bg:"#f4f3ff"},
+  approval:{label:"Очікує погодження",color:"#175cd3",bg:"#eff8ff"},
   active:{label:"В роботі",color:"#b54708",bg:"#fffaeb"},
+  paused:{label:"На паузі",color:"#475467",bg:"#f2f4f7"},
   waiting:{label:"Чекаю оплату",color:"#175cd3",bg:"#eff8ff"},
   done:{label:"Завершено",color:"#067647",bg:"#ecfdf3"},
 };
+/** set by hand only: the work is not going on now (paused, or the client has not approved yet) */
+export const onHold=(k:StatusKey)=>k==="paused"||k==="approval";
 /** авто: старт у графіку ще попереду — «Заплановано»; залишок 0 і оплата була — «Завершено», інакше «В роботі»; ручний вибір має пріоритет */
 export function statementStatus(s:Statement,upcomingStart?:string):StatusKey{
   if(s.status&&STATUS_META[s.status])return s.status;

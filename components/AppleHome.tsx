@@ -37,7 +37,7 @@ export default function AppleHome({user,statements,clients=[],draftLabel,inbox,o
     const rows=list.map(s=>{const t=statementTotals(s);const st=statementStatus(s,upcomingStart(s,jobs as any,list));return {s,t,st}});
     const active=rows.filter(r=>r.st==="active"||r.st==="waiting").sort((a,b)=>b.t.balance-a.t.balance);
     // ще не початі (у графіку на майбутнє, або нічого не зроблено й не заплачено) — це не борг, а майбутній контракт
-    const notStarted=(r:typeof rows[number])=>r.st==="planned"||(!r.s.status&&r.t.paid<0.005&&r.t.receipts<0.005&&!(r.s.workLog||[]).length);
+    const notStarted=(r:typeof rows[number])=>r.st==="planned"||((!r.s.status||r.st==="approval")&&r.t.paid<0.005&&r.t.receipts<0.005&&!(r.s.workLog||[]).length);
     const future=rows.filter(r=>r.t.balance>0.5&&notStarted(r)).sort((a,b)=>b.t.total-a.t.total);
     const owed=rows.filter(r=>!notStarted(r)).reduce((a,r)=>a+Math.max(0,r.t.balance),0);
     const ym=new Date().toISOString().slice(0,7);
@@ -171,7 +171,7 @@ export default function AppleHome({user,statements,clients=[],draftLabel,inbox,o
       {v.active.length===0&&<div className="qm2-row noicon"><span className="qm2-row-sub">Немає активних проєктів.</span></div>}
       {v.active.map(({s})=><Row key={s.id} title={s.client||"Без імені"} sub={s.project||""} onClick={()=>onOpenProject(s.id,quick as PTab)}/>)}
       {quick==="rec"&&<Row title="Мої витрати" sub="Інструменти, бензин, матеріали для себе — не для клієнта" onClick={()=>onOpenProject(OWN_ID,"rec")}/>}
-      {v.rest.length>0&&!moreP&&<Row title={<span style={{color:"var(--accent-text)"}}>Інший проєкт…</span>} sub={`заплановані й завершені · ${v.rest.length}`} onClick={()=>setMoreP(true)} chevron={false}/>}
+      {v.rest.length>0&&!moreP&&<Row title={<span style={{color:"var(--accent-text)"}}>Інший проєкт…</span>} sub={`заплановані, на паузі, завершені · ${v.rest.length}`} onClick={()=>setMoreP(true)} chevron={false}/>}
       {moreP&&v.rest.map(({s})=><Row key={s.id} title={s.client||"Без імені"} sub={s.project||""} onClick={()=>onOpenProject(s.id,quick as PTab)}/>)}
     </div></>}
 
