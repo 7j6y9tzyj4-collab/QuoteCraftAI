@@ -25,10 +25,11 @@ begin
             case when p_inbox->>'splitGap' = g.id::text then p_inbox - 'gap' else p_inbox || jsonb_build_object('gap', g.id::text) end)
     on conflict do nothing;
   elsif p_to = 'skip' then
-    -- being divided right now → the whole answer is rolled back and can be sent again
+    -- being divided between projects, or being added to a project by the app (claim_inbox lease), right now → the whole answer is rolled back and can be sent again
     perform 1 from worker_inbox where kind = 'hours' and g.id::text in (payload->>'gap', payload->>'splitGap') and applied_at is null for update;
     if exists (select 1 from worker_inbox where kind = 'hours' and g.id::text in (payload->>'gap', payload->>'splitGap') and applied_at is null
-                and payload ? 'splitBy' and (payload->>'splitAt')::timestamptz > now() - interval '10 minutes') then raise exception 'break is being divided'; end if;
+                and (claimed_at > now() - interval '10 minutes'
+                     or payload ? 'splitBy' and (payload->>'splitAt')::timestamptz > now() - interval '10 minutes')) then raise exception 'break is in use'; end if;
     delete from worker_inbox where kind = 'hours' and g.id::text in (payload->>'gap', payload->>'splitGap') and applied_at is null;
   end if;
   return true;

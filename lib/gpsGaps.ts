@@ -3,7 +3,7 @@
 // Rounding of credited time is the existing one (a quarter hour, at least 0.25 h for a counted break) — not changed here.
 import {supabaseAdmin} from "@/lib/supabaseAdmin";
 import {decideFor} from "@/lib/gpsPick";
-import {casInbox,gapOf,reserved,unreserved} from "@/lib/inboxCas";
+import {casInbox,gapOf,leased,reserved,unreserved} from "@/lib/inboxCas";
 
 export const REJOIN_MIN = 20;          // a break shorter than this is the same shift (unchanged rule)
 export const MAX_GAP_MIN = 6 * 60;     // a longer absence is not a break (unchanged rule)
@@ -131,8 +131,8 @@ async function removeEntries(rows: Entry[]): Promise<void> {
   const mark = (e: Entry) => ({ ...unreserved(e.payload), splitBy: me, splitAt: at });
   try {
     for (const e of rows) {
-      // being divided right now, or divided / changed since it was read → nothing is removed, the owner repeats
-      if (reserved(e.payload) || !(await casInbox(e, { payload: mark(e), claimed_at: at, claim_id: me }))) throw new Error("changed meanwhile");
+      // being divided or added to a project right now, or changed / claimed since it was read → nothing is removed, the owner repeats
+      if (reserved(e.payload) || leased(e) || !(await casInbox(e, { payload: mark(e), claimed_at: at, claim_id: me }, { was: e.claim_id ?? null }))) throw new Error("changed meanwhile");
       mine.push(e);
     }
     const { data, error } = await supabaseAdmin.from("worker_inbox").delete().in("id", rows.map(e => e.id)).is("applied_at", null).eq("payload->>splitBy", me).select("id");
@@ -143,9 +143,9 @@ async function removeEntries(rows: Entry[]): Promise<void> {
     throw err;
   }
 }
-type Entry = { id: string; sid: string; applied_at: string | null; payload: Record<string, unknown> | null };
+type Entry = { id: string; sid: string; applied_at: string | null; claimed_at?: string | null; claim_id?: string | null; payload: Record<string, unknown> | null };
 async function gapEntries(g: Gap): Promise<Entry[]> {
-  const { data, error } = await supabaseAdmin.from("worker_inbox").select("id,sid,applied_at,payload,kind").eq("token", g.token).eq("kind", "hours").gte("created_at", new Date(Date.parse(g.from_at) - 864e5).toISOString()).limit(500);
+  const { data, error } = await supabaseAdmin.from("worker_inbox").select("id,sid,applied_at,claimed_at,claim_id,payload,kind").eq("token", g.token).eq("kind", "hours").gte("created_at", new Date(Date.parse(g.from_at) - 864e5).toISOString()).limit(500);
   if (error) throw error;
   return ((data || []) as Entry[]).filter(r => gapOf(r.payload) === g.id);
 }

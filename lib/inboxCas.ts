@@ -9,11 +9,16 @@ export const RESERVE_MS=10*60e3;
 export const reserved=(p:Payload,now=Date.now())=>!!p?.splitBy&&now-Date.parse(String(p.splitAt||""))<RESERVE_MS;
 /** without the marks of a reservation */
 export const unreserved=(p:Payload):Record<string,unknown>=>{const {splitBy:_b,splitAt:_a,...rest}=p||{};void _b;void _a;return rest};
+/** the owner's app is adding the record to a project right now (claim_inbox: a lease of 10 minutes, a new claim_id each time) */
+export const LEASE_MS=10*60e3;
+export const leased=(r:{claimed_at?:string|null},now=Date.now())=>!!r.claimed_at&&now-Date.parse(r.claimed_at)<LEASE_MS;
 /** Update one record only if it is still not applied AND its whole payload and project are the ones that were read (a request that
- *  read an older state changes nothing). true — written, false — it has changed meanwhile. */
-export async function casInbox(row:{id:string;sid:string;payload:Payload},patch:Record<string,unknown>):Promise<boolean>{
-  const {data,error}=await supabaseAdmin.from("worker_inbox").update(patch).eq("id",row.id).eq("sid",row.sid).is("applied_at",null)
-    .eq("payload",JSON.stringify(row.payload)).select("id");
+ *  read an older state changes nothing). With `claim` — also only if nobody has claimed it since. true — written, false — it has changed meanwhile. */
+export async function casInbox(row:{id:string;sid:string;payload:Payload},patch:Record<string,unknown>,claim?:{was:string|null}):Promise<boolean>{
+  let q=supabaseAdmin.from("worker_inbox").update(patch).eq("id",row.id).eq("sid",row.sid).is("applied_at",null)
+    .eq("payload",JSON.stringify(row.payload));
+  if(claim)q=claim.was==null?q.is("claim_id",null):q.eq("claim_id",claim.was);
+  const {data,error}=await q.select("id");
   if(error)throw error;
   return (data||[]).length===1;
 }

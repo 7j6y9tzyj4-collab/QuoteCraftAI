@@ -33,7 +33,7 @@ class Q{
     const rows=[].concat(this.payload??[]) as any[];const keys=Object.keys(rows[0]||{});const list=keys.map(k=>`"${k}"`).join();
     const from=`from jsonb_populate_recordset(null::${t}, ${lit(rows)})`;
     if(this.op==="select")q=`select ${this.cols} from ${t}${w}${this.o}${this.l}`;
-    if(this.op==="update")q=`update ${t} set ${keys.map(k=>`"${k}" = x."${k}"`).join()} from (select ${list} ${from}) x${w.replace(/"(id|sid|token|payload|applied_at|answer)"/g,`${t}."$1"`)} returning ${t}.*`;
+    if(this.op==="update")q=`update ${t} set ${keys.map(k=>`"${k}" = x."${k}"`).join()} from (select ${list} ${from}) x${w.replace(/"(id|sid|token|payload|applied_at|claim_id|answer)"/g,`${t}."$1"`)} returning ${t}.*`;
     if(this.op==="delete")q=`delete from ${t}${w} returning *`;
     if(this.op==="insert"||this.op==="upsert")q=`insert into ${t}(${list}) select ${list} ${from}${this.op==="upsert"?` on conflict (id) do update set ${keys.map(k=>`"${k}" = excluded."${k}"`).join()}`:""} returning *`;
     try{const out=await sql(`with q as (${q}) select coalesce(json_agg(q),'[]')${this.op==="upsert"&&slow.upsert?`, pg_sleep(${slow.upsert})`:""} from q`);return {data:JSON.parse(out.replace(/\|$/,"")),error:null}}catch(e){return {data:null,error:e}}

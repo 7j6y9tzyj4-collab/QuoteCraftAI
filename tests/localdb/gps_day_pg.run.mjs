@@ -58,7 +58,7 @@ if(RPC){ // both parts removed and counted again → one whole record
 }
 if(RPC){ // the break is switched off exactly while it is being divided → refused as a whole, then repeated
   const {g,ids}=await gap();let a,b;pause.before=async q=>{if(q.op==="upsert"){pause.before=null;a=(await js(g,"count","skip")).ok;b=await rpc(g,"count","skip").catch(e=>e.message)}};
-  eq((await split(ids,{a:0.5,b:1.5})).ok,true,"division finishes");eq([a,b,await total()],[false,"break is being divided",2],"the correction waits, nothing lost");
+  eq((await split(ids,{a:0.5,b:1.5})).ok,true,"division finishes");eq([a,b,await total()],[false,"break is in use",2],"the correction waits, nothing lost");
   eq([await sql(`select answer from worker_gaps where id='${g}'`),(await js(g,"count","skip")).ok,await total()],["count",true,0],"repeated → removed");
 }
 // 4. review of a21013d: skip has read the entry and stopped; the division finishes; skip goes on
@@ -78,5 +78,27 @@ if(RPC)for(let i=0;i<4;i++){ // answer_gap() arrives while the division's transa
   const a=await rpc(g,"count","skip").catch(e=>e.message);const rb=await b;slow.upsert=0;
   const s=[await sql(`select answer from worker_gaps where id='${g}'`),await total()].join(" ");
   assert.ok(rb.ok?(a==="t"?s==="skip 0":s==="count 2"):s==="skip 0",`answer_gap during the write: ${a} / ${rb.ok} / ${s}`);n++;
+}
+// 5. review of f3d8522: the real claim_inbox / finish_inbox / release_inbox around the real processInbox; the owner skips after "save"
+{
+  const IA=await import("../../lib/inboxApply.ts");
+  const as=q=>sql(`begin; set local "request.jwt.claims"='{"sub":"${U}","role":"authenticated"}'; set local role authenticated; ${q}; commit`);
+  const read=async()=>JSON.parse(await sql(`select statements from user_statements where user_id='${U}'`));
+  const logged=async()=>(await read()).flatMap(s=>s.workLog||[]).reduce((a,w)=>a+w.hours,0);
+  const wipe=()=>sql(`update user_statements set statements=(select jsonb_agg(e-'workLog') from jsonb_array_elements(statements) e) where user_id='${U}'`);
+  const app=async(saved)=>{let list=await read(),k=0;return IA.processInbox({
+    claim:async()=>{const rows=JSON.parse(await as(`select coalesce(json_agg(c),'[]') from claim_inbox(600) c where c.token='${T}'`));return {claimId:rows[0]?.claim_id??null,rows}},
+    current:()=>list,save:async x=>{await sql(`update user_statements set statements='${JSON.stringify(x).replace(/'/g,"''")}' where user_id='${U}'`);await saved?.();return true},cloud:read,
+    finish:async(c,ids)=>JSON.parse(await as(`select to_json(finish_inbox('${c}','{${ids}}'))`)),release:async(c,ids)=>{await as(`select release_inbox('${c}','{${ids}}')`)},
+    helpers:{newId:()=>"n"+(++k),today:()=>"12/21/2026",payer:()=>undefined,rateOf:()=>35}})};
+  for(const via of RPC?["steps","answer_gap"]:["steps"])for(const divided of [false,true]){
+    await wipe();const {g,ids}=await gap();const name=`${via}, ${divided?"divided break":"one project"}`;
+    eq((await split(ids,divided?{a:0.5,b:1.5}:{a:2})).ok,true,`${name}: ready`);
+    const skip=()=>via==="steps"?js(g,"count","skip").then(r=>r.ok):rpc(g,"count","skip").then(x=>x==="t",()=>false);
+    let s;const r=await app(async()=>{s=await skip()});
+    eq([s,r.error??null,await logged(),await sql(`select answer from worker_gaps where id='${g}'`)],[false,null,2,"count"],`${name}: skip refused while the app holds the hours`);
+    eq([await skip(),(await js(g,"skip","count")).ok],[true,true],`${name}: skip, then count`);await app();await app();eq(await logged(),2,`${name}: 2 h once, not twice`);
+  }
+  await wipe();
 }
 await clean();console.log(`pass gps_day_pg (${n} checks: real PostgreSQL, ${RPC?"with the proposed #94 index and answer_gap":"WITHOUT the #94 migration"})`);

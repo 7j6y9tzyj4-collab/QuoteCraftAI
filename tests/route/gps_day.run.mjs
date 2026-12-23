@@ -189,4 +189,37 @@ const sum=()=>Object.values(logged()).reduce((a,b)=>a+b,0);
     eq(a.status>=400,true,"4: a part was added to its project meanwhile → refused");eq(state(g),["count",1,false],"4: all or none: the other part is still there, free");
     eq([(await skip()).j.applied,inbox().map(r=>r.payload.hours)],[true,[0.75]],"4: repeated → only the added part stays, and the owner is told"); }
 }
+// ===== review of f3d8522 (23.12.2026): switching a break off while processInbox is adding its hours to the project =====
+{
+  // the owner's app: the real processInbox; claim / finish / release do what claim_inbox, finish_inbox and release_inbox do in SQL
+  const app=(hook={})=>{const cur=()=>M.db.t.user_statements[0].statements;const free=r=>!r.applied_at&&(!r.claimed_at||NOW-Date.parse(r.claimed_at)>=10*MIN);
+    return IA.processInbox({
+      claim:async()=>{const c="claim-"+(++e);const rows=inbox().filter(free);for(const r of rows){r.claimed_at=iso(NOW);r.claim_id=c}const copy=rows.map(r=>structuredClone(r));await hook.claimed?.();return {claimId:c,rows:copy}},
+      current:cur,save:async x=>{M.db.t.user_statements[0].statements=x;await hook.saved?.();return true},cloud:async()=>cur(),
+      finish:async(c,ids)=>{const d=inbox().filter(r=>ids.includes(r.id)&&!r.applied_at&&r.claim_id===c&&IA.presentIn(cur(),r));for(const r of d){r.applied_at=iso(NOW);r.claimed_at=null;r.claim_id=null}return d.map(r=>r.id)},
+      release:async(c,ids)=>{for(const r of inbox())if(ids.includes(r.id)&&!r.applied_at&&r.claim_id===c){r.claimed_at=null;r.claim_id=null}},
+      helpers:{newId:()=>"n"+(++e),today:()=>"12/21/2026",payer:()=>undefined,rateOf:()=>35}})};
+  const make=async divided=>{NOW=Date.parse("2026-12-22T00:30:00Z");world(divided?TWO:{"sid-first":[DAY]});await ev("enter",T8);await ev("exit",T8+2*H,600);await ev("enter",T8+3*H);await ev("exit",T8+6*H,600);
+    const g=M.db.t.worker_gaps[0];g.id=g.id||"gap-1";await api({action:"gap",id:g.id,answer:"count"});const row=inbox().find(r=>r.payload.gap===g.id);M.db.t.worker_inbox=[row];
+    if(divided)eq((await api({action:"split",ids:[row.id],parts:[{sid:"sid-first",hours:0.25},{sid:"sid-bonus",hours:0.75}]})).status,200,"5: divided");
+    return {g,skip:()=>api({action:"gap",id:g.id,answer:"skip"}),count:()=>api({action:"gap",id:g.id,answer:"count"})}};
+  for(const [name,divided] of [["one project",false],["divided break",true]])for(const when of ["saved","claimed"]){
+    const {g,skip,count}=await make(divided);let s;const r=await app({[when]:async()=>{s=await skip()}});
+    eq([s.status>=400,g.answer],[true,"count"],`5 ${name}, ${when}: the app holds the hours → skip refused, the answer stays`);
+    eq([r.error,r.applied.length,sum()],[undefined,divided?2:1,1],`5 ${name}, ${when}: finish accepted, 1 h in the projects`);
+    const again=await skip();eq([again.status,again.j.applied,inbox().length],[200,true,divided?2:1],`5 ${name}, ${when}: skip again → told that the hours are already in the project`);
+    await count();await app();await app();eq(sum(),1,`5 ${name}, ${when}: counted again and applied → 1 h, not 2`);
+  }
+  for(const divided of [false,true]){ // the skip has read a free entry, then the app claims it and saves
+    const {g,skip}=await make(divided);const [a,r]=await during(q=>q.table==="worker_inbox"&&(q.op==="update"||q.op==="delete"),()=>app(),skip);
+    eq([a.status>=400,g.answer,r.error,sum()],[true,"count",undefined,1],"5: claimed after the skip has read it → refused, 1 h");
+  }
+  { // claimed and saved, not finished: the lease of a released claim differs from the one the skip has read
+    const {g,skip}=await make(true);let k=0;const [a,r]=await during(q=>q.table==="worker_inbox"&&q.op==="update"&&++k===2,()=>app(),skip);
+    // the skip already holds the first part, the app gets only the second one → the skip steps back, all or none
+    eq([a.status>=400,g.answer,r.error,sum()],[true,"count",undefined,0.75],"5: the app took one part meanwhile → refused");await app();eq(sum(),1,"5: … and the first part is free again: 1 h in all");
+  }
+  { const {g,skip}=await make(true);eq([(await skip()).status,g.answer,inbox().length],[200,"skip",0],"5: nobody is adding → skip works as before");await app();eq(sum(),0,"5: 0 h"); }
+  { const {g,skip}=await make(false);inbox()[0].claimed_at=iso(NOW-11*MIN);inbox()[0].claim_id="dead";eq([(await skip()).status,inbox().length],[200,0],"5: an expired lease (app closed) does not block for ever"); }
+}
 console.log(`gps day split: ${n} checks passed`);process.exit(0);
