@@ -7,6 +7,8 @@ import {aiGuard} from "@/lib/aiGuard";
 import {OWN_ID} from "@/lib/statement";
 import {safeFetch} from "@/lib/safeFetch";
 import {returnCheck} from "@/lib/returns";
+import {isForeignCard,isOrderPickup} from "@/lib/receiptGuard";
+import {cardList} from "@/lib/company";
 
 export const runtime="nodejs";
 export const maxDuration=60;
@@ -34,7 +36,7 @@ export async function POST(req:NextRequest){
     const b=await req.json();
     const key=String(b?.key||"");
     if(!/^[0-9a-f-]{36}$/i.test(key))return NextResponse.json({error:"bad key"},{status:401});
-    const {data:owner}=await supabaseAdmin.from("user_settings").select("user_id").eq("mail_key",key).maybeSingle();
+    const {data:owner}=await supabaseAdmin.from("user_settings").select("user_id,company").eq("mail_key",key).maybeSingle();
     if(!owner)return NextResponse.json({error:"bad key"},{status:401});
     const userId=owner.user_id as string;
     const msgId=String(b?.id||"").slice(0,100);const from=String(b?.from||"");const subject=String(b?.subject||"").slice(0,300);const html=String(b?.html||"");
@@ -96,16 +98,20 @@ export async function POST(req:NextRequest){
     const amt=Math.abs(Number(rec.amount)||0);
     const storeMismatch=!!store&&!!rec.store&&!new RegExp(store.split(/\W+/)[0]||"^$","i").test(String(rec.store));
     const suspicious=injection||amt>25000||storeMismatch;
-    const status=a.dupOf?"skipped":a.sid&&(Number(conf)||0)>=0.6&&!suspicious&&!rt.ret&&!rt.doubt?"auto":"review";
-    const reason=[rt.ret&&flipped?"у темі листа — повернення, тому сума з мінусом":"",rt.doubt?"⚠️ схоже на повернення, але сума з плюсом — перевір":"",a.reason].filter(Boolean).join(" · ");
+    // goods of an already paid order handed over: not a purchase, never filed. A card that is not the owner's: the owner decides
+    const pickup=!rt.ret&&isOrderPickup({store:store||rec.store,receiptNo:rec.receiptNo,card:rec.card});
+    const foreign=isForeignCard(rec.card,cardList(String((owner.company as {cards?:string}|null)?.cards||"")));
+    const status=a.dupOf||pickup?"skipped":a.sid&&(Number(conf)||0)>=0.6&&!suspicious&&!rt.ret&&!rt.doubt&&!foreign?"auto":"review";
+    const reason=pickup&&!a.dupOf?"видача вже оплаченого замовлення — не покупка":[foreign?`💳 картка ****${rec.card} не твоя — можливо, платив клієнт`:"",rt.ret&&flipped?"у темі листа — повернення, тому сума з мінусом":"",rt.doubt?"⚠️ схоже на повернення, але сума з плюсом — перевір":"",a.reason].filter(Boolean).join(" · ");
     if(dry)return NextResponse.json({ok:true,dry:true,status,assign:a,receipt:payload});
-    const {error}=await supabaseAdmin.from("mail_receipts").insert({user_id:userId,msg_id:msgId,store:rec.store,subject,payload,sid:a.sid,suggest:a.suggest,reason:suspicious?`⚠️ перевір вручну: ${[injection&&"підозрілий текст у листі",amt>25000&&"дуже велика сума",storeMismatch&&"магазин не збігається з відправником"].filter(Boolean).join(", ")}`:reason,confidence:a.confidence,status});
+    const {error}=await supabaseAdmin.from("mail_receipts").insert({user_id:userId,msg_id:msgId,store:rec.store,subject,payload,sid:pickup||foreign?null:a.sid,suggest:a.suggest,reason:suspicious?`⚠️ перевір вручну: ${[injection&&"підозрілий текст у листі",amt>25000&&"дуже велика сума",storeMismatch&&"магазин не збігається з відправником"].filter(Boolean).join(", ")}`:reason,confidence:a.confidence,status});
     if(error)throw error;
     if(status!=="skipped"){
       let where="";
-      if(a.sid===OWN_ID)where="Мої витрати";
+      if(foreign)where="";
+      else if(a.sid===OWN_ID)where="Мої витрати";
       else if(a.sid){const {data:st}=await supabaseAdmin.from("user_statements").select("statements").eq("user_id",userId).maybeSingle();const s=((st?.statements||[]) as any[]).find(x=>x.id===a.sid);where=s?.client||""}
-      await sendPush(userId,{title:`${rt.ret?"↩ Повернення":"🧾"} ${rec.store} ${money(rec.amount)}`,body:rt.ret?`Куди зарахувати повернення?${reason?` Підказка: ${reason}`:""}`:status==="auto"?`→ ${where} (${a.reason})`:"Треба розібрати: куди цей чек?",url:"/?screen=pay"});
+      await sendPush(userId,{title:`${rt.ret?"↩ Повернення":"🧾"} ${rec.store} ${money(rec.amount)}`,body:rt.ret?`Куди зарахувати повернення?${reason?` Підказка: ${reason}`:""}`:status==="auto"?`→ ${where} (${a.reason})`:foreign?`Картка ****${rec.card} не твоя. Це твоя витрата?`:"Треба розібрати: куди цей чек?",url:"/?screen=pay"});
     }
     return NextResponse.json({ok:true,status,reason:a.reason});
   }catch(e){return NextResponse.json({error:e instanceof Error?e.message:"Server error"},{status:500})}

@@ -645,6 +645,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
          addedN++;
        }
        if((d.confidence??1)<0.7)failed.push(`${f.name}: перевір суму`);
+       if(d.yearWas)failed.push(`рік прочитався як ${d.yearWas}, поставив ${info.date} — перевір дату`);
      }catch(e){failed.push(`${f.name}: ${e instanceof Error?e.message:String(e)}`)}
    }
    if(addedN||mergedN){
@@ -793,6 +794,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
      }
      // ↩ повернення: проєкт вибирає власник; програма лише підказує, де куплено
      if((Number(j.total)||0)<0){const h=returnHint(listRef.current,{date:j.date,store:j.store,codes:j.codes,origReceiptNo:j.orig_receipt_no});patchDraft(key,{targetId:"",aiConf:undefined,aiReason:h?`Підказка: ${h.reason}`:undefined})}
+     if(j.yearWas)setMsg(`⚠ Рік на чеку прочитався як ${j.yearWas}, поставив ${j.date} — перевір дату.`);
      patchDraft(key,{status:"ok",date:j.date||today(),store:j.store||"",items:j.items||"",amount:Number(j.total)||0,
        receiptNo:String(j.receipt_no||""),card:String(j.card_last4||"").replace(/\D/g,"").slice(-4),confidence:typeof j.confidence==="number"?j.confidence:1,hash:await imageHash(d.dataUrl),scan,include:(Number(j.total)||0)!==0});
    }catch(e){patchDraft(key,{status:"error",error:errText(e),include:false})}
