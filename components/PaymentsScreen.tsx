@@ -53,7 +53,7 @@ import MonthReceiptsButton from "@/components/MonthReceiptsButton";
 import StoreImport from "@/components/StoreImport";
 import type {SavedCalc} from "@/lib/calcTypes";
 import {useScheduleJobs,upcomingStart,shortDate} from "@/lib/scheduleStarts";
-import {dueNowOf,recAmt,pendingDeposits,payerFor,isFresh,profitOf,normalizeCrew,jobRate,newStatement,statementTotals,OWN_ID,OWN_CATS,newOwnStatement,guessOwnCategory,crewSummary,statementStatus,STATUS_META,type StatusKey,type Statement,type Receipt,type Payment,type StatementLine} from "@/lib/statement";
+import {dueNowOf,recAmt,pendingDeposits,payerFor,isFresh,profitOf,normalizeCrew,jobRate,newStatement,statementTotals,OWN_ID,OWN_CATS,newOwnStatement,guessOwnCategory,crewSummary,statementStatus,onHold,STATUS_META,type StatusKey,type Statement,type Receipt,type Payment,type StatementLine} from "@/lib/statement";
 import {merge3} from "@/lib/merge3";
 import {buildStatementPdf,statementFileName,buildReceiptsPdf,receiptsFileName,type ReceiptPhoto} from "@/lib/statementPdf";
 import {scanReceipt,shrinkImage,dataUrlToBlob,blobToDataUrl,imageSize,aiReceiptPhoto} from "@/lib/receiptImage";
@@ -101,6 +101,7 @@ function MsgBox({msg}:{msg:string}){
   return <div role="status" className={"qcMsg"+(warn?" warn":"")} style={{margin:"8px 0 10px",padding:"12px 14px",borderRadius:12,fontSize:15,fontWeight:600,lineHeight:1.35,background:warn?"#fffaeb":"#ecfdf3",border:`1px solid ${warn?"#fec84b":"#abefc6"}`,color:warn?"#93370d":"#067647"}}>{msg}</div>;
 }
 
+type StatusTab="all"|"active"|"planned"|"hold"|"done";
 export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAddClient,incoming,onIncomingDone,openId:openReq,openTab,openFlash,openCal,onCalOpened,onOpened,apple=false,topExtra,en=false,laborPrefs=DEFAULT_LABOR}:{laborPrefs?:LaborPrefs;en?:boolean;apple?:boolean;topExtra?:React.ReactNode;openCal?:boolean;onCalOpened?:()=>void;openTab?:"over"|"rec"|"pay"|"crew"|"photo"|null;openFlash?:string|null;user:User|null;calcs?:SavedCalc[];clients?:Client[];onAddClient?:(c:Client)=>void;incoming?:Statement|null;onIncomingDone?:()=>void;openId?:string|null;onOpened?:()=>void}){
  const [list,setList]=useState<Statement[]>([]);
  const [openId,setOpenId]=useState<string|null>(null);
@@ -143,7 +144,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
  const [picking,setPicking]=useState(false);
  const [zoneOn,setZoneOn]=useState(false);
  const [withPhotos,setWithPhotos]=useState(true);
- const [statusFilter,setStatusFilter]=useState<"all"|"active"|"planned"|"done">("all");
+ const [statusFilter,setStatusFilter]=useState<StatusTab>("all");
  const [pq,setPq]=useState("");
  // Projects list view (this device only): grouped by client or flat, collapsed groups, pinned projects
  const [pview,setPview]=useState<{mode:"client"|"all";fold:Record<string,boolean>;pins:string[]}>({mode:"client",fold:{},pins:[]});
@@ -160,8 +161,8 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
  // «Заплановано»: старт у Графіку робіт ще попереду (Mubeena з понеділка) — окремий колір і вкладка
  const startOf=(s:Statement)=>upcomingStart(s,schedJobs,listRef.current);
  const stOf=(s:Statement)=>statementStatus(s,startOf(s));
- const ORDER:Record<StatusKey,number>={active:0,waiting:1,planned:2,done:3};
- const inTab=(s:Statement,k:"all"|"active"|"planned"|"done")=>{const st=stOf(s);return k==="all"||(k==="done"?st==="done":k==="planned"?st==="planned":st==="active"||st==="waiting")};
+ const ORDER:Record<StatusKey,number>={active:0,waiting:1,approval:2,paused:3,planned:4,done:5};
+ const inTab=(s:Statement,k:StatusTab)=>{const st=stOf(s);return k==="all"||(k==="hold"?onHold(st):k==="done"?st==="done":k==="planned"?st==="planned":st==="active"||st==="waiting")};
  const [ready,setReady]=useState(false); // список з акаунта вже завантажено
  // пакет чеків: перегляд перед збереженням
  const [batch,setBatch]=useState<Draft[]|null>(null);
@@ -1001,8 +1002,8 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
    </>;
    if(apple){
      // Layout and classes: approved demo Projects screen (redesign-v2, app/v2/(owner)/projects/page.tsx); data and actions are the app's own.
-     const TONE:Record<StatusKey,"blue"|"orange"|"green"|"red">={active:"blue",planned:"orange",waiting:"red",done:"green"};
-     const n=(k:"all"|"active"|"planned"|"done")=>clients.filter(s=>inTab(s,k)).length;
+     const TONE:Record<StatusKey,"blue"|"orange"|"green"|"red"|"gray">={approval:"orange",paused:"gray",active:"blue",planned:"orange",waiting:"red",done:"green"};
+     const n=(k:StatusTab)=>clients.filter(s=>inTab(s,k)).length;
      const qq=pq.trim().toLowerCase();
      const m0=(x:number)=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:0}).format(Math.round(x||0));
      const shown=[...clients].filter(s=>inTab(s,statusFilter)).filter(s=>!qq||[s.client,s.project,findClient(clientBook,s.client,s.clientId)?.name||"",findClient(clientBook,s.client,s.clientId)?.address||""].some(x=>String(x||"").toLowerCase().includes(qq))).sort((a,b)=>ORDER[stOf(a)]-ORDER[stOf(b)]);
@@ -1022,7 +1023,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
          <div className="qm2-stat"><b>{n("planned")}</b><span>Заплановані</span></div>
          <div className="qm2-stat"><b>{n("done")}</b><span>Завершені</span></div>
        </div>
-       <Segmented wrap label="Статус" value={statusFilter} onChange={setStatusFilter} options={[{value:"all",label:"Усі"},{value:"active",label:"В роботі"},{value:"planned",label:"Заплановані"},{value:"done",label:"Завершені"}]}/>
+       <Segmented wrap label="Статус" value={statusFilter} onChange={setStatusFilter} options={[{value:"all",label:"Усі"},{value:"active",label:"В роботі"},{value:"planned",label:"Заплановані"},...(n("hold")||statusFilter==="hold"?[{value:"hold" as const,label:"Пауза / погодження"}]:[]),{value:"done",label:"Завершені"}]}/>
        {busy&&<p className="qm2-sub" style={{marginTop:10}}>Читаю…</p>}
        {picking&&<><div className="qm2-space"/><div className="qm2-list">
          <div className="qm2-row noicon"><span className="qm2-row-sub" style={{whiteSpace:"normal"}}>Для кого чек? «Фото» — камера; «Скріншот» — вставити скопійований скріншот з програми магазину.</span></div>
@@ -1157,7 +1158,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
      {toolsBlock}
      </>}
      {clients.length>0&&<div style={{display:"flex",gap:6,marginTop:12,flexWrap:"wrap"}}>
-       {([["all","Всі"],["active","В роботі"],["planned","Заплановані"],["done","Завершені"]] as const).map(([k,l])=>{const n=clients.filter(s=>inTab(s,k)).length;if(k==="planned"&&!n)return null;return <button key={k} onClick={()=>setStatusFilter(k)} style={{borderRadius:999,padding:"7px 13px",fontWeight:700,fontSize:13,background:statusFilter===k?"#101828":"#eef2f7",color:statusFilter===k?"#fff":"#344054"}}>{l} · {n}</button>})}
+       {([["all","Всі"],["active","В роботі"],["planned","Заплановані"],["hold","Пауза / погодження"],["done","Завершені"]] as const).map(([k,l])=>{const n=clients.filter(s=>inTab(s,k)).length;if((k==="planned"||k==="hold")&&!n)return null;return <button key={k} onClick={()=>setStatusFilter(k)} style={{borderRadius:999,padding:"7px 13px",fontWeight:700,fontSize:13,background:statusFilter===k?"#101828":"#eef2f7",color:statusFilter===k?"#fff":"#344054"}}>{l} · {n}</button>})}
      </div>}
      {clients.length===0?<p className="empty">Ще немає розрахунків.</p>:[...clients].filter(s=>inTab(s,statusFilter)).sort((a,b)=>ORDER[stOf(a)]-ORDER[stOf(b)]).map(s=>{const t=statementTotals(s);const st=stOf(s);const m=STATUS_META[st];const start=startOf(s);return(
        <button key={s.id} className="estimate" onClick={()=>{setOpenId(s.id);setMsg("")}} style={{borderLeft:`6px solid ${m.color}`,background:m.bg,opacity:st==="done"?0.85:1}}>
@@ -1306,7 +1307,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
    {!apple&&<div className="screenbar noPrint"><button onClick={()=>setOpenId(null)}>← {apple?"Проєкти":"Список"}</button><b>{apple?"":"Розрахунок"}</b><button onClick={remove} style={{color:"#b42318"}}>Видалити</button></div>}
    {apple&&(()=>{const p=profitOf(cur);const st=stOf(cur);const m=STATUS_META[st];
      // Layout and classes: approved demo project page (redesign-v2, components/v2/owner/ProjectDetails.tsx); data and actions are the app's own.
-     const TONE:Record<StatusKey,"blue"|"orange"|"green"|"red">={active:"blue",planned:"orange",waiting:"red",done:"green"};
+     const TONE:Record<StatusKey,"blue"|"orange"|"green"|"red"|"gray">={approval:"orange",paused:"gray",active:"blue",planned:"orange",waiting:"red",done:"green"};
      const c=findClient(clientBook,cur.client,cur.clientId);const title=cur.project||cur.client||"Проєкт";
      const fresh=(k:string)=>freshRows([cur]).some(f=>f.tab===k);
      const nu=(k:string)=>fresh(k)?<Badge tone="orange">НОВЕ</Badge>:undefined;

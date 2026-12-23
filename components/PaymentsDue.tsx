@@ -1,7 +1,7 @@
 "use client";
 import {useMemo,useState} from "react";
 import type {User} from "@supabase/supabase-js";
-import {statementTotals,statementStatus,type Statement} from "@/lib/statement";
+import {statementTotals,statementStatus,onHold,type Statement} from "@/lib/statement";
 import {findClient,smsHref,type Client} from "@/lib/clients";
 import {normDate} from "@/lib/receiptBatch";
 import {invoiceLink,reminderText} from "@/lib/invoiceLink";
@@ -24,7 +24,7 @@ export default function PaymentsDue({user,statements,clients,zelle,onOpen,embed}
     const days=last?Math.floor((Date.now()-new Date(last+"T12:00:00").getTime())/DAY):0;
     const st=statementStatus(s,upcomingStart(s,jobs,statements));
     return {s,t,days,st};
-  }).filter(r=>r.st!=="planned"&&r.t.balance>0.5&&(r.st==="waiting"||r.st==="done"||r.days>=3)&&!hidden.includes(r.s.id+":"+r.t.balance))
+  }).filter(r=>r.st!=="planned"&&!onHold(r.st)&&r.t.balance>0.5&&(r.st==="waiting"||r.st==="done"||r.days>=3)&&!hidden.includes(r.s.id+":"+r.t.balance))
     .sort((a,b)=>b.t.balance-a.t.balance),[statements,hidden,jobs]);
   if(!user)return null;
   if(!rows.length)return embed?<div className="apRow"><small>Зараз нікому нагадувати не треба.</small></div>:null;
