@@ -3,6 +3,7 @@
 // Rounding of credited time is the existing one (a quarter hour, at least 0.25 h for a counted break) — not changed here.
 import {supabaseAdmin} from "@/lib/supabaseAdmin";
 import {decideFor} from "@/lib/gpsPick";
+import {gapOf,reserved} from "@/lib/inboxCas";
 
 export const REJOIN_MIN = 20;          // a break shorter than this is the same shift (unchanged rule)
 export const MAX_GAP_MIN = 6 * 60;     // a longer absence is not a break (unchanged rule)
@@ -92,14 +93,19 @@ export async function answerGap(o: { token: string; gapId: string; count: boolea
     if (!o.count) {
       // owner turns a counted break off: an entry not yet added to the project is removed; an added one stays (the owner fixes the hours)
       let applied = false;
-      for (const e of mine) {
-        if (e.applied_at) { applied = true; continue; }
-        const { error: de } = await supabaseAdmin.from("worker_inbox").delete().eq("id", e.id).is("applied_at", null);
+      const open = mine.filter(e => { if (e.applied_at) applied = true; return !e.applied_at; });
+      if (open.length) {
+        // being divided between projects right now → nothing is changed, the owner repeats
+        if (open.some(e => reserved(e.payload))) throw new Error("being divided");
+        const { error: de } = await supabaseAdmin.from("worker_inbox").delete().in("id", open.map(e => e.id)).is("applied_at", null);
         if (de) throw de;
       }
       return { ok: true, gap: g, ...(applied ? { applied: true as const } : {}) };
     }
-    if (mine.length) return { ok: true, gap: g, hours: Math.round(mine.reduce((a, e) => a + (Number(e.payload?.hours) || 0), 0) * 100) / 100 };   // divided between projects → the sum
+    const have = Math.round(mine.reduce((a, e) => a + (Number(e.payload?.hours) || 0), 0) * 100) / 100;   // divided between projects → the sum
+    // a divided break switched off removed only the parts not yet added to a project: counting it again brings back exactly those
+    const lost = mine.length ? Math.round((Math.max(0, ...mine.map(e => Number(e.payload?.gapHours) || 0)) - have) * 100) / 100 : 0;
+    if (mine.length && lost <= 0) return { ok: true, gap: g, hours: have };
     const { data: link, error: le } = await supabaseAdmin.from("worker_links").select("self,worker,projects").eq("token", g.token).maybeSingle();
     if (le) throw le;
     const l = (link || {}) as { self?: boolean; worker?: string; projects?: unknown };
@@ -108,22 +114,23 @@ export async function answerGap(o: { token: string; gapId: string; count: boolea
       allowed: l.self ? null : Array.isArray(l.projects) ? (l.projects as unknown[]).map(String) : null });
     const sids = dec.pick || [dec.sid];
     const min = freeMinutes(Date.parse(g.from_at), Date.parse(g.to_at), await otherShifts(g.token, sids, g.from_at, g.to_at));
-    const hours = gapHours(min);
+    const hours = mine.length ? lost : gapHours(min);
     if (hours > 0) {
       const date = new Date(g.from_at).toLocaleDateString("sv-SE", { timeZone: "America/Chicago" });
       const note = `🛒 Поза об'єктом ${tmz(g.from_at)}–${tmz(g.to_at)}${o.by === "auto" ? " · робоча поїздка (авто)" : o.by === "owner" ? " · зараховано власником" : o.why ? ` · ${o.why}` : " · за матеріалом / по роботі"}`;
       const { error: ie } = await supabaseAdmin.from("worker_inbox").insert({ token: g.token, user_id: g.user_id, worker: g.worker, sid: dec.sid, kind: "hours",
-        payload: { ...(l.self ? { self: true } : {}), ...(dec.pick ? { pick: dec.pick, ...(dec.byDay ? { byDay: true } : {}) } : {}), date, hours, note, gap: g.id } });
+        payload: { ...(l.self ? { self: true } : {}), ...(dec.pick ? { pick: dec.pick, ...(dec.byDay ? { byDay: true } : {}) } : {}), date, hours, note,
+          ...(mine.length ? { splitGap: g.id, gapHours: have + lost } : { gap: g.id }) } });
       if (ie) throw ie;
     }
-    return { ok: true, gap: g, hours };
+    return { ok: true, gap: g, hours: mine.length ? have + lost : hours };
   } catch {
     await undo();
     return { ok: false, error: "not saved" };
   }
 }
-async function gapEntries(g: Gap): Promise<{ id: string; applied_at: string | null; payload: { gap?: string; hours?: number } | null }[]> {
+async function gapEntries(g: Gap): Promise<{ id: string; applied_at: string | null; payload: Record<string, unknown> | null }[]> {
   const { data, error } = await supabaseAdmin.from("worker_inbox").select("id,applied_at,payload,kind").eq("token", g.token).eq("kind", "hours").gte("created_at", new Date(Date.parse(g.from_at) - 864e5).toISOString()).limit(500);
   if (error) throw error;
-  return ((data || []) as { id: string; applied_at: string | null; payload: { gap?: string; hours?: number } | null }[]).filter(r => r.payload?.gap === g.id);
+  return ((data || []) as { id: string; applied_at: string | null; payload: Record<string, unknown> | null }[]).filter(r => gapOf(r.payload) === g.id);
 }

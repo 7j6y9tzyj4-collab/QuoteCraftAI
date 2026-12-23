@@ -4,6 +4,7 @@ import {answerGap} from "@/lib/gpsGaps";
 import {decideFor,pickForShift} from "@/lib/gpsPick";
 import {REVIEW_SENT} from "@/lib/geoReview";
 import {splitWaiting,waitingGroups} from "@/lib/gpsSplit";
+import {casInbox,gapOf,reserved,unreserved} from "@/lib/inboxCas";
 
 export const runtime="nodejs";
 export const maxDuration=30;
@@ -27,10 +28,10 @@ async function userFromReq(req:NextRequest):Promise<string|null>{
   try{const {data}=await supabaseAdmin.auth.getUser(jwt);return data?.user?.id||null}catch{return null}
 }
 
-type Waiting={id:string;worker?:string|null;payload:Record<string,unknown>|null};
+type Waiting={id:string;sid:string;worker?:string|null;payload:Record<string,unknown>|null};
 /** not yet applied hours that wait for a choice among `sids` and may go to `sid` — the same list for showing and for moving */
 async function waitingFor(uid:string,sid:string,sids:string[]):Promise<Waiting[]|null>{
-  const {data,error}=await supabaseAdmin.from("worker_inbox").select("id,worker,payload").eq("user_id",uid).eq("kind","hours").is("applied_at",null).limit(500);
+  const {data,error}=await supabaseAdmin.from("worker_inbox").select("id,sid,worker,payload").eq("user_id",uid).eq("kind","hours").is("applied_at",null).limit(500);
   if(error)return null;
   return ((data||[]) as Waiting[]).filter(r=>{
     const pick=Array.isArray(r.payload?.pick)?(r.payload!.pick as unknown[]).map(String):null;
@@ -52,9 +53,9 @@ export async function GET(req:NextRequest){
   const {data,error}=await q;if(error)return NextResponse.json({error:"read failed"},{status:500});
   const {data:inb}=await supabaseAdmin.from("worker_inbox").select("payload,applied_at").eq("user_id",uid).eq("kind","hours").gte("created_at",since).limit(1000);
   const byGap=new Map<string,{hours:number;applied:boolean}>();
-  for(const r of (inb||[]) as {payload?:{gap?:string;hours?:number}|null;applied_at?:string|null}[])if(r.payload?.gap){
-    const b=byGap.get(r.payload.gap);   // one break may be divided between projects
-    byGap.set(r.payload.gap,{hours:Math.round(((b?.hours||0)+(Number(r.payload.hours)||0))*100)/100,applied:!!b?.applied||!!r.applied_at});
+  for(const r of (inb||[]) as {payload?:{gap?:string;splitGap?:string;hours?:number}|null;applied_at?:string|null}[])if(gapOf(r.payload||null)){
+    const id=gapOf(r.payload!),b=byGap.get(id);   // one break may be divided between projects
+    byGap.set(id,{hours:Math.round(((b?.hours||0)+(Number(r.payload!.hours)||0))*100)/100,applied:!!b?.applied||!!r.applied_at});
   }
   const gaps=((data||[]) as {id:string;sid:string;worker:string|null;from_at:string;to_at:string;answer:string|null}[]).map(g=>({id:g.id,sid:g.sid,worker:g.worker||"",from:g.from_at,to:g.to_at,
     min:Math.round((Date.parse(g.to_at)-Date.parse(g.from_at))/60e3),answer:g.answer,hours:byGap.get(g.id)?.hours??null,applied:byGap.get(g.id)?.applied??false}));
@@ -123,10 +124,10 @@ export async function POST(req:NextRequest){
     if(!rows)return NextResponse.json({error:"read failed"},{status:500});
     let moved=0;
     for(const r of rows){
-      const {pick:_drop,...rest}=r.payload as Record<string,unknown>;void _drop;
-      const {data:u,error:ue}=await supabaseAdmin.from("worker_inbox").update({sid,payload:rest}).eq("id",r.id).is("applied_at",null).is("payload->>splitBy",null).select("id");
-      if(ue)return NextResponse.json({error:"not saved",moved},{status:500});   // the rest still waits; safe to repeat
-      moved+=(u||[]).length;
+      if(reserved(r.payload as Record<string,unknown>))continue;              // being divided right now
+      const {pick:_drop,...rest}=unreserved(r.payload as Record<string,unknown>);void _drop;
+      try{if(await casInbox(r,{sid,payload:rest}))moved++}                    // only if it is still exactly as read
+      catch{return NextResponse.json({error:"not saved",moved},{status:500})}   // the rest still waits; safe to repeat
     }
     return NextResponse.json({ok:true,moved});
   }

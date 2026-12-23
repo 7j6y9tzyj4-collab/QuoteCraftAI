@@ -1,0 +1,62 @@
+// lib/gpsSplit.ts and lib/gpsGaps.ts on a REAL PostgreSQL with every migration AND the proposed index + answer_gap() of PR #94.
+import assert from "node:assert/strict";
+const A=await import("./pgAdmin.ts");const S=await import("../../lib/gpsSplit.ts");const G=await import("../../lib/gpsGaps.ts");const P=await import("../route/mocks/push.ts");
+const {sql,pause}=A;let n=0;const eq=(a,b,m)=>{assert.deepEqual(a,b,m);n++};
+const U="00000000-0000-4000-8000-00000000000a",T="77777777-7777-4777-8777-777777777777";
+const DAY=new Date(Date.now()-864e5).toLocaleDateString("sv-SE",{timeZone:"America/Chicago"});
+await sql(`insert into worker_links(token,user_id,worker,rate,projects) values ('${T}','${U}','W',35,'{a,b}') on conflict do nothing`);
+await sql(`update user_statements set statements='[{"id":"a","client":"C","address":"1 Main Street","gpsDays":["${DAY}"]},{"id":"b","client":"C","address":"1 Main Street","gpsDays":["${DAY}"]}]' where user_id='${U}'`);
+const clean=()=>sql(`delete from worker_inbox where token='${T}';delete from worker_gaps where token='${T}';delete from worker_shifts where token='${T}'`);
+async function shift(h=8){await clean();const id=await sql(`insert into worker_shifts(token,user_id,sid,worker,start_at,source) values ('${T}','${U}','a','W',now()-interval '9 hours','geo') returning id`);
+  await sql(`select close_shift('${id}',now()-interval '5 minutes',${h},'{"date":"${DAY}","hours":${h},"note":"it''s — ввечері","pick":["a","b"],"byDay":true}')`);
+  return {id,ids:(await S.waitingGroups(U))[0].ids}}
+const rows=async()=>JSON.parse(await sql(`select coalesce(json_agg(json_build_array(sid,(payload->>'hours')::numeric) order by sid),'[]') from worker_inbox where token='${T}'`));
+const total=async()=>Number(await sql(`select coalesce(sum((payload->>'hours')::numeric),0) from worker_inbox where token='${T}'`));
+const split=(ids,o)=>S.splitWaiting(U,ids,Object.entries(o).map(([sid,hours])=>({sid,hours})));
+
+{ // 1. the stale request, on the real jsonb comparison
+  const {ids}=await shift();let go,at;const gate=new Promise(r=>go=r),reached=new Promise(r=>at=r);let hit=false;
+  pause.before=async q=>{if(!hit&&q.table==="worker_inbox"&&q.op==="update"){hit=true;at();await gate}};
+  const a=split(ids,{a:8});await reached;const b=await split(ids,{a:5,b:3});go();const ra=await a;pause.before=null;
+  eq([ra.ok,ra.status,b.ok],[false,409,true],"stale request refused");eq([await rows(),await total()],[[["a",5],["b",3]],8],"8 h stay 8 h");
+}
+for(let i=0;i<5;i++){ // really simultaneous
+  const {ids}=await shift(10.55);const r=await Promise.all([split(ids,{a:10.55}),split(ids,{a:5.5,b:5.05}),split(ids,{b:10.55})]);
+  assert.ok(r.filter(x=>x.ok).length<=1,"at most one wins");if(!r.some(x=>x.ok))assert.ok((await split(ids,{a:5.5,b:5.05})).ok,"free again after a draw");
+  eq(await total(),10.55,"simultaneous: total unchanged");
+}
+{ // the lease keeps reopen_shift away while the day is being written
+  const {id,ids}=await shift();let re;pause.before=async q=>{if(q.op==="upsert")re=await sql(`select reopen_shift('${id}','${T}',now())`)};
+  const r=await split(ids,{a:5,b:3});pause.before=null;eq([r.ok,re,await total()],[true,"f",8],"not reopened under the reservation");
+}
+{ // 2. atomic reminder mark
+  P.pushes.length=0;await shift();await sql(`delete from worker_geo_events where token='${U}'`);const now=Date.parse(DAY+"T12:00:00Z")+864e5;
+  const m=await Promise.all([1,2,3].map(()=>S.remindSplit("morning",now)));eq([m.reduce((a,b)=>a+b,0),P.pushes.length],[1,1],"three simultaneous runs → one message");
+  eq([await S.remindSplit("morning",now),P.pushes.length],[0,1],"and later none");
+}
+// 3. a divided break: answers through this branch (step by step) and through answer_gap() of PR #94
+const rpc=(g,from,to,inbox)=>sql(`select answer_gap('${g}','${T}',${from?`'${from}'`:"null"},'${to}','a',${inbox?`'${JSON.stringify(inbox)}'`:"null"})`);
+const js=(g,from,to)=>G.answerGap({token:T,gapId:g,count:to==="count",by:"owner",from});
+async function gap(){await clean();const g=await sql(`insert into worker_gaps(token,user_id,sid,worker,from_at,to_at) values ('${T}','${U}','a','W','${DAY} 18:00Z','${DAY} 20:00Z') returning id`);
+  const r=await js(g,null,"count");eq([r.ok,r.hours],[true,2],"break counted: 2 h");return {g,ids:(await S.waitingGroups(U))[0].ids}}
+const keys=g=>sql(`select count(*) filter (where payload->>'gap'='${g}')||' '||count(*) filter (where payload->>'splitGap'='${g}') from worker_inbox where token='${T}'`);
+for(const via of ["steps","answer_gap"]){
+  const {g,ids}=await gap();const answer=(f,t,inbox)=>via==="steps"?js(g,f,t).then(r=>r.ignored?"f":r.ok?"t":"err"):rpc(g,f,t,inbox);
+  eq((await split(ids,{a:0.5,b:1.5})).ok,true,`${via}: divided under the unique index`);eq([await keys(g),await rows()],["1 1",[["a",0.5],["b",1.5]]],`${via}: one key, one pointer`);
+  eq([await answer(null,"count",{hours:2,date:DAY}),await total()],["f",2],`${via}: the same answer again → nothing`);
+  // one part is already in its project
+  await sql(`update worker_inbox set applied_at=now() where token='${T}' and sid='a'`);
+  eq([await answer("count","skip"),await rows()],["t",[["a",0.5]]],`${via}: switched off → the part not yet added is removed, the added one stays`);
+  eq([await answer("skip","count",{hours:1.5,date:DAY,splitGap:g,gapHours:2}),await total()],["t",2],`${via}: counted again → exactly the missing 1.5 h, 2 h in all`);
+  eq(await keys(g),"1 1",`${via}: index respected`);
+}
+{ // both parts removed and counted again → one whole record
+  const {g,ids}=await gap();await split(ids,{a:0.5,b:1.5});eq([await rpc(g,"count","skip"),await total()],["t",0],"both parts removed");
+  eq([(await js(g,"skip","count")).hours,await total(),await keys(g)],[2,2,"1 0"],"counted again → 2 h once");
+}
+{ // the break is switched off exactly while it is being divided → refused as a whole, then repeated
+  const {g,ids}=await gap();let a,b;pause.before=async q=>{if(q.op==="upsert"){pause.before=null;a=(await js(g,"count","skip")).ok;b=await rpc(g,"count","skip").catch(e=>e.message)}};
+  eq((await split(ids,{a:0.5,b:1.5})).ok,true,"division finishes");eq([a,b,await total()],[false,"break is being divided",2],"the correction waits, nothing lost");
+  eq([await sql(`select answer from worker_gaps where id='${g}'`),(await js(g,"count","skip")).ok,await total()],["count",true,0],"repeated → removed");
+}
+await clean();console.log(`pass gps_day_pg (${n} checks: real PostgreSQL, proposed #94 index and answer_gap)`);

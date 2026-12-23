@@ -80,7 +80,7 @@ const TWO={"sid-first":[DAY],"sid-bonus":[DAY]};
 { // the crashed save of another device expires by itself
   world(TWO);await ev("enter",T8);await ev("exit",T8+2*H,600);const r=inbox()[0];const g=await groups();
   r.payload={...r.payload,splitBy:"x",splitAt:iso(NOW-MIN)};eq((await api({action:"split",ids:g[0].ids,parts:[{sid:"sid-first",hours:2}]})).status,409,"being saved elsewhere");
-  r.payload={...r.payload,splitAt:iso(NOW-3*MIN)};eq((await api({action:"split",ids:g[0].ids,parts:[{sid:"sid-first",hours:2}]})).status,200,"expired → taken over");
+  r.payload={...r.payload,splitAt:iso(NOW-11*MIN)};eq((await api({action:"split",ids:g[0].ids,parts:[{sid:"sid-first",hours:2}]})).status,200,"expired → taken over");
   eq([hrs(),"splitBy" in inbox()[0].payload],[[["sid-first",2,false]],false],"clean record");
 }
 { // reminders
@@ -92,5 +92,75 @@ const TWO={"sid-first":[DAY],"sid-bonus":[DAY]};
   NOW=Date.parse("2026-12-22T01:00:30Z");world(TWO);await ev("enter",T8);P.pushes.length=0;eq(await S.remindSplit("evening"),0,"somebody is still there → not yet");
   NOW=Date.parse("2026-12-22T01:40:00Z");P.pushes.length=0;await ev("exit",Date.parse("2026-12-22T01:39:00Z"),600);
   eq(P.pushes.filter(p=>/Розподіли сьогоднішні/.test(p.title)).length,1,"asked when the last one leaves");
+}
+// ===== review of 73fe019 (23.12.2026) =====
+/** stop the FIRST request right before its k-th statement of a kind, run `other`, then let it go on */
+async function during(match,other,first){
+  let hit=false,go;const gate=new Promise(r=>go=r);
+  let reached;const at=new Promise(r=>reached=r);
+  M.pause.before=async q=>{if(!hit&&match(q)){hit=true;reached();await gate}};
+  const a=first();await at;const b=await other();go();const ra=await a;M.pause.before=null;return [ra,b];
+}
+const reserve=q=>q.table==="worker_inbox"&&q.op==="update"&&!!q.payload?.payload?.splitBy;
+const write=q=>q.table==="worker_inbox"&&q.op==="upsert";
+const day8=async()=>{world(TWO);await ev("enter",T8);await ev("exit",T8+8*H,600);return (await groups())[0].ids};
+const all8=ids=>()=>api({action:"split",ids,parts:[{sid:"sid-first",hours:8}]});
+const five3=ids=>()=>api({action:"split",ids,parts:[{sid:"sid-first",hours:5},{sid:"sid-bonus",hours:3}]});
+const sum=()=>Object.values(logged()).reduce((a,b)=>a+b,0);
+{ // 1. A reads, stops before reserving; B divides 5 + 3 and finishes; A goes on
+  const ids=await day8();const [a,b]=await during(reserve,five3(ids),all8(ids));
+  eq([a.status,b.status],[409,200],"1: the stale request is refused");
+  apply();eq([sum(),logged()["sid-first"],logged()["sid-bonus"]],[8,5,3],"1: 8 h stay 8 h (was 11)");
+  eq(inbox().some(r=>r.payload.splitBy||r.claimed_at),false,"1: no reservation left behind");
+}
+{ // 1b. the same, but B's hours are already in the projects
+  const ids=await day8();const [a]=await during(reserve,async()=>{const r=await five3(ids)();apply();return r},all8(ids));
+  apply();eq([a.status,sum()],[409,8],"1b: already applied → refused, 8 h");
+}
+{ // 1c. A reserves and stands still for 11 minutes; B takes over, divides; A goes on
+  const ids=await day8();const t=NOW;let k=0;const secondRead=q=>q.table==="worker_inbox"&&q.op==="select"&&++k===2;
+  const [a,b]=await during(secondRead,async()=>{NOW+=11*MIN;return five3(ids)()},all8(ids));NOW=t;
+  apply();eq([a.status,b.status,sum()],[409,200,8],"1c: overtaken → refused, 8 h");
+}
+{ // … and while a reservation is alive nobody takes it over: B is refused, A finishes
+  const ids=await day8();const [a,b]=await during(write,five3(ids),all8(ids));apply();
+  eq([a.status,b.status,sum(),logged()["sid-first"]],[200,409,8,8],"1c: B during A's write → refused, 8 h");
+}
+{ // 1d. "active project" read the waiting list before the division: it does not write the whole record back
+  world({},{});M.db.t.user_settings[0].schedule=[];await ev("enter",T8);await ev("exit",T8+8*H,600);
+  const ids=(await groups())[0].ids;const S3=["sid-master","sid-first","sid-bonus"];
+  const [a,b]=await during(q=>q.table==="worker_inbox"&&q.op==="update",five3(ids),()=>api({action:"resolve",sid:"sid-master",sids:S3}));
+  apply();eq([a.j.moved,b.status,sum(),logged()["sid-master"]],[0,200,8,0],"1d: stale 'active project' changes nothing");
+}
+{ // 1e. back at the site while the day is being written: the shift is not reopened under the reservation
+  const ids=await day8();const [a]=await during(write,async()=>{await ev("enter",T8+8*H+10*MIN)},five3(ids));
+  await ev("exit",T8+9*H+10*MIN,600);eq([a.status,inbox().reduce((x,r)=>x+r.payload.hours,0)],[200,9],"1e: 8 h + 1 h new, not 8 twice");
+}
+{ // 2. at most one evening and one morning message per day
+  NOW=Date.parse("2026-12-22T00:30:00Z");await day8();const asked=()=>P.pushes.filter(p=>/озподіл/.test(p.title)).length;
+  P.pushes.length=0;NOW=Date.parse("2026-12-22T01:00:30Z");
+  eq([await S.remindSplit("evening"),await S.remindSplit("evening"),asked()],[1,0,1],"2: evening run twice → one message");
+  eq([await S.remindSplit("evening",NOW+20*MIN),asked()],[0,1],"2: a late repeat → still one");
+  NOW+=40*MIN;await ev("enter",NOW-30*MIN);await ev("exit",NOW-MIN,600);await S.askSplitAfterClose(OWNER);eq(asked(),1,"2: somebody came back and left after the evening message → no second one");
+  P.pushes.length=0;NOW=Date.parse("2026-12-22T13:00:00Z");
+  eq([...(await Promise.all([S.remindSplit("morning"),S.remindSplit("morning")])).sort(),asked()],[0,1,1],"2: two morning runs at once → one message");
+  // the last person leaves after 19:00: two closes, then a repeated cron
+  NOW=Date.parse("2026-12-22T01:40:00Z");await day8();
+  await Promise.all([S.askSplitAfterClose(OWNER),S.askSplitAfterClose(OWNER)]);await S.remindSplit("evening");eq(asked(),1,"2: after-close and the cron share one evening message");
+  // a lost push is not sent twice; the next morning still comes
+  NOW=Date.parse("2026-12-22T00:30:00Z");await day8();P.pushes.length=0;P.pushCtl.result=0;NOW=Date.parse("2026-12-22T01:00:30Z");
+  await S.remindSplit("evening");P.pushCtl.result=1;await S.remindSplit("evening");eq(asked(),1,"2: an undelivered evening message is not repeated");
+  NOW=Date.parse("2026-12-22T13:00:00Z");eq(await S.remindSplit("morning"),1,"2: … the morning one comes");
+}
+{ // 3. a counted break divided between projects, then answered again / corrected
+  NOW=Date.parse("2026-12-22T00:30:00Z");world(TWO);await ev("enter",T8);await ev("exit",T8+2*H,600);await ev("enter",T8+3*H);await ev("exit",T8+6*H,600);
+  const g=M.db.t.worker_gaps[0];g.id=g.id||"gap-1";await api({action:"gap",id:g.id,answer:"count"});
+  const row=inbox().find(r=>r.payload.gap===g.id);
+  eq((await api({action:"split",ids:[row.id],parts:[{sid:"sid-first",hours:0.25},{sid:"sid-bonus",hours:0.75}]})).status,200,"3: break divided");
+  const parts=()=>inbox().filter(r=>r.payload.gap===g.id||r.payload.splitGap===g.id);
+  eq([parts().length,parts().filter(r=>r.payload.gap).length],[2,1],"3: only one record has the break's key");
+  const again=await api({action:"gap",id:g.id,answer:"count"});eq([again.status,parts().reduce((a,r)=>a+r.payload.hours,0)],[200,1],"3: the same answer again → still 1 h");
+  await api({action:"gap",id:g.id,answer:"skip"});eq(parts().length,0,"3: switched off → both parts removed");
+  await api({action:"gap",id:g.id,answer:"count"});eq(parts().map(r=>[r.payload.hours,!!r.payload.pick]),[[1,true]],"3: counted again → 1 h waits, once");
 }
 console.log(`gps day split: ${n} checks passed`);process.exit(0);
