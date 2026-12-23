@@ -42,4 +42,5 @@ echo "$out" | grep -q "GPS-7a ROLLBACK VERIFIED" || { echo "FAIL rollback_gps7a 
 $P -d $RB7 $V -f tests/sql/compat_prod_main.sql >/dev/null 2>&1 || { echo "FAIL compat after gps7a rollback"; exit 1; }
 echo "pass rollback_gps7a (self link revoked, nothing deleted, production-main compatibility)"
 $P -d postgres -c "drop database $RB7" >/dev/null
+tests/localdb/answer_gap.sh
 echo "ALL SQL TESTS PASSED"
