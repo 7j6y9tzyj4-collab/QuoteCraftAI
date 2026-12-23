@@ -41,4 +41,17 @@ const sunday=new Date(iso+"T12:00:00").getDay()===0;
   world();A.read.pdf={date:us,store:"Home Depot",total:20,orig_receipt_no:"H9999-11111",items:"x",job:"Chris"};const {row}=await mail({pdf});
   eq([row.status,row.payload.amount],["review",20],"doubtful → review, amount as printed");ok(/схоже на повернення/.test(row.reason),"warned");
 }
+{ // Floor & Decor hands over goods of a paid order: an e-receipt with the order number and no card
+  const fd={from:"no-reply@flooranddecor.com",subject:"Your e-Receipt is Enclosed"};
+  world();A.read.text={date:us,store:"Floor & Decor",total:132.89,receipt_no:"SB013297613922977",items:"Tile",job:"Chris"};const a=(await mail(fd)).row;
+  eq([a.status,a.sid],["skipped",null],"pickup of a paid order → never filed");ok(/не покупка/.test(a.reason),"and says why");eq(P.pushes.length,0,"no push");
+  world();A.read.text={date:us,store:"Floor & Decor",total:239.64,receipt_no:"1013605613967543",card_last4:"8295",items:"Tile",job:"Chris"};eq((await mail(fd)).row.status,"auto","a real purchase there is filed as before");
+}
+{ // the owner's cards are listed: a client's card is asked about, his own is filed as before
+  const buy=async(card,cards)=>{world();M.db.t.user_settings[0].company=cards?{cards}:null;A.read.text={date:us,store:"Home Depot",total:50,items:"Tile",job:"Chris",card_last4:card};return (await mail({})).row};
+  const c=await buy("3671","7416, 8295");eq([c.status,c.sid,c.suggest],["review",null,"chris"],"a card that is not his → asked");ok(/3671 не твоя/.test(c.reason)&&/не твоя/.test(P.pushes[0].body),"names the card");
+  eq((await buy("8295","7416, 8295")).status,"auto","his card → automatic");
+  eq((await buy("","7416, 8295")).status,"auto","no card read → automatic, as before");
+  eq((await buy("3671","")).status,"auto","no cards in the profile → as before");
+}
 console.log(`receipts-mail returns: ${n} checks passed`);process.exit(0);

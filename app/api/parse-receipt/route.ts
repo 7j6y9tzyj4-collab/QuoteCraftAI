@@ -1,4 +1,5 @@
 import {parseReceiptAI} from "@/lib/parseReceiptAI";
+import {fixReceiptYear} from "@/lib/receiptGuard";
 import {redact} from "@/lib/redact";
 import {aiGuard} from "@/lib/aiGuard";
 import {NextRequest,NextResponse} from "next/server";
@@ -20,7 +21,8 @@ export async function POST(request:NextRequest){
     }
     const strips=Math.max(0,Math.min(4,Math.floor(Number(body?.strips)||0)));
     const dbg=String(body?.dbg||"").replace(/[^\w:.,=|-]/g,"").slice(0,120);
-    return NextResponse.json(await parseReceiptAI(photo,strips,dbg));
+    const r=await parseReceiptAI(photo,strips,dbg);
+    return NextResponse.json({...r,...fixReceiptYear(r.date)});
   }catch(error){
     console.error(redact(error instanceof Error?error.message:error));
     return NextResponse.json({error:error instanceof Error?error.message:"Unknown server error"},{status:500});

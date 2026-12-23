@@ -4,6 +4,7 @@ import {answerGap} from "@/lib/gpsGaps";
 import {NextRequest,NextResponse} from "next/server";
 import {supabaseAdmin} from "@/lib/supabaseAdmin";
 import {loadLink} from "@/lib/workerView";
+import {fixReceiptYear} from "@/lib/receiptGuard";
 import {parseReceiptAI} from "@/lib/parseReceiptAI";
 import {sendPush,statementTitle} from "@/lib/push";
 import {aiGuard} from "@/lib/aiGuard";
@@ -159,7 +160,7 @@ export async function POST(req:NextRequest){
       const {data:cs}=await supabaseAdmin.from("user_settings").select("company").eq("user_id",link.user_id).maybeSingle();
       const card=String((r as any).card_last4||"").replace(/\D/g,"").slice(-4);
       const biz=cardList(String((cs as any)?.company?.cards||""));
-      const draft={id,date:r.date||isoToday(),store:r.store||"",items:r.items||"",amount:Number(r.total)||0,receiptNo:r.receipt_no||"",photoPath:path,confidence:r.confidence,card,codes:String((r as any).codes||"").slice(0,900)||undefined,full:String((r as any).all_items||"").slice(0,600)||undefined,
+      const draft={id,date:fixReceiptYear(r.date).date||isoToday(),store:r.store||"",items:r.items||"",amount:Number(r.total)||0,receiptNo:r.receipt_no||"",photoPath:path,confidence:r.confidence,card,codes:String((r as any).codes||"").slice(0,900)||undefined,full:String((r as any).all_items||"").slice(0,600)||undefined,
         paidBy:card&&biz.includes(card)?"biz":card?link.worker:""};
       // дублікати: у всіх проєктах власника + чеки, що вже чекають у вхідних
       let dup="";
