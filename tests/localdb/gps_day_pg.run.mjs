@@ -86,9 +86,9 @@ if(RPC)for(let i=0;i<4;i++){ // answer_gap() arrives while the division's transa
   const read=async()=>JSON.parse(await sql(`select statements from user_statements where user_id='${U}'`));
   const logged=async()=>(await read()).flatMap(s=>s.workLog||[]).reduce((a,w)=>a+w.hours,0);
   const wipe=()=>sql(`update user_statements set statements=(select jsonb_agg(e-'workLog') from jsonb_array_elements(statements) e) where user_id='${U}'`);
-  const app=async(saved)=>{let list=await read(),k=0;return IA.processInbox({
+  const app=async(saved,offline)=>{let list=await read(),k=0;return IA.processInbox({
     claim:async()=>{const rows=JSON.parse(await as(`select coalesce(json_agg(c),'[]') from claim_inbox(600) c where c.token='${T}'`));return {claimId:rows[0]?.claim_id??null,rows}},
-    current:()=>list,save:async x=>{await sql(`update user_statements set statements='${JSON.stringify(x).replace(/'/g,"''")}' where user_id='${U}'`);await saved?.();return true},cloud:read,
+    current:()=>list,save:async x=>{await sql(`update user_statements set statements='${JSON.stringify(x).replace(/'/g,"''")}' where user_id='${U}'`);await saved?.();return true},cloud:offline?async()=>null:read,
     finish:async(c,ids)=>JSON.parse(await as(`select to_json(finish_inbox('${c}','{${ids}}'))`)),release:async(c,ids)=>{await as(`select release_inbox('${c}','{${ids}}')`)},
     helpers:{newId:()=>"n"+(++k),today:()=>"12/21/2026",payer:()=>undefined,rateOf:()=>35}})};
   for(const via of RPC?["steps","answer_gap"]:["steps"])for(const divided of [false,true]){
@@ -98,6 +98,22 @@ if(RPC)for(let i=0;i<4;i++){ // answer_gap() arrives while the division's transa
     let s;const r=await app(async()=>{s=await skip()});
     eq([s,r.error??null,await logged(),await sql(`select answer from worker_gaps where id='${g}'`)],[false,null,2,"count"],`${name}: skip refused while the app holds the hours`);
     eq([await skip(),(await js(g,"skip","count")).ok],[true,true],`${name}: skip, then count`);await app();await app();eq(await logged(),2,`${name}: 2 h once, not twice`);
+  }
+  // review of fb71332: saved, then the connection is lost before finish; released at once or left to the 10-minute lease
+  for(const via of RPC?["steps","answer_gap"]:["steps"])for(const divided of [false,true])for(const expired of [false,true]){
+    await wipe();const {g,ids}=await gap();const name=`${via}, ${divided?"divided break":"one project"}, ${expired?"lease expired":"released"}`;
+    await split(ids,divided?{a:0.5,b:1.5}:{a:2});const r=await app(null,true);eq([r.error,await logged(),await total()],["could not verify",2,2],`${name}: saved, not marked`);
+    if(expired)await sql(`update worker_inbox set claimed_at=now()-interval '11 minutes',claim_id=gen_random_uuid() where token='${T}'`);
+    const skip=()=>via==="steps"?js(g,"count","skip").then(x=>x.ok):rpc(g,"count","skip").then(x=>x==="t");
+    eq([await skip(),await total()],[true,2],`${name}: the records are kept`);
+    eq((await js(g,"skip","count")).ok,true,`${name}: counted again`);const r1=await app();await app();eq([await logged(),r1.applied.length],[2,divided?2:1],`${name}: 2 h once`);
+  }
+  for(const via of RPC?["steps","answer_gap"]:["steps"]){ // one of two parts is in its project; then the projects cannot be read
+    await wipe();const {g,ids}=await gap();await split(ids,{a:0.5,b:1.5});await app(null,true);
+    await sql(`update user_statements set statements=(select jsonb_agg(case when e->>'id'='b' then e-'workLog' else e end) from jsonb_array_elements(statements) e) where user_id='${U}'`);
+    const skip=()=>via==="steps"?js(g,"count","skip").then(x=>x.ok):rpc(g,"count","skip").then(x=>x==="t",()=>false);
+    await sql(`alter table user_statements rename to user_statements_x`);eq([await skip(),await total(),await sql(`select answer from worker_gaps where id='${g}'`)],[false,2,"count"],`${via}: projects unreadable → nothing removed, answer unchanged`);
+    await sql(`alter table user_statements_x rename to user_statements`);eq([await skip(),await rows()],[true,[["a",0.5]]],`${via}: repeated → each part by itself`);
   }
   await wipe();
 }

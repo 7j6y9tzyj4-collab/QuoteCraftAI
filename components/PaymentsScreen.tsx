@@ -38,7 +38,7 @@ import JobsSchedule from "@/components/JobsSchedule";
 import WorkerLinks from "@/components/WorkerLinks";
 import ShopList from "@/components/ShopList";
 import {cardList} from "@/lib/company";
-import {processInbox,type InboxRow,type InboxResult} from "@/lib/inboxApply";
+import {processInbox,withoutUnsaved,type InboxRow,type InboxResult} from "@/lib/inboxApply";
 import FoldTitle from "@/components/FoldTitle";
 import {useFold} from "@/lib/useFold";
 import ProfitCard from "@/components/ProfitCard";
@@ -210,7 +210,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
  // ☁️ Зберігаємо в акаунт ТІЛЬКИ змінені проєкти (save_statements) — щоб телефон і комп'ютер не стирали зміни один одного
  function setBase(arr:Statement[]){const m=new Map<string,string>();for(const x of arr)m.set(x.id,JSON.stringify(x));baseRef.current=m}
  /** true — усі змінені проєкти збережені в акаунті (без помилок і без невирішених конфліктів) */
- async function saveCloud(next:Statement[]):Promise<boolean>{
+ async function saveCloud(next:Statement[],until=Infinity):Promise<boolean>{
    if(!user)return false;
    const base=baseRef.current;
    const changed=next.filter(x=>base.get(x.id)!==JSON.stringify(x));
@@ -237,6 +237,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
            }
          }
        }
+       if(Date.now()>until)return false;   // the claim on helper records is running out (the phone slept): not saved, taken again later
        const {data:res,error}=await supabase.rpc("save_statements_cas",{p_changed:todo,p_deleted:attempt===0?deleted:[]});
        if(error){setMsg("Не вдалося зберегти в акаунт: "+error.message);return false}
        const revs=(res?.revs||{}) as Record<string,number>;const conflicts=new Set<string>((res?.conflicts||[]) as string[]);
@@ -402,14 +403,15 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
    const {data:links}=await supabase.from("worker_links").select("token,rate").eq("user_id",user.id);
    const rateOf=(t:string)=>Number((links||[]).find((l:any)=>l.token===t)?.rate)||0;
    // без втрат: забрати (на 10 хв) → додати → зберегти в акаунт → перевірити → лише тоді позначити доданими
+   let until=0;
    const r=await processInbox({
-     claim:async()=>{const {data,error}=await supabase.rpc("claim_inbox",{p_lease_sec:600});if(error)throw error;
+     claim:async()=>{until=Date.now()+9*60e3;const {data,error}=await supabase.rpc("claim_inbox",{p_lease_sec:600});if(error)throw error;
        const rows=((data||[]) as (InboxRow&{claim_id:string})[]).sort((a,b)=>a.created_at.localeCompare(b.created_at));
        return {claimId:rows[0]?.claim_id??null,rows}},
      current:()=>listRef.current,
      save:async(next)=>{
        next=normalizeCrew(next).list;listRef.current=next;setList(next);try{localStorage.setItem(SK,JSON.stringify(next))}catch{}
-       return saveCloud(next);
+       return saveCloud(next,until);
      },
      cloud:async()=>{const {data,error}=await supabase.from("user_statements").select("statements").eq("user_id",user.id).maybeSingle();if(error)return null;return Array.isArray(data?.statements)?data!.statements as Statement[]:null},
      finish:async(claimId,ids)=>{const {data,error}=await supabase.rpc("finish_inbox",{p_claim:claimId,p_ids:ids});if(error)throw error;return (data||[]) as string[]},
@@ -418,6 +420,9 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
    }).catch(e=>({applied:[],returned:[],orphan:[],sum:{},error:e instanceof Error?e.message:"error"}) as InboxResult);
    if(r.applied.length)window.dispatchEvent(new Event("qc-inbox-applied"));
    if(r.error&&r.returned.length){
+     const inAccount=[...baseRef.current.values()].map(x=>JSON.parse(x) as Statement);
+     const back=withoutUnsaved(listRef.current,inAccount,r.returned);
+     if(back.some((s,i)=>s!==listRef.current[i])){listRef.current=back;setList(back);try{localStorage.setItem(SK,JSON.stringify(back))}catch{}}
      setMsg(`Записи помічників (${r.returned.length}) поки не збережено в акаунт — нічого не втрачено, спробую ще раз автоматично.`);
      if(!inboxRetry.current)inboxRetry.current=window.setTimeout(()=>{inboxRetry.current=0;void pullWorkerInbox()},60e3); // повтор через хвилину (немає інтернету / конфлікт)
      return;

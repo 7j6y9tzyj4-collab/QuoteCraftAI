@@ -24,6 +24,14 @@ const html=renderToStaticMarkup(React.createElement(SplitGroup,{g:{key:"k",worke
 ok(html.includes("Андрій · 12/22 · 10.5 год")&&html.includes("1st floor")&&html.includes("Bonus Bath")&&html.includes("Лишилось 10.5 год")&&/disabled=""[^>]*>Записати/.test(html),"card: cannot save until everything is divided");
 const pick=renderToStaticMarkup(React.createElement(GpsDayPick,{sibs:[{...all[0],gpsDays:[D.gpsDay()]},{...all[1],gpsDays:[D.gpsDay()]}],onDay(){}}));
 ok(pick.includes("ввечері ти їх розподілиш")&&pick.split('checked=""').length===3,"two marked");
+{ // a failed save: what was added on this device only is taken back, what is in the account stays
+  const {withoutUnsaved}=await import("../../lib/inboxApply.ts");
+  const acc=[{...all[0],workLog:[{id:"old",inbox:"i0",hours:1}]},{...all[1]}];
+  const mine=[{...all[0],workLog:[...acc[0].workLog,{id:"i1",inbox:"i1",hours:2},{id:"m",hours:3}]},{...all[1],receipts:[{id:"r",inbox:"i2",amount:5},{id:"q",amount:6}]}];
+  const b=withoutUnsaved(mine,acc,["i0","i1","i2"]);
+  eq([b[0].workLog.map(w=>w.id),b[1].receipts.map(r=>r.id)],[["old","m"],["q"]],"only unsaved inbox entries are taken back; own edits stay");
+  eq(withoutUnsaved(acc,acc,["i0"])[0]===acc[0],true,"nothing to take back → untouched");
+}
 console.log(`gps day pure: ${n} checks passed`);
 const root=fileURLToPath(new URL("../..",import.meta.url));
 process.stdout.write(execFileSync(process.execPath,["--import","tsx","tests/route/gps_day.run.mjs"],{cwd:root,env:{...process.env,TSX_TSCONFIG_PATH:"tests/route/tsconfig.json",NEXT_PUBLIC_SUPABASE_URL:"http://localhost",SUPABASE_SERVICE_ROLE_KEY:"test",NODE_NO_WARNINGS:"1"},encoding:"utf8"}));

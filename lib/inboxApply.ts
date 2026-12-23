@@ -55,6 +55,17 @@ export function applyRows(list:Statement[],rows:InboxRow[],h:ApplyHelpers){
   return {next,ready,orphan,sum};
 }
 
+/** Saving to the account failed: take back what was added on this device only. Otherwise it would reach the account later, with some
+ *  other save, even if the record has been cancelled meanwhile. `inAccount` — the last known state of the account: what is
+ *  already there stays. The record itself is still in the inbox and is added again next time under the same id. */
+export function withoutUnsaved(list:Statement[],inAccount:Statement[],ids:string[]):Statement[]{
+  const want=new Set(ids);
+  const has=new Set(inAccount.flatMap(s=>["hours","receipt","photo"].flatMap(k=>listOf(s,k).map(x=>x.inbox||""))));
+  const drop=(x:{inbox?:string})=>!!x.inbox&&want.has(x.inbox)&&!has.has(x.inbox);
+  return list.map(s=>["hours","receipt","photo"].some(k=>listOf(s,k).some(drop))
+    ?{...s,...(s.workLog?{workLog:s.workLog.filter(x=>!drop(x))}:{}),receipts:(s.receipts||[]).filter(x=>!drop(x)),...(s.photos?{photos:s.photos.filter(x=>!drop(x))}:{})} as Statement:s);
+}
+
 export type InboxDeps={
   claim:()=>Promise<{claimId:string|null;rows:InboxRow[]}>;   // резервування з унікальним claim_id (лише ще не додані записи)
   current:()=>Statement[];                                      // поточні проєкти на екрані

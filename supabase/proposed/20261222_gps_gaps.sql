@@ -30,7 +30,10 @@ begin
     if exists (select 1 from worker_inbox where kind = 'hours' and g.id::text in (payload->>'gap', payload->>'splitGap') and applied_at is null
                 and (claimed_at > now() - interval '10 minutes'
                      or payload ? 'splitBy' and (payload->>'splitAt')::timestamptz > now() - interval '10 minutes')) then raise exception 'break is in use'; end if;
-    delete from worker_inbox where kind = 'hours' and g.id::text in (payload->>'gap', payload->>'splitGap') and applied_at is null;
+    delete from worker_inbox where kind = 'hours' and g.id::text in (payload->>'gap', payload->>'splitGap') and applied_at is null
+       -- saved in a project but not marked yet (the app lost the connection before finish_inbox) → kept, by the unique inbox id
+       and not exists (select 1 from user_statements s, jsonb_array_elements(s.statements) e, jsonb_array_elements(coalesce(e->'workLog', '[]'::jsonb)) x
+                        where s.user_id = g.user_id and x->>'inbox' = worker_inbox.id::text);
   end if;
   return true;
 end $$;

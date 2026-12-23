@@ -3,7 +3,7 @@
 // Rounding of credited time is the existing one (a quarter hour, at least 0.25 h for a counted break) — not changed here.
 import {supabaseAdmin} from "@/lib/supabaseAdmin";
 import {decideFor} from "@/lib/gpsPick";
-import {casInbox,gapOf,leased,reserved,unreserved} from "@/lib/inboxCas";
+import {casInbox,gapOf,leased,reserved,storedInbox,unreserved} from "@/lib/inboxCas";
 
 export const REJOIN_MIN = 20;          // a break shorter than this is the same shift (unchanged rule)
 export const MAX_GAP_MIN = 6 * 60;     // a longer absence is not a break (unchanged rule)
@@ -94,7 +94,7 @@ export async function answerGap(o: { token: string; gapId: string; count: boolea
       // owner turns a counted break off: an entry not yet added to the project is removed; an added one stays (the owner fixes the hours)
       let applied = false;
       const open = mine.filter(e => { if (e.applied_at) applied = true; return !e.applied_at; });
-      if (open.length) await removeEntries(open);
+      if (open.length && await removeEntries(g.user_id, open)) applied = true;
       return { ok: true, gap: g, ...(applied ? { applied: true as const } : {}) };
     }
     const have = Math.round(mine.reduce((a, e) => a + (Number(e.payload?.hours) || 0), 0) * 100) / 100;   // divided between projects → the sum
@@ -125,21 +125,31 @@ export async function answerGap(o: { token: string; gapId: string; count: boolea
   }
 }
 /** Remove a break's entries, all or none, only in exactly the state that was read. The same reservation as in lib/gpsSplit.ts, so
- *  switching a break off and dividing it exclude each other: whoever reserves second stops. Throws → the answer is undone. */
-async function removeEntries(rows: Entry[]): Promise<void> {
+ *  switching a break off and dividing it exclude each other: whoever reserves second stops. An entry whose hours are already in a project (saved, but not marked because
+ *  the connection was lost) is kept, each part of a divided break by itself. Returns true when something was kept.
+ *  Throws (also when the projects cannot be read) → nothing is removed, the answer is undone and can be repeated. */
+async function removeEntries(userId: string, rows: Entry[]): Promise<boolean> {
   const me = crypto.randomUUID(), at = new Date().toISOString(); const mine: Entry[] = [];
   const mark = (e: Entry) => ({ ...unreserved(e.payload), splitBy: me, splitAt: at });
+  const free = async (list: Entry[]) => { for (const e of list) try { await casInbox({ ...e, payload: mark(e) }, { payload: unreserved(e.payload), claimed_at: null, claim_id: null }); } catch { /* expires by itself */ } };
   try {
     for (const e of rows) {
       // being divided or added to a project right now, or changed / claimed since it was read → nothing is removed, the owner repeats
       if (reserved(e.payload) || leased(e) || !(await casInbox(e, { payload: mark(e), claimed_at: at, claim_id: me }, { was: e.claim_id ?? null }))) throw new Error("changed meanwhile");
       mine.push(e);
     }
-    const { data, error } = await supabaseAdmin.from("worker_inbox").delete().in("id", rows.map(e => e.id)).is("applied_at", null).eq("payload->>splitBy", me).select("id");
-    if (error) throw error;
-    if ((data || []).length !== rows.length) throw new Error("reservation lost");
+    // under the reservation the app can no longer claim them: what is not in the projects now will not get there
+    const stored = await storedInbox(userId, rows.map(e => e.id));
+    const gone = rows.filter(e => !stored.has(e.id)), kept = rows.filter(e => stored.has(e.id));
+    if (gone.length) {
+      const { data, error } = await supabaseAdmin.from("worker_inbox").delete().in("id", gone.map(e => e.id)).is("applied_at", null).eq("payload->>splitBy", me).select("id");
+      if (error) throw error;
+      if ((data || []).length !== gone.length) throw new Error("reservation lost");
+    }
+    await free(kept);   // the app marks them as added next time (it finds them by the same id)
+    return kept.length > 0;
   } catch (err) {
-    for (const e of mine) try { await casInbox({ ...e, payload: mark(e) }, { payload: unreserved(e.payload), claimed_at: null, claim_id: null }); } catch { /* expires by itself */ }
+    await free(mine);
     throw err;
   }
 }

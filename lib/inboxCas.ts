@@ -22,5 +22,16 @@ export async function casInbox(row:{id:string;sid:string;payload:Payload},patch:
   if(error)throw error;
   return (data||[]).length===1;
 }
+/** Which of these records are already in the owner's projects, by the unique inbox id (any project: an entry may have been moved).
+ *  A record can be there without applied_at: the app saved, then lost the connection before finish. Throws when it cannot be read. */
+export async function storedInbox(userId:string,ids:string[]):Promise<Set<string>>{
+  const {data,error}=await supabaseAdmin.from("user_statements").select("statements").eq("user_id",userId).maybeSingle();
+  if(error)throw error;
+  const list=(data as {statements?:unknown}|null)?.statements??[];
+  if(!Array.isArray(list))throw new Error("statements unreadable");
+  const want=new Set(ids),out=new Set<string>();
+  for(const s of list as {workLog?:{inbox?:string}[]}[])for(const w of s?.workLog||[])if(w?.inbox&&want.has(w.inbox))out.add(w.inbox);
+  return out;
+}
 /** One break = one record with payload.gap (unique in the proposed index); the other parts of a divided break carry splitGap. */
 export const gapOf=(p:Payload):string=>String(p?.gap||p?.splitGap||"");

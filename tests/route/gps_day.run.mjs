@@ -195,9 +195,9 @@ const sum=()=>Object.values(logged()).reduce((a,b)=>a+b,0);
   const app=(hook={})=>{const cur=()=>M.db.t.user_statements[0].statements;const free=r=>!r.applied_at&&(!r.claimed_at||NOW-Date.parse(r.claimed_at)>=10*MIN);
     return IA.processInbox({
       claim:async()=>{const c="claim-"+(++e);const rows=inbox().filter(free);for(const r of rows){r.claimed_at=iso(NOW);r.claim_id=c}const copy=rows.map(r=>structuredClone(r));await hook.claimed?.();return {claimId:c,rows:copy}},
-      current:cur,save:async x=>{M.db.t.user_statements[0].statements=x;await hook.saved?.();return true},cloud:async()=>cur(),
+      current:cur,save:async x=>{M.db.t.user_statements[0].statements=hook.only?x.map(s=>({...s,workLog:(s.workLog||[]).filter(w=>hook.only(s.id,w))})):x;await hook.saved?.();return true},cloud:async()=>hook.offline?null:cur(),
       finish:async(c,ids)=>{const d=inbox().filter(r=>ids.includes(r.id)&&!r.applied_at&&r.claim_id===c&&IA.presentIn(cur(),r));for(const r of d){r.applied_at=iso(NOW);r.claimed_at=null;r.claim_id=null}return d.map(r=>r.id)},
-      release:async(c,ids)=>{for(const r of inbox())if(ids.includes(r.id)&&!r.applied_at&&r.claim_id===c){r.claimed_at=null;r.claim_id=null}},
+      release:async(c,ids)=>{if(hook.offline==="all")throw new Error("Failed to fetch");for(const r of inbox())if(ids.includes(r.id)&&!r.applied_at&&r.claim_id===c){r.claimed_at=null;r.claim_id=null}},
       helpers:{newId:()=>"n"+(++e),today:()=>"12/21/2026",payer:()=>undefined,rateOf:()=>35}})};
   const make=async divided=>{NOW=Date.parse("2026-12-22T00:30:00Z");world(divided?TWO:{"sid-first":[DAY]});await ev("enter",T8);await ev("exit",T8+2*H,600);await ev("enter",T8+3*H);await ev("exit",T8+6*H,600);
     const g=M.db.t.worker_gaps[0];g.id=g.id||"gap-1";await api({action:"gap",id:g.id,answer:"count"});const row=inbox().find(r=>r.payload.gap===g.id);M.db.t.worker_inbox=[row];
@@ -221,5 +221,30 @@ const sum=()=>Object.values(logged()).reduce((a,b)=>a+b,0);
   }
   { const {g,skip}=await make(true);eq([(await skip()).status,g.answer,inbox().length],[200,"skip",0],"5: nobody is adding → skip works as before");await app();eq(sum(),0,"5: 0 h"); }
   { const {g,skip}=await make(false);inbox()[0].claimed_at=iso(NOW-11*MIN);inbox()[0].claim_id="dead";eq([(await skip()).status,inbox().length],[200,0],"5: an expired lease (app closed) does not block for ever"); }
+  // ===== review of fb71332: saved in the account, then the connection is lost before finish =====
+  for(const [name,divided] of [["one project",false],["divided break",true]])for(const [how,offline] of [["released",true],["lease expired",'all']]){
+    const {g,skip,count}=await make(divided);const r0=await app({offline});
+    eq([r0.error,sum(),inbox().every(r=>!r.applied_at)],["could not verify",1,true],`6 ${name}, ${how}: 1 h is in the projects, the record is not marked`);
+    if(offline==="all"){eq((await skip()).status>=400,true,`6 ${name}: the lease is still alive → refused`);NOW+=11*MIN}
+    const s=await skip();eq([s.status,s.j.applied,inbox().length],[200,true,divided?2:1],`6 ${name}, ${how}: skip keeps the records and says the hours are in the project`);
+    eq(inbox().some(r=>r.claimed_at||r.payload.splitBy),false,`6 ${name}, ${how}: no reservation left`);
+    await count();const r1=await app();await app();eq([sum(),r1.applied.length,inbox().every(r=>r.applied_at)],[1,divided?2:1,true],`6 ${name}, ${how}: counted again → 1 h, not 2; the records are marked`);
+  }
+  { // each part by itself: only the first one had reached its project
+    const {g,skip,count}=await make(true);await app({offline:true,only:sid=>sid==="sid-first"});eq(sum(),0.25,"6 parts: only 0.25 h was saved");
+    const s=await skip();eq([s.j.applied,inbox().map(r=>[r.sid,r.payload.hours])],[true,[["sid-first",0.25]]],"6 parts: the saved part stays, the other is removed");
+    await count();const w=inbox().find(r=>r.payload.pick);eq(w.payload.hours,0.75,"6 parts: counted again → exactly the missing 0.75 h waits");
+    await api({action:"split",ids:[w.id],parts:[{sid:"sid-bonus",hours:0.75}]});await app();await app();eq([sum(),logged()["sid-first"],logged()["sid-bonus"]],[1,0.25,0.75],"6 parts: 1 h in all");
+  }
+  { // the owner moved the saved entry to another project: found by its unique id
+    const {g,skip}=await make(false);await app({offline:true});const L=M.db.t.user_statements[0].statements;const w=L.find(s=>s.id==="sid-first").workLog.pop();L.find(s=>s.id==="sid-master").workLog.push(w);
+    eq([(await skip()).j.applied,inbox().length],[true,1],"6: moved entry is found");
+  }
+  for(const divided of [false,true]){ // the projects cannot be read → nothing is removed, the same answer can be sent again
+    const {g,skip}=await make(divided);const before=JSON.stringify(inbox().map(r=>[r.id,r.payload]));
+    M.faults.select=t=>t==="user_statements";const s=await skip();M.faults.select=null;
+    eq([s.status>=400,g.answer,JSON.stringify(inbox().map(r=>[r.id,r.payload]))===before,inbox().some(r=>r.claimed_at)],[true,"count",true,false],"6: read failed → refused, records untouched and free");
+    eq([(await skip()).status,g.answer,inbox().length],[200,"skip",0],"6: … repeated → removed");
+  }
 }
 console.log(`gps day split: ${n} checks passed`);process.exit(0);
