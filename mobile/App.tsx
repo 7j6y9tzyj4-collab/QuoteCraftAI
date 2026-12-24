@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ComponentType } from "react";
-import { ActivityIndicator, AppState, Linking, Pressable, SafeAreaView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Alert, AppState, Linking, Pressable, SafeAreaView, Share, StyleSheet, Text, TextInput, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import * as WebBrowser from "expo-web-browser";
 import * as SecureStore from "expo-secure-store";
@@ -8,7 +8,7 @@ import { WebView as RNWebView, type WebViewProps } from "react-native-webview";
 // сайти, яким дозволено слати команди застосунку
 const TRUSTED_ORIGINS = ["https://quotecraftai-app.vercel.app", "https://quotemaister.com"];
 const WebView = RNWebView as unknown as ComponentType<WebViewProps & { ref?: unknown }>;
-import { BASE, clearOwnerGpsToken, clearToken, deviceId, getOwnerGpsToken, getToken, reportGeoStatus, setOwnerGpsToken, setToken, stopGeofences, syncGeofences, type GeoStatus } from "./geo";
+import { BASE, clearOwnerGpsToken, clearToken, deviceId, getOwnerGpsToken, getToken, gpsDiagnostics, reportGeoStatus, setOwnerGpsToken, setToken, stopGeofences, syncGeofences, type GeoStatus } from "./geo";
 import { docScanAvailable, scanDocument, scanRoom, scanSupported } from "./modules/qc-scan";
 import BeforeAfter from "./BeforeAfter";
 import { ownerOnSite, ownerSiteDone, ownerSignOut, refreshOwnerGps as ownerGpsRefresh, syncOwnerGeofences, type OwnerSite } from "./ownerGeo";
@@ -71,6 +71,12 @@ export default function App() {
     return () => sub.remove();
   }, []);
 
+  // дотик до нижнього рядка → звіт про доставку GPS-подій (часи й лічильники, без координат); надсилає лише сама людина
+  async function gpsReport() {
+    let text = "";
+    try { text = await gpsDiagnostics(); } catch (e) { text = `GPS: ${e instanceof Error ? e.message : String(e)}`; }
+    Alert.alert("GPS діагностика", text.split("\n")[0], [{ text: "Закрити", style: "cancel" }, { text: "Поділитися", onPress: () => { void Share.share({ message: text }).catch(() => {}); } }]);
+  }
   async function asOwner() { await SecureStore.setItemAsync(MODE_KEY, "owner"); setMode("owner"); }
   async function asWorker() {
     const t = tokenFrom(link);
@@ -208,7 +214,7 @@ export default function App() {
       onContentProcessDidTerminate={() => (web.current as unknown as { reload(): void } | null)?.reload()}
       onRenderProcessGone={() => (web.current as unknown as { reload(): void } | null)?.reload()}
       renderLoading={() => <View style={s.center}><ActivityIndicator /></View>} startInLoadingState />
-    <Pressable onLongPress={signOut} delayLongPress={1500} style={s.foot}><Text style={s.footT}>{mode === "worker" ? (geo === "on" ? "📍 Години рахуються автоматично" : "QuoteMaister") : "QuoteMaister"} · утримуй, щоб вийти з режиму</Text></Pressable>
+    <Pressable onPress={() => void gpsReport()} onLongPress={signOut} delayLongPress={1500} style={s.foot}><Text style={s.footT}>{mode === "worker" ? (geo === "on" ? "📍 Години рахуються автоматично" : "QuoteMaister") : "QuoteMaister"} · утримуй, щоб вийти з режиму</Text></Pressable>
   </SafeAreaView>;
 }
 

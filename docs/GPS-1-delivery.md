@@ -33,7 +33,7 @@ Refresh on app start, on every foreground, and after sign-in. Keep the last good
 | `at` | ISO time **of the wake** (= `firedAt`) — never the sending time | ✔ | — |
 | `firedAt` | ms since epoch, when iOS woke the app | ✔ | — |
 | `live` | boolean — a real crossing (false for the start-up state check / "already on site") | ✔ | — |
-| `appVersion` | `<app version>-gps1` (`[0-9A-Za-z.+-]`, ≤ 20) | ✔ | ✔ |
+| `appVersion` | `<app version>+<native build>-gps1` (`[0-9A-Za-z.+-]`, ≤ 20), e.g. `1.0.0+26-gps1` | ✔ | ✔ |
 | `dist` | metres to the site (integer) | `with_fix` only | ✔ |
 | `acc` | metres, horizontal accuracy | `with_fix` only | ✔ |
 | `fixAt` | ms since epoch, **when the position was measured** | `with_fix` only | ✔ |
@@ -88,3 +88,10 @@ If a shift of the new app contains a departure that was never confirmed by a pos
 
 ## 10. Server reconciliation
 The morning review job runs daily at 13:00 UTC and the evening job at 01:00 UTC (Vercel Hobby: daily jobs, within the hour). Both report unresolved events at least ten minutes old once. Only the evening job handles open shifts. Scheduling and push delivery are best effort.
+
+## 11. GPS-9: a departure without opening the app (phone only; no server, SQL or rule change)
+* **Background time** (`mobile/modules/qc-bg`): every geofence wake and second-measurement wake takes its **own** iOS background task before its first await and ends it once — `done`, `error`, or by iOS (`expired`). Ending one never shortens another. When iOS starts a terminated app for a zone event, a `launch` task covers the time until the JS code runs (≤ 20 s). A retry that becomes due within 20 s is sent while the task is held; attempts and backoff are unchanged. No continuous location tracking.
+* **After a process restart** `expo-location` asks iOS for the state of every zone, so all zones are reported at once. What the phone knows by itself (state lost or unreadable, changed project list, an earlier "left") **never** drops a departure. A "left" may be dropped only when all of these hold: it comes within 10 min of a zone or process start; the **server** answered an earlier departure of that same zone id with "no open shift" (`hours`, `closedForReview`, `orphanExit`, `no open shift here`, `sibling exit…`, `already closed`); no arrival there since; and a fresh, accurate position is more than 2 km (or 5 radii) from the site. Such an event is saved first and held for its position; without a usable one it is sent.
+* **One position per burst**: wakes within 3 s share one measurement (memory only); each zone gets its own distance. The second measurement after an arrival never uses it.
+* **Order** stays strict per person across all sites. Events of the same millisecond now get distinct places (step 0.001), so the second one cannot get between the first one and its position.
+* **Diagnostics** (`diag` table, 7 days, ≤ 400 rows): app build, wake, saved, first request started, started requests, position received, confirmed, why the line waited; how each background task ended is kept by the native side (`UserDefaults`, last 60). Started requests are counted before `fetch`, apart from `attempts`. No coordinates, distances or token. Read it on the phone: tap the bottom line of the app → "Поділитися".

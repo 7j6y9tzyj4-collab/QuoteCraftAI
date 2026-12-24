@@ -40,8 +40,9 @@ globalThis.fetch=async(url,init={})=>{
 };
 
 async function resetPhone(token=TOKEN_A){
+  await G.clearToken();   // sign-out: also forgets the shared position of the last burst
   SS.store.clear();SS.fail.get.clear();SS.fail.set.clear();
-  const d=await SQ.openDatabaseAsync("qc_geo_v1.db");try{await d.execAsync("DELETE FROM outbox; DELETE FROM kv; DELETE FROM dwell;")}catch{}
+  const d=await SQ.openDatabaseAsync("qc_geo_v1.db");try{await d.execAsync("DELETE FROM outbox; DELETE FROM kv; DELETE FROM dwell; DELETE FROM diag;")}catch{}
   if(token)SS.store.set("qc_worker_token",token);
   net.online=true;net.force=null;net.posts.length=0;LOC.loc.started=false;LOC.loc.byTask.clear();
 }
