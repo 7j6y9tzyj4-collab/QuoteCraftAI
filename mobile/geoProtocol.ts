@@ -280,6 +280,14 @@ export const DUP_ENTER_MS = 15 * 60_000;
 export const INITIAL_EXIT_MS = 10 * 60_000;
 /** The server's own answer that no shift of this zone is on. `at` = the wake time of the departure it answered. */
 export type ZoneClosed = { at: number };
+/** Do two zone ids share a project? The list of projects at one address can change (A → A,A2 → A): still the same place. */
+export function sameSite(a: string, b: string): boolean {
+  const x = new Set(zoneKey(a).split(",").filter(Boolean));
+  return zoneKey(b).split(",").some(s => x.has(s));
+}
+/** Has the person arrived at this place at or after `at` — under any zone id that shares a project with it? */
+export const arrivedSince = (last: Record<string, ZoneLast>, id: string, at: number): boolean =>
+  Object.entries(last).some(([k, z]) => z.event === "enter" && z.at >= at && sameSite(k, id));
 /** From this far a "left" of a zone is not somebody crossing its border now (border: 100–200 m; a late real one: < 1 km). */
 export const FAR_M = 2000;
 

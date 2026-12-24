@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import {shiftCovers,enterReviewSkip,ELSEWHERE_HOLD_MS} from "../../lib/geo-core/index.ts";
-import {appVersionOf,isFarNoise,parseConfig,provesClosed,zoneGate,zoneSig,zoneKey,DUP_ENTER_MS,INITIAL_EXIT_MS} from "../../mobile/geoProtocol.ts";
+import {appVersionOf,arrivedSince,sameSite,isFarNoise,parseConfig,provesClosed,zoneGate,zoneSig,zoneKey,DUP_ENTER_MS,INITIAL_EXIT_MS} from "../../mobile/geoProtocol.ts";
 let n=0;const eq=(a,b,m)=>{assert.deepEqual(a,b,m);n++};
 const T=Date.parse("2026-12-21T14:00:00Z"),H=3600e3,MIN=60e3,iso=t=>new Date(t).toISOString();
 
@@ -48,6 +48,8 @@ eq(zoneGate(undefined,"exit",T,T-2*MIN,C),"check_far","zones restarted, the serv
 eq(zoneGate({event:"exit",at:T-3*H},"exit",T,S0,C,T-INITIAL_EXIT_MS-MIN),"send","long after the start → sent at once");
 eq(zoneGate({event:"enter",at:T-H},"exit",T,S0,C,T-2000),"send","arrived there since → sent at once");
 eq(zoneGate({event:"enter",at:T-3*H},"enter",T,T-2*MIN),"dup_enter","inside since before the restart → the start-up 'arrived' is dropped");
+eq([["a","a,b"],["b,a","a"],["a,b","b,c"],["a","b"],["ab","a"],["",""]].map(([x,y])=>sameSite(x,y)),[true,true,true,false,false,false],"zones of one place share a project id");
+eq([arrivedSince({"a,b":{event:"enter",at:T}},"a",T-H),arrivedSince({"a,b":{event:"enter",at:T-2*H}},"a",T-H),arrivedSince({"a,b":{event:"exit",at:T}},"a",T-H),arrivedSince({c:{event:"enter",at:T}},"a",T-H)],[true,false,false,false],"arrived at the place since, under any of its zone ids");
 const cfg=parseConfig({mode:"shadow",delivery:"two_step",params:{freshSec:120,maxAccM:65}}),smp=(dist,acc=10,fixAt=T+3000)=>({dist,acc,fixAt});
 eq([smp(5000),smp(600),smp(941),smp(2005),smp(5000,200),smp(5000,10,T-H),null].map(x=>isFarNoise(x,T,T+4000,cfg,150)),[true,false,false,false,false,false,false],"noise only by a fresh, accurate position far away");
 eq([{ok:true,hours:2},{ok:true,closedForReview:true},{ok:true,orphanExit:true},{ok:true,ignored:"no open shift here"}].map(provesClosed),[true,true,true,true],"answers that prove no open shift");

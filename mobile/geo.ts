@@ -6,7 +6,7 @@ import * as Battery from "expo-battery";
 import NetInfo from "@react-native-community/netinfo";
 import Constants from "expo-constants";
 import {
-  appVersionOf, backoffMs, classify, dwellDue, isFarNoise, primaryCode, provesClosed, waitReason, eventBody, fixBody, legacyStatus, MAX_PRIMARY_WAITS, nextStep, noteFix, ownerKey, parseConfig, parseLegacy, parseRegions, zoneGate, zoneKey, zoneSig, type ZoneClosed, type ZoneLast,
+  appVersionOf, arrivedSince, backoffMs, classify, dwellDue, isFarNoise, primaryCode, provesClosed, sameSite, waitReason, eventBody, fixBody, legacyStatus, MAX_PRIMARY_WAITS, nextStep, noteFix, ownerKey, parseConfig, parseLegacy, parseRegions, zoneGate, zoneKey, zoneSig, type ZoneClosed, type ZoneLast,
   sampleFields, siteOf, stableLegacy, toSample, type Region, type Sample, type ServerConfig, SETTLE_MS,
 } from "./geoProtocol";
 import * as S from "./geoStore";
@@ -289,25 +289,31 @@ async function checkGate(who: string, id: string, event: "enter" | "exit", now: 
     const closed = await S.kvGet<Zones<ZoneClosed>>(who, "zoneClosed", {});
     const key = zoneKey(id);
     const started = Number((await SecureStore.getItemAsync(STARTED_KEY, OPTS)) || 0);
-    const g = zoneGate(last[key], event, now, started, closed[key], PROCESS_AT);
+    // an arrival cancels the server's "no shift here" for every zone id of this place (A,A2 also cancels A), and first:
+    // if a later write fails, the zone is simply not filtered
+    if (event === "enter") {
+      const stale = Object.keys(closed).filter(k => sameSite(k, id));
+      if (stale.length) { for (const k of stale) delete closed[k]; await S.kvSet(who, "zoneClosed", closed); }
+    }
+    const proof = closed[key] && !arrivedSince(last, id, closed[key].at) ? closed[key] : null;
+    const g = zoneGate(last[key], event, now, started, proof, PROCESS_AT);
     if (g === "dup_enter") {
       await S.updateHealth(who, h => ({ ...h, dupDropped: (h.dupDropped || 0) + 1 }));
       return "drop";
     }
-    // an arrival cancels the server's "no shift here" first: if the second write fails, the zone is simply not filtered
-    if (event === "enter" && closed[key]) { delete closed[key]; await S.kvSet(who, "zoneClosed", closed); }
     last[key] = { event, at: now };
     await S.kvSet(who, "zoneLast", last);
     return g === "check_far" ? "check_far" : "send";
   } catch { return "send"; /* state unreadable → send (the server decides) */ }
 }
-/** the server answered a departure: no shift of this zone is on. Not kept when the person has arrived there since. */
+/** the server answered a departure: no shift of this zone is on. Not kept when the person has arrived there since,
+ *  also under another list of projects — the answer may come late (the departure waited in the queue). */
 async function noteClosed(who: string, id: string, at: number) {
   try {
     await inGate(async () => {
       const key = zoneKey(id);
       const last = await S.kvGet<Zones<ZoneLast>>(who, "zoneLast", {});
-      if (!key || (last[key]?.event === "enter" && last[key].at >= at)) return;
+      if (!key || arrivedSince(last, id, at)) return;
       const closed = await S.kvGet<Zones<ZoneClosed>>(who, "zoneClosed", {});
       closed[key] = { at };
       await S.kvSet(who, "zoneClosed", closed);

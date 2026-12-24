@@ -161,6 +161,27 @@ for(const mode of [undefined,"off"]){
   await weekThenA();await restart(X-1000);net.posts.length=0;await burst(X,[["sid-B","exit"]],SITES.B,900);
   eq(events(),["sid-B:exit"],"5: 900 m from the site → sent, the server decides");
 }
+// ===== 5a. GPT: the address's project list goes A → A,A2 → A; an arrival under A,A2 cancels the server's old "closed" of A =====
+for(const [name,late,restarted,m] of [["online",false,false,3000],["the answer to the old departure comes after the arrival",true,false,3000],["process restarted too",false,true,3000],["control, 600 m",false,false,600]]){
+  server({});await resetPhone();
+  const lists={A:[...W.world.projects],AA2:[...W.world.projects,{sid:"sid-A2",client:"sid-A",project:"P2",address:"sid-A street, Westmont",days:[]}]};
+  const setZones=async(l,t)=>{W.world.projects=lists[l];W.world.link.projects=lists[l].map(p=>p.sid);clock.t=t;LOC.loc.next=async()=>null;await G.syncGeofences();return LOC.loc.regions.map(r=>r.identifier).find(x=>x.includes("sid-A"))};
+  const at=(t,ev,id,d)=>burst(t,[[id,ev]],SITES.A,d);
+  let z=await setZones("A",T0-H);eq(z,"sid-A",`5a ${name}: zone A`);
+  await at(T0,"enter",z,20);if(late)net.force=(_u,i)=>{if(i.method==="POST")throw new TypeError("Network request failed")};await at(T0+H,"exit",z,600);
+  const closed=async()=>Object.keys(await S.kvGet(WHO,"zoneClosed",{})).sort();
+  if(!late)eq(await closed(),["sid-A"],`5a ${name}: the server closed A`);
+  const T=T0+3*H;z=await setZones("AA2",T-MIN);ok(z.includes("sid-A2")&&z.includes("sid-A"),`5a ${name}: zone ${z}`);
+  await at(T,"enter",z,20);if(late){net.force=null;await rounds(T+31*MIN,2)}
+  eq([await closed(),shifts().at(-1)[1]],[[],null],`5a ${name}: the old answer is cancelled (or not kept), the new shift is open`);
+  const E=T+2*H;z=await setZones("A",E-2*MIN);eq(z,"sid-A",`5a ${name}: zone A again`);if(restarted)await restart(E-MIN);net.posts.length=0;
+  await at(E,"exit",z,m);await rounds(E+2*MIN,3);
+  eq([events(),shifts().at(-1).slice(1)],[["sid-A:exit"],[iso(E),2]],`5a ${name}: the departure is sent and closes the shift, 2 h`);
+}
+{
+  // an arrival elsewhere cancels nothing
+  await weekThenA();const c=Object.keys(await S.kvGet(WHO,"zoneClosed",{})).sort();eq(c,["sid-B","sid-C","sid-D"],"5a: B, C, D stay closed after the arrival at A");
+}
 // ===== 6. order: an exit and an arrival elsewhere reported in the same millisecond =====
 for(const online of [true,false]){
   server({});await resetPhone();await sync(T0-H);await wake(T0,"enter",SITES.A);net.posts.length=0;
