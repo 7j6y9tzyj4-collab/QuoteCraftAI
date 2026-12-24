@@ -40,8 +40,9 @@ globalThis.fetch=async(url,init={})=>{
 };
 
 async function resetPhone(token=TOKEN_A){
+  await G.clearToken();   // sign-out: also forgets the shared position of the last burst
   SS.store.clear();SS.fail.get.clear();SS.fail.set.clear();
-  const d=await SQ.openDatabaseAsync("qc_geo_v1.db");try{await d.execAsync("DELETE FROM outbox; DELETE FROM kv; DELETE FROM dwell;")}catch{}
+  const d=await SQ.openDatabaseAsync("qc_geo_v1.db");try{await d.execAsync("DELETE FROM outbox; DELETE FROM kv; DELETE FROM dwell; DELETE FROM diag;")}catch{}
   if(token)SS.store.set("qc_worker_token",token);
   net.online=true;net.force=null;net.posts.length=0;LOC.loc.started=false;LOC.loc.byTask.clear();
 }
@@ -125,7 +126,8 @@ for(const mode of [undefined,"off"]){
   await wake(t1+MIN,"exit",SITES.B,5000,5);await wake(t1+MIN,"exit",SITES.C,6000,5);   // start-up reports of far zones
   await wake(t1+2*MIN,"enter",SITES.A,20,5);                                            // start-up report of the zone he is in
   await flushAt(t1+5*MIN);
-  eq(net.posts.filter(p=>!p.supplement&&["sid-B","sid-C"].includes(p.id)).length,0,"N3: start-up 'left' from far zones never sent");
+  eq(net.posts.filter(p=>!p.supplement&&["sid-B","sid-C"].includes(p.id)).length,2,"N3: zones the server has said nothing about yet: 'left' reaches the server once each (GPS-9: an unknown state is no proof)");
+  eq(M.db.t.worker_shifts.map(s=>[s.sid,s.end_at??null]),[["sid-A",null]],"N3: …and the open shift of A is untouched");
   eq(net.posts.filter(p=>!p.supplement&&p.id==="sid-A"&&p.event==="enter").length,0,"N3: start-up 'arrived' of the zone he is already in not sent again");
   // after the start-up window a real departure is sent
   await wake(t1+60*MIN,"exit",SITES.A,600,5);for(let k=0;k<4;k++)await flushAt(t1+62*MIN+k*31*MIN);
@@ -155,12 +157,12 @@ for(const mode of [undefined,"off"]){
   W.world.projects.push({sid:"sid-D",client:"sid-D",project:"P",address:"sid-D street, Westmont",days:[]});W.world.link.projects.push("sid-D");
   clock.t=t1;LOC.loc.next=async()=>{throw new Error("no position")};await G.syncGeofences();   // no fix at the restart
   net.posts.length=0;
-  await wake(t1+MIN,"exit",SITES.B,5000,5);                  // start-up report of a far zone → dropped
-  await wake(t1+2*MIN,"exit",SITES.A,20,5);                  // start-up report of zone A → dropped once
+  await wake(t1+MIN,"exit",SITES.B,5000,5);                  // start-up report of a far zone
+  await wake(t1+2*MIN,"exit",SITES.A,20,5);                  // a false "left" of zone A, still on site
   await wake(t1+7*MIN,"exit",SITES.A,600,5);                 // the real departure → sent
   for(let k=0;k<6;k++)await flushAt(t1+9*MIN+k*31*MIN);
-  eq(net.posts.filter(p=>!p.supplement&&p.id==="sid-B").length,0,"N5: far zone start-up 'left' still dropped");
-  eq(exitsPosted(),1,"N5: the start-up report of zone A dropped once, the real one sent");
+  eq(net.posts.filter(p=>!p.supplement&&p.id==="sid-B").length,1,"N5: far zone with no known state → the server decides (GPS-9)");
+  eq(exitsPosted(),3,"N5: state lost → nothing is dropped; the server ignores the false one");
   eq(M.db.t.worker_shifts.map(s=>s.end_at!=null),[true],"N5: the later real departure closes the shift");
 }
 
@@ -182,7 +184,7 @@ for(const sec of [5,60,89,91]){
   for(let k=0;k<6;k++)await flushAt(t1+4*MIN+k*31*MIN);
   eq(firstPosts().filter(p=>p[0]==="sid-A"),[["sid-A","exit"]],`N6 (${sec} s): the real departure was posted`);
   eq(M.db.t.worker_shifts.map(s=>[s.sid,s.end_at]),[["sid-A",new RealDate(t1+sec*1000).toISOString()]],`N6 (${sec} s): the shift is closed at the departure`);
-  if(sec<90)eq(firstPosts().filter(p=>p[0]!=="sid-A"),[],`N6 (${sec} s): far zones' start-up reports never sent, also when repeated`);
+  ok(firstPosts().filter(p=>p[0]==="sid-B").length<=2&&firstPosts().filter(p=>p[0]==="sid-C").length===1,`N6 (${sec} s): far zones reach the server (the phone is < 2 km from B, so B is not filtered): `+JSON.stringify(firstPosts()));
 }
 {
   // all reports of the restart arrive AT ONCE (iOS): none of them may lose the state of zone A
@@ -190,7 +192,8 @@ for(const sec of [5,60,89,91]){
   clock.t=t1+3000;LOC.loc.next=async()=>posAt(SITES.A,20,5,t1+4000);
   const fire=(site,type)=>TM.tasks.get("qc-geofence")({data:{eventType:type,region:{identifier:site.sid}}});
   await Promise.all([fire(SITES.B,2),fire(SITES.A,1),fire(SITES.C,2),fire({sid:"sid-D"},2)]);
-  eq(firstPosts(),[],"N7: the whole start-up burst is dropped");
+  eq(firstPosts().filter(p=>p[0]==="sid-A"),[],"N7: the repeated arrival of zone A is dropped");
+  eq(M.db.t.worker_shifts.map(s=>[s.sid,s.end_at??null]),[["sid-A",null]],"N7: the far zones' reports change nothing");net.posts.length=0;
   await wake(t1+60e3,"exit",SITES.A,600,5);for(let k=0;k<6;k++)await flushAt(t1+4*MIN+k*31*MIN);
   eq([firstPosts(),M.db.t.worker_shifts.map(s=>s.end_at!=null)],[[["sid-A","exit"]],[true]],"N7: the departure 60 s after the restart closes the shift");
 }

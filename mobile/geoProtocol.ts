@@ -270,36 +270,69 @@ export function zoneSig(list: { identifier: string; latitude: number; longitude:
   return JSON.stringify(list.map(g => [zoneKey(g.identifier), Math.round(g.latitude * 1e5), Math.round(g.longitude * 1e5), g.radius])
     .sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : String(a[0]) > String(b[0]) ? 1 : 0)));
 }
-/** `startup`: not a crossing — the start-up "left" of a zone the phone knew nothing about (dropped, only remembered). */
 export type ZoneLast = { event: "enter" | "exit"; at: number; startup?: boolean };
 /** iOS reports every zone within this time after a (re)start, sometimes more than once. */
 export const SETTLE_MS = 90 * 1000;
 /** A second "arrived" at the same zone within this time with no "left" in between is the same arrival reported again. */
 export const DUP_ENTER_MS = 15 * 60_000;
-/** Right after the zones were (re)started iOS reports the state of EVERY zone. A "left" from a zone the phone knows nothing
- *  about in that window is that report, not a crossing (a real departure always follows an arrival). */
+/** After the zones were (re)started — by the app, or because iOS restarted the app's process (expo-location then asks iOS for
+ *  the state of EVERY zone again) — reports in this window may be a state check, not a crossing. */
 export const INITIAL_EXIT_MS = 10 * 60_000;
-export type ZoneGate = "send" | "dup_enter" | "dup_exit" | "initial_exit";
-/** Is this zone event a real change? Only the start-up burst is filtered on the phone:
+/** The server's own answer that no shift of this zone is on. `at` = the wake time of the departure it answered. */
+export type ZoneClosed = { at: number };
+/** Do two zone ids share a project? The list of projects at one address can change (A → A,A2 → A): still the same place. */
+export function sameSite(a: string, b: string): boolean {
+  const x = new Set(zoneKey(a).split(",").filter(Boolean));
+  return zoneKey(b).split(",").some(s => x.has(s));
+}
+/** Has the person arrived at this place at or after `at` — under any zone id that shares a project with it? */
+export const arrivedSince = (last: Record<string, ZoneLast>, id: string, at: number): boolean =>
+  Object.entries(last).some(([k, z]) => z.event === "enter" && z.at >= at && sameSite(k, id));
+/** From this far a "left" of a zone is not somebody crossing its border now (border: 100–200 m; a late real one: < 1 km). */
+export const FAR_M = 2000;
+
+export type ZoneGate = "send" | "dup_enter" | "check_far";
+/** Is this zone event a real change?
  *  - "arrived" again within minutes (or the start-up report of a zone it was already in) → dropped;
- *  - "left" right after a restart from a zone with no known state, or known as left since before the restart → dropped
- *    (start-up report). That report is remembered, so a later "left" of the same zone is sent.
- *  Any other "left" is ALWAYS sent: an earlier "left" may have been false (the phone was still on site) or unconfirmed
- *  (no position), and only the server knows that — the phone never treats a received "left" as a confirmed departure. */
-export function zoneGate(last: ZoneLast | undefined, event: "enter" | "exit", now: number, startedAt: number): ZoneGate {
+ *  - "left" is NEVER dropped for what the phone knows by itself: a lost or unreadable state, a changed list of projects at the
+ *    address, or an earlier "left" (it may have been false or unconfirmed) prove nothing;
+ *  - "check_far": in a start-up window, and the SERVER has answered that no shift of this zone is on, with no arrival since.
+ *    The event is saved and held for its first position; only a reliable one FAR away makes it noise (isFarNoise). */
+export function zoneGate(last: ZoneLast | undefined, event: "enter" | "exit", now: number, startedAt: number, closed?: ZoneClosed | null, processAt = 0): ZoneGate {
+  const within = (t: number) => now - t >= 0 && now - t < INITIAL_EXIT_MS;
   if (event === "enter") {
     if (last?.event !== "enter") return "send";
     const recent = now - last.at >= 0 && now - last.at < DUP_ENTER_MS;
     // inside since before the restart, and this is the start-up report of that same zone
-    const startup = last.at <= startedAt && now - startedAt >= 0 && now - startedAt < INITIAL_EXIT_MS;
-    return recent || startup ? "dup_enter" : "send";
+    return recent || (last.at <= startedAt && within(startedAt)) ? "dup_enter" : "send";
   }
-  const startup = now - startedAt >= 0 && now - startedAt < INITIAL_EXIT_MS;
-  if (!last && startup) return "initial_exit";
-  // the same start-up report again while the zones settle; after that a "left" of this zone is sent
-  if (last?.startup && startup && now - startedAt < SETTLE_MS) return "initial_exit";
-  // only the start-up report that repeats the state known BEFORE the restart (already outside) is dropped. A "left" after
-  // another "left" seen since the restart is a new crossing (the first one may have been false): it goes to the server.
-  if (last?.event === "exit" && last.at <= startedAt && startup) return "dup_exit";
-  return "send";
+  if (!closed || !(within(startedAt) || within(processAt))) return "send";
+  if (last?.event === "enter" && last.at >= closed.at) return "send";
+  return "check_far";
+}
+/** the held "left" is a state report of a far zone — only by a fresh, accurate position */
+export function isFarNoise(s: Sample | null, firedAt: number, now: number, cfg: ServerConfig, radius: number): boolean {
+  return usable(s, firedAt, now, cfg) && s.dist - s.acc > Math.max(FAR_M, radius * 5);
+}
+/** Does this answer to a departure prove that the server has no open shift of that zone? (Awaiting, inside the site, review,
+ *  test data, duplicates and day-old events prove nothing.) */
+export function provesClosed(body: unknown): boolean {
+  const b = body as { ok?: unknown; hours?: unknown; closedForReview?: unknown; orphanExit?: unknown; ignored?: unknown } | null;
+  if (!b || typeof b !== "object" || b.ok !== true) return false;
+  return typeof b.hours === "number" || b.closedForReview === true || b.orphanExit === true ||
+    b.ignored === "no open shift here" || b.ignored === "sibling exit of a closed shift" || b.ignored === "already closed";
+}
+
+// ---------- GPS-9: delivery diagnostics (times and counts only) ----------
+/** Why the line stands at this row. */
+export function waitReason(r: OutboxRow, now: number): string {
+  if (r.fixState === "acquiring" && (r.state === "sent" || r.hold)) return r.hold && r.state !== "sent" ? "event held for its position" : "earlier event: first position";
+  if (r.nextAt > now) return `backoff after ${r.note || "an error"}`.slice(0, 60);
+  return "waiting";
+}
+/** "<version>+<build>-gps1": the server accepts at most 20 characters of [0-9A-Za-z.+-] */
+export function appVersionOf(version: string, build: string): string {
+  const b = /^[0-9A-Za-z.]{1,8}$/.test(build) ? `+${build}` : "";
+  const v = `${version}${b}-gps1`;
+  return v.length <= 20 ? v : `${version}-gps1`;
 }

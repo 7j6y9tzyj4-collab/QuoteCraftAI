@@ -19,7 +19,10 @@ function db(): Promise<SQLite.SQLiteDatabase> {
       CREATE UNIQUE INDEX IF NOT EXISTS outbox_event ON outbox (who, eid) WHERE kind = 'event';
       CREATE INDEX IF NOT EXISTS outbox_who ON outbox (who, seq);
       CREATE TABLE IF NOT EXISTS kv (who TEXT NOT NULL, k TEXT NOT NULL, v TEXT NOT NULL, PRIMARY KEY (who, k));
-      CREATE TABLE IF NOT EXISTS dwell (who TEXT NOT NULL, eid TEXT NOT NULL, id TEXT NOT NULL, first_fix_at INTEGER, fired_at INTEGER NOT NULL, PRIMARY KEY (who, eid));`);
+      CREATE TABLE IF NOT EXISTS dwell (who TEXT NOT NULL, eid TEXT NOT NULL, id TEXT NOT NULL, first_fix_at INTEGER, fired_at INTEGER NOT NULL, PRIMARY KEY (who, eid));
+      CREATE TABLE IF NOT EXISTS diag (who TEXT NOT NULL, eid TEXT NOT NULL, event TEXT NOT NULL, zone TEXT NOT NULL, app TEXT NOT NULL, bg TEXT,
+        woke_at INTEGER NOT NULL, saved_at INTEGER, fix_at INTEGER, fix_got_at INTEGER, first_send_at INTEGER, sends INTEGER NOT NULL DEFAULT 0,
+        fix_send_at INTEGER, fix_sends INTEGER NOT NULL DEFAULT 0, acked_at INTEGER, fix_acked_at INTEGER, wait TEXT, wait_at INTEGER, outcome TEXT, PRIMARY KEY (who, eid));`);
     // a queue created by an earlier GPS-1 build has no `misses` column yet (S4) — add it, keep every row
     const cols = await d.getAllAsync<{ name: string }>("PRAGMA table_info(outbox)");
     if (!cols.some(c => c.name === "misses")) await d.execAsync("ALTER TABLE outbox ADD COLUMN misses INTEGER NOT NULL DEFAULT 0");
@@ -146,3 +149,33 @@ export async function health(who: string): Promise<Health> {
   return h && h.day === today() ? h : emptyHealth(today());   // a fresh report each day
 }
 export async function updateHealth(who: string, f: (h: Health) => Health) { try { await kvSet(who, "health", f(await health(who))); } catch { /* best effort */ } }
+
+/** a held state report that turned out to be noise: gone before it was ever sent */
+export async function dropHeld(who: string, eid: string): Promise<boolean> {
+  const d = await db();
+  const r = await d.runAsync("DELETE FROM outbox WHERE who = ? AND eid = ? AND kind = 'event' AND state = 'pending' AND hold = 1", who, eid);
+  return r.changes > 0;
+}
+
+// ---------- GPS-9: delivery diagnostics ----------
+// Times, counts and zone ids only — no coordinates, no distances. Apart from the queue: a failed diagnostic write never stops an
+// event, and `sends` (started requests) never touches the queue's `attempts` / backoff.
+export type Diag = { who: string; eid: string; event: string; zone: string; app: string; bg: string | null; woke_at: number; saved_at: number | null; fix_at: number | null; fix_got_at: number | null;
+  first_send_at: number | null; sends: number; fix_send_at: number | null; fix_sends: number; acked_at: number | null; fix_acked_at: number | null; wait: string | null; wait_at: number | null; outcome: string | null };
+const quiet = async (f: (d: SQLite.SQLiteDatabase) => Promise<unknown>) => { try { await f(await db()); } catch { /* best effort */ } };
+export const diagWake = (who: string, eid: string, o: { event: string; zone: string; app: string; bg: string | null; wokeAt: number; savedAt: number }) =>
+  quiet(d => d.runAsync("INSERT OR IGNORE INTO diag (who, eid, event, zone, app, bg, woke_at, saved_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", who, eid, o.event, o.zone, o.app, o.bg, o.wokeAt, o.savedAt));
+export const diagFix = (who: string, eid: string, fixAt: number | null, gotAt: number) =>
+  quiet(d => d.runAsync("UPDATE diag SET fix_at = ?, fix_got_at = ? WHERE who = ? AND eid = ?", fixAt, gotAt, who, eid));
+/** written BEFORE the request starts, so a request cut off by iOS is still counted */
+export const diagSend = (row: OutboxRow, at: number) => quiet(d => row.kind === "fix"
+  ? d.runAsync("UPDATE diag SET fix_sends = fix_sends + 1, fix_send_at = COALESCE(fix_send_at, ?) WHERE who = ? AND eid = ?", at, row.who, row.eid)
+  : d.runAsync("UPDATE diag SET sends = sends + 1, first_send_at = COALESCE(first_send_at, ?) WHERE who = ? AND eid = ?", at, row.who, row.eid));
+export const diagAck = (row: OutboxRow, at: number) => quiet(d =>
+  d.runAsync(`UPDATE diag SET ${row.kind === "fix" ? "fix_acked_at" : "acked_at"} = ? WHERE who = ? AND eid = ?`, at, row.who, row.eid));
+export const diagOutcome = (who: string, eid: string, outcome: string) => quiet(d => d.runAsync("UPDATE diag SET outcome = ? WHERE who = ? AND eid = ?", outcome, who, eid));
+/** everything of this person that is still in the queue waits for the same head of the line */
+export const diagWait = (who: string, reason: string, at: number) => quiet(d =>
+  d.runAsync("UPDATE diag SET wait = ?, wait_at = ? WHERE who = ? AND eid IN (SELECT eid FROM outbox WHERE who = ? AND state = 'pending')", reason, at, who, who));
+export const diagPrune = (now = Date.now()) => quiet(d => d.runAsync("DELETE FROM diag WHERE woke_at < ? OR rowid NOT IN (SELECT rowid FROM diag ORDER BY woke_at DESC LIMIT 400)", now - 7 * 864e5));
+export async function diagList(who: string): Promise<Diag[]> { try { const d = await db(); return await d.getAllAsync<Diag>("SELECT * FROM diag WHERE who = ? ORDER BY woke_at DESC", who); } catch { return []; } }

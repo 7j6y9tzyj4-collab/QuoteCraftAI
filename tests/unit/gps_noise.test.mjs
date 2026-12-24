@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import {shiftCovers,enterReviewSkip,ELSEWHERE_HOLD_MS} from "../../lib/geo-core/index.ts";
-import {zoneGate,zoneSig,zoneKey,DUP_ENTER_MS,INITIAL_EXIT_MS} from "../../mobile/geoProtocol.ts";
+import {appVersionOf,arrivedSince,sameSite,isFarNoise,parseConfig,provesClosed,zoneGate,zoneSig,zoneKey,DUP_ENTER_MS,INITIAL_EXIT_MS} from "../../mobile/geoProtocol.ts";
 let n=0;const eq=(a,b,m)=>{assert.deepEqual(a,b,m);n++};
 const T=Date.parse("2026-12-21T14:00:00Z"),H=3600e3,MIN=60e3,iso=t=>new Date(t).toISOString();
 
@@ -36,17 +36,25 @@ eq(zoneGate({event:"exit",at:T-H},"enter",T,S0),"send","back after leaving → s
 eq(zoneGate({event:"enter",at:T-H},"exit",T,S0),"send","leaving a zone he was in → sent");
 eq(zoneGate({event:"exit",at:T-H},"exit",T,S0),"send","a second 'left' later (the first may have been false / unconfirmed) → SENT");
 eq(zoneGate({event:"exit",at:T-3*MIN},"exit",T,S0),"send","even minutes later outside a start-up window → sent (the server decides)");
-eq(zoneGate({event:"exit",at:T-MIN},"exit",T,T-2*MIN),"send","a 'left' after another 'left' seen since the restart → sent (the first may have been false)");
-eq(zoneGate({event:"exit",at:T-2*MIN},"exit",T,T-2*MIN),"dup_exit","the remembered start-up report itself (at the restart) → a repeat at that instant dropped");
-eq(zoneGate({event:"exit",at:T-3*H},"exit",T,T-2*MIN),"dup_exit","already left before the restart → the start-up 'left' repeats it, dropped");
-eq(zoneGate({event:"exit",at:T-3*H},"exit",T+INITIAL_EXIT_MS,T-2*MIN),"send","after the start-up window → sent");
-eq(zoneGate({event:"enter",at:T-3*H},"exit",T,T-MIN),"send","60 s after a restart, he was in that zone → a real departure, sent");
-eq(zoneGate({event:"exit",at:T-50e3,startup:true},"exit",T,T-MIN),"initial_exit","the start-up report of an unknown zone repeated while the zones settle → dropped");
-eq(zoneGate({event:"exit",at:T-4*MIN,startup:true},"exit",T,T-5*MIN),"send","after the zones settled a 'left' of that zone is sent");
-eq(zoneGate(undefined,"exit",T,T-2*MIN),"initial_exit","just restarted, never in that zone → start-up report, dropped");
-eq(zoneGate(undefined,"exit",T,T-INITIAL_EXIT_MS-MIN),"send","no known state after the start-up window → sent (the server decides)");
+// GPS-9: what the phone knows by itself never drops a departure, also right after a restart
+for(const [name,last] of [["nothing (state lost)",undefined],["left before the restart",{event:"exit",at:T-3*H}],["left since the restart",{event:"exit",at:T-MIN}],["an old start-up mark",{event:"exit",at:T-50e3,startup:true}],["inside",{event:"enter",at:T-3*H}]]){
+  eq(zoneGate(last,"exit",T,T-2*MIN),"send",`zones restarted, known: ${name} → 'left' sent`);
+  eq(zoneGate(last,"exit",T,S0,null,T-2000),"send",`process restarted, known: ${name} → 'left' sent`);
+}
+// only the server's answer makes a start-up 'left' a candidate, and only until the next arrival
+const C={at:T-3*H};
+eq(zoneGate({event:"exit",at:T-3*H},"exit",T,S0,C,T-2000),"check_far","process restarted, the server closed the zone → held for its position");
+eq(zoneGate(undefined,"exit",T,T-2*MIN,C),"check_far","zones restarted, the server closed the zone → held for its position");
+eq(zoneGate({event:"exit",at:T-3*H},"exit",T,S0,C,T-INITIAL_EXIT_MS-MIN),"send","long after the start → sent at once");
+eq(zoneGate({event:"enter",at:T-H},"exit",T,S0,C,T-2000),"send","arrived there since → sent at once");
 eq(zoneGate({event:"enter",at:T-3*H},"enter",T,T-2*MIN),"dup_enter","inside since before the restart → the start-up 'arrived' is dropped");
-eq(zoneGate({event:"enter",at:T-3*H},"exit",T,T-2*MIN),"send","inside before the restart and leaving → sent");
+eq([["a","a,b"],["b,a","a"],["a,b","b,c"],["a","b"],["ab","a"],["",""]].map(([x,y])=>sameSite(x,y)),[true,true,true,false,false,false],"zones of one place share a project id");
+eq([arrivedSince({"a,b":{event:"enter",at:T}},"a",T-H),arrivedSince({"a,b":{event:"enter",at:T-2*H}},"a",T-H),arrivedSince({"a,b":{event:"exit",at:T}},"a",T-H),arrivedSince({c:{event:"enter",at:T}},"a",T-H)],[true,false,false,false],"arrived at the place since, under any of its zone ids");
+const cfg=parseConfig({mode:"shadow",delivery:"two_step",params:{freshSec:120,maxAccM:65}}),smp=(dist,acc=10,fixAt=T+3000)=>({dist,acc,fixAt});
+eq([smp(5000),smp(600),smp(941),smp(2005),smp(5000,200),smp(5000,10,T-H),null].map(x=>isFarNoise(x,T,T+4000,cfg,150)),[true,false,false,false,false,false,false],"noise only by a fresh, accurate position far away");
+eq([{ok:true,hours:2},{ok:true,closedForReview:true},{ok:true,orphanExit:true},{ok:true,ignored:"no open shift here"}].map(provesClosed),[true,true,true,true],"answers that prove no open shift");
+eq([{ok:true},{ok:true,awaiting:true},{ok:true,review:true},{ok:true,supplemented:true},{ok:true,shadow:true},{ok:true,ignored:"exit while the phone is inside the site zone"},{ok:true,ignored:"event older than the open shift"},{ok:true,ignored:"duplicate event"},{ok:true,ignored:"older than a day"},{ok:false,hours:2},null].map(provesClosed),Array(11).fill(false),"answers that prove nothing");
+eq([appVersionOf("1.0.0","26"),appVersionOf("1.0.0",""),appVersionOf("1.0.0","2(6)"),appVersionOf("10.20.30.40","12345")],["1.0.0+26-gps1","1.0.0-gps1","1.0.0-gps1","10.20.30.40-gps1"],"build number in the app version, never longer than the server accepts");
 console.log(`gps_noise pure: ${n} checks passed`);
 
 const root=fileURLToPath(new URL("../..",import.meta.url));

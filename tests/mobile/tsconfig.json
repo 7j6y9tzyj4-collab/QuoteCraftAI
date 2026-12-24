@@ -8,6 +8,7 @@
       "@/lib/geo": ["./tests/route/mocks/geo.ts"],
       "@/lib/push": ["./tests/route/mocks/push.ts"],
       "@/lib/rateLimit": ["./tests/route/mocks/rateLimit.ts"],
+      "expo": ["./tests/mobile/mocks/expo.ts"],
       "expo-sqlite": ["./tests/mobile/mocks/expo-sqlite.ts"],
       "expo-location": ["./tests/mobile/mocks/expo-location.ts"],
       "expo-task-manager": ["./tests/mobile/mocks/expo-task-manager.ts"],
