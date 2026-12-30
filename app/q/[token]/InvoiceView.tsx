@@ -58,7 +58,7 @@ export default function InvoiceView({d}:{d:InvoiceData}){
     <section className="invFin" aria-label="Invoice summary">
       <span className="invFinLabel">{t.balance<-0.005?"Credit":due.partial?"Due now":"Balance due"}</span>
       <b className="invFinBig">{money(t.balance<-0.005?Math.abs(t.balance):due.partial?due.now:Math.max(0,t.balance))}</b>
-      {due.partial&&<span className="invFinLabel">The rest is due when the work is finished (final invoice at the end)</span>}
+      {due.partial&&<span className="invFinLabel">{d.work?"The rest is due in stages as the work moves forward":"The rest is due when the work is finished (final invoice at the end)"}</span>}
       <div className="invFinGrid">
         <div><span className="invFinLabel">Total</span><b>{money(t.total)}</b></div>
         <div><span className="invFinLabel">Paid</span><b>{money(t.paid)}</b></div>

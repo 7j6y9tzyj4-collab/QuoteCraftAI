@@ -40,6 +40,8 @@ const base=()=>({id:"s",client:"C",project:"Bath",notes:"",updatedAt:"",matMode:
   eq(W.keepDone([{id:"n1",description:"remove existing toilet ",amount:60},{id:"n2",description:"New",amount:1}],x.labor).map(l=>l.done),[D,undefined],"a new estimate keeps ticks on the same lines");
   const inv=w=>renderToStaticMarkup(React.createElement(InvoiceView,{d:{company:"K",contact:"",client:"C",project:"Bath",date:"12/30/2026",labor:s.labor,receipts:s.receipts,payments:s.payments,totals:m0,zelle:"",notes:"",work:w}}));
   ok(inv(c).includes("Completed so far")&&inv(c).includes("$1,050.00")&&inv(c).includes("Waiting for your approval"),"client page: stages, work + materials, additional work");
+  const part=w=>renderToStaticMarkup(React.createElement(InvoiceView,{d:{company:"K",contact:"",client:"C",project:"Bath",date:"12/30/2026",labor:s.labor,receipts:s.receipts,payments:s.payments,totals:m0,zelle:"",notes:"",work:w,due:{now:100,partial:true}}}));
+  ok(part(c).includes("due in stages as the work moves forward")&&part(undefined).includes("due when the work is finished"),"payment sentence: by stages only where the finished work is shown");
   ok(!inv(undefined).includes("Completed so far"),"client page without the block is as before");
   const own=renderToStaticMarkup(React.createElement(WorkDone,{st:x,onPatch(){}}));ok(own.includes("$850.00")&&own.includes("56%"),"owner sees the sum and the share");
 }

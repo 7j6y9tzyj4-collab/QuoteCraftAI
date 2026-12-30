@@ -110,7 +110,7 @@ export default async function SharedQuotePage({params,searchParams}:{params:Prom
           {list.length>0&&<section className="invFin" aria-label="Summary">
             <span className="invFinLabel">{now<bal-0.005?"Due now":"Total balance"}</span>
             <b className="invFinBig">{money(now<bal-0.005?now:bal)}</b>
-            {now<bal-0.005&&<><span className="invFinLabel">The rest is due when the work is finished</span>
+            {now<bal-0.005&&<><span className="invFinLabel">{works.length>0?"The rest is due in stages as the work moves forward":"The rest is due when the work is finished"}</span>
               <div className="invFinGrid"><div><span className="invFinLabel">Total balance</span><b>{money(bal)}</b></div></div></>}
           </section>}
           {sp?.paid==="1"&&<div className="invOk">Thank you! Your payment was received. It may take a minute to show here (bank transfers take a few business days).</div>}
