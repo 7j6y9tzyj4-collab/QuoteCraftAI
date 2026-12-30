@@ -53,6 +53,8 @@ import MonthReceiptsButton from "@/components/MonthReceiptsButton";
 import StoreImport from "@/components/StoreImport";
 import type {SavedCalc} from "@/lib/calcTypes";
 import {useScheduleJobs,upcomingStart,shortDate} from "@/lib/scheduleStarts";
+import WorkDone,{doneSub} from "@/components/WorkDone";
+import {keepDone} from "@/lib/workDone";
 import {dueNowOf,recAmt,pendingDeposits,payerFor,isFresh,profitOf,normalizeCrew,jobRate,newStatement,statementTotals,OWN_ID,OWN_CATS,newOwnStatement,guessOwnCategory,crewSummary,statementStatus,onHold,STATUS_META,type StatusKey,type Statement,type Receipt,type Payment,type StatementLine} from "@/lib/statement";
 import {merge3} from "@/lib/merge3";
 import {buildStatementPdf,statementFileName,buildReceiptsPdf,receiptsFileName,type ReceiptPhoto} from "@/lib/statementPdf";
@@ -486,7 +488,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
    const same=listRef.current.find(s=>!s.own&&(incoming.quoteToken&&s.quoteToken===incoming.quoteToken)||
      (incoming.client.trim()&&s.client.trim().toLowerCase()===incoming.client.trim().toLowerCase()&&s.project.trim().toLowerCase()===incoming.project.trim().toLowerCase()));
    if(same&&await qmConfirm(`Розрахунок «${same.client||"без імені"}» вже є. Замінити в ньому роботу на цей естімейт? Чеки й оплати залишаться.`)){
-     persist(listRef.current.map(s=>s.id===same.id?{...s,labor:[...incoming.labor,...s.labor.filter(l=>(s.changes||[]).some(c=>c.laborLineId===l.id))],quoteToken:incoming.quoteToken||s.quoteToken,calcId:incoming.calcId||s.calcId,matFee:incoming.matFee??s.matFee,updatedAt:new Date().toISOString()}:s));
+     persist(listRef.current.map(s=>s.id===same.id?{...s,labor:[...keepDone(incoming.labor,s.labor),...s.labor.filter(l=>(s.changes||[]).some(c=>c.laborLineId===l.id))],quoteToken:incoming.quoteToken||s.quoteToken,calcId:incoming.calcId||s.calcId,matFee:incoming.matFee??s.matFee,updatedAt:new Date().toISOString()}:s));
      setOpenId(same.id);setMsg("Роботу оновлено з естімейту.");
    }else{
      persist([incoming,...listRef.current]);setOpenId(incoming.id);setMsg("Створено з естімейту. Додавай чеки й оплати.");
@@ -1362,7 +1364,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
        </div>
        <div className="qm2-caption">Робота</div>
        <div className="qm2-list">
-         <Row onClick={()=>setPtab("work")} icon={<ListTodo size={18}/>} iconBg="#007AFF" title="Перелік робіт" sub={`${cur.labor.length} рядк.`} end={money(t.laborLines)}/>
+         <Row onClick={()=>setPtab("work")} icon={<ListTodo size={18}/>} iconBg="#007AFF" title="Перелік робіт" sub={doneSub(cur)||`${cur.labor.length} рядк.`} end={money(t.laborLines)}/>
          {hb&&<Row onClick={()=>setPtab("hours")} icon={<Clock size={18}/>} iconBg="#FF9500" title="Бюджет годин" sub={`${hb.used} з ${hb.plan} год`} end={hb.level==="ok"?`${hb.pct}%`:<Badge tone={hb.level==="over"?"red":"orange"}>{hb.pct}%</Badge>}/>}
          {!cur.own&&<Row onClick={()=>setPtab("dec")} icon={<CheckSquare size={18}/>} iconBg="#5856D6" title="Рішення клієнта" end={nDec||undefined}/>}
          <Row onClick={()=>setPtab("photo")} icon={<ImageIcon size={18}/>} iconBg="#32ADE6" title="Фото проєкту" end={nu("photo")??((cur.photos||[]).length||undefined)}/>
@@ -1399,6 +1401,8 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
     <div className="qmh"><div className="qm2-list"><Row onClick={remove} icon={<Trash2 size={18}/>} iconBg="#FF3B30" title={<span style={{color:"var(--red-text)"}}>Видалити проєкт</span>} chevron={false}/></div></div></>}
    {apple&&ptab==="docs"&&<div className="qmh">{docsAppleEl}</div>}
    {apple&&ptab==="work"&&<div className="qmh">
+     {!cur.own&&<WorkDone st={cur} onPatch={update}/>}
+     {!cur.own&&<div className="qm2-caption">Рядки і ціни</div>}
      <div className="qm2-list">
        {cur.labor.length===0&&<div className="qm2-row noicon"><span className="qm2-row-sub">Робіт ще немає.</span></div>}
        {cur.labor.map((l:StatementLine)=>{const co=(cur.changes||[]).find(c=>c.status==="accepted"&&c.laborLineId===l.id);const on=openWork===l.id&&!co;return <div key={l.id} className="qmPay">
@@ -1436,6 +1440,7 @@ export default function PaymentsScreen({user,calcs=[],clients:clientBook=[],onAd
    </>})()}
    {sub("profit")&&<ProfitCard st={cur}/>}
 
+   {!apple&&!cur.own&&<section className="panel qmh"><WorkDone st={cur} onPatch={update}/></section>}
    {!apple&&<section className="panel">
      <div className="head"><FoldTitle open={fWork||apple} onToggle={tWork} title="Робота" summary={`${cur.labor.length} рядк. · ${money(t.laborLines)}`}/><button className="add" onClick={()=>{setWork(true);update({labor:[...cur.labor,{id:uid(),description:"",amount:0}]})}}>＋ Рядок</button></div>
      {(fWork||apple)&&<>

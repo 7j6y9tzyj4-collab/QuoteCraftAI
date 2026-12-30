@@ -10,6 +10,7 @@ import OptionsAccept from "./OptionsAccept";
 import InvoiceView,{type InvoiceData,CARD_NOTE} from "./InvoiceView";
 import SignoffView from "./SignoffView";
 import {shopList} from "@/lib/shop";
+import {clientDone} from "@/lib/workDone";
 import {statementTotals,dueNowOf,type Statement} from "@/lib/statement";
 import {stripeOn} from "@/lib/stripe";
 import CopyText from "./CopyText";
@@ -76,7 +77,7 @@ export default async function SharedQuotePage({params,searchParams}:{params:Prom
       pending:(st.changes||[]).filter(c=>c.status==="sent"||c.status==="viewed").map(c=>({no:c.no,title:c.title,total:c.lines.reduce((a,x)=>a+(Number(x.amount)||0),0),lines:c.lines.filter(x=>Number(x.amount)).map(x=>({description:x.description,amount:Number(x.amount)||0}))})),
       receipts:[...st.receipts].filter(r=>Number(r.amount)&&r.kind!=="deposit").map(r=>({date:r.date,store:r.store,items:r.items,amount:Number(r.amount)||0,photo:r.photoPath?signed.get(r.photoPath):undefined})),
       payments:st.payments.map(p=>({date:p.date,amount:Number(p.amount)||0,method:p.method})),totals:t,zelle:settings?.zelle||"",notes:st.notes||"",logo,
-      due:dueNowOf(st,t),payToken:stripeOn()&&!st.noCard?token:undefined,noCard:!!st.noCard,paid:sp?.paid==="1"};
+      work:clientDone(st,t.receipts),due:dueNowOf(st,t),payToken:stripeOn()&&!st.noCard?token:undefined,noCard:!!st.noCard,paid:sp?.paid==="1"};
     return <main className="shared"><ViewPing token={token}/><div className="invPage"><InvoiceView d={d}/></div></main>;
   }
   if((data.data as any)?.kind==="client"){
@@ -92,6 +93,8 @@ export default async function SharedQuotePage({params,searchParams}:{params:Prom
     // card payment is offered only when the owner has not switched it off for any of the open projects
     const noCard=list.some(x=>x.s.noCard&&x.t.balance>0.005);const card=stripeOn()&&!noCard;
     const active=list.filter(x=>x.t.balance>0.005);const done=list.filter(x=>x.t.balance<=0.005);
+    // finished work of the open projects the owner shows; information only, the amounts to pay come from `due` / `t`
+    const works=active.flatMap(x=>{const w=clientDone(x.s,x.t.receipts);return w?[{x,w}]:[]});const workMat=works.reduce((a,{w})=>a+(w.materials||0),0);
     const row=(x:typeof list[number],i:number,tok:string)=><a key={i} href={`/q/${tok}`} className="invRow invPlain invLink">
       <span className="invRowMain"><b>{x.s.project||"Project"}</b><small>Total {money(x.t.total)} · Paid {money(x.t.paid)}</small></span>
       <span className="invNum">{x.t.balance>0.005?<>{money(x.due.now)}<small>{x.due.partial?`due now · balance ${money(x.t.balance)}`:"balance due"}</small></>:<span style={{color:"#1B7A34"}}>Paid</span>}</span><svg className="invChev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="m9 18 6-6-6-6"/></svg>
@@ -107,13 +110,18 @@ export default async function SharedQuotePage({params,searchParams}:{params:Prom
           {list.length>0&&<section className="invFin" aria-label="Summary">
             <span className="invFinLabel">{now<bal-0.005?"Due now":"Total balance"}</span>
             <b className="invFinBig">{money(now<bal-0.005?now:bal)}</b>
-            {now<bal-0.005&&<><span className="invFinLabel">The rest is due when the work is finished</span>
+            {now<bal-0.005&&<><span className="invFinLabel">{works.length>0?"The rest is due in stages as the work moves forward":"The rest is due when the work is finished"}</span>
               <div className="invFinGrid"><div><span className="invFinLabel">Total balance</span><b>{money(bal)}</b></div></div></>}
           </section>}
           {sp?.paid==="1"&&<div className="invOk">Thank you! Your payment was received. It may take a minute to show here (bank transfers take a few business days).</div>}
           {waiting.length>0&&<><h3 className="invCaption">Waiting for your approval</h3><section className="invCard">
             {waiting.map((r:any)=><a key={r.token} href={`/q/${r.token}`} className="invRow invPlain invLink">
               <span className="invRowMain"><b>{r.data?.kind==="change"?`Change order #${r.data.no}${r.data.title?` — ${r.data.title}`:""}`:r.data?.kind==="signoff"?`Work completion — ${r.data.project||""}`:`Estimate — ${r.data?.project||""}`}</b><small style={{color:"#C93400"}}>Review and approve</small></span><svg className="invChev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="m9 18 6-6-6-6"/></svg></a>)}
+          </section></>}
+          {works.length>0&&<><h3 className="invCaption">Completed so far</h3><section className="invCard">
+            {works.map(({x,w})=><div key={x.s.id} className="invRow invPlain"><span className="invRowMain"><b>{x.s.project||"Project"}</b><small>{w.pct}% of the agreed work{w.waitingTotal>0?` · plus ${money(w.waitingTotal)} of additional work waiting for your approval`:""}</small></span><span className="invNum">{money(w.done)}</span></div>)}
+            {workMat>0&&<div className="invRow invPlain"><span className="invRowMain"><b>Materials purchased</b><small>by store receipts</small></span><span className="invNum">{money(workMat)}</span></div>}
+            <div className="invRow invPlain"><span className="invRowMain"><b>{workMat>0?"Work and materials to date":"Completed work"}</b><small>Paid so far {money(works.reduce((a,{x})=>a+x.t.paid,0))}</small></span><span className="invNum"><b>{money(works.reduce((a,{w})=>a+w.done,0)+workMat)}</b></span></div>
           </section></>}
           {active.length>0&&<><h3 className="invCaption">Open invoices</h3><section className="invCard">{active.map((x,i)=>row(x,i,toks[list.indexOf(x)]))}</section></>}
           {now>0.005&&(card||zelle)&&<><h3 className="invCaption">How to pay {money(now)}</h3>

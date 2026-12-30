@@ -1,6 +1,6 @@
 // Change order (доплата): додаткова робота після прийнятого естімейту.
 // Клієнт погоджує за посиланням /q/<token> (та сама таблиця shared_quotes) → сума йде в «Роботу» розрахунку.
-export type ChangeLine={id:string;description:string;amount:number};
+export type ChangeLine={id:string;description:string;amount:number;/** finished (ISO), see lib/workDone */done?:string};
 export type ChangeOrder={
   id:string;no:number;title:string;lines:ChangeLine[];notes?:string;
   token?:string;
