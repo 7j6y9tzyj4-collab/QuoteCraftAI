@@ -1,6 +1,6 @@
 import {normDate} from "./receiptBatch";
 // Розрахунок з клієнтом: робота + матеріали за чеками − оплати = залишок.
-export type StatementLine={id:string;description:string;amount:number};
+export type StatementLine={id:string;description:string;amount:number;/** the owner ticked this work as finished (ISO); display only, see lib/workDone */done?:string};
 /** `path` — the full image, `thumb` — a small copy for the list (storage bucket "receipts", the owner's folder) */
 export type ProjectCover={path:string;thumb?:string;kind:"photo"|"render";at:string;/** the work photo it was made from (kind photo) */photoId?:string};
 export type Receipt={id:string;/** id запису помічника (worker_inbox), з якого чек прийшов — ключ ідемпотентності */inbox?:string;date:string;store:string;items:string;amount:number;
@@ -99,6 +99,7 @@ export type Statement={
   hoursPlan?:number;
   /** when the owner set hoursPlan (ISO) — a plan counts as a plan only if it existed before the work */
   hoursPlanAt?:string;
+  /** the client sees the finished work (stages and sums) on his page; off until the owner turns it on */ doneShown?:boolean;
   /** «Сплатити зараз»: скільки просимо зараз (amount); base — скільки вже було оплачено в момент запиту (наступні оплати зменшують цю суму) */
   dueNow?:{amount:number;base:number;at?:string};
 };
