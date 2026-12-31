@@ -15,6 +15,8 @@ for t in p0_cas_and_shift p1_stripe_links tenant_isolation compat_prod_main roun
   out=$($P -d $DB $V -f tests/sql/$t.sql 2>&1) || { echo "FAIL $t"; echo "$out" | tail -5; exit 1; }
   echo "pass $t"
 done
+# Mac + iPhone: the helper payout from Home on the real save_statements_cas, parallel connections (needs node_modules; skipped without them)
+if [ -x node_modules/.bin/tsx ]; then QM_TEST_DB=$DB node_modules/.bin/tsx tests/localdb/payout_two_devices.run.mjs; else echo "skip payout_two_devices (no node_modules)"; fi
 # rollback 5–7 → round 4: fresh DB at round 4, apply 5–7, roll back (script self-verifies against production md5), then old production code still works
 RB=${DB}_rollback
 $P -d postgres -c "drop database if exists $RB" -c "create database $RB" >/dev/null 2>&1

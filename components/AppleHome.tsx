@@ -2,7 +2,7 @@
 import {freshRows} from "@/components/HelperFresh";
 import {Row} from "@/components/qm2/ui";
 import FindPurchase from "@/components/FindPurchase";
-import {useEffect,useMemo,useState} from "react";
+import {useEffect,useMemo,useRef,useState} from "react";
 import type {User} from "@supabase/supabase-js";
 import {supabase} from "@/lib/supabase";
 import {statementTotals,statementStatus,OWN_ID,type Statement} from "@/lib/statement";
@@ -12,6 +12,7 @@ import {scheduleStatus} from "@/components/PaymentSchedule";
 import {ownerFirst,companyName,cardList} from "@/lib/company";
 import {findClient,type Client} from "@/lib/clients";
 import CrewOwed,{crewOwedAll} from "@/components/CrewOwed";
+import {deviceStore,recordPayout,type PayPart,type PayoutDb,type PayoutStore} from "@/lib/payoutSave";
 import {Bell,CircleUserRound,Plus,Receipt,Clock,DollarSign,CalendarPlus,Navigation,Phone,MessageCircle,ChevronRight,UserRoundCheck,FileClock,BellRing,AlertTriangle,Wallet,HardHat,TrendingUp,FilePen,Camera} from "lucide-react";
 
 // 🍏 Home (Apple style v2): finance card, one primary button, 4 quick tiles, today, needs attention, projects.
@@ -19,6 +20,13 @@ const money=(n:number)=>new Intl.NumberFormat("en-US",{style:"currency",currency
 type Job={client?:string;title?:string;start?:string;days?:number;sid?:string;address?:string;sat?:boolean;auto?:boolean;time?:string;worker?:string;depAmount?:number;depDue?:string;depGot?:boolean};
 type PTab="over"|"rec"|"pay"|"crew"|"photo";
 const Chevron=()=><svg width="8" height="14" viewBox="0 0 8 14" fill="none" aria-hidden><path d="M1 1l6 6-6 6" stroke="#c7c7cc" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>;
+
+/** the account's projects: a fresh read and the compare-and-swap save */
+const payoutDb=(userId:string):PayoutDb=>({
+  async read(){try{const {data,error}=await supabase.from("user_statements").select("statements").eq("user_id",userId).maybeSingle();return !error&&Array.isArray(data?.statements)?data.statements as Statement[]:null}catch{return null}},
+  async cas(changed){try{const {data,error}=await supabase.rpc("save_statements_cas",{p_changed:changed,p_deleted:[]});
+    return error?{error:error.message}:data&&typeof data==="object"?{conflicts:(data.conflicts||[]) as string[],revs:(data.revs||{}) as Record<string,number>}:{error:"no answer"}}catch(e){return {error:e instanceof Error?e.message:"no answer"}}},
+});
 
 export default function AppleHome({user,statements,clients=[],draftLabel,inbox,onNew,onContinue,onOpenProject,onGo,onMore,onSiteSlot,topExtra,awaitingSlot,dueSlot,onStatements}:{
   onMore?:()=>void;/** «?» help and the new-version button */topExtra?:React.ReactNode;/** «На об'єкті» (OnSiteCard) — під фінансовою карткою, як у демо */onSiteSlot?:React.ReactNode;
@@ -72,16 +80,20 @@ export default function AppleHome({user,statements,clients=[],draftLabel,inbox,o
   const [open,setOpen]=useState<""|"owed"|"recv"|"earn"|"help"|"await"|"due">("");
   const free=useMemo(()=>nextFreeDay(jobs as any),[jobs]);
   const deposits=(jobs||[]).filter(j=>(j.depAmount||0)>0&&!j.depGot).sort((a,b)=>String(a.depDue||"9").localeCompare(String(b.depDue||"9")));
-  // 💵 одна виплата помічнику → сама розкидається по проєктах і зберігається в акаунт
-  async function payHelper(parts:{sid:string;workerId:string;amount:number;method?:string}[]){
-    const dt=new Date().toLocaleDateString("en-US",{month:"2-digit",day:"2-digit",year:"numeric"});const now=new Date().toISOString();
-    const changed:Statement[]=[];
-    const next=statements.map(s=>{const ps=parts.filter(p=>p.sid===s.id&&p.amount>0);if(!ps.length)return s;const n={...s,payouts:[...(s.payouts||[]),...ps.map(p=>({id:crypto.randomUUID(),date:dt,workerId:p.workerId,amount:p.amount,...(p.method?{method:p.method}:{})}))],updatedAt:now};changed.push(n);return n});
-    if(!changed.length)return "Немає куди записати виплату.";
-    const {error}=await supabase.rpc("save_statements",{p_changed:changed,p_deleted:[]});
-    if(error)return "Не вдалося зберегти: "+error.message;
-    try{localStorage.setItem("qc_statements",JSON.stringify(next))}catch{}
-    onStatements?.(next);
+  // 💵 одна виплата помічнику → сама розкидається по проєктах; запис поверх свіжої версії і рівно один раз (lib/payoutSave.ts)
+  const paying=useRef(false);const payStore=useRef<{uid:string;store:PayoutStore}|null>(null);
+  async function payHelper(parts:PayPart[],helper:string,amount:number,op:string){
+    if(!user)return "Увійди в акаунт.";
+    if(paying.current)return "Попередня виплата ще записується.";
+    paying.current=true;
+    try{
+      let ls:Storage|null=null;try{ls=window.localStorage}catch{}
+      if(payStore.current?.uid!==user.id)payStore.current={uid:user.id,store:deviceStore(user.id,ls)};
+      const r=await recordPayout({db:payoutDb(user.id),store:payStore.current.store,screen:statements,attempt:{op,helper,amount,parts},
+        newId:()=>crypto.randomUUID(),today:()=>new Date().toLocaleDateString("en-US",{month:"2-digit",day:"2-digit",year:"numeric"})});
+      if(r.list){try{localStorage.setItem("qc_statements",JSON.stringify(r.list))}catch{}onStatements?.(r.list)}
+      return r.ok?undefined:r.message||"Не вдалося зберегти.";
+    }finally{paying.current=false}
   }
   const [quick,setQuick]=useState<""|PTab>("");const [moreP,setMoreP]=useState(false);
   const earn=useMemo(()=>{const d=new Date();return workEarnings(statements,`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`)},[statements]);
