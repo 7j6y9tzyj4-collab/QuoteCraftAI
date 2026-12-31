@@ -1,5 +1,6 @@
 import webpush from "web-push";
 import {supabaseAdmin} from "./supabaseAdmin";
+import {logPush,ticketOf,type PushDevice} from "./pushLog";
 
 // Push-сповіщення на телефон власника (Web Push; iPhone — коли QuoteMaister додано на головний екран).
 // Ключі VAPID генеруються один раз і лежать у таблиці app_secrets (читає лише сервер).
@@ -28,7 +29,8 @@ export type PushMsg={title:string;body:string;url?:string;tag?:string};
 export async function sendPush(userId:string,msg:PushMsg){
   try{
     const {data:subs}=await supabaseAdmin.from("push_subs").select("endpoint,sub").eq("user_id",userId);
-    if(!subs?.length)return 0;
+    if(!subs?.length){await logPush(supabaseAdmin,userId,msg.title,[]);return 0}
+    const devices:PushDevice[]=[];
     const url=msg.url||"/?screen=pay";
     let sent=0;
     // застосунок QuoteMaister на iPhone (APNs через Expo): підписка виду {expo:"ExponentPushToken[…]"}
@@ -39,22 +41,24 @@ export async function sendPush(userId:string,msg:PushMsg){
           body:JSON.stringify(expo.map((s:any)=>({to:s.sub.expo,title:msg.title,body:msg.body,sound:"default",data:{url}})))});
         const j=await r.json().catch(()=>null);
         const res:any[]=Array.isArray(j?.data)?j.data:[];
+        devices.push(...expo.map((_:any,i:number)=>ticketOf(res[i],r.ok)));
         await Promise.all(expo.map(async(s:any,i:number)=>{
           const t=res[i];
           if(t?.status==="ok")sent++;
           else if(t?.details?.error==="DeviceNotRegistered")await supabaseAdmin.from("push_subs").delete().eq("endpoint",s.endpoint);
         }));
-      }catch{}
+      }catch{while(devices.length<expo.length)devices.push(ticketOf(null))}
     }
     const web=subs.filter((s:any)=>!s.sub?.expo);
-    if(!web.length)return sent;
+    if(!web.length){await logPush(supabaseAdmin,userId,msg.title,devices);return sent}
     const k=await vapidKeys();
     webpush.setVapidDetails("https://quotecraftai-app.vercel.app",k.publicKey,k.privateKey);
     const payload=JSON.stringify({title:msg.title,body:msg.body,url,tag:msg.tag});
     await Promise.all(web.map(async(s:any)=>{
-      try{await webpush.sendNotification(s.sub,payload,{TTL:60*60*24});sent++}
-      catch(e:any){if(e?.statusCode===404||e?.statusCode===410)await supabaseAdmin.from("push_subs").delete().eq("endpoint",s.endpoint)}
+      try{await webpush.sendNotification(s.sub,payload,{TTL:60*60*24});sent++;devices.push({kind:"web",state:"accepted"})}
+      catch(e:any){devices.push({kind:"web",state:"failed",error:String(e?.statusCode||"no answer")});if(e?.statusCode===404||e?.statusCode===410)await supabaseAdmin.from("push_subs").delete().eq("endpoint",s.endpoint)}
     }));
+    await logPush(supabaseAdmin,userId,msg.title,devices);
     return sent;
   }catch{return 0}
 }

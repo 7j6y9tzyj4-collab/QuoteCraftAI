@@ -1,4 +1,5 @@
 import {remindUnresolved} from "@/lib/geoReview";
+import {cleanPushLog} from "@/lib/pushLog";
 import {NextRequest,NextResponse} from "next/server";
 import {supabaseAdmin} from "@/lib/supabaseAdmin";
 import {sendPush,sendWorkerPush,statementTitle} from "@/lib/push";
@@ -37,6 +38,7 @@ export async function GET(req:NextRequest){
       }
     }catch{/* одна зміна не ламає решту */}
   }
+  try{await cleanPushLog(supabaseAdmin)}catch{/* tomorrow */}
   const reviews=await remindUnresolved();
   return NextResponse.json({ok:true,reminded,closed,reviews});
 }

@@ -1,6 +1,7 @@
 import {NextRequest,NextResponse} from "next/server";
 import {supabaseAdmin} from "@/lib/supabaseAdmin";
 import {vapidKeys,sendPush} from "@/lib/push";
+import {recentPushes} from "@/lib/pushLog";
 import {rateOk} from "@/lib/rateLimit";
 import {deviceHash} from "@/lib/geoCheck";
 
@@ -13,7 +14,13 @@ async function owner(req:NextRequest){
   const {data}=await supabaseAdmin.auth.getUser(jwt);
   return data?.user?.id||null;
 }
-export async function GET(){
+export async function GET(req:NextRequest){
+  // ?log=1 — останні сповіщення цього користувача і чи їх прийнято
+  if(req.nextUrl.searchParams.get("log")){
+    const uid=await owner(req);if(!uid)return NextResponse.json({error:"auth"},{status:401});
+    const log=await recentPushes(supabaseAdmin,fetch,uid).catch(()=>null);
+    return log?NextResponse.json({log}):NextResponse.json({error:"try again"},{status:503});
+  }
   try{return NextResponse.json({publicKey:(await vapidKeys()).publicKey})}
   catch(e){return NextResponse.json({error:e instanceof Error?e.message:"error"},{status:500})}
 }

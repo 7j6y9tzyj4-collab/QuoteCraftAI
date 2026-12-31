@@ -27,6 +27,7 @@ class Q{
   lte(c:string,v:any){this.f.push(r=>r[c]!=null&&String(r[c])<=String(v));return this}
   gt(c:string,v:any){this.f.push(r=>r[c]!=null&&String(r[c])>String(v));return this}
   lt(c:string,v:any){this.f.push(r=>r[c]!=null&&String(r[c])<String(v));return this}
+  like(c:string,v:string){const p=v.replace(/%$/,"");this.f.push(r=>String(r[c]??"").startsWith(p));return this}
   order(c:string,o:{ascending:boolean}){this.ord={c,asc:o.ascending};return this}
   limit(n:number){this.lim=n;return this}
   update(p:Row){this.op="update";this.payload=p;return this}
