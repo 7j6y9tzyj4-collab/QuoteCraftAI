@@ -55,3 +55,10 @@ html[data-qm-dark] .shell.app.apple .assisttitle > span { background: rgba(10, 1
 html[data-qm-dark] .shell.app.apple small[style*="color: rgb(99, 99, 102)"] { color: var(--text-2) !important; }
 /* a selected pill keeps white text on its blue fill */
 html[data-qm-dark] [style*="background: rgb(16, 24, 40)"] small { color: rgba(255, 255, 255, 0.8) !important; }
+/* list rows, tiles and segments of the Apple layout (globals.css) have a hard-coded black: names were unreadable on dark cards */
+html[data-qm-dark] .shell.app.apple .apRow, html[data-qm-dark] .shell.app.apple .apStat,
+html[data-qm-dark] .shell.app.apple .apSeg button, html[data-qm-dark] .shell.app.apple .apHomeQuick button,
+html[data-qm-dark] .shell.app.apple .hero { color: var(--text); }
+html[data-qm-dark] .shell.app.apple .apGood { color: var(--green-text); }
+html[data-qm-dark] .shell.app.apple .apWarn { color: #FF8A5C; }
+html[data-qm-dark] .shell.app.apple .apSeg button.on { background: #636366; }
