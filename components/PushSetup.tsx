@@ -2,6 +2,7 @@
 import {useEffect,useState} from "react";
 import type {User} from "@supabase/supabase-js";
 import {supabase} from "@/lib/supabase";
+import type {PushDevice,PushLogRow} from "@/lib/pushLog";
 
 // 🔔 Увімкнути push-сповіщення на цьому телефоні (Андрій додав години/чек/фото, клієнт прийняв естімейт).
 // iPhone: працює лише з іконки на головному екрані (Safari → Поділитися → «На початковий екран»).
@@ -18,6 +19,8 @@ export async function registerSW(){
 type NativeWin={ReactNativeWebView?:{postMessage(m:string):void};__QC_NATIVE_PUSH?:boolean};
 const nativePush=()=>{if(typeof window==="undefined")return null;const w=window as unknown as NativeWin;return w.ReactNativeWebView&&w.__QC_NATIVE_PUSH?w.ReactNativeWebView:null};
 async function authHeader(){const {data:{session}}=await supabase.auth.getSession();return session?{Authorization:`Bearer ${session.access_token}`}:null}
+
+const outcome=(d:PushDevice)=>d.state==="accepted"?"✓ прийнято":d.state==="sent"?"… надіслано, відповіді ще немає":d.state==="failed"?`✗ не дійшло${d.error?` (${d.error})`:""}`:"? невідомо";
 
 export default function PushSetup({user,compact}:{user:User|null;compact?:boolean}){
   const [st,setSt]=useState<St>("loading");
@@ -87,6 +90,12 @@ export default function PushSetup({user,compact}:{user:User|null;compact?:boolea
       setSt("off");setMsg("Вимкнено на цьому телефоні.")}finally{setBusy(false)}
   }
 
+  const [log,setLog]=useState<PushLogRow[]|null>(null);const [logErr,setLogErr]=useState("");
+  async function loadLog(){
+    setLogErr("");
+    try{const h=await authHeader();if(!h)return;const r=await fetch("/api/push?log=1",{headers:h,cache:"no-store"});const j=await r.json();
+      if(r.ok&&Array.isArray(j.log))setLog(j.log);else setLogErr("Не вдалося завантажити.")}catch{setLogErr("Немає зв'язку.")}
+  }
   if(!user||st==="loading")return null;
   if(compact&&(st==="on"||st==="unsupported"||hidden))return null;
   const box:React.CSSProperties={background:"#fff",border:"1px solid #e4e7ec",borderRadius:16,padding:14,marginBottom:13};
@@ -109,6 +118,15 @@ export default function PushSetup({user,compact}:{user:User|null;compact?:boolea
     {st==="on"&&<div className="actions"><span style={{color:"#067647",fontWeight:700}}>✓ Увімкнено</span><button className="secondary" disabled={busy} onClick={test}>Тест</button><button className="secondary" disabled={busy} onClick={disable}>Вимкнути</button></div>}
     {st==="on"&&<><small className="muted" style={{display:"block",marginTop:8}}>Щонеділі ввечері приходить підсумок тижня: що заробив, кому винен, хто винен тобі, що наступного тижня.</small>
       <button className="secondary" disabled={busy} style={{marginTop:6,padding:"6px 10px",fontSize:13}} onClick={async()=>{const h=await authHeader();if(!h)return;setMsg("Надсилаю…");try{const r=await fetch("/api/cron/weekly",{method:"POST",headers:h});const j=await r.json();setMsg(r.ok?(Array.isArray(j.lines)?j.lines.join(" · "):"Надіслано."):(j?.error||"Не вдалося."))}catch{setMsg("Не вдалося.")}}}>📊 Надіслати підсумок тижня зараз</button></>}
+    {!compact&&<details style={{marginTop:12}} onToggle={e=>{if((e.target as HTMLDetailsElement).open)void loadLog()}}>
+      <summary style={{fontSize:14,fontWeight:600}}>Останні сповіщення</summary>
+      {logErr?<p className="muted" style={{fontSize:14}}>{logErr}</p>:!log?<p className="muted" style={{fontSize:14}}>Завантажую…</p>:!log.length?<p className="muted" style={{fontSize:14}}>Ще немає записів.</p>:<>
+        {log.map(r=><div key={r.at+r.title} style={{padding:"8px 0",borderTop:"1px solid #e4e7ec",fontSize:14}}>
+          <div style={{overflowWrap:"anywhere"}}>{r.title}</div>
+          <small className="muted">{new Date(r.at).toLocaleString("en-US",{month:"numeric",day:"numeric",hour:"numeric",minute:"2-digit"})}{r.devices.length?r.devices.map((d,i)=><span key={i} style={d.state==="failed"?{color:"#b42318"}:undefined}> · {d.kind==="iphone"?"iPhone":"Браузер"}: {outcome(d)}</span>):" · жодного пристрою не підключено"}</small>
+        </div>)}
+        <small className="muted" style={{display:"block",marginTop:6}}>«Прийнято» — Apple або Google взяли сповіщення. Телефон може показати його тихо: «Не турбувати», «Сон».</small></>}
+    </details>}
     {msg&&<p className="muted" style={{fontSize:14,margin:"8px 0 0"}}>{msg}</p>}
   </div>;
 }

@@ -36,6 +36,42 @@ async function exitMatchesShift(token:string,row:Unresolved):Promise<boolean|Cov
   const t=Date.parse(at);
   return (list as Covering[]).find(s=>ref.includes(s.sid)&&Date.parse(s.start_at)<=t&&(!s.end_at||Date.parse(s.end_at)>=t))||true;
 }
+/** One proposal to the owner for a departure without a position while its shift is still open. Nothing is written to the shift.
+ *  Leased, so the quick notice and a review run never send it twice; not delivered → the lease is released for the next run. */
+async function proposeClose(link:{user_id:string;worker:string},row:Unresolved,shift:{id:string;sid:string;start_at:string},quick:boolean):Promise<boolean>{
+  const stamp=row.reason?.match(LEASE);
+  if(stamp&&Date.now()-Number(stamp[1])<120_000)return false;
+  const reason=(row.reason||"").replace(LEASE,"");const lease="[review "+Date.now()+"] ";
+  const set=(to:string|null,from:string|null)=>{const q=supabaseAdmin.from("worker_geo_events").update({reason:to}).eq("token",row.token).eq("eid",row.eid).eq("decision",row.decision);
+    return (from==null?q.is("reason",null):q.eq("reason",from)).select("eid")};
+  const {data:won}=await set(lease+reason,row.reason);
+  if(!won?.length)return false;
+  const t=row.at||row.created_at;const title=await statementTitle(link.user_id,shift.sid);const at=title?" · "+title:"";
+  const url="/?screen=pay&sid="+encodeURIComponent(shift.sid)+"&tab=crew&gpsclose="+encodeURIComponent(shift.id)+"&at="+encodeURIComponent(t);
+  let sent=0;try{sent=await sendPush(link.user_id,quick
+    ?{title:"📍 "+link.worker+at+" · схоже, виїхав",body:`Близько ${tm(t)}, без точної позиції. Зміна від ${tm(shift.start_at)} ще йде (${hm(Date.parse(t)-Date.parse(shift.start_at))}). Закінчив — відкрий і закрий. Поїхав по матеріал — нічого не роби.`,url,tag:"geo-close-"+shift.id}
+    :{title:"📍 "+link.worker+at+" · закрити зміну?",
+      body:`Виїзд без підтвердженої позиції. Почав ${dt(shift.start_at)} ${tm(shift.start_at)}, ймовірно закінчив ${tm(t)} — ${hm(Date.parse(t)-Date.parse(shift.start_at))}. Відкрий, щоб закрити цим часом або виправити.`,url,tag:"geo-close-"+shift.id})}catch{/* retried next run */}
+  await set(sent?SENT+"close proposed · "+reason:row.reason==null?null:reason,lease+reason);
+  return sent>0;
+}
+/** How long the phone gets to send its position before the owner is told about an unconfirmed departure */
+export const EXIT_NOTICE_MS=150_000;
+/** A few minutes after a departure without a position: still unconfirmed, the shift still open, nobody came back → tell the owner now.
+ *  Anything else (or an error) stays for the evening/morning review. Helpers only; never touches a shift or hours. */
+export async function noticeUnconfirmedExit(token:string,eid:string):Promise<boolean>{
+  const {data:r,error}=await supabaseAdmin.from("worker_geo_events").select("token,eid,event,at,created_at,decision,reason").eq("token",token).eq("eid",eid).eq("status","processed").maybeSingle();
+  const row=r as Unresolved|null;
+  if(error||!row||row.event!=="exit"||row.decision!=="exit_awaiting_fix"||row.reason?.startsWith(SENT))return false;
+  const {data:l}=await supabaseAdmin.from("worker_links").select("*").eq("token",token).maybeSingle();
+  const link=l as {user_id?:string;worker:string;self?:boolean;revoked?:boolean}|null;
+  if(!link?.user_id||link.self||link.revoked)return false;
+  const match=await exitMatchesShift(token,row);
+  if(!match||typeof match!=="object"||match.end_at||!match.id)return false;
+  const {data:back,error:be}=await supabaseAdmin.from("worker_geo_events").select("eid,assignment_ref").eq("token",token).eq("event","enter").gt("at",row.at||row.created_at).limit(50);
+  if(be||((back||[]) as {assignment_ref?:string|null}[]).some(e=>String(e.assignment_ref||"").split(",").includes(match.sid)))return false;
+  return proposeClose({user_id:link.user_id,worker:link.worker},row,{id:match.id,sid:match.sid,start_at:match.start_at},true);
+}
 const hm=(ms:number)=>{const m=Math.max(0,Math.round(ms/60e3));return `${Math.floor(m/60)} год ${m%60} хв`};
 /** An unconfirmed arrival already explained by the shifts at that moment (see enterReviewSkip) — diagnostics, not a reminder. */
 async function enterExplained(token:string,row:Unresolved):Promise<"recorded"|"elsewhere"|null>{
@@ -72,12 +108,7 @@ export async function remindUnresolved(){
       // a departure without a position while its shift is still open: ONE proposal to the owner — close at the recorded time
       // (or correct it). Nothing is written until he confirms.
       if(match&&typeof match==="object"&&!match.end_at&&match.id&&/^exit_awaiting_fix/.test(row.decision)){
-        const t=row.at||row.created_at;const title=await statementTitle(link.user_id,match.sid);
-        let sent=0;try{sent=await sendPush(link.user_id,{title:"📍 "+link.worker+(title?" · "+title:"")+" · закрити зміну?",
-          body:`Виїзд без підтвердженої позиції. Почав ${dt(match.start_at)} ${tm(match.start_at)}, ймовірно закінчив ${tm(t)} — ${hm(Date.parse(t)-Date.parse(match.start_at))}. Відкрий, щоб закрити цим часом або виправити.`,
-          url:"/?screen=pay&sid="+encodeURIComponent(match.sid)+"&tab=crew&gpsclose="+encodeURIComponent(match.id)+"&at="+encodeURIComponent(t),tag:"geo-close-"+match.id})}catch{/* retried next run */}
-        if(sent){const q=supabaseAdmin.from("worker_geo_events").update({reason:SENT+"close proposed · "+(row.reason||"")}).eq("token",token).eq("eid",row.eid).eq("decision",row.decision);
-          await (row.reason==null?q.is("reason",null):q.eq("reason",row.reason));reviews++}
+        if(await proposeClose(link,row,{id:match.id,sid:match.sid,start_at:match.start_at},false))reviews++;
         continue;
       }
       if(row.event==="exit"&&!match){

@@ -1,4 +1,4 @@
-import {NextRequest,NextResponse} from "next/server";
+import {after,NextRequest,NextResponse} from "next/server";
 import {supabaseAdmin} from "@/lib/supabaseAdmin";
 import {loadLink,workerView,ownerView,type WorkerLink,type WorkerView} from "@/lib/workerView";
 import {selfLive} from "@/lib/linkGuard";
@@ -8,12 +8,12 @@ import {rateCheck} from "@/lib/rateLimit";
 import {deviceHash,parseFix,arrivalCheckDist,bindOutcome,finishConfirmed,enterDecision,exitDecision,isSiblingExit,SIBLING_EXIT_MS,eventTime,isLate,exitInsideDist,distM,MAX_ACC_M,MAX_FIX_AGE_MS,type DistFix,type Arrival} from "@/lib/geoCheck";
 import {appInfo,isReliable,parseDistFix,decideV2,confirmV2,legacyEnterGate,resolveHeld,HELD,systemRadius,pickZones,v2Diag,FINAL_CONFIRM,shiftCovers,type ShiftSpan,type Zone} from "@/lib/geo-core";
 import {geoSetup,writeV2} from "@/lib/geoServer";
-import {REVIEW_SENT} from "@/lib/geoReview";
+import {REVIEW_SENT,EXIT_NOTICE_MS,noticeUnconfirmedExit} from "@/lib/geoReview";
 import {gapWindow,otherShifts,ownerTravelOn,answerGap} from "@/lib/gpsGaps";
 import {decideFor,pickForShift,RetryLater} from "@/lib/gpsPick";
 
 export const runtime="nodejs";
-export const maxDuration=30;
+export const maxDuration=240;   // the answer goes out at once; the rest is the wait in later() below
 
 // 📍 Геозони для застосунку помічника: телефон сам повідомляє «зайшов / вийшов» з об'єкта.
 // GET  ?token=…                → зони (одна на адресу; id = sid-и проєктів за цією адресою)
@@ -25,6 +25,11 @@ const MAX_SHIFT_H=16;
 const n=(s:string)=>String(s||"").trim().toLowerCase();
 const dtm=(iso:string)=>new Date(iso).toLocaleString("en-US",{timeZone:"America/Chicago",month:"numeric",day:"numeric",hour:"numeric",minute:"2-digit"});
 const tm=(iso:string)=>new Date(iso).toLocaleTimeString("en-US",{timeZone:"America/Chicago",hour:"numeric",minute:"2-digit"});
+
+/** Runs after the phone already has its answer. If it cannot run (or is cut off), the evening/morning review does the same work. */
+function later(ms:number,job:()=>Promise<unknown>){
+  try{after(async()=>{await new Promise(r=>setTimeout(r,ms));try{await job()}catch(e){console.error("late notice failed",e instanceof Error?e.message:"")}})}catch{/* no request scope */}
+}
 
 async function coords(address:string){
   const key=n(address);if(key.length<5)return null;
@@ -378,7 +383,10 @@ export async function POST(req:NextRequest){
       const review=gs.mode==="off";
       diag.decision=event+(review?"_needs_review":"_awaiting_fix");
       diag.reason="new app: missing or unreliable position";
-      return await done(NextResponse.json(review?{ok:true,review:true}:{ok:true,awaiting:true}));
+      const res=await done(NextResponse.json(review?{ok:true,review:true}:{ok:true,awaiting:true}));
+      // the phone said "left" his open shift without a position: if none comes in a few minutes, the owner hears about it now, not in the evening
+      if(!review&&event==="exit"&&!link.self&&eid&&open&&sids.includes(open.sid)&&res.ok)later(EXIT_NOTICE_MS,()=>noticeUnconfirmedExit(link.token,eid));
+      return res;
     }
     if(resumed&&gs.mode==="off"){
       diag.decision=event+"_needs_review";
