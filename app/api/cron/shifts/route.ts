@@ -2,6 +2,8 @@ import {remindUnresolved} from "@/lib/geoReview";
 import {NextRequest,NextResponse} from "next/server";
 import {supabaseAdmin} from "@/lib/supabaseAdmin";
 import {sendPush,sendWorkerPush,statementTitle} from "@/lib/push";
+import {backupProblem} from "@/lib/backup";
+import {ADMIN_IDS} from "@/lib/aiGuard";
 
 export const runtime="nodejs";
 export const maxDuration=60;
@@ -16,6 +18,10 @@ const dt=(iso:string)=>new Date(iso).toLocaleDateString("en-US",{timeZone:"Ameri
 export async function GET(req:NextRequest){
   const secret=process.env.CRON_SECRET||"";
   if(secret.length<16||req.headers.get("authorization")!==`Bearer ${secret}`)return NextResponse.json({error:"unauthorized"},{status:401});
+  // 💾 чи зробилась нічна копія — перевіряє не саме резервування, а це вечірнє завдання
+  let backup:string|null=null;
+  try{backup=await backupProblem(supabaseAdmin)}catch{backup="Не вдалося перевірити резервну копію."}
+  if(backup)for(const a of ADMIN_IDS)try{await sendPush(a,{title:"💾 Резервна копія: є проблема",body:backup,url:"/?screen=prices",tag:"backup"})}catch{/* tomorrow */}
   const {data}=await supabaseAdmin.from("worker_shifts").select("id,token,user_id,sid,worker,start_at").is("end_at",null).limit(500);
   let reminded=0,closed=0;
   for(const s of (data||[]) as any[]){
@@ -38,5 +44,5 @@ export async function GET(req:NextRequest){
     }catch{/* одна зміна не ламає решту */}
   }
   const reviews=await remindUnresolved();
-  return NextResponse.json({ok:true,reminded,closed,reviews});
+  return NextResponse.json({ok:true,reminded,closed,reviews,backupOk:!backup});
 }
