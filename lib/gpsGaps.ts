@@ -74,52 +74,66 @@ const tmz = (iso: string) => new Date(iso).toLocaleTimeString("en-US", { timeZon
 type Gap = { id: string; token: string; user_id: string; sid: string; worker: string | null; from_at: string; to_at: string; answer: string | null };
 export type GapResult = { ok: true; ignored?: true; hours?: number; applied?: true } | { ok: false; error: string };
 
-/** Answer a break once. The answer is claimed with a compare-and-set (answer is null → value), so a double tap or a repeated
- *  request never writes hours twice; the hours entry is idempotent per break (payload.gap). If writing the hours fails,
- *  the claim is undone so the same answer can be sent again (no answer without its hours). A single database function
- *  would make this one transaction — see supabase/proposed/20261222_gps_gaps.sql (not applied). */
+/** Answer a break once. Everything is READ and decided first (project, free minutes): a read error writes nothing. Then the
+ *  answer and its hours are written together by answer_gap() — one database transaction. While that function is not in the
+ *  database (supabase/proposed/20261222_gps_gaps.sql is not applied) the previous way is used: compare-and-set on the
+ *  answer, then the hours, undone if they fail. A double tap or a repeated request never writes hours twice (payload.gap). */
 export async function answerGap(o: { token: string; gapId: string; count: boolean; why?: string; by: "helper" | "owner" | "auto"; from?: string | null }): Promise<GapResult & { gap?: Gap }> {
-  const value = o.count ? "count" : "skip";
-  let q = supabaseAdmin.from("worker_gaps").update({ answer: value }).eq("id", o.gapId).eq("token", o.token);
-  q = o.from === undefined ? q.is("answer", null) : o.from == null ? q.is("answer", null) : q.eq("answer", o.from);
-  const { data: won, error } = await q.select("*");
-  if (error) return { ok: false, error: "not saved" };
-  const g = ((won || []) as Gap[])[0];
-  if (!g) return { ok: true, ignored: true };
-  const undo = async () => { try { const u = supabaseAdmin.from("worker_gaps").update({ answer: o.from ?? null }).eq("id", g.id).eq("answer", value); await u; } catch { /* the review shows it */ } };
+  const value = o.count ? "count" : "skip", from = o.from ?? null;
   try {
+    const { data: row, error } = await supabaseAdmin.from("worker_gaps").select("*").eq("id", o.gapId).eq("token", o.token).maybeSingle();
+    if (error) throw error;
+    const g = row as Gap | null;
+    if (!g || (g.answer ?? null) !== from) return { ok: true, ignored: true };
     const mine = await gapEntries(g);
-    if (!o.count) {
-      // owner turns a counted break off: an entry not yet added to the project is removed; an added one stays (the owner fixes the hours)
-      let applied = false;
-      for (const e of mine) {
-        if (e.applied_at) { applied = true; continue; }
-        const { error: de } = await supabaseAdmin.from("worker_inbox").delete().eq("id", e.id).is("applied_at", null);
-        if (de) throw de;
-      }
-      return { ok: true, gap: g, ...(applied ? { applied: true as const } : {}) };
+    const entry = o.count && !mine.length ? await gapEntry(g, o) : null;
+    const hours = mine.length ? Number(mine[0].payload?.hours) || 0 : entry ? entry.payload.hours : 0;
+    const { data: won, error: re } = await supabaseAdmin.rpc("answer_gap", { p_gap: g.id, p_token: g.token, p_from: from, p_to: value, p_sid: entry?.sid ?? null, p_inbox: entry?.payload ?? null });
+    if (re && !noSuchFunction(re)) throw re;   // the transaction was rolled back: the same answer can be sent again
+    if (re) { if (!(await answerInSteps(g, from, value, entry, mine))) return { ok: true, ignored: true }; }
+    else if (won !== true) return { ok: true, ignored: true };
+    if (o.count) return { ok: true, gap: g, hours };
+    // hours already added to the project stay (the owner fixes them there)
+    return { ok: true, gap: g, ...(mine.some(e => e.applied_at) ? { applied: true as const } : {}) };
+  } catch { return { ok: false, error: "not saved" }; }
+}
+/** the function is not in the database: 42883 from Postgres, PGRST202 from the API's schema cache */
+const noSuchFunction = (e: { code?: string }) => e.code === "42883" || e.code === "PGRST202";
+type Entry = { sid: string; payload: { hours: number } & Record<string, unknown> };
+/** The hours entry of a counted break (null = nothing to add). Reads only. */
+async function gapEntry(g: Gap, o: { by: "helper" | "owner" | "auto"; why?: string }): Promise<Entry | null> {
+  const { data: link, error: le } = await supabaseAdmin.from("worker_links").select("self,worker,projects").eq("token", g.token).maybeSingle();
+  if (le) throw le;
+  const l = (link || {}) as { self?: boolean; worker?: string; projects?: unknown };
+  // the SAME project rule as the shift's close (lib/gpsPick.ts): several projects and no choice → the hours wait (pick)
+  const dec = await decideFor({ userId: g.user_id, worker: l.self ? null : String(l.worker || g.worker || ""), sid: g.sid, t: Date.parse(g.from_at),
+    allowed: l.self ? null : Array.isArray(l.projects) ? (l.projects as unknown[]).map(String) : null });
+  const hours = gapHours(freeMinutes(Date.parse(g.from_at), Date.parse(g.to_at), await otherShifts(g.token, dec.pick || [dec.sid], g.from_at, g.to_at)));
+  if (hours <= 0) return null;
+  const date = new Date(g.from_at).toLocaleDateString("sv-SE", { timeZone: "America/Chicago" });
+  const note = `🛒 Поза об'єктом ${tmz(g.from_at)}–${tmz(g.to_at)}${o.by === "auto" ? " · робоча поїздка (авто)" : o.by === "owner" ? " · зараховано власником" : o.why ? ` · ${o.why}` : " · за матеріалом / по роботі"}`;
+  return { sid: dec.sid, payload: { ...(l.self ? { self: true } : {}), ...(dec.pick ? { pick: dec.pick } : {}), date, hours, note, gap: g.id } };
+}
+/** Without the database function: claim the answer, then write the hours; undo the claim on an error. false = someone was first. */
+async function answerInSteps(g: Gap, from: string | null, value: string, entry: Entry | null, mine: { id: string; applied_at: string | null }[]): Promise<boolean> {
+  const q = supabaseAdmin.from("worker_gaps").update({ answer: value }).eq("id", g.id).eq("token", g.token);
+  const { data: won, error } = await (from == null ? q.is("answer", null) : q.eq("answer", from)).select("*");
+  if (error) throw error;
+  if (!(won || []).length) return false;
+  try {
+    if (value === "skip") for (const e of mine) {
+      if (e.applied_at) continue;
+      const { error: de } = await supabaseAdmin.from("worker_inbox").delete().eq("id", e.id).is("applied_at", null);
+      if (de) throw de;
     }
-    if (mine.length) return { ok: true, gap: g, hours: Number(mine[0].payload?.hours) || 0 };
-    const { data: link, error: le } = await supabaseAdmin.from("worker_links").select("self,worker,projects").eq("token", g.token).maybeSingle();
-    if (le) throw le;
-    const l = (link || {}) as { self?: boolean; worker?: string; projects?: unknown };
-    // the SAME project rule as the shift's close (lib/gpsPick.ts): several projects and no choice → the hours wait (pick)
-    const dec = await decideFor({ userId: g.user_id, worker: l.self ? null : String(l.worker || g.worker || ""), sid: g.sid, t: Date.parse(g.from_at),
-      allowed: l.self ? null : Array.isArray(l.projects) ? (l.projects as unknown[]).map(String) : null });
-    const sids = dec.pick || [dec.sid];
-    const min = freeMinutes(Date.parse(g.from_at), Date.parse(g.to_at), await otherShifts(g.token, sids, g.from_at, g.to_at));
-    const hours = gapHours(min);
-    if (hours > 0) {
-      const date = new Date(g.from_at).toLocaleDateString("sv-SE", { timeZone: "America/Chicago" });
-      const note = `🛒 Поза об'єктом ${tmz(g.from_at)}–${tmz(g.to_at)}${o.by === "auto" ? " · робоча поїздка (авто)" : o.by === "owner" ? " · зараховано власником" : o.why ? ` · ${o.why}` : " · за матеріалом / по роботі"}`;
-      const { error: ie } = await supabaseAdmin.from("worker_inbox").insert({ token: g.token, user_id: g.user_id, worker: g.worker, sid: dec.sid, kind: "hours",
-        payload: { ...(l.self ? { self: true } : {}), ...(dec.pick ? { pick: dec.pick } : {}), date, hours, note, gap: g.id } });
+    if (entry) {
+      const { error: ie } = await supabaseAdmin.from("worker_inbox").insert({ token: g.token, user_id: g.user_id, worker: g.worker, sid: entry.sid, kind: "hours", payload: entry.payload });
       if (ie) throw ie;
     }
-    return { ok: true, gap: g, hours };
-  } catch {
-    await undo();
-    return { ok: false, error: "not saved" };
+    return true;
+  } catch (e) {
+    try { await supabaseAdmin.from("worker_gaps").update({ answer: from }).eq("id", g.id).eq("answer", value); } catch { /* the review shows it */ }
+    throw e;
   }
 }
 async function gapEntries(g: Gap): Promise<{ id: string; applied_at: string | null; payload: { gap?: string; hours?: number } | null }[]> {

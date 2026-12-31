@@ -8,7 +8,7 @@ export function reset(migrated=true,gps7a=migrated){db.migrated=migrated;db.gps7
 reset();
 let seq=1;
 /** fault injection: return true for a SELECT that should fail with a timeout */
-export const faults:{select:((table:string,cols:string[])=>boolean)|null}={select:null};
+export const faults:{select:((table:string,cols:string[])=>boolean)|null;answerGap?:"on"|"fail"}={select:null};
 const missingCol=(table:string,cols:string[])=>(!db.migrated&&table==="worker_geo_events"&&cols.some(c=>NEW_EVENT_COLS.includes(c)))||(!db.gps7a&&table==="worker_links"&&cols.some(c=>c==="self"||c==="gps_domain"));
 const missingTable=(table:string)=>!db.migrated&&table==="geo_settings";
 const err=(code:string,message:string)=>({code,message});
@@ -107,7 +107,16 @@ async function rpc(name:string,a:any):Promise<{data:any;error:any}>{
     db.t.worker_links.push({token,user_id:a.p_user,worker:"Я",rate:0,projects:[],revoked:false,self:true,gps_domain:a.p_domain,geo_device:null});
     return {data:token,error:null};
   }
-  return {data:null,error:err("42883",`no rpc ${name}`)};
+  if(name==="answer_gap"&&faults.answerGap){
+    // mirrors supabase/proposed/20261222_gps_gaps.sql (not applied): on only when a test asks for it
+    if(faults.answerGap==="fail")return {data:null,error:err("XX000","boom")};
+    const g=db.t.worker_gaps.find(x=>x.id===a.p_gap&&x.token===a.p_token&&(x.answer??null)===(a.p_from??null));if(!g)return {data:false,error:null};
+    g.answer=a.p_to;db.log.push("rpc answer_gap");const ib=db.t.worker_inbox,mine=(r:Row)=>r.kind==="hours"&&r.payload?.gap===g.id;
+    if(a.p_to==="count"&&a.p_inbox&&!ib.some(mine))ib.push({id:`row-${seq++}`,created_at:new Date().toISOString(),token:g.token,user_id:g.user_id,worker:g.worker||"",sid:a.p_sid??g.sid,kind:"hours",payload:{...a.p_inbox,gap:g.id},applied_at:null});
+    if(a.p_to==="skip")db.t.worker_inbox=ib.filter(r=>!(mine(r)&&r.applied_at==null));
+    return {data:true,error:null};
+  }
+  return {data:null,error:err(name==="answer_gap"?"PGRST202":"42883",`no rpc ${name}`)};
 }
 /** auth double: a JWT "jwt:<uid>" belongs to <uid> */
 const auth={async getUser(jwt:string){const m=/^jwt:(.+)$/.exec(String(jwt||""));return {data:{user:m?{id:m[1]}:null},error:m?null:{message:"bad jwt"}}}};

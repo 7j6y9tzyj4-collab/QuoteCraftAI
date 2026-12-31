@@ -14,6 +14,7 @@ create or replace function public.answer_gap(p_gap uuid, p_token text, p_from te
 returns boolean language plpgsql security definer set search_path = public as $$
 declare g worker_gaps;
 begin
+  if p_to is null or p_to not in ('count','skip') then raise exception 'bad answer'; end if;
   update worker_gaps set answer = p_to
    where id = p_gap and token = p_token and answer is not distinct from p_from
   returning * into g;
@@ -30,8 +31,11 @@ end $$;
 revoke all on function public.answer_gap(uuid, text, text, text, text, jsonb) from public, anon, authenticated;
 grant execute on function public.answer_gap(uuid, text, text, text, text, jsonb) to service_role;   -- server only
 
--- Wiring after approval (not in this PR): answerGap() decides {sid,pick} with decideFor() BEFORE the call (a read error
--- throws → nothing is written), then calls supabaseAdmin.rpc("answer_gap", {p_gap, p_token, p_from, p_to, p_sid, p_inbox}).
--- false → someone answered first (409). Error 42883 (function missing) → today's compare-and-set + undo path.
--- Transaction test (on a branch DB): make the insert fail (bad payload) → the answer stays at p_from; two parallel calls
--- with the same p_from → exactly one true, one hours row (the unique index).
+-- Wiring: lib/gpsGaps.ts answerGap() reads and decides first, then calls this function; while it is missing (42883 / PGRST202)
+-- the compare-and-set + undo path is used, so the code is safe to deploy before OR after this file.
+-- Checked by tests/localdb/answer_gap.sh (in CI, on a throw-away database): failed insert → answer rolled back; two parallel
+-- calls → one true and one hours row; skip / count again; applied hours kept; rights.
+-- Before applying in production: no break may already have two hours rows (the unique index would fail):
+--   select payload->>'gap', count(*) from worker_inbox where kind='hours' and payload ? 'gap' group by 1 having count(*) > 1;
+-- Rollback: drop function answer_gap(uuid,text,text,text,text,jsonb); drop index worker_inbox_one_hours_per_gap;
+--           alter table geo_settings drop column owner_travel;   (no hours are changed)
