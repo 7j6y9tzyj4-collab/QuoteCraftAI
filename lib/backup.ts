@@ -9,6 +9,7 @@ import {COPY_TABLES,photoPathsOf,chicagoDate,type CopyRule} from "./backupTables
 //  • фото звіряються зі справжніми файлами щоночі, а не зі списком «уже скопійовано».
 // bucket "backups": <user>/<YYYY-MM-DD>.json + .manifest.json · <user>/receipts/<шлях> · _common/<день>.json · _status/last.json
 export const BUCKET="backups",SRC="receipts",STATUS="_status/last.json",KEEP_DAYS=30;
+const NO_TIME="no time left";
 const PAGE=1000,USERS=200,LIST=1000;
 type Db=Pick<SupabaseClient,"from"|"storage">&{auth:{admin:Pick<SupabaseClient["auth"]["admin"],"listUsers">}};
 type Row=Record<string,any>;
@@ -20,11 +21,12 @@ const noTable=(e:unknown)=>["42P01","PGRST205"].includes(String((e as {code?:str
 const DAY_FILE=/^\d{4}-\d{2}-\d{2}(\.partial|\.manifest)?\.json$/;
 
 /** every row, in a stable order, checked against the row count of the database; null — the table does not exist yet */
-export async function readAll(db:Db,table:string,rule:CopyRule,where:{user:string}|{tokens:string[]}|{orphans:true}|{all:true}):Promise<Row[]|null>{
+export async function readAll(db:Db,table:string,rule:CopyRule,where:{user:string}|{tokens:string[]}|{orphans:true}|{all:true},/** checked before every page */late:()=>boolean=()=>false):Promise<Row[]|null>{
   if("tokens" in where&&!where.tokens.length)return [];
   for(let attempt=1;;attempt++){
     const rows:Row[]=[];let total=0;
     for(let from=0;;from+=PAGE){
+      if(late())throw new Error(`${table}: ${NO_TIME}`);
       let q:any=db.from(table).select("*",{count:"exact"});
       if("user" in where)q=q.eq("user_id",where.user);else if("tokens" in where)q=q.in("token",where.tokens);else if("orphans" in where)q=q.is("user_id",null);
       for(const k of rule.key)q=q.order(k,{ascending:true});
@@ -118,16 +120,16 @@ export async function runBackup(db:Db,o:{now?:()=>number;budgetMs?:number}={}):P
     for(const u of await allUsers(db)){
       const r:UserReport={user:u.id,ok:false,file:"",counts:{},notCreated:[],errors:[],removed:0,photos:0,newPhotoCopies:0,photosMissing:0,photosLeft:0};
       try{
-        if(late())throw new Error("no time left");
+        if(late())throw new Error(NO_TIME);
         const tables:Record<string,Row[]>={};
         for(const [t,rule] of COPY_TABLES){
           if(rule.common)continue;
           try{
             if(rule.byLinks&&!tables.worker_links)throw new Error(`${t}: no worker links`);
-            const rows=await readAll(db,t,rule,rule.byLinks?{tokens:tables.worker_links.map(l=>String(l.token))}:{user:u.id});
+            const rows=await readAll(db,t,rule,rule.byLinks?{tokens:tables.worker_links.map(l=>String(l.token))}:{user:u.id},late);
             if(!rows){r.notCreated.push(t);continue}
             tables[t]=rows;r.counts[t]=rows.length;
-          }catch(e){r.errors.push(msg(e))}
+          }catch(e){r.errors.push(msg(e));if(late())break}   // the rest of the time is for saving what was read and the report
         }
         if(!r.errors.length&&!Object.values(r.counts).some(n=>n>0))continue;   // порожній акаунт — без копії
         const photos=photoPathsOf(tables);r.photos=photos.length;
@@ -146,7 +148,7 @@ export async function runBackup(db:Db,o:{now?:()=>number;budgetMs?:number}={}):P
     // 2. rows that belong to nobody in particular
     try{
       const tables:Record<string,Row[]>={};const counts:Record<string,number>={};const not_created:string[]=[];
-      for(const [t,rule] of COPY_TABLES)if(rule.common||rule.orphans){const rows=await readAll(db,t,rule,rule.common?{all:true}:{orphans:true});if(rows){tables[t]=rows;counts[t]=rows.length}else not_created.push(t)}
+      for(const [t,rule] of COPY_TABLES)if(rule.common||rule.orphans){const rows=await readAll(db,t,rule,rule.common?{all:true}:{orphans:true},late);if(rows){tables[t]=rows;counts[t]=rows.length}else not_created.push(t)}
       await saveVerified(db,`_common/${day}`,{app:"QuoteCraft",version:2,exported_at:new Date(now()).toISOString(),date:day,counts,not_created,tables},{});
       await cleanOld(db,"_common",cutoff);
     }catch(e){rep.errors.push("common: "+msg(e))}

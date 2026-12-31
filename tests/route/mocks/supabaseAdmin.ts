@@ -111,4 +111,7 @@ async function rpc(name:string,a:any):Promise<{data:any;error:any}>{
 }
 /** auth double: a JWT "jwt:<uid>" belongs to <uid> */
 const auth={async getUser(jwt:string){const m=/^jwt:(.+)$/.exec(String(jwt||""));return {data:{user:m?{id:m[1]}:null},error:m?null:{message:"bad jwt"}}}};
-export const supabaseAdmin={from:(t:string)=>new Q(t),rpc,auth};
+/** storage double: only the state of last night's backup (fresh and full), which the evening cron reads */
+const storage={from:()=>({async list(){return {data:[{name:"last.json",id:"1"}],error:null}},
+  async download(){return {data:new Blob([JSON.stringify({ok:true,finished:new Date().toISOString(),errors:[],users:[]})]),error:null}}})};
+export const supabaseAdmin={from:(t:string)=>new Q(t),rpc,auth,storage};

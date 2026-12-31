@@ -105,6 +105,13 @@ const run=(w,o={})=>runBackup(w.db,{now:()=>NOW,...o});
   const w=one();let c=0;const r=await runBackup(w.db,{now:()=>w.names().includes("_common/2026-12-31.manifest.json")?NOW+1e6:NOW,budgetMs:1000});void c;
   eq([r.ok,r.users[0].photosLeft],[true,2]);ok(w.names().includes("u1/2026-12-31.json"));
 }
+{ // slow database: the time limit also holds inside one account, inside one table and for the common rows; the report is always saved
+  for(const step of [12e3,60e3]){const w=one();let t=NOW;w.onRead=()=>{t+=step};const r=await runBackup(w.db,{now:()=>t});
+    ok(!r.ok&&t-NOW<=220e3+step,"stopped in time: "+(t-NOW)/1000+" s");ok(r.users[0].errors.some(e=>/no time left/.test(e))&&r.errors.some(e=>/no time left/.test(e)));
+    ok(w.get("u1/2026-12-31.partial.json").tables.user_statements.length===1,"what was read is saved separately");eq(w.names().includes("u1/2026-12-31.json"),false);eq(w.get(STATUS).ok,false)}
+  const w=one();let t=NOW;w.t.shop_items=Array.from({length:30000},(_,i)=>({id:String(i).padStart(6,"0"),user_id:"u1"}));w.onRead=x=>{if(x==="shop_items")t+=12e3};
+  await runBackup(w.db,{now:()=>t});ok(t-NOW<=232e3,"a table of many pages stops too");
+}
 { // the evening check
   const w=one();ok(/Жодної/.test(await backupProblem(w.db,NOW)));
   w.put("backups","u1/2026-12-31.json","{}",NOW);eq(await backupProblem(w.db,NOW+16*3600e3),null,"the first evening after the update: no false alarm");
