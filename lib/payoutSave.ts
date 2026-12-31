@@ -6,8 +6,10 @@ import type {Payout,Statement} from "./statement";
 //    тож години, чеки й оплати з іншого пристрою не губляться;
 //  • id кожної частини виплати створюється і запам'ятовується ДО відправки. Якщо відповідь загубилась, повторна спроба
 //    йде з тими самими id: уже записане не дописується вдруге;
-//  • нова виплата замість незавершеної «закриває» стару: проєкти старої отримують нову версію, тому її запізнілий запит
-//    сервер відхилить як конфлікт.
+//  • нова виплата замість незавершеної СПЕРШУ «закриває» стару: проєкти старої отримують нову версію, тому її запізнілий
+//    запит сервер відхилить як конфлікт. Поки це не підтверджено, стара лишається в пам'яті, а нова не починається;
+//  • якщо частину виплати вже нема куди писати (проєкт видалили), решта дописується, виплата закривається з поясненням
+//    і не блокує наступні.
 export type PayPart={sid:string;workerId:string;amount:number;method?:string};
 export type PayAttempt={/** one id per opened form: the same id on every retry */op:string;helper:string;amount:number;parts:PayPart[]};
 export type PendingPayout={op:string;helper:string;amount:number;method:string;parts:(PayPart&{payout:Payout})[]};
@@ -25,6 +27,9 @@ export type PayoutInput={db:PayoutDb;store:PayoutStore;/** the projects on the s
 const TRIES=5;
 const norm=(s:string)=>String(s||"").trim().toLowerCase();
 const money=(n:number)=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(n||0);
+const AGAIN="Натисни «Записати виплату» ще раз — двічі не запишеться.";
+const sum=(l:{amount?:number}[])=>l.reduce((a,p)=>a+(Number(p.amount)||0),0);
+const stampOf=(now?:()=>string)=>now?now():new Date().toISOString();
 const J=(x:unknown)=>JSON.stringify(x);
 const methodOf=(a:PayAttempt)=>a.parts[0]?.method||"";
 const stored=(list:Statement[],p:{sid:string;payout:Payout})=>!!list.find(s=>s.id===p.sid)?.payouts?.some(x=>x.id===p.payout.id);
@@ -50,70 +55,96 @@ export function withPayouts(base:Statement,cloud:Statement,add:Payout[],stamp:st
 export async function recordPayout(x:PayoutInput):Promise<PayoutResult>{
   const {db,store,screen,attempt}=x;const parts=attempt.parts.filter(p=>p.amount>0);
   if(!parts.length)return {ok:false,message:"Немає куди записати виплату."};
-  const cloud=await db.read();
-  if(!cloud)return {ok:false,message:"Немає зв'язку з акаунтом. Натисни «Записати виплату» ще раз — двічі не запишеться."};
+  let cloud=await db.read();
+  if(!cloud)return {ok:false,message:"Немає зв'язку з акаунтом. "+AGAIN};
   const prev=store.get();
-  if(prev&&sameAttempt(prev,attempt))return finish(x,prev,cloud,null);
-  let dropped:PendingPayout|null=null;
+  if(prev&&sameAttempt(prev,attempt))return finish(x,prev,cloud,false);
   if(prev){
-    const inCloud=prev.parts.filter(p=>stored(cloud,p)).length;
-    if(inCloud===prev.parts.length){
+    let started=prev.parts.some(p=>stored(cloud!,p));
+    if(!started){
+      // nothing of the old payout is there: close it for good first. It stays remembered until every its project is fenced,
+      // so a failure here (or a closed app) cannot leave its late request able to save.
+      const f=await fence(x,prev.parts);
+      if("error" in f)return {ok:false,...(f.list?{list:f.list}:{}),message:`Не вдалося закрити попередню незавершену виплату ${money(prev.amount)} (${prev.helper}): ${f.error}. Нову ще не записано. ${AGAIN}`};
+      cloud=f.list;started=f.landed;
+      if(!started)store.set(null);
+    }
+    if(started&&seenOn(cloud,prev)){
       // the answer was lost but the payout is there; a new one may go on only if the person already saw it
       store.set(null);
       if(prev.op===attempt.op||!seenOn(screen,prev))return {ok:false,list:cloud,message:`Попередня виплата ${money(prev.amount)} (${prev.helper}) уже записана. Перевір суму і, якщо треба, запиши нову.`};
-    }else if(inCloud>0){
-      const r=await finish(x,prev,cloud,null);
+    }else if(started){
+      const r=await finish(x,prev,cloud,false);
       return r.ok?{ok:false,list:r.list,message:`Дописав попередню виплату ${money(prev.amount)} (${prev.helper}). Перевір суму і, якщо треба, запиши нову.`}:r;
-    }else dropped=prev;
+    }
   }
   const other=unseen(cloud,screen,attempt.helper);
-  if(other.length)return {ok:false,list:cloud,message:`На іншому пристрої вже записано ${money(other.reduce((a,p)=>a+(Number(p.amount)||0),0))} для ${attempt.helper}. Оновив суми — перевір і натисни ще раз, якщо це інша виплата.`};
+  if(other.length)return {ok:false,list:cloud,message:`На іншому пристрої вже записано ${money(sum(other))} для ${attempt.helper}. Оновив суми — перевір і натисни ще раз, якщо це інша виплата.`};
   const date=x.today();
   const op:PendingPayout={op:attempt.op,helper:attempt.helper,amount:attempt.amount,method:methodOf(attempt),
     parts:parts.map(p=>({...p,payout:{id:x.newId(),date,workerId:p.workerId,amount:p.amount,...(p.method?{method:p.method}:{})}}))};
   store.set(op); // before anything is sent
-  return finish(x,op,cloud,dropped);
+  return finish(x,op,cloud,true);
 }
 
-/** writes the parts that are not in the account yet; safe to repeat */
-async function finish({db,store,screen,now}:PayoutInput,op:PendingPayout,first:Statement[],dropped:PendingPayout|null):Promise<PayoutResult>{
-  const again="Натисни «Записати виплату» ще раз — двічі не запишеться.";
-  let cloud=first;let fenced=!dropped;
+/** Gives the projects of these parts a new revision, so an earlier request that is still on its way is refused as a conflict.
+ *  landed — some of the parts got into the account before that. The list is always read AFTER the last fence. */
+async function fence({db,now}:PayoutInput,parts:PendingPayout["parts"]):Promise<{list:Statement[];landed:boolean}|{error:string;list?:Statement[]}>{
+  const closed=new Set<string>();let list:Statement[]|undefined;
+  for(let i=0;i<=TRIES;i++){
+    const c=await db.read();if(!c)return {error:"немає зв'язку",list};
+    list=c;
+    if(parts.some(p=>stored(c,p)))return {list:c,landed:true};
+    const open=c.filter(s=>!closed.has(s.id)&&parts.some(p=>p.sid===s.id));
+    if(!open.length)return {list:c,landed:false};
+    if(i===TRIES)break;
+    const stamp=stampOf(now);
+    const res=await db.cas(open.map(s=>({...s,updatedAt:stamp})));
+    if("error" in res)return {error:res.error,list};
+    for(const s of open)if(!res.conflicts.includes(s.id))closed.add(s.id);
+  }
+  return {error:"проєкт саме змінюють на іншому пристрої",list};
+}
+
+/** writes the parts that are not in the account yet; safe to repeat. fresh — nothing of this payout was sent before */
+async function finish(x:PayoutInput,op:PendingPayout,first:Statement[],fresh:boolean):Promise<PayoutResult>{
+  const {db,store,screen,now}=x;let cloud=first;
   const done=(list:Statement[]):PayoutResult=>{store.set(null);return {ok:true,list}};
   for(let i=0;i<TRIES;i++){
-    if(i){const c=await db.read();if(!c)return {ok:false,message:"Немає зв'язку з акаунтом. "+again};cloud=c}
-    if(dropped&&dropped.parts.some(p=>stored(cloud,p))){
-      // the given-up request got there after all
-      if(!op.parts.some(p=>stored(cloud,p)))store.set(null);
-      return {ok:false,list:cloud,message:`Попередня виплата ${money(dropped.amount)} (${dropped.helper}) щойно записалась. Перевір суми перед новою.`};
-    }
+    if(i){const c=await db.read();if(!c)return {ok:false,message:"Немає зв'язку з акаунтом. "+AGAIN};cloud=c}
     const todo=op.parts.filter(p=>!stored(cloud,p));
-    if(!todo.length&&fenced)return done(cloud);
-    const lost=todo.find(p=>{const s=cloud.find(c=>c.id===p.sid);return !s||!(s.crew||[]).some(c=>c.id===p.workerId)});
-    if(lost){
-      if(todo.length===op.parts.length)store.set(null);
-      return {ok:false,list:cloud,message:"Проєкт або помічника змінили на іншому пристрої. Оновив дані — перевір і запиши виплату ще раз."};
+    if(!todo.length)return done(cloud);
+    // parts whose project or helper is gone can never be written
+    const lost=todo.filter(p=>!cloud.find(c=>c.id===p.sid)?.crew?.some(c=>c.id===p.workerId));
+    const none=todo.length===op.parts.length;
+    if(lost.length&&(none||lost.length===todo.length)){
+      // close the payout, or it would block every later one; first make sure that no request of it can still save
+      if(!(fresh&&!i)){
+        const f=await fence(x,todo);
+        if("error" in f)return {ok:false,...(f.list?{list:f.list}:{}),message:`Не вдалося закрити незавершену виплату ${money(op.amount)} (${op.helper}): ${f.error}. ${AGAIN}`};
+        cloud=f.list;if(f.landed)continue;
+      }
+      store.set(null);
+      if(none)return {ok:false,list:cloud,message:`Виплату ${money(op.amount)} (${op.helper}) не записано: проєкт або помічника змінили на іншому пристрої. Оновив дані — перевір і запиши ще раз.`};
+      const got=op.parts.filter(p=>!todo.includes(p));
+      return {ok:false,list:cloud,message:`Виплата ${money(op.amount)} (${op.helper}): записано ${money(sum(got))}, а ${money(sum(lost))} — ні, бо проєкт або помічника видалили. Перевір суми; решту, якщо треба, запиши окремою виплатою.`};
     }
-    const stamp=(now||(()=>new Date().toISOString()))();
-    const changed=[...new Set(todo.map(p=>p.sid))].map(sid=>{const c=cloud.find(s=>s.id===sid)!;
-      return withPayouts(screen.find(s=>s.id===sid)||c,c,todo.filter(p=>p.sid===sid).map(p=>p.payout),stamp)});
-    const fence=fenced?[]:cloud.filter(c=>dropped!.parts.some(p=>p.sid===c.id)&&!changed.some(s=>s.id===c.id)).map(c=>({...c,updatedAt:stamp}));
-    const sent=[...changed,...fence];
-    const res=await db.cas(sent);
+    const write=todo.filter(p=>!lost.includes(p));const stamp=stampOf(now);
+    const changed=[...new Set(write.map(p=>p.sid))].map(sid=>{const c=cloud.find(s=>s.id===sid)!;
+      return withPayouts(screen.find(s=>s.id===sid)||c,c,write.filter(p=>p.sid===sid).map(p=>p.payout),stamp)});
+    const res=await db.cas(changed);
     if("error" in res){
       // unknown outcome: the request may have been saved even though the answer never came
       const c=await db.read();
       if(c&&seenOn(c,op))return done(c);
-      return {ok:false,...(c?{list:c}:{}),message:`Не вдалося підтвердити запис (${res.error}). ${again}`};
+      return {ok:false,...(c?{list:c}:{}),message:`Не вдалося підтвердити запис (${res.error}). ${AGAIN}`};
     }
-    const bad=new Set(res.conflicts);
-    if(!bad.size){
-      const by=new Map(sent.map(s=>[s.id,{...s,rev:res.revs[s.id]??s.rev}]));
+    if(!res.conflicts.length&&!lost.length){
+      const by=new Map(changed.map(s=>[s.id,{...s,rev:res.revs[s.id]??s.rev}]));
       return done(cloud.map(s=>by.get(s.id)||s));
     }
-    if(dropped&&dropped.parts.every(p=>!bad.has(p.sid)))fenced=true;
   }
-  return {ok:false,list:cloud,message:"Проєкт саме змінюють на іншому пристрої. "+again};
+  return {ok:false,list:cloud,message:"Проєкт саме змінюють на іншому пристрої. "+AGAIN};
 }
 
 /** the unfinished payout is kept on this device, so a retry after closing the app uses the same ids */

@@ -117,6 +117,43 @@ const times=(a,key,id)=>a.list.find(s=>s.id==="p1")[key].filter(x=>x.id===id).le
   a.db.cas=async ch=>{a.edit("p1",s=>({...s,notes:"n"+(++c)}));return cas(ch)};
   ok(!(await pay(a,mac,store,200,"A")).ok);eq(outs(a),[]);a.db.cas=cas;ok((await pay(a,mac,store,200,"A")).ok);eq(outs(a),[200]);
 }
+{ // review P1: the replacement's own first request fails (also with the app closed in between) — the old late request still cannot land
+  for(const fail of [1,2])for(const reopen of [false,true]){
+    const a=account([proj("p1"),proj("p2")]);const mac=structuredClone(a.list);const st=ls();let store=deviceStore("u",st);let late;const cas=a.db.cas;
+    a.db.cas=async c=>{late=structuredClone(c);return {error:"timeout"}};await pay(a,mac,store,200,"A",[part("p1",100),part("p2",100)]);
+    let c=0;a.db.cas=async ch=>++c===fail?{error:"network"}:cas(ch);   // fail 1 — closing the old one, 2 — writing the new one
+    ok(!(await pay(a,mac,store,50,"B")).ok,"the failure is reported");if(reopen)store=deviceStore("u",st);
+    const kept=deviceStore("u",st).get();eq(kept.op,fail===1?"A":"B","the old payout is remembered until it is closed for good");
+    ok((await pay(a,mac,store,50,"B")).ok);
+    eq(a.save(late).conflicts.sort(),["p1","p2"],"the late request is refused in every project");eq([outs(a,"p1"),outs(a,"p2")],[[50],[]],"only the new payout, once");eq(st.size(),0);
+  }
+}
+{ // …the old request lands while it is being closed: found, finished, the new one waits for a look
+  const a=account([proj("p1"),proj("p2")]);const mac=structuredClone(a.list);const store=deviceStore("u",ls());let late;const cas=a.db.cas;
+  a.db.cas=async c=>{late=structuredClone(c);return {error:"timeout"}};await pay(a,mac,store,200,"A",[part("p1",100),part("p2",100)]);a.db.cas=cas;
+  a.before=()=>{a.edit("p1",s=>({...s,notes:"x"}));a.save(late)};   // only its p2 part gets in
+  const r=await pay(a,mac,store,50,"B");ok(!r.ok);eq([outs(a,"p1"),outs(a,"p2")],[[100],[100]],"the old payout is whole, the new one is not added");
+}
+{ // review P2: a part is saved, then the project (or the helper) of the rest is deleted — later payouts are not blocked
+  for(const gone of ["project","helper"])for(const same of [false,true]){
+    const a=account([proj("p1"),proj("p2"),proj("p3"),proj("p4")]);const mac=structuredClone(a.list);const st=ls();const store=deviceStore("u",st);
+    const parts=[part("p1",100),part("p2",70),part("p4",30)];
+    a.before=()=>{a.edit("p2",s=>({...s,notes:"x"}));a.edit("p4",s=>({...s,notes:"x"}));const read=a.db.read;a.db.read=async()=>{a.db.read=read;return null}};
+    ok(!(await pay(a,mac,store,200,"A",parts)).ok);eq([outs(a,"p1"),outs(a,"p2"),outs(a,"p4")],[[100],[],[]]);
+    if(gone==="project")a.list=a.list.filter(s=>s.id!=="p2");else a.edit("p2",s=>({...s,crew:s.crew.slice(1)}));
+    const r=same?await pay(a,mac,deviceStore("u",st),200,"A",parts):await pay(a,mac,deviceStore("u",st),40,"B",[part("p3",40)]);
+    ok(!r.ok&&/записано \$130\.00, а \$70\.00 — ні/.test(r.message),"says what is recorded and what is not");
+    eq([outs(a,"p1"),outs(a,"p4"),outs(a,"p3"),st.size()],[[100],[30],[],0],"what could be written is written once; nothing left pending");
+    eq(a.list.some(s=>s.id==="p2"),gone==="helper","a deleted project does not return");if(gone==="helper")eq(outs(a,"p2"),[]);
+    ok((await pay(a,r.list,deviceStore("u",st),40,"B",[part("p3",40)])).ok,"the next payout goes through");eq(outs(a,"p3"),[40]);
+  }
+}
+{ // nothing saved, one project deleted: the late request cannot save the other part after the payout is closed
+  const a=account([proj("p1"),proj("p2")]);const mac=structuredClone(a.list);const st=ls();const store=deviceStore("u",st);let late;const cas=a.db.cas;
+  a.db.cas=async c=>{late=structuredClone(c);return {error:"timeout"}};const parts=[part("p1",100),part("p2",100)];await pay(a,mac,store,200,"A",parts);a.db.cas=cas;
+  a.list=a.list.filter(s=>s.id!=="p2");ok(!(await pay(a,mac,store,200,"A",parts)).ok);eq(st.size(),0);
+  ok(a.save(late.filter(s=>s.id==="p1")).conflicts.includes("p1"));eq(outs(a,"p1"),[]);
+}
 { // no connection: nothing is sent; old payouts without an id are kept
   const a=account([proj("p1")]);a.offline=true;ok(!(await pay(a,a.list,deviceStore("u",ls()),200,"A")).ok);eq(a.writes,0);
   const base=proj("p1",{payouts:[{amount:5,workerId:"w-p1"}]});const cloud={...base,rev:4,payouts:[...base.payouts,{amount:7,workerId:"w-p1"}]};
