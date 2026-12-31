@@ -4,6 +4,7 @@ import {nativeDocScan} from "@/lib/nativeApp";
 import {useEffect,useRef,useState} from "react";
 import {useRouter} from "next/navigation";
 import type {WorkerView,WorkerProject} from "@/lib/workerView";
+import {addMonths,dayPay,monthSummary} from "@/lib/workerMonth";
 import {prepareJobPhoto} from "@/lib/jobPhotos";
 import ShopList from "@/components/ShopList";
 import AutoTranslate from "@/components/AutoTranslate";
@@ -226,39 +227,62 @@ function MyReceipts({token,v,lang}:{token:string;v:WorkerView;lang:Lang}){
   </>;
 }
 
-// 📊 Розбивка грошей помічника: тиждень по днях, години по об'єктах, хто скільки винен, усі виплати
-type Det="week"|"hours"|"owed"|"paid";
+// 📊 Розбивка грошей помічника: тиждень по днях, місяць по тижнях і об'єктах, години по об'єктах, хто скільки винен, усі виплати
+type Det="week"|"month"|"hours"|"owed"|"paid";
 function MoneyDetail({v,kind,lang,onClose}:{v:WorkerView;kind:Det;lang:Lang;onClose:()=>void}){
   const en=lang==="en";const loc=en?"en-US":"uk-UA";
-  const [wk,setWk]=useState(v.weekFrom);
+  const [wk,setWk]=useState(v.weekFrom);const [ym,setYm]=useState(v.month.ym);const [view,setView]=useState<Det>(kind);
   const shift=(iso:string,k:number)=>{const d=new Date(iso+"T12:00:00");d.setDate(d.getDate()+k);return d.toLocaleDateString("sv-SE")};
   const name=(p:WorkerProject)=>`${p.client}${p.project?` — ${p.project}`:""}`;
   const row:React.CSSProperties={display:"flex",justifyContent:"space-between",gap:10,padding:"9px 0",borderTop:"1px solid #f2f2f7",fontSize:15};
   const sub:React.CSSProperties={display:"block",color:"#8e8e93",fontSize:12,marginTop:1};
   const tot=(l:string,val:string,c?:string)=><div style={{...row,fontWeight:600,fontSize:16,borderTop:"2px solid #e5e5ea",color:c}}><span>{l}</span><span>{val}</span></div>;
   let title="",body:React.ReactNode=null;
-  if(kind==="week"){
+  if(view==="week"){
     const to=shift(wk,6);
     const days=v.projects.flatMap(p=>p.days.filter(d=>d.date>=wk&&d.date<=to).map(d=>({...d,p}))).sort((a,b)=>a.date.localeCompare(b.date));
-    const h=days.reduce((a,d)=>a+d.hours,0),e=days.reduce((a,d)=>a+d.hours*(d.rate??d.p.rate),0);
+    const h=days.reduce((a,d)=>a+d.hours,0),e=days.reduce((a,d)=>a+dayPay(d,d.p.rate),0);
     const fmt=(d:string)=>new Date(d+"T12:00:00").toLocaleDateString(loc,{day:"numeric",month:"short"});
     title=en?"Week":"Тиждень";
     body=<>
+      {kind==="month"&&<button onClick={()=>setView("month")} style={{border:"none",background:"transparent",color:"#0066CC",fontWeight:600,fontSize:15,minHeight:44,padding:0}}>‹ {en?"Back to month":"Назад до місяця"}</button>}
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",margin:"4px 0 6px"}}>
         <button onClick={()=>setWk(shift(wk,-7))} style={{border:"none",background:"#f2f2f7",borderRadius:10,padding:"8px 12px",fontWeight:700}}>‹</button>
         <b>{fmt(wk)} – {fmt(to)}{wk===v.weekFrom?(en?" · this week":" · цей тиждень"):""}</b>
         <button disabled={wk>=v.weekFrom} onClick={()=>setWk(shift(wk,7))} style={{border:"none",background:"#f2f2f7",borderRadius:10,padding:"8px 12px",fontWeight:700,opacity:wk>=v.weekFrom?.3:1}}>›</button>
       </div>
       {!days.length&&<div style={{color:"#8e8e93",padding:"10px 0"}}>{en?"No hours this week.":"Цього тижня годин немає."}</div>}
-      {days.map((d,k)=><div key={k} style={row}><span style={{minWidth:0}}><b>{fmtL(d.date,loc)}</b> · {name(d.p)}{d.pending&&<b style={{color:"#9A5700",fontSize:12}}> · {en?"not confirmed yet":"ще не підтверджено"}</b>}{d.note&&<small style={sub}>{d.note}</small>}</span><span style={{whiteSpace:"nowrap",textAlign:"right"}}>{d.hours} {en?"h":"год"} × ${d.rate??d.p.rate}<small style={sub}>{money(d.hours*(d.rate??d.p.rate))}</small></span></div>)}
+      {days.map((d,k)=><div key={k} style={row}><span style={{minWidth:0}}><b>{fmtL(d.date,loc)}</b> · {name(d.p)}{d.pending&&<b style={{color:"#9A5700",fontSize:12}}> · {en?"not confirmed yet":"ще не підтверджено"}</b>}{d.note&&<small style={sub}>{d.note}</small>}</span><span style={{whiteSpace:"nowrap",textAlign:"right"}}>{d.hours} {en?"h":"год"} × ${d.rate??d.p.rate}<small style={sub}>{money(dayPay(d,d.p.rate))}</small></span></div>)}
       {days.length>0&&tot(en?`Total: ${h} h`:`Разом: ${h} год`,money(e),"#248A3D")}
     </>;
-  }else if(kind==="hours"){
+  }else if(view==="month"){
+    const m=monthSummary(v.projects,ym);const now=ym>=v.month.ym;const hL=en?"h":"год";
+    const fmt=(d:string)=>new Date(d+"T12:00:00").toLocaleDateString(loc,{day:"numeric",month:"short"});
+    const first=v.projects.flatMap(p=>p.days.map(d=>d.date)).reduce((a,d)=>!a||d<a?d:a,"").slice(0,7);const old=!first||ym<=first;
+    const nav=(off:boolean):React.CSSProperties=>({border:"none",background:"#f2f2f7",borderRadius:10,minWidth:44,minHeight:44,fontWeight:700,opacity:off?.3:1});
+    title=en?"Month":"Місяць";
+    body=<>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",margin:"4px 0 6px"}}>
+        <button aria-label={en?"Previous month":"Попередній місяць"} disabled={old} onClick={()=>setYm(addMonths(ym,-1))} style={nav(old)}>‹</button>
+        <b style={{textAlign:"center"}}>{new Date(ym+"-15T12:00:00").toLocaleDateString(loc,{month:"long",year:"numeric"})}{now?(en?" · this month":" · цей місяць"):""}</b>
+        <button aria-label={en?"Next month":"Наступний місяць"} disabled={now} onClick={()=>setYm(addMonths(ym,1))} style={nav(now)}>›</button>
+      </div>
+      {!m.weeks.length&&<div style={{color:"#8e8e93",padding:"10px 0"}}>{en?"No hours this month.":"Цього місяця годин немає."}</div>}
+      {m.weeks.length>0&&<>
+        {tot(en?`Total: ${m.hours} h`:`Разом: ${m.hours} год`,money(m.earned),"#248A3D")}
+        <small style={sub}>{en?`Days worked: ${m.days}`:`Робочих днів: ${m.days}`}</small>
+        <b style={{display:"block",margin:"14px 0 4px"}}>{en?"By week":"По тижнях"}</b>
+        {m.weeks.map(w=><button key={w.monday} onClick={()=>{setWk(w.monday);setView("week")}} style={{...row,width:"100%",minHeight:44,alignItems:"center",background:"transparent",border:"none",borderTop:"1px solid #f2f2f7",textAlign:"left",color:"inherit"}}><span style={{minWidth:0}}><b>{w.from===w.to?fmt(w.from):`${fmt(w.from)} – ${fmt(w.to)}`}</b><small style={sub}>{w.hours} {hL}</small></span><b style={{whiteSpace:"nowrap"}}>{money(w.earned)} ›</b></button>)}
+        <b style={{display:"block",margin:"14px 0 4px"}}>{en?"By job":"По об'єктах"}</b>
+        {m.jobs.map(j=>{const p=v.projects.find(x=>x.sid===j.sid)!;return <div key={j.sid} style={row}><span style={{minWidth:0}}><b>{name(p)}</b><small style={sub}>{j.hours} {hL}</small></span><b style={{whiteSpace:"nowrap"}}>{money(j.earned)}</b></div>})}
+      </>}
+    </>;
+  }else if(view==="hours"){
     title=en?"Hours by job":"Години по об'єктах";
     const ps=v.projects.filter(p=>p.hours>0);
     body=<>{ps.map(p=><div key={p.sid} style={row}><span style={{minWidth:0}}><b>{name(p)}</b><small style={sub}>{p.hours} {en?"h":"год"}{(()=>{const rs=[...new Set(p.days.map((d:any)=>d.rate??p.rate))].sort((a:any,b:any)=>a-b);return rs.length>1?` × $${rs[0]}–$${rs[rs.length-1]}`:` × $${rs[0]??p.rate}`})()}{p.days.length?` · ${fmtL(p.days[p.days.length-1].date,loc)} – ${fmtL(p.days[0].date,loc)}`:""}</small></span><b style={{whiteSpace:"nowrap"}}>{money(p.earned)}</b></div>)}
       {tot(en?`Total: ${v.hours} h`:`Разом: ${v.hours} год`,money(v.earned))}</>;
-  }else if(kind==="owed"){
+  }else if(view==="owed"){
     title=en?"What you are owed":"Що тобі винні";
     const ps=v.projects.filter(p=>Math.abs(p.owed)>0.005||p.earned||p.paid);
     body=<>{ps.map(p=><div key={p.sid} style={row}><span style={{minWidth:0}}><b>{name(p)}</b><small style={sub}>{en?"work":"робота"} {money(p.earned)}{p.reimb>0?` + ${en?"receipts":"чеки"} ${money(p.reimb)}`:""}{p.paid>0?` − ${en?"paid":"виплачено"} ${money(p.paid)}`:""}</small></span><b style={{whiteSpace:"nowrap",color:p.owed>0.5?"#9A5700":p.owed<-0.5?"#0071E3":"#248A3D"}}>{money(p.owed)}</b></div>)}
@@ -320,7 +344,8 @@ export default function WorkerPortal({token,v,preview}:{token:string;v:WorkerVie
       </button>
       <div className="qm2-fin-grid">
         <button onClick={()=>setDet(det==="week"?null:"week")} style={{textAlign:"left"}}><span className="qm2-fin-label">{en?"This week":"Цей тиждень"}</span><b>{money(v.week.earned)}</b><span className="qm2-fin-label">{v.week.hours} {L.h}{v.week.rate===null?` · ${en?"different rates":"різні ставки"}`:` × $${v.week.rate??v.rate}`}</span></button>
-        <button onClick={()=>setDet(det==="hours"?null:"hours")} style={{textAlign:"left"}}><span className="qm2-fin-label">{en?"All hours":"Усього годин"}</span><b>{v.hours}</b><span className="qm2-fin-label">{en?"earned":"заробив"} {money(v.earned)}</span></button>
+        <button onClick={()=>setDet(det==="month"?null:"month")} style={{textAlign:"left"}}><span className="qm2-fin-label">{en?"This month":"Цей місяць"}</span><b>{money(v.month.earned)}</b><span className="qm2-fin-label">{v.month.hours} {L.h} · {en?"days":"днів"}: {v.month.days}</span></button>
+        <button onClick={()=>setDet(det==="hours"?null:"hours")} style={{textAlign:"left",gridColumn:"1 / -1"}}><span className="qm2-fin-label">{en?"All hours":"Усього годин"}</span><b>{v.hours}</b><span className="qm2-fin-label">{en?"earned":"заробив"} {money(v.earned)}</span></button>
       </div>
       <button className="qm2-fin-link" style={{minHeight:v.lastPaid?56:44}} onClick={()=>setDet(det==="paid"?null:"paid")}><span style={{textAlign:"left"}}>{en?"Paid out":"Виплачено"} {money(v.paid)}{v.lastPaid?<span style={{display:"block",fontWeight:400,fontSize:13,opacity:.7}}>{en?"last":"остання"}: {money(v.lastPaid.amount)}{v.lastPaid.method?` (${v.lastPaid.method})`:""} · {fmtL(v.lastPaid.date,L.loc)}</span>:null}</span><ChevronRight size={18} style={{flex:"none"}}/></button>
     </section>

@@ -4,10 +4,11 @@ import type {SavedCalc} from "./calcTypes";
 import {normDate} from "./receiptBatch";
 import {usableLink,type LinkPurpose} from "./linkGuard";
 import {ownerSites,ownerZoneProjects} from "./ownerSites";
+import {sumRange,monthRange} from "./workerMonth";
 
 // Дані для сторінки помічника /w/<token>: тільки його проєкти, без цін клієнта і мого заробітку.
 export type WorkerLink={token:string;user_id:string;worker:string;rate:number;projects:string[];revoked:boolean;expo_token?:string|null;/** GPS-7a: the owner's service GPS link (server-set) */self?:boolean;gps_domain?:string|null;/** from when the owner's GPS writes real hours (server-set) */self_live_since?:string|null};
-export type WorkerDay={date:string;hours:number;/** the rate for that day (rate history) */rate?:number;note:string;pending:boolean};
+export type WorkerDay={date:string;hours:number;/** the rate for that day (rate history) */rate?:number;/** a fixed addition of that day (truck, gas, bonus), no hours */extra?:number;note:string;pending:boolean};
 export type WorkerProject={sid:string;client:string;project:string;address:string;phone:string;access?:string;
   scope:{name:string;qty:number;unit:string;note:string;optional:boolean}[];notes:string;
   myReceipts:{id:string;date:string;store:string;amount:number;pending:boolean;mine:boolean;card:string;items:string;photo:boolean;payer:"mine"|"biz"|"none"}[];reimb:number;
@@ -19,6 +20,7 @@ export type WorkerView={company:string;worker:string;rate:number;projects:Worker
   /** головна помічника: цей тиждень, де сьогодні, найближчі роботи, остання виплата */
   week:{hours:number;earned:number;/** the one rate of the week's hours, null when rates differ */rate?:number|null};today:{sid:string;client:string;title:string;address:string;phone:string;access?:string;time?:string}[];
   soon:{client:string;title:string;start:string;time?:string}[];lastPaid:{date:string;amount:number;method?:string}|null;
+  /** цей календарний місяць по сьогодні: години, заробив, скільки днів працював */month:{ym:string;hours:number;earned:number;days:number};
   /** понеділок цього тижня (YYYY-MM-DD) — для перегляду по тижнях */weekFrom:string;
   /** відкрита зміна (натиснув «Почав роботу») */shift?:{id:string;sid:string;start:string;dist:number|null}|null;
   /** перерви між змінами за GPS (виїжджав з об'єкта), на які ще не відповів «рахувати чи ні» */gaps?:{id:string;sid:string;client:string;from:string;to:string;min:number}[]};
@@ -81,7 +83,7 @@ export async function workerView(link:WorkerLink):Promise<WorkerView>{
     let ex=0;      // фіксовані доплати (трак, бензин, премія) — не години
     // a day's rate: the entry's own, else the rate history; with neither, the old fallback (project rate, else the link's)
     const dayRate=(date:string,w?:{rate?:number})=>helperDayRate(me,link.rate,date,w);
-    if(me)for(const w of s.workLog||[])if(w.workerId===me.id){const am=Number(w.amount)||0;ex+=am;days.push({date:normDate(w.date),hours:Number(w.hours)||0,rate:dayRate(w.date,w),note:[w.note||"",am?`+$${am}`:""].filter(Boolean).join(" · "),pending:false})}
+    if(me)for(const w of s.workLog||[])if(w.workerId===me.id){const am=Number(w.amount)||0;ex+=am;days.push({date:normDate(w.date),hours:Number(w.hours)||0,rate:dayRate(w.date,w),extra:am||undefined,note:[w.note||"",am?`+$${am}`:""].filter(Boolean).join(" · "),pending:false})}
     for(const i of (inbox||[]) as any[])if(i.sid===sid&&i.kind==="hours"){const dt=normDate(i.payload?.date)||String(i.created_at).slice(0,10);days.push({date:dt,hours:Number(i.payload?.hours)||0,rate:dayRate(dt),note:String(i.payload?.note||""),pending:true})}
     days.sort((a,b)=>b.date.localeCompare(a.date));
     const h=days.reduce((a,d)=>a+d.hours,0);
@@ -133,5 +135,5 @@ export async function workerView(link:WorkerLink):Promise<WorkerView>{
   let gaps:WorkerView["gaps"]=[];
   try{const {data:gr}=await supabaseAdmin.from("worker_gaps").select("id,sid,from_at,to_at").eq("token",link.token).is("answer",null).gte("from_at",new Date(Date.now()-3*86400e3).toISOString()).order("from_at");
     gaps=((gr||[]) as any[]).filter(g=>link.projects.includes(g.sid)).map(g=>({id:g.id,sid:g.sid,client:projects.find(p=>p.sid===g.sid)?.client||"",from:g.from_at,to:g.to_at,min:Math.round((new Date(g.to_at).getTime()-new Date(g.from_at).getTime())/60e3)}))}catch{}
-  return {gaps,shift:shiftRow?{id:shiftRow.id,sid:shiftRow.sid,start:shiftRow.start_at,dist:shiftRow.start_dist_m??null}:null,weekFrom,week:{hours:r2(wkH),earned:r2(wkE),rate:wkRates.size===1?[...wkRates][0]:wkRates.size?null:undefined},today,soon,lastPaid,company:String((set as any)?.company?.name||""),worker:link.worker,rate:link.rate,projects,hours:r2(hours),earned:r2(earned),paid:r2(paid),reimb:r2(reimbAll),reimbOwed:r2(reimbOwed),owed:r2(earned+reimbAll-paid)};
+  return {gaps,shift:shiftRow?{id:shiftRow.id,sid:shiftRow.sid,start:shiftRow.start_at,dist:shiftRow.start_dist_m??null}:null,weekFrom,month:{ym:tISO.slice(0,7),...sumRange(projects,monthRange(tISO.slice(0,7)).from,tISO)},week:{hours:r2(wkH),earned:r2(wkE),rate:wkRates.size===1?[...wkRates][0]:wkRates.size?null:undefined},today,soon,lastPaid,company:String((set as any)?.company?.name||""),worker:link.worker,rate:link.rate,projects,hours:r2(hours),earned:r2(earned),paid:r2(paid),reimb:r2(reimbAll),reimbOwed:r2(reimbOwed),owed:r2(earned+reimbAll-paid)};
 }
