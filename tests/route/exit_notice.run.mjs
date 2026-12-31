@@ -85,6 +85,11 @@ const age=()=>M.db.t.worker_geo_events.forEach(e=>{e.created_at=iso(NOW-2*H)});
   eq((await L.recentPushes(db,async()=>{throw new Error("offline")},"u1",15,NOW))[0].devices[0].state,"sent","no connection to Expo: still open");
   eq((await L.recentPushes(db,f,"u1",15,NOW))[0].devices[0].state,"unknown","too old for a receipt: honestly unknown");
   eq([L.ticketOf(undefined).state,L.ticketOf(null,false).state],["unknown","failed"]);
+  { // 14 days: hidden from the list at once, removed for everyone by the evening job; the keys table is otherwise untouched
+    M.db.t.app_secrets=[{key:"vapid",value:{privateKey:"s"},created_at:iso(NOW-400*24*H)},...["u1","u2"].flatMap(u=>[15,13].map(d=>({key:`push:${u}:${d}`,value:{at:iso(NOW-d*24*H),title:u+"-"+d,devices:[]},created_at:iso(NOW-d*24*H)})))];
+    eq((await L.recentPushes(db,f,"u1",15,NOW)).map(r=>r.title),["u1-13"]);
+    await L.cleanPushLog(db,NOW);eq(M.db.t.app_secrets.map(r=>r.key),["vapid","push:u1:13","push:u2:13"]);
+  }
   await L.logPush({from(){throw new Error("db down")}},"u1","x",[]);n++;
 }
 console.log(`exit_notice: ${n} checks passed`);

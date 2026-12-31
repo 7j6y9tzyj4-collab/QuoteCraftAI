@@ -28,12 +28,16 @@ export async function logPush(db:Db,userId:string,title:string,devices:PushDevic
     const at=new Date(now).toISOString();
     const {error}=await db.from("app_secrets").insert({key:`push:${userId}:${at}:${crypto.randomUUID().slice(0,8)}`,value:{at,title:title.slice(0,140),devices}});
     if(error)console.error("push log not saved");
-    if(Math.random()<0.05)await db.from("app_secrets").delete().like("key",`push:${userId}:%`).lt("created_at",new Date(now-KEEP_MS).toISOString());
   }catch{/* not logged */}
+}
+/** every evening, for everyone: records older than 14 days go away. Only push:* keys — nothing else in that table is touched. */
+export async function cleanPushLog(db:Db,now=Date.now()){
+  const {error}=await db.from("app_secrets").delete().like("key","push:%").lt("created_at",new Date(now-KEEP_MS).toISOString());
+  if(error)console.error("push log not cleaned");
 }
 /** the last notifications, newest first; reads the receipts that are ready and remembers them */
 export async function recentPushes(db:Db,fetchFn:Fetch,userId:string,limit=15,now=Date.now()):Promise<PushLogRow[]|null>{
-  const {data,error}=await db.from("app_secrets").select("key,value").like("key",`push:${userId}:%`).order("created_at",{ascending:false}).limit(limit);
+  const {data,error}=await db.from("app_secrets").select("key,value").like("key",`push:${userId}:%`).gte("created_at",new Date(now-KEEP_MS).toISOString()).order("created_at",{ascending:false}).limit(limit);
   if(error)return null;
   const rows=((data||[]) as {key:string;value:PushLogRow}[]).filter(r=>r.value&&Array.isArray(r.value.devices));
   const open=rows.filter(r=>r.value.devices.some(d=>d.state==="sent"&&d.ticket));
