@@ -1,4 +1,5 @@
 import {remindUnresolved} from "@/lib/geoReview";
+import {remindSplit} from "@/lib/gpsSplit";
 import {NextRequest,NextResponse} from "next/server";
 import {supabaseAdmin} from "@/lib/supabaseAdmin";
 import {sendPush,sendWorkerPush,statementTitle} from "@/lib/push";
@@ -38,5 +39,6 @@ export async function GET(req:NextRequest){
     }catch{/* одна зміна не ламає решту */}
   }
   const reviews=await remindUnresolved();
-  return NextResponse.json({ok:true,reminded,closed,reviews});
+  let split=0;try{split=await remindSplit("evening")}catch{/* the morning run */}
+  return NextResponse.json({ok:true,reminded,closed,reviews,split});
 }

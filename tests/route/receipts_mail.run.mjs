@@ -54,4 +54,11 @@ const sunday=new Date(iso+"T12:00:00").getDay()===0;
   eq((await buy("","7416, 8295")).status,"auto","no card read → automatic, as before");
   eq((await buy("3671","")).status,"auto","no cards in the profile → as before");
 }
+{ // the owner marked the projects he worked on that day (GPS): several → he is asked, even with a client name on the receipt; one → it
+  const day=async(ids,job)=>{world();const L=M.db.t.user_statements[0].statements;L.push(st("bonus","Sehar","Bonus"));for(const s of L)if(ids.includes(s.id))s.gpsDays=[iso];
+    A.read.text={date:us,store:"Home Depot",total:50,items:"Tile",job};return (await mail({})).row};
+  const two=await day(["master","bonus"],"sehar");eq([two.status,two.sid],["review",null],"two projects that day → asked");ok(/кілька проєктів/.test(two.reason),"says why");
+  const one=await day(["bonus"],"sehar");eq([one.status,one.sid],["auto","bonus"],"one project that day → it");
+  const other=await day(["master","bonus"],"Chris");eq([other.status,other.sid],["auto","chris"],"a job name of another client still decides");
+}
 console.log(`receipts-mail returns: ${n} checks passed`);process.exit(0);

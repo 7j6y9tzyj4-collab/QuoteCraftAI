@@ -11,7 +11,7 @@ for f in supabase/migrations/*.sql; do $P -d $DB -f "$f" >/dev/null 2>&1 || { ec
 $P -d $DB -f tests/localdb/seed.sql >/dev/null
 V="-v owner_user=00000000-0000-4000-8000-00000000000a -v second_user=00000000-0000-4000-8000-00000000000b"
 # round4_inbox_push_links.sql targets the round-4 function signatures (superseded by round 5); backup_restore.sql needs the production backup schema.
-for t in p0_cas_and_shift p1_stripe_links tenant_isolation compat_prod_main round3_bind_reopen round5 round6 round7 manual_pin gps1s gps7a; do
+for t in p0_cas_and_shift p1_stripe_links tenant_isolation compat_prod_main round3_bind_reopen round5 round6 round7 manual_pin gps1s gps7a gps_day; do
   out=$($P -d $DB $V -f tests/sql/$t.sql 2>&1) || { echo "FAIL $t"; echo "$out" | tail -5; exit 1; }
   echo "pass $t"
 done
@@ -42,4 +42,5 @@ echo "$out" | grep -q "GPS-7a ROLLBACK VERIFIED" || { echo "FAIL rollback_gps7a 
 $P -d $RB7 $V -f tests/sql/compat_prod_main.sql >/dev/null 2>&1 || { echo "FAIL compat after gps7a rollback"; exit 1; }
 echo "pass rollback_gps7a (self link revoked, nothing deleted, production-main compatibility)"
 $P -d postgres -c "drop database $RB7" >/dev/null
+bash tests/localdb/gps_day_pg.sh || { echo "FAIL gps_day_pg"; exit 1; }
 echo "ALL SQL TESTS PASSED"
