@@ -100,46 +100,46 @@ export default function MonthEarnings({list}:{list:Statement[]}){
   const w=useMemo(()=>workEarnings(list,month),[list,month]);
   const label=new Date(month+"-15").toLocaleDateString("uk-UA",{month:"long",year:"numeric"});
   const line=(t:string,n:number,neg=false)=><div style={{display:"flex",justifyContent:"space-between",fontSize:14}}><span>{t}</span><span>{neg&&n>0?"−":""}{money(n)}</span></div>;
-  return <div style={{marginTop:12,padding:14,borderRadius:16,background:"#ecfdf3",border:"1px solid #abefc6"}}>
+  return <div style={{marginTop:12,padding:14,borderRadius:16,background:"var(--card,#fff)",border:"1px solid var(--sep,rgba(60,60,67,.12))"}}>
     <div style={{display:"flex",alignItems:"center",gap:8}}>
       <button className="secondary" style={{padding:"4px 10px"}} onClick={()=>shift(-1)}>‹</button>
       <b style={{flex:1,textAlign:"center"}}>💰 Мій заробіток · {label}</b>
       <button className="secondary" style={{padding:"4px 10px"}} onClick={()=>shift(1)}>›</button>
     </div>
     <div style={{display:"flex",gap:6,marginTop:8}}>
-      {(["cash","work"] as const).map(m=><button key={m} onClick={()=>setMode(m)} style={{flex:1,padding:"8px 6px",borderRadius:10,fontWeight:800,fontSize:13,background:mode===m?"#067647":"#fff",color:mode===m?"#fff":"#344054",border:"1px solid #abefc6"}}>{m==="cash"?"💵 Гроші на руках":"🛠 Зароблено роботою"}</button>)}
+      {(["cash","work"] as const).map(m=><button key={m} onClick={()=>setMode(m)} style={{flex:1,padding:"8px 6px",borderRadius:10,fontWeight:600,fontSize:14,minHeight:44,background:mode===m?"var(--accent-fill,#0071e3)":"var(--card-2,#f2f2f7)",color:mode===m?"#fff":"var(--text,#1d1d1f)",border:"none"}}>{m==="cash"?"💵 Гроші на руках":"🛠 Зароблено роботою"}</button>)}
     </div>
     {mode==="work"?<>
-      <div style={{textAlign:"center",fontSize:30,fontWeight:900,color:w.net<0?"#b42318":"#067647",margin:"6px 0"}}>{money(w.net)}</div>
-      <div style={{textAlign:"center",fontSize:13,color:"#475467"}}>зароблено роботою цього місяця{w.myHours>0?` · ${w.myHours} год · ${money(w.perHour)}/год`:""}</div>
+      <div style={{textAlign:"center",fontSize:32,fontWeight:700,letterSpacing:"-0.02em",color:w.net<0?"var(--red-text,#c5221f)":"var(--text,#1d1d1f)",margin:"6px 0"}}>{money(w.net)}</div>
+      <div style={{textAlign:"center",fontSize:13,color:"var(--text-2,#636366)"}}>зароблено роботою цього місяця{w.myHours>0?` · ${w.myHours} год · ${money(w.perHour)}/год`:""}</div>
       <div style={{display:"grid",gap:3,marginTop:10}}>
         {line("Робота, виконана цього місяця",w.earned)}
         {w.helpers>0&&line("Години помічників (нараховано)",w.helpers,true)}
         {w.own>0&&line("Мої витрати (інструменти)",w.own,true)}
-        {w.unpaid>0&&<div style={{display:"flex",justifyContent:"space-between",fontSize:14,marginTop:4,paddingTop:4,borderTop:"1px solid #abefc6"}}><span>Клієнти по цих проєктах ще винні</span><b style={{color:"#b54708"}}>{money(w.unpaid)}</b></div>}
+        {w.unpaid>0&&<div style={{display:"flex",justifyContent:"space-between",fontSize:14,marginTop:4,paddingTop:4,borderTop:"1px solid var(--sep,rgba(60,60,67,.12))"}}><span>Клієнти по цих проєктах ще винні</span><b style={{color:"var(--orange-text,#9a5700)"}}>{money(w.unpaid)}</b></div>}
       </div>
       {w.rows.length>0&&<div style={{marginTop:8,display:"grid",gap:6}}>
-        {w.rows.map(r=><div key={r.name} style={{fontSize:13,padding:"6px 8px",background:"#fff",borderRadius:10}}>
+        {w.rows.map(r=><div key={r.name} style={{fontSize:13,padding:"10px 12px",background:"var(--card-2,#f2f2f7)",borderRadius:12}}>
           <b>{r.name}</b>
-          <div style={{display:"flex",justifyContent:"space-between",color:"#475467"}}><span>{r.cash?"годин не записано — за оплатою":r.rate===-1?`${r.hours} год · різні ставки · в роботі`:typeof r.rate==="number"?`${r.hours} год × ${money(r.rate)} · в роботі`:`${r.hours} год · ${r.share}% вартості роботи`}{r.helpers?` · помічники −${money(r.helpers)}`:""}</span><b>{money(r.earned)}</b></div>
+          <div style={{display:"flex",justifyContent:"space-between",gap:10,color:"var(--text-2,#636366)"}}><span>{r.cash?"годин не записано — за оплатою":r.rate===-1?`${r.hours} год · різні ставки · в роботі`:typeof r.rate==="number"?`${r.hours} год × ${money(r.rate)} · в роботі`:`${r.hours} год · ${r.share}% вартості роботи`}{r.helpers?` · помічники −${money(r.helpers)}`:""}</span><b>{money(r.earned)}</b></div>
         </div>)}
       </div>}
       <small className="muted" style={{display:"block",marginTop:6}}>Завершені проєкти: вартість роботи ділиться між місяцями за записаними годинами. Проєкти в роботі: години × твоя ставка (у «Команда й години»), а коли закінчиш — програма доведе до повної суми. Чеки на матеріали не враховуються — їх повертає клієнт. Для податків дивись «💵 Гроші на руках».</small>
     </>:<>
-    <div style={{textAlign:"center",fontSize:30,fontWeight:900,color:v.net<0?"#b42318":"#067647",margin:"6px 0"}}>{money(v.net)}</div>
-    <div style={{textAlign:"center",fontSize:13,color:"#475467"}}>на руках{v.myHours>0?` · ${v.myHours} год · ${money(v.perHour)}/год`:""}</div>
+    <div style={{textAlign:"center",fontSize:32,fontWeight:700,letterSpacing:"-0.02em",color:v.net<0?"var(--red-text,#c5221f)":"var(--text,#1d1d1f)",margin:"6px 0"}}>{money(v.net)}</div>
+    <div style={{textAlign:"center",fontSize:13,color:"var(--text-2,#636366)"}}>на руках{v.myHours>0?` · ${v.myHours} год · ${money(v.perHour)}/год`:""}</div>
     <div style={{display:"grid",gap:3,marginTop:10}}>
       {line("Отримано від клієнтів",v.got)}
       {line("Матеріали за чеками (клієнтські)",v.mat,true)}
       {v.own>0&&line("Мої витрати (інструменти)",v.own,true)}
       {v.paidOut>0&&line("Виплати помічникам",v.paidOut,true)}
-      {v.owed>0&&<div style={{display:"flex",justifyContent:"space-between",fontSize:14,marginTop:4,paddingTop:4,borderTop:"1px solid #abefc6"}}><span>Ще винні клієнти (усі проєкти)</span><b style={{color:"#b54708"}}>{money(v.owed)}</b></div>}
+      {v.owed>0&&<div style={{display:"flex",justifyContent:"space-between",fontSize:14,marginTop:4,paddingTop:4,borderTop:"1px solid var(--sep,rgba(60,60,67,.12))"}}><span>Ще винні клієнти (усі проєкти)</span><b style={{color:"var(--orange-text,#9a5700)"}}>{money(v.owed)}</b></div>}
     </div>
     {v.rows.length>0&&<button className="secondary" style={{marginTop:8,width:"100%",fontSize:13}} onClick={()=>setOpen(o=>!o)}>{open?"Сховати":"По проєктах"} ({v.rows.length})</button>}
     {open&&<div style={{marginTop:6,display:"grid",gap:6}}>
-      {v.rows.map(r=><div key={r.name} style={{fontSize:13,padding:"6px 8px",background:"#fff",borderRadius:10}}>
+      {v.rows.map(r=><div key={r.name} style={{fontSize:13,padding:"10px 12px",background:"var(--card-2,#f2f2f7)",borderRadius:12}}>
         <b>{r.name}</b>
-        <div style={{display:"flex",justifyContent:"space-between",color:"#475467"}}><span>{r.hours?`${r.hours} год · `:""}отримано {money(r.got)}{r.mat?` · чеки −${money(r.mat)}`:""}{r.out?` · помічникам −${money(r.out)}`:""}</span><b style={{color:r.got-r.mat-r.out<0?"#b42318":"#067647"}}>{money(r2(r.got-r.mat-r.out))}</b></div>
+        <div style={{display:"flex",justifyContent:"space-between",gap:10,color:"var(--text-2,#636366)"}}><span>{r.hours?`${r.hours} год · `:""}отримано {money(r.got)}{r.mat?` · чеки −${money(r.mat)}`:""}{r.out?` · помічникам −${money(r.out)}`:""}</span><b style={{whiteSpace:"nowrap",color:r.got-r.mat-r.out<0?"var(--red-text,#c5221f)":"var(--text,#1d1d1f)"}}>{money(r2(r.got-r.mat-r.out))}</b></div>
       </div>)}
       <small className="muted">Мінус по проєкту в роботі — це матеріали, куплені наперед; клієнт поверне їх у розрахунку.</small>
     </div>}
