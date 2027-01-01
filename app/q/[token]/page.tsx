@@ -6,6 +6,7 @@ import AcceptBox from "./AcceptBox";
 import TierAccept from "./TierAccept";
 import {PRELIMINARY_NOTE} from "@/lib/photoMeasurements";
 import ViewPing from "./ViewPing";
+import PortalBack from "./PortalBack";
 import OptionsAccept from "./OptionsAccept";
 import InvoiceView,{type InvoiceData,CARD_NOTE} from "./InvoiceView";
 import SignoffView from "./SignoffView";
@@ -49,7 +50,7 @@ export default async function SharedQuotePage({params,searchParams}:{params:Prom
   const logo=String(settings?.company?.logo||"");
   if((data.data as any)?.kind==="room3d"){
     const rd=data.data as any;
-    return <main className="shared"><ViewPing token={token}/><div className="sharedCard">
+    return <main className="shared"><ViewPing token={token}/><PortalBack token={token}/><div className="sharedCard">
       {logo&&<img src={logo} alt="" style={{maxHeight:48,maxWidth:180,marginBottom:6}}/>}
       <div style={{color:"#636366",fontSize:13}}>{rd.company}{rd.contact?` · ${rd.contact}`:""}</div>
       <h1 style={{margin:"6px 0 10px"}}>{rd.project||"Room"} — 3D layout</h1>
@@ -59,7 +60,7 @@ export default async function SharedQuotePage({params,searchParams}:{params:Prom
   if((data.data as any)?.kind==="signoff"){
     const so=data.data as any;const accepted=data.status==="accepted";
     const items=accepted&&Array.isArray(so.items)?so.items:(await shopList(data.user_id,String(so.sid),"punch")).map(i=>({text:i.text,done:i.done}));
-    return <main className="shared"><ViewPing token={token}/><div className="sharedCard"><SignoffView token={token} d={{company:so.company||"",contact:so.contact||"",logo,client:so.client||"",project:so.project||"",items,
+    return <main className="shared"><ViewPing token={token}/><PortalBack token={token}/><div className="sharedCard"><SignoffView token={token} d={{company:so.company||"",contact:so.contact||"",logo,client:so.client||"",project:so.project||"",items,
       signed:accepted?{name:data.accepted_name||"",at:String(so.signedAt||data.accepted_at||""),sig:String(so.sig||"")}:null}}/></div></main>;
   }
   if((data.data as any)?.kind==="invoice"){
@@ -78,7 +79,7 @@ export default async function SharedQuotePage({params,searchParams}:{params:Prom
       receipts:[...st.receipts].filter(r=>Number(r.amount)&&r.kind!=="deposit").map(r=>({date:r.date,store:r.store,items:r.items,amount:Number(r.amount)||0,photo:r.photoPath?signed.get(r.photoPath):undefined})),
       payments:st.payments.map(p=>({date:p.date,amount:Number(p.amount)||0,method:p.method})),totals:t,zelle:settings?.zelle||"",notes:st.notes||"",logo,
       work:clientDone(st,t.receipts),due:dueNowOf(st,t),payToken:stripeOn()&&!st.noCard?token:undefined,noCard:!!st.noCard,paid:sp?.paid==="1"};
-    return <main className="shared"><ViewPing token={token}/><div className="invPage"><InvoiceView d={d}/></div></main>;
+    return <main className="shared"><ViewPing token={token}/><PortalBack token={token}/><div className="invPage"><InvoiceView d={d}/></div></main>;
   }
   if((data.data as any)?.kind==="client"){
     const c=data.data as any;
@@ -100,7 +101,7 @@ export default async function SharedQuotePage({params,searchParams}:{params:Prom
       <span className="invNum">{x.t.balance>0.005?<>{money(x.due.now)}<small>{x.due.partial?`due now · balance ${money(x.t.balance)}`:"balance due"}</small></>:<span style={{color:"#1B7A34"}}>Paid</span>}</span><svg className="invChev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="m9 18 6-6-6-6"/></svg>
     </a>;
     return (
-      <main className="shared"><ViewPing token={token}/>
+      <main className="shared"><ViewPing token={token}/><PortalBack token={token} hub/>
         <div className="invPage">
           <div className="invHead">
             {logo&&<img src={logo} alt="" style={{height:48,maxWidth:200,objectFit:"contain",display:"block",marginBottom:10}}/>}<span className="sharedEyebrow">{c.company}</span>
@@ -144,7 +145,7 @@ export default async function SharedQuotePage({params,searchParams}:{params:Prom
     const list=toks.map(t=>(rows||[]).find((r:any)=>r.token===t)).filter(Boolean) as any[];
     const sum=list.reduce((a,r)=>a+(r.status==="accepted"?acceptedAmounts(r.data).total:(r.data?.tiers?.length?r.data.tiers[1]?.totals.total||0:r.data?.totals?.total||0)),0);
     return (
-      <main className="shared"><ViewPing token={token}/>
+      <main className="shared"><ViewPing token={token}/><PortalBack token={token} hub/>
         <div className="invPage">
           <div className="invHead">
             {logo&&<img src={logo} alt="" style={{height:48,maxWidth:200,objectFit:"contain",display:"block",marginBottom:10}}/>}<span className="sharedEyebrow">{b.company}</span>
@@ -169,7 +170,7 @@ export default async function SharedQuotePage({params,searchParams}:{params:Prom
   if((data.data as any)?.kind==="change"){
     const c=data.data as ChangeSnapshot;
     return (
-      <main className="shared"><ViewPing token={token}/>
+      <main className="shared"><ViewPing token={token}/><PortalBack token={token}/>
         <div className="invPage">
           <div className="invHead invHeadRow">
             <div>
@@ -194,7 +195,7 @@ export default async function SharedQuotePage({params,searchParams}:{params:Prom
   const showFinish=q.lines.some(l=>l.finish>0);
   const m0=(n:number)=>n>0?money(n):"—";
   return (
-    <main className="shared"><ViewPing token={token}/>
+    <main className="shared"><ViewPing token={token}/><PortalBack token={token}/>
       <div className="invPage">
         <div className="invHead invHeadRow">
           <div>
